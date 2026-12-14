@@ -10,7 +10,7 @@ interface Tokens {
 }
 
 type Item =
-  | { type: "agentMessage"; id: string; text: string }
+  | { type: "agentMessage"; id: string; text: string; delivery?: string; questions?: { title?: string; options: string[] }[] }
   | { type: "reasoning"; id: string; summary?: string[]; content?: string[] }
   | { type: "subAgentActivity"; agentThreadId: string; agentPath?: string; kind: "started" | "interacted" | "interrupted" | "completed" }
   | { type: "collabAgentToolCall"; id: string; status: string };

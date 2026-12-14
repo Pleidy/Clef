@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Animated, Easing, Keyboard, LayoutAnimation, Modal, PanResponder, Pressable, useWindowDimensions, View } from 'react-native'
+import { Animated, Easing, Keyboard, LayoutAnimation, StyleSheet, PanResponder, Pressable, useWindowDimensions, View } from 'react-native'
 
 // Keep the original native modal mounted through dismissal. Opening another
 // controller before iOS has released it can lose the presentation request.
@@ -46,14 +46,13 @@ export function Drawer({open,close,children}:{open:boolean,close():void,children
     onPanResponderRelease:(_,g)=>-g.dx>size*.25||g.vx<-.55 ? close() : slide(0).start(),
     onPanResponderTerminate:()=>slide(0).start()
   }),[size,x])
-  return <Modal transparent visible={mounted} animationType="none" onRequestClose={close}>
-    <View style={{flex:1}} onAccessibilityEscape={close}>
+  if (!mounted) return null
+  return <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={close}>
       <Animated.View style={{position:'absolute',inset:0,backgroundColor:'#0a0c14',opacity:x.interpolate({
         inputRange:[-size,0],outputRange:[0,.25],extrapolate:'clamp'
       })}}><Pressable style={{flex:1}} accessibilityLabel="收起侧边栏" onPress={close}/></Animated.View>
       <Animated.View {...drag.panHandlers} style={{width:size,flex:1,transform:[{translateX:x}]}}>
-        {mounted&&children}
+        {children}
       </Animated.View>
-    </View>
-  </Modal>
+  </View>
 }

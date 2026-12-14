@@ -1,15 +1,30 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { expect, test } from "vitest"
 import {
-  Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
+  normalizeQuestions, PhoneNotice, PHONE_REMOTE_VERSION, PHONE_MIN_VERSION, Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
 } from "../src/index.ts"
 import { directory, filename, serializeSchemas } from "./snapshot.ts"
 
+test("quick questions keep only nonempty string choices and public fields", () => {
+  expect(normalizeQuestions({ options: ["no"] })).toEqual([])
+  expect(normalizeQuestions([null, {}, { options: [] }, { options: ["a", false] }, { options: [" "] },
+    { title: "  Choose  ", options: ["A", "B"], private: "secret" }, { title: 123, options: ["Yes"] }]))
+    .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
+})
+
 test("all public JSON Schemas match the newest protocol version", () => {
   const versions = readdirSync(directory).map(file => Number(/^v(\d+)\.json$/.exec(file)?.[1] ?? 0))
+  expect(PHONE_MIN_VERSION).toBe(PHONE_REMOTE_VERSION)
   expect(PROTOCOL_VERSION).toBe(Math.max(...versions))
   expect(serializeSchemas(), "Bump PROTOCOL_VERSION and run pnpm snapshot for wire changes")
     .toBe(readFileSync(filename, "utf8"))
+})
+
+test("relay signing accepts exactly one of proof or error", () => {
+  const type = 'phone.remoteRelaySigned'
+  expect(PhoneNotice.safeParse({ type, roomId: 'room', proof: 'proof' }).success).toBe(true)
+  expect(PhoneNotice.safeParse({ type, error: 'not_authorized' }).success).toBe(true)
+  expect(PhoneNotice.safeParse({ type, error: 'denied', proof: 'proof', roomId: 'room' }).success).toBe(false)
 })
 
 test("hello exchanges a closed interval", () => {

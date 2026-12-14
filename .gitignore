@@ -11,3 +11,4 @@ docs/images/
 apps/desktop/out/
 docs/design/*
 !docs/design/release/
+**/.build/

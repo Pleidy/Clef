@@ -4,7 +4,7 @@
 
 ## 登记与撤销
 
-- WebSocket 独立路由为 `/clef`，不带查询参数。传输 JSON 文本，类型见 [ports.ts](src/ports.ts)。身份、凭据和证明均不进入 URL。中继为每个连接发送带部署 ID 和新随机 nonce 的 `challenge`。电脑为每台手机登记一个连接。未配对时用临时 ID 检查可达性。
+- 远控使用 `/clef-remote`，认证后按优先级与会话 UUID 转发二进制密文，独立限流并共享撤销记录。协同 WebSocket 路由为 `/clef`，不带查询参数。传输 JSON 文本，类型见 [ports.ts](src/ports.ts)。身份、凭据和证明均不进入 URL。中继为每个连接发送带部署 ID 和新随机 nonce 的 `challenge`。电脑为每台手机登记一个连接。未配对时用临时 ID 检查可达性。
 - 记 J 为 UTF-8 编码的紧凑 JSON 数组。HMAC-SHA256 密钥按十六进制解码，结果为小写十六进制。所有待签数组的首项均为 `clef-relay/v1`。电脑用根秘密签名，后续数组项依次为 `auth`、部署 ID、房间 ID、设备 ID、`computer`、nonce。手机无法取得根秘密。
 - 电脑在已配对的加密直连会话内发送 `relay.grant`。15 分钟票据由根秘密签名，后续数组项为 `ticket`、部署 ID、房间 ID、设备 ID、`phone`、撤销代次、到期时间（Unix 毫秒）。长期设备密钥使用 `device` 替换 `ticket` 并省去到期时间。手机使用票据签名，后续数组项为 `auth`、nonce。过期后用设备密钥签名，后续数组项为 `renew`、新 nonce。续接最多 15 分钟。见 [auth.ts](src/auth.ts)。
 - 代次从 0 开始。电脑的 `ready.revokedThrough` 初始为 -1。电脑发送 `revoke` 后，中继在 SQLite 中持久化指定设备的最高已撤销代次，断开受影响的手机，再回执 `revoked`。本机先持久化待同步项并拒绝设备，收到回执才移除待同步项。重新配对使用新密钥和更高代次。

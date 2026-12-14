@@ -139,3 +139,10 @@ it("decodes split NDJSON input and flushes the last ACP frame at EOF", async () 
     { type: "turn.completed", status: "interrupted" },
   ]);
 });
+
+it("emits only message text for asynchronous app-server questions without a request id", () => {
+  const parse = codex.createParser({ attemptId: "a", turnId: "t" });
+  const events = parse({ method: "item/completed", params: { threadId: "s", turnId: "t",
+    item: { type: "agentMessage", id: "q", text: "Choose", delivery: "async", questions: [{ options: ["A", "B"] }] } } });
+  expect(events).toMatchObject([{ type: "message.final", messageId: "q", text: "Choose" }]);
+});

@@ -204,3 +204,8 @@ it('resumes partial uploads only for the same device generation, preserving the 
   last.close(true)
   expect(readdirSync(join(temp.path, 'attachments'))).toEqual([])
 })
+
+it('preserves steer for quick replies without overriding the current execution', () => {
+  const body = { kind: 'resume', sessionId: 's', attemptId: 'a', prompt: 'A', mode: 'steer' } as const
+  expect(task(body, [], { projects: [], profiles: [] }, 'phone', 'op')?.body).toMatchObject(body)
+})

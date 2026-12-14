@@ -1,13 +1,19 @@
 import { useEffect, useState } from 'react'
-import { Button, ChevronDown, Link2, QrCode, RefreshCw, Smartphone, Tag, Wifi } from '@clef/desktop-ui'
-import type { PairState, PhoneSettings as PhoneStatus } from '../ports'
+import { Button, ChevronRight, ChevronDown, Link2, QrCode, RefreshCw, Smartphone, Tag, Wifi } from '@clef/desktop-ui'
+import type { RemoteStatus, PairState, PhoneSettings as PhoneStatus } from '../ports'
 import { RelayForm } from './RelayForm'
 import { useTask } from './actions'
 import { t } from './language'
 
 const api = window.clef
 
-export default function PhoneSettings({ visible }: { visible: boolean }) {
+export default function PhoneSettings({ visible, remote }: { visible: boolean; remote():void }) {
+  const [control,setControl]=useState<RemoteStatus>()
+  useEffect(()=>{
+    if(!visible)return
+    void api.remoteStatus().then(setControl)
+    return api.onRemoteStatus(setControl)
+  },[visible])
   const [phone, setPhone] = useState<PhoneStatus>()
   const [selected, select] = useState('')
   const [copied, setCopied] = useState(false)
@@ -127,6 +133,8 @@ export default function PhoneSettings({ visible }: { visible: boolean }) {
     <div className="pref-head"><h2>{t('已配对设备', 'Paired devices')}<Tag tone="count">{devices.length}</Tag></h2></div>
     {!devices.length && <p>{t('尚未配对手机。', 'No paired phones.')}</p>}
     {devices.map(d => {
+      const blocked = phone?.browserDevices.includes(d.deviceId) || d.access !== 'control'
+      const on = !blocked && control?.config.enabled && control.config.allowedDevices.includes(d.deviceId)
       const verified = phone?.remoteVerifiedAt[d.deviceId]
       const date = verified && new Date(verified)
       return <section className="cf-card device" key={d.deviceId}>
@@ -138,6 +146,12 @@ export default function PhoneSettings({ visible }: { visible: boolean }) {
             <small>{t('手机经中继访问', 'Phone via relay')} · {date ?
               t('', 'Verified ') + (date.toDateString() === new Date().toDateString() ? t('今天', 'today at') : date.toLocaleDateString(document.documentElement.lang)) +
               ' ' + date.toTimeString().slice(0, 5) + t(' 验证成功', '') : t('尚未验证', 'Not verified yet')}</small>
+            <button className="remote-jump" onClick={remote}>
+              <span className={'pref-status pill ' + (on ? 'completed' : 'stopped')}>
+                {t('远程控制 · ', 'Remote control · ')}
+                {blocked ? t('不可用','Unavailable') : on ? t('已授权','Allowed') : t('未开启','Off')}
+              </span><ChevronRight size={14}/>
+            </button>
           </div>
           {d.access === 'control' && <Button onClick={() => confirm({ deviceId: d.deviceId, kind: 'readOnly' })}>{t('设为只读', 'Make read only')}</Button>}
           <Button tone="danger" onClick={() => confirm({ deviceId: d.deviceId, kind: 'revoke' })}>{t('撤销配对', 'Revoke')}</Button>

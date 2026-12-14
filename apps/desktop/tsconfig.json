@@ -12,6 +12,7 @@
   "include": [
     "src",
     "tests",
+    "../../packages/remote-bridge/src",
     "*.config.ts"
   ]
 }

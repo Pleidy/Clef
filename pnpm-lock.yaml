@@ -59,6 +59,9 @@ importers:
       '@clef/product':
         specifier: workspace:*
         version: link:../../packages/product
+      '@clef/remote-bridge':
+        specifier: workspace:*
+        version: link:../../packages/remote-bridge
       '@clef/updater':
         specifier: workspace:*
         version: link:../../packages/updater
@@ -466,6 +469,8 @@ importers:
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
+
+  packages/remote-bridge: {}
 
   packages/search:
     dependencies:

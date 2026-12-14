@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
-import { type Preferences, type Route } from '../ports'
+import { type RemoteStatus, type Preferences, type Route } from '../ports'
 import { admin } from './actions'
 import { t } from './language'
 import {
@@ -19,11 +19,27 @@ const TerminalPanel = lazy(() => import('./terminal-panel'))
 
 export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean }) {
   useEffect(() => { void api.showTree([]) }, [])
+  const [status,setActive]=useState<RemoteStatus>()
+  const active=status?.active,stats=status?.telemetry
+  useEffect(()=>{
+    void api.remoteStatus().then(s=>setActive(s))
+    return api.onRemoteStatus(s=>setActive(s))
+  },[])
   return <div className="sh-tray">
     <header><div className="brand"><Brand/>{__PRODUCT_NAME__}</div>
       <small><StatusDot state={online ? 'completed' : 'waiting'}/>
         {online === undefined ? t('正在连接引擎', 'Connecting') : online ? t('本机引擎已连接', 'Local engine connected') : t('本机引擎已断开', 'Local engine disconnected')}</small>
     </header>
+    {active && <section className="sh-remote">
+      <div className="sh-remote-name"><StatusDot state="completed"/>
+        <strong className="clip">{t('正在控制 · ','Controlled by ')}{status.devices.find(d=>d.deviceId===active)?.name ?? t('手机','Phone')}</strong>
+      </div>
+      <small>{stats ? [stats.route, stats.rtt+' ms', stats.fps+' FPS', stats.transfer === undefined ? '' : stats.transfer+'%'].filter(Boolean).join(' · ') : t('握手成功','Connected')}</small>
+      <div className="sh-remote-actions">
+        {status.canSendFiles && <button onClick={()=>void api.remoteSendFiles()}><FolderOpen/>{t('传文件','Send files')}</button>}
+        <button onClick={()=>void api.remoteDisconnect()}>{t('断开','Disconnect')}</button>
+      </div>
+    </section>}
     <div className="sh-metrics">
       <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{counts.running}</b>{t('运行中', 'Running')}</button>
       <button onClick={() => api.showPanel('inbox')}><StatusDot state="waiting"/><b>{counts.needsYou}</b>{t('需要你', 'Needs you')}</button>

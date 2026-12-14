@@ -2,6 +2,6 @@
 
 1. 检查 DNS、Caddy 2、systemd、带 node:sqlite 的 Node 24.23.0 和 pnpm 10.34.10。将 packages/relay 独立构建到 /opt/clef-relay。使用专用无登录服务用户 clef-relay。
 2. 仅首次安装时，在服务器按文档生成 32 字节随机根秘密，直接写入 root 专有的 /etc/clef-relay.env，权限 0600，格式 CLEF_RELAY_SECRET=<64位随机十六进制占位值>。不要回显或擅自轮换。保留已有环境文件和 /var/lib/clef-relay/relay.sqlite。
-3. 安装并启用 clef-relay.service。Caddy 负责 WSS，在独立路径 /clef 反代到 unix//run/clef-relay/relay.sock，并以 {remote_host} 覆盖 X-Clef-Source。保留其他站点，不接入开放转发服务，不暴露 Node 端口。校验配置后重载 Caddy。
-4. 确认服务已启动。用不带查询参数的 wss://relay.example.com/clef 验证能收到挑战，未应答在 6 秒后断开。确认其他路径无法升级。只返回各项验证结果、失败阶段和仍需管理员处理的步骤。
+3. 安装并启用 clef-relay.service。Caddy 负责 WSS，在独立路径 /clef 和 /clef-remote 反代到 unix//run/clef-relay/relay.sock，并以 {remote_host} 覆盖 X-Clef-Source。两路径共用撤销库，远控房间独立限额 CLEF_RELAY_REMOTE_ROOM_BYTES 默认 2097152。Nginx 部署设置 proxy_buffering off。保留其他站点，不接入开放转发服务，不暴露 Node 端口。校验配置后重载 Caddy。
+4. 确认服务已启动。用不带查询参数的 wss://relay.example.com/clef 和 /clef-remote 分别验证能收到挑战，未应答在 6 秒后断开。确认其他路径无法升级。只返回各项验证结果、失败阶段和仍需管理员处理的步骤。
 5. 由管理员私下将地址和同一口令录入 Mac 的「设置 → 手机 → 中继」。仅电脑向已配对手机加密下发专属凭证。轮换口令后需要重新下发或重新配对。

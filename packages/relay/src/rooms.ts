@@ -27,6 +27,7 @@ export class Rooms {
   constructor(
     private readonly revocations: Revocations, private readonly clock: Clock,
     private readonly limits: { roomConnections: number; roomBytes: number }, private readonly log: RelayLog,
+    private readonly revoked?: (roomId:string, deviceId:string, through:number)=>void,
   ) {}
 
   join(socket: WebSocket, identity: Principal) {
@@ -102,6 +103,7 @@ export class Rooms {
       if (msg.type === "revoke" && role === "computer" &&
           Object.keys(msg).length === 2 && isGeneration(msg.generation)) {
         const through = this.revocations.revoke(identity, msg.generation);
+        this.revoked?.(roomId, deviceId, through);
         if (target?.identity.role === "phone" && target.identity.generation <= through) {
           target.disconnect();
         }

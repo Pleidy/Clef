@@ -13,6 +13,10 @@ export type Computer = {
   key: string
   credential?: PhoneCredential
   relay?: string
+  remoteSyncedAt?:number
+  remotePort?:number
+  remoteEnabled?:boolean
+  remoteCandidates?:{kind:'lan'|'overlay',address:string}[]
 }
 export function computerName(computer: Computer, computers: Computer[]) {
   return computers.some(c => c.host !== computer.host && c.name === computer.name)

@@ -2,7 +2,7 @@
   "name": "clef",
   "version": "1.0.0",
   "series": "r2",
-  "buildNumber": 10024,
+  "buildNumber": 10025,
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.34.10",

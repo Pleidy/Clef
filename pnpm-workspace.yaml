@@ -1,6 +1,7 @@
 packages:
   - apps/desktop
   - apps/mobile
+  - packages/remote-bridge
   - packages/product
   - packages/contracts
   - packages/design-tokens

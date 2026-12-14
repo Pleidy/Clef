@@ -1,5 +1,5 @@
 import type {
-  ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
+  QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
   AdminResult, Driver, FeatureProgress, FileAction, FilePage, FileQuery, GitAction, PairedDevice, PhoneNotice, ProjectList,
   ProviderAdminCommand, Receipt, SessionInfo, AgentPage, Answer, Counts, LocalCatalog, StorageUsage, DesktopActivity, DesktopNotice, ProviderHealth, ServiceStatus, TerminalCommand, TerminalEvent, TerminalTab,
 } from '@clef/contracts'
@@ -18,7 +18,15 @@ export interface RelaySettings {
   passwordRef: KeyRef
 }
 
+export type RemoteConfig = { enabled:boolean; allowedDevices:string[]; port?:number; stayAwake:boolean; qualityPreset:'auto'|'high'|'balanced'|'saver' }
+export type Permission = 'accessibility'|'screen'|'speech'
+export type RemoteStatus = {
+  telemetry?:{stage?:string;codec?:string;fps:number;rtt:number;route:string;transfer?:number}
+  config:RemoteConfig; devices:PairedDevice[]; browserDevices:string[]; permissions?:Record<Permission,boolean>
+  active?:string; canSendFiles?:boolean; listening:boolean; error?:string
+}
 export interface Settings {
+  remoteControl?: RemoteConfig
   worktreeRoot?: string
   workspaceConflictPolicy?: 'queue' | 'worktree'
   phonePort?: number
@@ -55,7 +63,7 @@ export interface Engine {
 }
 
 export type Panel = 'home' | 'welcome' | 'settings' | 'terminal' | 'inbox' | 'updates' | 'phone' | 'session'
-export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'power' | 'storage' | 'notifications' | 'updates' | 'diagnostics'
+export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remote' | 'power' | 'storage' | 'notifications' | 'updates' | 'diagnostics'
   | 'appearance' | 'general' | 'usage' | 'integrations'
 export type Route = { panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
 export function noticeRoute({ delivery, decision, turnId }: DesktopNotice): Route {
@@ -124,6 +132,13 @@ export interface DesktopApi extends SessionApi {
   detect(driver: ProviderHealth['driver']): Promise<ProviderHealth>
   listPreferences(patch: ListPatch, seed: boolean): Promise<ListPatch>
   publishPhoneCatalog(catalog: LocalCatalog): Promise<string[]>
+  remoteStatus():Promise<RemoteStatus>
+  remoteConfig(patch:Partial<Pick<RemoteConfig,'enabled'|'stayAwake'|'qualityPreset'>>):Promise<void>
+  remoteAuthorize(deviceId:string,allowed:boolean):Promise<void>
+  remoteRequestPermission(permission?:Permission):Promise<void>
+  remoteDisconnect():Promise<void>
+  remoteSendFiles():Promise<void>
+  onRemoteStatus(listener:(status:RemoteStatus)=>void):()=>void
   phoneSettings(address?: string): Promise<PhoneSettings>
   sleepSettings(change?: { key: 'preventSleep' | 'idleSleep'; enabled: boolean }): Promise<SleepSettings>
   startPair(address?: string, copied?: boolean): Promise<string>
@@ -185,7 +200,7 @@ export interface TurnActivity {
     startedAt?: number; endedAt?: number; error?: string; exitCode?: number; command?: boolean; output?: string
     prompt?: string; tokens?: number; model?: string; effort?: string; reads?: { path: string; text: string }[]
     changes?: { path: string; diff?: string }[] }[]
-  messages: { id: string; index: number; at?: number }[]
+  messages: { id: string; index: number; at?: number; questions?: QuickQuestion[] }[]
   images: { artifactId: string; ref: string; src: string; summary?: string }[]
 }
 export interface SessionApi {

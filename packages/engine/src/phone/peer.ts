@@ -45,7 +45,9 @@ function deliveredBytes(value: Json) {
 
 export function mobilePeer(directory: string, ledger: Ledger, link: WireSession, device: PairedDevice,
   credential: () => PhoneCredential, revoke: () => void, catalog: LocalCatalog = { projects: [], profiles: [] }, paired?: (deviceName?: string) => void,
-  publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void) {
+  publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
+  remote?: () => Extract<import('@clef/contracts').PhoneFrame, {type:'phone.remote'}>) {
+  function updateRemote() { if (greeted && remote) send(remote()) }
   const photos = uploads(directory, device)
   const by = actor('mobile', device.deviceId)
   const lookup = async (id: string) => await ledger.lookup(id, by) ?? ledger.lookup(id, launcher(device.deviceId))
@@ -566,6 +568,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       greeted = true
       send({ type: 'welcome', host: device.host, versions: supported, version: Math.min(frame.versions.max, supported.max) })
       send({ type: 'phone.access', device: { ...device, name: frame.deviceName ?? device.name }, credential: credential() })
+      updateRemote()
       updateCatalog(catalog)
       paired?.(frame.deviceName)
       ledger.listeners.add(update)
@@ -650,5 +653,5 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         .then(page => send({ type: 'phone.review', decision, state: page.state! })).catch(() => link.close())
     }
   }
-  return Object.assign(receive, { updateCatalog })
+  return Object.assign(receive, { updateCatalog, updateRemote })
 }

@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { QuickReply } from './quick-reply'
 import type { MessageBlock, SessionTurn, TurnChanges } from '@clef/contracts'
 import { Attachments, draftFor, Copy, Ellipsis, FileDiff, GitFork, History, Undo2, Layers, MessageBlocks, patchRows, SquareTerminal, Usage, type ToolDetail } from '@clef/desktop-ui'
 import { Agents, Command, Time, TurnDiff } from './turn-cards'
@@ -178,6 +179,14 @@ export function TurnContent({ master, handoff, agentId, row, turn, messages, out
     }
     tools.set(blockKey(first), { ...tools.get(blockKey(first))!, card: <Actions cards={cards} failed={failed}/> })
   }
+  const questions = new Map(activity?.messages.filter(m => m.questions?.length).map(m => [m.id, m.questions!]))
+  const enabled = visible && !!entry && detail?.info.status !== 'archived' && row.session === sessionId &&
+    !agentId && row.origin !== 'provider'
+  function repliesFor(id: string, body: string) {
+    return questions.get(id)?.map((question, index) =>
+      <QuickReply key={JSON.stringify([turnId, id, index])} question={question} row={row} enabled={enabled}
+        live={row.state === 'running' || (live && row.turnId === turnId)} body={body}/>)
+  }
   const cost = (amount?: number | null) => amount != null ? '$' + amount.toFixed(4) : undefined
   return <>
     {master && entry?.input && <small className="flex dispatch-origin"><Layers size={15}/>{t('来自主会话', 'From master session')} · {master}
@@ -203,7 +212,10 @@ export function TurnContent({ master, handoff, agentId, row, turn, messages, out
         context={data.contextUsed != null && data.contextLimit != null ? { used: data.contextUsed, limit: data.contextLimit } : undefined}
         quota={quota?.usedPercent != null ? { remaining: (100 - quota.usedPercent) + '%', resetAt: quota.resetsAt ?? undefined } : undefined}
         estimate={cost(data.estimatedUsd)} billed={cost(data.billedUsd)}/>}
-        <MessageBlocks key={agentId} locale={locale()} blocks={reading} tools={tools} images={activity?.images}/>
+        <MessageBlocks key={agentId} locale={locale()} blocks={reading} tools={tools} images={activity?.images}
+          afterText={block => repliesFor(block.messageId, block.text)}/>
+        {[...questions.keys()].filter(id => !reading.some(b => b.kind === 'text' && b.messageId === id))
+          .map(id => repliesFor(id, turn.result ?? ''))}
       </Suspense>
       {!change && diff}
       {handoff}

@@ -25,3 +25,10 @@
 .settings-body > h1 { max-width: 810px; margin-inline: auto }
 .settings-body:has(.sh-term) { display: flex; flex-direction: column; padding: 20px }
 .settings-body > .sh-term { flex: 1; min-height: 0; width: 100%; max-width: none }
+
+.sh-remote { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px; background: color-mix(in srgb,var(--clef-green) 9%,var(--clef-surface)); margin: 12px 4px 0; padding: 10px; border-radius: 12px }
+.sh-remote-name, .sh-remote-actions { display: flex; align-items: center; gap: 6px; min-width: 0 }
+.sh-remote small { font-size: 11px; font-variant-numeric: tabular-nums; grid-column: 1; color: var(--clef-soft) }
+.sh-remote-actions { grid-area: 1 / 2 / 3; gap: 2px }
+.sh-remote-actions button { width: auto; padding: 4px 6px; gap: 4px; font-size: 12px }
+.sh-remote-actions button:last-child { color: var(--clef-red) }

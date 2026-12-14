@@ -5,6 +5,8 @@ import { expect, it } from 'vitest'
 import { PhoneFrame } from '@clef/contracts'
 import { OutputStore } from '@clef/output'
 import type { Turn } from '@clef/orchestrator'
+import { openStore } from '@clef/store'
+import { ProviderOutput } from '../projections/provider.ts'
 import { activity } from './activity.ts'
 import { task } from './tasks.ts'
 
@@ -131,5 +133,41 @@ it('allows only announced native children to load their own photos and files', a
     expect(frame.assets.map(a => a.name)).toEqual(id === 'a' ? ['生成图片.png', 'child.txt'] : ['生成图片.png'])
     await view.download(frame.assets[0].id, 0)
     expect(sent.at(-1)).toMatchObject({ type: 'phone.chunk', data: Buffer.from(id).toString('base64') })
+  }
+})
+
+it('publishes completed questions once per message in live and archived activity', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-mobile-questions-'))
+  const t = { turnId: 'turn', input: '', workspaceId: dir.path } as Turn
+  const item = { type: 'agentMessage', id: 'm1', delivery: 'async', questions: [
+    { title: 'Choice', options: ['A', 'B'], private: 'secret' }, { options: [] }] }
+  const frames: PhoneFrame[] = []
+  const watch = () => activity(dir.path, 'sub', f => frames.push(PhoneFrame.parse(f)))
+  const live = watch()
+  const database = await openStore(dir.path)
+  try {
+    const output = new ProviderOutput(dir.path, database, () => undefined, async () => {}, () => {}, async () => {})
+    const effect = { sessionId: 's', turnId: t.turnId, attemptId: 'a' } as Parameters<typeof output.command>[0]
+    const stop = output.follow('s', t.turnId, () => {}, (operation, done) => {
+      expect(JSON.stringify(operation)).not.toContain('secret')
+      live.live(t, operation, done)
+    })
+    await output.command(effect, { method: 'item/started', params: { item } })
+    expect(frames).toHaveLength(0)
+    await output.command(effect, { method: 'item/completed', params: { item } })
+    stop()
+    output.follow('s', t.turnId, () => {}, (operation, done) => live.live(t, operation, done))()
+  } finally { await database.close() }
+  const store = new OutputStore(join(dir.path, 'outputs'), 0)
+  await store.open('turn')
+  for (let i = 0; i < 2; ++i) {
+    await store.append('turn', Buffer.from(JSON.stringify({ method: 'item/completed', params: { item } }) + '\n'))
+  }
+  await store.close('turn')
+  await watch().history(t, [], () => true)
+  expect(frames).toHaveLength(3)
+  for (const f of frames) {
+    if (f.type !== 'phone.activity') throw Error('expected activity')
+    expect(f.questions).toEqual([{ id: 'm1', items: [{ title: 'Choice', options: ['A', 'B'] }] }])
   }
 })

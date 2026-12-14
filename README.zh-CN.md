@@ -1,14 +1,61 @@
-# Clef 1.0.0
+# Clef
 
-**Build 10024 · Wire v19** · [English](README.md)
+**面向 Apple 芯片 Mac 的本地优先 AI Agent 编排器、iPhone 协同端与原生低延迟远程控制工具。**
 
-Clef 在 Mac 上运行编程任务。你可以在一个主会话里派发子任务，查看各执行端的进度、差异和检查结果，再决定是否合并。关闭桌面窗口后，本地引擎继续运行，离开电脑时也可以用配对的 iPhone 答复问题或审批。
+`v1.0.0` · `Build 10025` · `Wire v20` · [English](README.md)
 
-![会话总览](docs/design/release/overview.png)
+---
 
-## 在 Apple 芯片 Mac 上安装和更新
+Clef 将多执行端编程 Agent 统一托管在本地后台引擎（`clefd`）之上：你可以在一个主会话中并行派发子任务、在独立 Git 工作树中审阅文件差异与检查结果后再合并；关闭桌面窗口后任务持续运行；离开电脑时既可通过配对的 iPhone 或局域网浏览器实时跟进与审批，也可以直接远程控制 Mac 屏幕与键鼠。
 
-下载 macOS arm64 发行包。此构建采用临时签名，未经 Apple 公证。在包含 `Clef.zip` 和 `SHA256SUMS` 的目录中校验文件并安装。
+## 核心能力
+
+- **多执行端本地编排**：统一调度 Codex、Claude Code、Antigravity、OpenCode、Pi 与 DSH。桌面窗口关闭不中断执行，本地引擎 `clefd` 持续维护任务账本与输出流。
+- **工作树隔离与审阅合并**：支持在独立 Git 工作树中执行修改，按轮次查看差异与检查状态后再确认合并；支持分叉、回退，以及阻塞审批与内联快捷选项回复。
+- **端到端加密 iPhone 协同与同步**：在局域网或 Tailscale 下通过 2 分钟有效期的扫码邀请与 6 位验证码双向确认配对。实时消息流、审批确认、快捷回复、标题、分组、置顶、归档、手动排序与「已了解」状态在控制设备间同步；支持受信任 HTTPS 局域网网页端与自建 WSS 中继。
+- **原生 iPhone 控制 Mac（Remote Control）**：基于 Swift 原生构建（`ScreenCaptureKit`、`VideoToolbox`、`CGEvent`、`AVSampleBufferDisplayLayer`），支持直连与 `/clef-remote` 端到端加密中继：
+  - 硬件加速 HEVC / H.264 Retina 画面推流（匹配显示器实际刷新率、原生全屏零拷贝直通、GPU 本地丝滑缩放平移）
+  - 触控模式与精密触控板模式（双指惯性滚动、三指切桌面 / 调度中心手势、外置快捷键栏）
+  - 极低功耗设计：未连接时零周期定时唤醒；关闭画面进入纯触控板模式后立即释放采集、编解码与 60Hz 光标轮询
+  - 隐私屏、远程锁屏/解锁、Mac 端离线语音听写、双向剪贴板与断点续传文件传输
+- **CLI 与 MCP 编排接口**：内置 `clef` 命令行工具与 stdio MCP 服务（`agent_start`、`agent_batch`、`agent_wait`、`agent_reply`、`agent_view`、`agent_finish_run`），便于脚本化或主代理协同调用。
+
+## 系统架构
+
+```text
+┌───────────────────────────── macOS (Apple silicon) ─────────────────────────────┐
+│                                                                                 │
+│  Clef.app (Electron 桌面壳)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v20)   │
+│       │                                          ├── 执行端适配 (Codex/Claude…) │
+│       │ stdio JSON-RPC                           ├── SQLite 账本与输出归档      │
+│       ▼                                          ├── CLI 与 MCP 服务            │
+│  clef-remote-host (Swift)                        └── 手机 / 浏览器协同网关      │
+│  ScreenCaptureKit · VideoToolbox · CGEvent                    ▲                 │
+│       ▲                                                       │                 │
+└───────┼───────────────────────────────────────────────────────┼─────────────────┘
+        │ 端到端加密 (局域网 / Tailscale / /clef-remote WSS)     │ 端到端加密
+        ▼                                                       ▼
+              iPhone 客户端 (Expo / React Native + 原生 ClefRemoteKit)
+```
+
+### 仓库结构
+
+| 目录 | 职责说明 |
+| --- | --- |
+| `apps/desktop` | macOS Electron 桌面端壳、渲染层界面、设置页与远控桥接 |
+| `apps/mobile` | iPhone 客户端（Expo / React Native）及原生 `clef-remote` 模块 |
+| `packages/contracts` | 共享 Zod 契约、通信协议（`PROTOCOL_VERSION = 20`）与快照 |
+| `packages/engine` | 本地后台引擎（`clefd`）、账本存储、状态投影、手机网关与文件工具 |
+| `packages/providers` | 多执行端协议适配器与流式解析器（Codex、Claude Code、Antigravity 等） |
+| `packages/mcp` | 内置 stdio MCP 服务与编排技能说明 |
+| `packages/relay` | 自建零知识 WSS 中继（`/relay` 与 `/clef-remote` 二进制房间） |
+| `packages/remote-kit` | 跨端共享 Swift 加密、帧协议、手势引擎、视频抗丢包与码率控制 |
+| `packages/remote-host` | macOS ARM64 原生远程控制服务进程（`clef-remote-host`） |
+| `packages/remote-bridge` | 远控进程生命周期管理与局域网 / Tailscale 候选地址探测 |
+
+## 安装与更新（Apple 芯片 Mac）
+
+在包含 `Clef.zip` 和 `SHA256SUMS` 的目录中完成校验与安装：
 
 ```sh
 shasum -a 256 -c SHA256SUMS
@@ -18,35 +65,39 @@ codesign --verify --deep --strict "$PWD/Clef.app"
 "$res/node-runtime/bin/node" "$res/clefd/install.mjs"
 ```
 
-安装器将应用复制到 `/Applications/Clef.app`，注册当前用户的 LaunchAgent `com.clef.clefd.v19` 并打开应用。应用内含 Node、引擎、终端宿主、CLI 和 MCP 服务。
+安装脚本会将应用部署至 `/Applications/Clef.app`，注册当前用户的 LaunchAgent `com.clef.clefd.v20` 并启动应用。应用内已完整打包 Node `24.23.0`、`clefd`、`clef-remote-host`、`clef` CLI 与 MCP 服务。
 
-后续构建可在应用内检查并更新。选择本地更新包时，将 `Clef.app.sig` 放在解压后的应用旁。更新程序会验签、等待任务结束，并保留回滚快照直至新版本激活成功。
+后续版本可通过应用内更新器升级（选择本地更新包时需保留同级 `Clef.app.sig`）。更新器会校验签名、等待活跃任务排空，并保留回滚快照直至新版本激活成功。
 
-## 开始第一个任务
+## 快速上手
 
-1. 在设置里检查执行端 CLI，完成登录并选好模型配置。支持 Codex、Claude Code、Antigravity、OpenCode、Pi 和 DSH，具体功能取决于执行端。
-2. 选择项目或临时工作区，新建聊天并描述需求。需要单独审阅修改时，可选择独立 Git 工作树。
-3. 在会话中派发子任务、回答问题，查看文件差异和检查结果后再确认合并。外部 Antigravity 主会话在 Clef 内只读。
+### 1. 配置执行端并启动任务
 
-![会话详情与文件变更](docs/design/release/session.png)
+1. 打开 **设置 → 执行端**，检查本地 CLI、登录状态与模型配置。
+2. 选择项目目录或临时工作区新建聊天；如需隔离改动再审阅合并，可启用独立 Git 工作树。
+3. 在会话中派发子任务、处理阻塞审批或点击内联快捷回复，查看文件差异和检查状态后再确认合并。外部 Antigravity 主会话在 Clef 内为只读视图。
 
-![执行端与工作区设置](docs/design/release/settings.png)
+### 2. 配对 iPhone、局域网网页与自建中继
 
-## 连接 iPhone、局域网网页和自建中继
+1. 安装匹配 **Wire v20** 的 [iPhone 客户端](apps/mobile/README.md)。
+2. 确保设备位于同一局域网或 Tailscale 网络，在 Mac 打开 **设置 → 手机与中继** 生成邀请，2 分钟内扫码并核对 6 位验证码完成双向确认。
+3. 局域网浏览器控制可参考 [apps/mobile/README.md](apps/mobile/README.md) 配置 `phone-https.json` 与受信任 HTTPS 证书。
+4. 首次直连配对完成后，如需公网远程使用，可部署 [自建中继](deploy/relay/README.md) 并在 Mac 端填写 WSS 地址与部署密钥。
 
-安装配套的 [Wire v19 手机端](apps/mobile/README.md)。让设备接入同一局域网或 Tailscale 网络，在 Mac 的「设置 → 手机与中继」生成邀请。两分钟内扫码，核对六位数字并在两端确认。可随时将设备设为只读或撤销授权。
+### 3. 开启手机远程控制 Mac
 
-按[手机端说明](apps/mobile/README.md)配置 `phone-https.json` 和受信任的 HTTPS 证书后，可以用局域网浏览器查看聊天，控制设备还可新建或回复。首次直连配对完成后，如需远程访问，可部署[自建中继](deploy/relay/README.md)，在 Mac 上填写 WSS 地址和部署密钥。部署密钥保存在 Mac 钥匙串中，手机使用单独签发的凭据。
+1. 在 Mac 打开 **设置 → 远程控制**，开启 **允许手机控制电脑**，授权已配对的 iPhone，并授予系统 **屏幕录制** 与 **辅助功能** 权限（如需离线听写可一并授予 **语音识别**）。
+2. 在 iPhone 打开 **设置 → 设备与连接**，点击对应电脑卡片上的 **控制电脑** 即可连接。
+3. 在远控工具栏 `···` 中可随时切换高清画面与零视频消耗的 **仅触控板模式**、调整画质预设、开关隐私屏或进行文件与剪贴板互传。
 
-## 同步与永久删除
+## 同步与永久删除机制
 
-标题、分组、置顶、归档、手动排序和「已了解」在控制设备间同步。「已了解」只消除提醒，审批和合并仍需明确答复。只读设备上的确认仅在本机生效。
+- **跨端同步**：会话标题、分组、置顶、归档、手动排序及「已了解」状态在控制设备间实时同步。「已了解」仅消除提醒，不替代审批或合并决策；只读设备上的确认仅保留在本地。
+- **永久删除**：归档仅用于隐藏会话；**永久删除不可撤销**，会停止运行中的任务并同步清理 Clef 账本中的记录与关联子会话（若存在未解除依赖的任务则拒绝删除）。项目源码、外部客户端原生历史与包含未保存改动的工作树会被保留；干净的独立工作树与未共享临时目录可能会被清理。
 
-暂时隐藏聊天可选择归档。**永久删除无法撤销**，会停止任务，同步删除 Clef 中的聊天及关联子会话。若其他任务仍依赖目标任务，删除会被拒绝。项目源码、外部客户端原生历史和有改动的工作树会保留。干净的独立工作树及未共享的临时目录可能被清理，请先保存需要的文件。
+## CLI 与 MCP 调用
 
-## CLI 与 MCP 编排
-
-在项目目录中运行以下命令，查看会话、启动任务并等待结果。
+### 命令行（CLI）
 
 ```sh
 export PATH="/Applications/Clef.app/Contents/Resources/clefd:$PATH"
@@ -55,7 +106,9 @@ clef start --run-id review-1 --provider codex --prompt "Review the test coverage
 clef wait --run-id review-1 --json
 ```
 
-在「设置 → 集成」中预览并应用配置，重启对应客户端。手动配置 stdio 时，将以下内容合并到客户端配置。
+### MCP 服务
+
+可在 **设置 → 集成** 中一键预览并写入配置，或手动合并以下 stdio 配置到对应客户端：
 
 ```json
 {
@@ -68,18 +121,38 @@ clef wait --run-id review-1 --json
 }
 ```
 
-使用 `agent_start` 或 `agent_batch` 派发任务。再次调用 `agent_wait` 时传回上次的游标。使用 `agent_reply` 答复、`agent_view` 查看报告、`agent_finish_run` 结束运行。详见[编排示例](packages/mcp/SKILL.md)。
+使用 `agent_start` / `agent_batch` 发起任务，携带返回的游标调用 `agent_wait` 零轮询等待，配合 `agent_reply`、`agent_view` 与 `agent_finish_run` 完成编排闭环，详见 [packages/mcp/SKILL.md](packages/mcp/SKILL.md)。
 
 ## 从源码构建
 
-在 Apple 芯片 Mac 上使用 Node 24.23.0 和 pnpm 10.34.10。生成发行包前，通过受保护的环境变量 `CLEF_UPDATE_PRIVATE_KEY` 提供与验签公钥匹配的 PEM 私钥。
+环境要求：**Apple 芯片 macOS**、**Node 24.23.0**、**pnpm 10.34.10** 及 **Xcode Command Line Tools**（Swift 工具链）。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm version:check
 pnpm check:protocol
+pnpm check:boundaries
+pnpm typecheck
+pnpm lint
 pnpm check:artifacts
+```
+
+仅构建本地已签名 `.app`（脚本会自动选用本机有效的 `Apple Development` 证书签名，避免重编后 macOS 权限失效；无证书环境自动回退临时签名，亦可通过 `CLEF_MAC_SIGN_IDENTITY` 显式指定）：
+
+```sh
+CLEF_APP_ONLY=1 bash scripts/package.sh
+```
+
+构建完整发行包（`Clef.zip`、`Clef.app.sig`、`SHA256SUMS`）需通过受保护环境变量 `CLEF_UPDATE_PRIVATE_KEY` 传入匹配的 PEM 私钥：
+
+```sh
 bash scripts/package.sh
 ```
 
-默认输出目录为 `/private/tmp/clef-release/`。另见[构建检查](scripts/README.md)和[协议说明](docs/next/protocol.md)。
+默认输出路径为 `/private/tmp/clef-release/`。更多细节见 [scripts/README.md](scripts/README.md) 与 [docs/next/protocol.md](docs/next/protocol.md)。
+
+## 安全设计
+
+- 中继部署密钥与设备凭据保存在系统钥匙串中；每台设备的远控认证密钥由 `clefd` 在内存经 HKDF 派生，不落盘明文存储。
+- 手机协同与远程控制全链路端到端加密（`X25519` + `ChaCha20-Poly1305` / `HKDF-SHA256`），覆盖局域网直连、Tailscale 与自建中继。
+- 桌面端启用 Electron Fuses（`OnlyLoadAppFromAsar`、`EnableEmbeddedAsarIntegrityValidation`，禁用 `RunAsNode` 与调试参数），防止运行时篡改。

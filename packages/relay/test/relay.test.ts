@@ -59,8 +59,8 @@ afterEach(async () => {
   }
 });
 
-async function connect(autoPong = true) {
-  const ws = new WebSocket(url, { autoPong, headers: { "X-Clef-Source": randomUUID() } });
+async function connect(autoPong = true, remote = false) {
+  const ws = new WebSocket(remote ? url+"-remote" : url, { autoPong, headers: { "X-Clef-Source": randomUUID() } });
   const events = on(ws, "message", { close: ["close"] });
   const closed = new Promise<void>(resolve => ws.once("close", () => resolve()));
   clients.push(closed);
@@ -71,11 +71,11 @@ async function connect(autoPong = true) {
   };
   const challenge = await read() as Challenge;
   expect(challenge.type).toBe("challenge");
-  return { ws, closed, challenge, read, send: (msg: unknown) => ws.send(JSON.stringify(msg)) };
+  return { ws, closed, challenge, read, raw: async()=> (await events.next()).value?.[0] as Buffer, send: (msg: unknown) => ws.send(JSON.stringify(msg)) };
 }
 
-async function computer(roomId = "room", deviceId = "device", autoPong = true) {
-  const client = await connect(autoPong);
+async function computer(roomId = "room", deviceId = "device", autoPong = true, remote=false) {
+  const client = await connect(autoPong,remote);
   const scope = { deploymentId: client.challenge.deploymentId, roomId, deviceId };
   client.send(computerAuth(root, scope, client.challenge.nonce));
   const ready = await client.read();
@@ -83,8 +83,8 @@ async function computer(roomId = "room", deviceId = "device", autoPong = true) {
   return { ...client, scope, revokedThrough: ready.revokedThrough };
 }
 
-async function phone(credential: PhoneCredential) {
-  const client = await connect();
+async function phone(credential: PhoneCredential,remote=false) {
+  const client = await connect(true,remote);
   const proof = phoneAuth(credential, client.challenge.nonce, Date.now());
   client.send(proof);
   const ready = await client.read();
@@ -261,3 +261,66 @@ it("uses the deployment's source and room overrides", async () => {
   vi.advanceTimersByTime(AUTH_MS);
   for (let i = 0; i <= ROOM_CONNECTIONS; i++) await computer("room", String(i));
 });
+
+it("routes remote binary only, fences sessions and synchronously revokes across rooms", async()=>{
+  const normal=await computer()
+  const host=await computer("room","device",true,true)
+  const ticket=issuePhoneCredential(root,host.scope,2,Date.now())
+  const old=await phone(ticket,true)
+  await host.read()
+  const close=once(old.ws,"close")
+  const client=await phone(ticket,true)
+  expect((await close)[0]).toBe(4002)
+  expect(await host.read()).toMatchObject({online:true,sessionId:client.sessionId})
+  const packet=(id:string)=>Buffer.concat([Buffer.of(0),Buffer.from(id.replaceAll("-",""),"hex"),Buffer.alloc(192*1024)])
+  host.ws.send(packet(old.sessionId))
+  const data=packet(client.sessionId)
+  host.ws.send(data)
+  expect((await client.raw()).equals(data)).toBe(true)
+  client.ws.send(data)
+  expect((await host.raw()).equals(data)).toBe(true)
+  const kicked=once(client.ws,"close")
+  normal.send({type:"revoke",generation:2})
+  expect(await normal.read()).toMatchObject({revokedThrough:2})
+  expect((await kicked)[0]).toBe(4000)
+  expect(await host.read()).toMatchObject({online:false})
+  const denied=await connect(true,true)
+  denied.send(phoneAuth(ticket,denied.challenge.nonce,Date.now()))
+  await denied.closed
+})
+it("keeps /clef operational during video load and closes remote phones on computer loss",async()=>{
+  const host=await computer("room","device",true,true)
+  const ticket=issuePhoneCredential(root,host.scope,3,Date.now()-LEASE_MS)
+  const client=await phone(ticket,true)
+  await host.read()
+  const pc=await computer()
+  const app=await phone(ticket)
+  await pc.read()
+  const data=Buffer.concat([Buffer.of(1),Buffer.from(client.sessionId.replaceAll("-",""),"hex"),Buffer.alloc(128*1024)])
+  for(let i=0;i<60;i++) host.ws.send(data)
+  const msg=frame(app.sessionId)
+  app.send(msg)
+  expect(await pc.read()).toEqual(msg)
+  const ended=once(client.ws,"close")
+  host.ws.close()
+  expect((await ended)[0]).toBe(4001)
+})
+it("refuses text after remote ready",async()=>{
+  const c=await computer("room","device",true,true)
+  c.send(frame())
+  await c.closed
+})
+it("isolates pending handshakes and partial auth bytes on the remote endpoint", async()=>{
+ await stop()
+ await start({sourceAttempts:1,handshakes:1})
+ const pending=await connect(true,true)
+ await denied(url+"-remote",429)
+ const normal=await computer()
+ expect(normal.revokedThrough).toBe(-1)
+ pending.ws.send("x".repeat(AUTH_BYTES+1),{fin:false})
+ await pending.closed
+ vi.advanceTimersByTime(AUTH_MS)
+ const idle=await connect(true,true)
+ vi.advanceTimersByTime(AUTH_MS)
+ await idle.closed
+})

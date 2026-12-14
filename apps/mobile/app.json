@@ -8,7 +8,7 @@
     "platforms": ["ios"],
     "userInterfaceStyle": "automatic",
     "ios": {
-      "buildNumber": "10024",
+      "buildNumber": "10025",
       "bundleIdentifier": "com.clef.app",
       "infoPlist": {
         "NSPhotoLibraryAddUsageDescription": "将你选择的聊天图片保存到相册。",
@@ -17,13 +17,13 @@
       }
     },
     "plugins": [
-      ["expo-camera", { "cameraPermission": "扫描电脑上的 Clef 配对二维码。", "microphonePermission": false }],
+      ["expo-camera", { "cameraPermission": "扫描电脑上的 Clef 配对二维码。" }],
       ["expo-image-picker", {
         "photosPermission": "从照片中选择要发送给电脑上执行端的图片。",
-        "cameraPermission": false,
-        "microphonePermission": false
+        "cameraPermission": false
       }],
-      "expo-secure-store"
+      "expo-secure-store",
+      "./plugins/withClefRemote"
     ]
   }
 }

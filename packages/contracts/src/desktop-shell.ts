@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ListPatch } from './phone.ts'
+import { ListPatch, PairedDevice } from './phone.ts'
 import { count, id, positive } from './common.ts'
 import { Decision, Delivery, HandledBy } from './decision.ts'
 
@@ -53,6 +53,8 @@ export const StorageUsage = z.strictObject({
 })
 export type StorageUsage = z.infer<typeof StorageUsage>
 export const ShellMessage = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('desktop.phoneDevicesSnapshot'), revision: count, devices: z.array(PairedDevice), browserDevices: z.array(id) }),
+  z.strictObject({ type: z.literal('desktop.phoneDevicesChanged'), revision: count, deviceId: id, reason: z.enum(['revoked','readOnly','activated']) }),
   z.strictObject({ type: z.literal('desktop.reply'), requestId: id, tabs: z.array(TerminalTab).optional(), failed: z.boolean().optional() }),
   z.strictObject({ type: z.literal('desktop.terminal'), event: TerminalEvent }),
   z.strictObject({ type: z.literal('desktop.storage'), requestId: id, usage: StorageUsage }),

@@ -1,3 +1,4 @@
+import { computerAuth } from '@clef/relay/auth'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -39,6 +40,7 @@ export function relayClient(directory: string, listener: Listener, chain = macKe
   const file = join(directory, 'relay-devices.json')
   const watchers = new Set<WireSession>()
   const pairedSessions = new Set<WireSession>()
+  const revokedThrough = new Map<string,number>()
   const grants = new Map<string, ReturnType<typeof grant>>()
   const previous = new Map<string, Link>()
   const links = new Map<string, Link>()
@@ -120,6 +122,7 @@ export function relayClient(directory: string, listener: Listener, chain = macKe
       },
       ready(deploymentId, through) {
         if (!keyRef || revision !== version) return
+        revokedThrough.set(deviceId, through)
         if (device.generation <= through) {
           // Restoring an old Mac registry must not re-enable a revoked key.
           delete device.keyRef
@@ -314,6 +317,16 @@ export function relayClient(directory: string, listener: Listener, chain = macKe
 
   return {
     reload, manage, activate, registerDevice, paired, revoke, status,
+    get remoteSummary() { return config && { address: config.address, roomId: registry.roomId } },
+    remoteSign(deviceId: string, deploymentId: string, nonce: string, generation: number) {
+      const entry = registry?.devices.find(d => d.deviceId === deviceId)
+      const credential = grants.get(deviceId)?.credential
+      if (!config || !entry?.keyRef || entry.pending || entry.generation !== generation ||
+          generation <= (revokedThrough.get(deviceId) ?? 0) || credential?.deploymentId !== deploymentId ||
+          credential.roomId !== registry.roomId) return { error: 'not_authorized' }
+      const roomId = registry.roomId
+      return { roomId, proof: computerAuth(config.root, { deviceId, deploymentId, roomId }, nonce).proof }
+    },
     get roomId() { return registry.roomId },
     async close() {
       stopped = true

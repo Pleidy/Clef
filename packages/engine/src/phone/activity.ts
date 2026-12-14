@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
-import type { PhoneActivity, PhoneFrame } from '@clef/contracts'
+import { normalizeQuestions, type PhoneActivity, type PhoneFrame } from '@clef/contracts'
 import type { Turn } from '@clef/orchestrator'
 import { thumbnail } from './thumbnail.ts'
 import { frames } from '../files/tools.ts'
@@ -17,7 +17,7 @@ const limit = 64 * 1024 * 1024
 type Step = PhoneActivity['steps'][number]
 type Read = (offset: number, length: number) => Promise<Buffer>
 type Source = { size: number, read: Read }
-type PublicItem = { type: string, id: string, exitCode?: number, status?: string, tool?: string, kind?: string, agentThreadId?: string,
+type PublicItem = { questions?: unknown, type: string, id: string, exitCode?: number, status?: string, tool?: string, kind?: string, agentThreadId?: string,
   summary?: string[], text?: string, result?: unknown, path?: string, changes?: { path: string }[] }
 
 // Handles live only for one authenticated subscription. Neither a path nor a raw
@@ -45,6 +45,15 @@ export function activity(directory: string, subscriptionId: string, send: (value
     }
   }
   function accept(value: PhoneActivity, item: PublicItem, done: boolean) {
+    if (done && item.type === 'agentMessage' && typeof item.id === 'string' && item.id) {
+      const items = normalizeQuestions(item.questions)
+      if (!items.length) return false
+      const groups = value.questions ??= []
+      const old = groups.find(group => group.id === item.id)
+      if (old) old.items = items
+      else groups.push({ id: item.id, items })
+      return true
+    }
     if (dispatch && (item.type === 'subAgentActivity' || item.type === 'collabAgentToolCall')) return false
     const title = Object.hasOwn(labels, item.type) && labels[item.type]
     if (!title || !item.id) return false

@@ -319,3 +319,25 @@ button.pref-item:hover { color: var(--clef-accent) }
   .profile-actions { margin-top: 12px; padding-top: 10px }
   .profile-preview { min-height: 98px }
 }
+
+.remote-hero { margin-top: 20px; background: linear-gradient(120deg,var(--clef-surface),color-mix(in srgb,var(--clef-active) 45%,var(--clef-surface))) }
+.remote-hero .pref-icon { width: 40px; height: 40px; border-radius: 12px }
+.remote-live { padding: 14px 4px 16px; display: grid; gap: 14px }
+.remote-live .pref-row { flex-wrap: wrap }
+.remote-live .pref-status { max-width: 100% }
+.remote-page .pref-status.completed, .remote-jump .completed { color: var(--clef-green) }
+.remote-page .pref-status.stopped, .remote-jump .stopped { color: var(--clef-muted) }
+.remote-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 12px 0; background: var(--clef-rail); border-radius: 12px }
+.remote-metrics > div { display: grid; gap: 3px; text-align: center; font-variant-numeric: tabular-nums }
+.remote-metrics > div + div { border-left: 1px solid var(--clef-line) }
+.remote-page .pref-select select { min-width: 106px }
+.remote-jump { display: flex; align-items: center; width: fit-content; gap: 4px; margin-top: 8px; color: var(--clef-muted) }
+.remote-jump:hover { color: var(--clef-accent) }
+.phone-page .remote-jump .pref-status { max-width: none }
+.prefs-dialog .remote-page .cf-card { border: 1px solid var(--clef-line); border-radius: 14px; padding-inline: 18px; background-color: var(--clef-surface) }
+.prefs-dialog .remote-page .remote-hero { background-image: linear-gradient(120deg,transparent,color-mix(in srgb,var(--clef-primary) 6%,transparent)) }
+.prefs-dialog .remote-page .remote-hero .pref-item { padding-block: 18px }
+.prefs-dialog .remote-page .remote-hero .pref-icon { color: var(--clef-primary); background: color-mix(in srgb,var(--clef-primary) 11%,transparent) }
+.prefs-dialog .remote-page .pref-head h2 { display: flex; align-items: center; gap: 8px }
+.remote-page .pref-title + .pref-summary { display: block }
+.prefs-dialog .pref-page .remote-page .cf-button[data-tone=danger] { color: var(--clef-red) }

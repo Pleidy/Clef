@@ -11,9 +11,14 @@ it('indexes one completed archive once for simultaneous readers and reads zero b
   vi.stubEnv(dataVariable, home.path)
   try {
     mkdirSync(join(home.path, 'outputs'))
-    const frames = Array.from({ length: 152 }, (_, i) => JSON.stringify({ method: 'item/completed', params: {
+    const message = { type: 'agentMessage', id: 'msg', delivery: 'async' }
+    const start = JSON.stringify({ method: 'item/started', params: { item: { ...message, startedAtMs: 42 } } })
+    const end = JSON.stringify({ method: 'item/completed', params: { item: {
+      ...message, questions: [{ options: ['yes', 'no'], private: 'secret' }] } } })
+    const commands = Array.from({ length: 152 }, (_, i) => JSON.stringify({ method: 'item/completed', params: {
       item: { type: 'commandExecution', id: String(i), status: 'completed', command: 'test ' + i, aggregatedOutput: 'a'.repeat(1024) }
     } })).join('\n') + '\n'
+    const frames = start + '\n' + commands + end + '\n'
     const content = gzipSync(frames)
     const header = Buffer.alloc(8)
     header.writeUInt32BE(Buffer.byteLength(frames), 0)
@@ -28,6 +33,8 @@ it('indexes one completed archive once for simultaneous readers and reads zero b
     expect(archiveMetrics.decodedBytes - before.decodedBytes).toBe(Buffer.byteLength(frames))
     const indexed = { ...archiveMetrics }
     expect(await count()).toBe(152)
+    const messages = await new Promise(resolve => activity(home.path, 'test-turn', false, v => resolve(v.messages)))
+    expect(messages).toEqual([{ id: 'msg', at: 42, index: 0, questions: [{ options: ['yes', 'no'] }] }])
     expect(archiveMetrics).toEqual(indexed)
   } finally { vi.unstubAllEnvs() }
 })

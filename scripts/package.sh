@@ -2,10 +2,42 @@
 # Run after pnpm check:artifacts on Apple Silicon.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-signing_key="${CLEF_UPDATE_PRIVATE_KEY:?Set CLEF_UPDATE_PRIVATE_KEY to the PEM signing key}"
+# Local device testing needs a signed .app only. Keep update publishing fail-closed.
+if [[ "${CLEF_APP_ONLY:-0}" != 1 ]]; then
+  signing_key="${CLEF_UPDATE_PRIVATE_KEY:?Set CLEF_UPDATE_PRIVATE_KEY to the PEM signing key}"
+fi
 unset CLEF_UPDATE_PRIVATE_KEY
 export CSC_IDENTITY_AUTO_DISCOVERY=false
+
+# The suffix of an Apple Development common name is a user ID. Match the team
+# against the certificate OU, and only use identities with a valid signing key.
+clef_mac_identity() {
+  node --input-type=commonjs <<'JS'
+const { execFileSync } = require('node:child_process')
+const { X509Certificate } = require('node:crypto')
+const security = (...args) => execFileSync('/usr/bin/security', args, { encoding: 'utf8' })
+const list = security('find-identity', '-v', '-p', 'codesigning')
+const hashes = Array.from(list.matchAll(/\) ([A-Fa-f0-9]{40}) "Apple Development:/g), m => m[1].toUpperCase())
+let selected = hashes[0] ?? '-'
+if (hashes.length) {
+  const pem = security('find-certificate', '-a', '-p', '-c', 'Apple Development:')
+  for (const block of pem.match(/-----BEGIN CERTIFICATE-----[^]*?-----END CERTIFICATE-----/g) ?? []) {
+    const cert = new X509Certificate(block)
+    const hash = cert.fingerprint.replaceAll(':', '')
+    if (hashes.includes(hash) && /^OU=9CM88SYHTY$/m.test(cert.subject)) {
+      selected = hash
+      break
+    }
+  }
+}
+console.log(selected)
+JS
+}
+identity="${CLEF_MAC_SIGN_IDENTITY:-}"
+if [[ -z "$identity" ]]; then identity=$(clef_mac_identity); fi
+echo "Mac signing identity: $identity"
 build_dir="${CLEF_BUILD_DIR:-$PWD/apps/desktop/dist}"
+packages/remote-host/build.sh
 pnpm --filter @clef/desktop run package --dir --arm64 --config.directories.output="$build_dir"
 release="${CLEF_RELEASE_DIR:-/private/tmp/clef-release}"
 mkdir -p "$release"
@@ -13,7 +45,12 @@ app="$release/Clef.app"
 ditto "$build_dir/mac-arm64/Clef.app" "$app"
 res="$app/Contents/Resources"
 node="$res/node-runtime/bin/node"
-codesign --force --deep --sign - "$app"
+helper="$res/remote/clef-remote-host"
+[[ -f "$helper" && -x "$helper" ]] || { echo "Missing executable remote helper" >&2; exit 1; }
+lipo "$helper" -verify_arch arm64
+codesign --force --identifier com.clef.remote-host --sign "$identity" "$helper"
+codesign --force --deep --sign "$identity" "$app"
+codesign --verify --strict -R='identifier "com.clef.remote-host"' "$helper"
 codesign --verify --deep --strict "$app"
 cmp scripts/update.pem "$res/clefd/update.pem"
 for key in CFBundleShortVersionString CFBundleVersion ClefReleaseSeries; do
@@ -40,7 +77,13 @@ new (require('node:crypto').X509Certificate)(fs.readFileSync('update.pem'))
 for (const file of ['index.js', 'clef-host.js', 'worker.js', 'search.js', 'mcp.js', 'cli.js', 'install.mjs', 'launchd.plist']) fs.accessSync(file)
 assert.equal(require('node:sqlite').DatabaseSync.name, 'DatabaseSync')
 const archive = fs.readFileSync('../app.asar')
-const header = JSON.parse(archive.subarray(16, 16 + archive.readUInt32LE(12)))
+const headerBytes = archive.subarray(16, 16 + archive.readUInt32LE(12))
+const integrity = JSON.parse(require('node:child_process').execFileSync('/usr/bin/plutil',
+  ['-extract', 'ElectronAsarIntegrity', 'json', '-o', '-', '../../Info.plist'], { encoding: 'utf8' }))
+assert.deepEqual(integrity['Resources/app.asar'], {
+  algorithm: 'SHA256', hash: require('node:crypto').createHash('sha256').update(headerBytes).digest('hex')
+})
+const header = JSON.parse(headerBytes)
 for (const path of ['out/main/index.js', 'out/preload/index.cjs', 'out/renderer/index.html',
   'node_modules/@xterm/xterm/lib/xterm.mjs', 'node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs']) {
   assert.ok(path.split('/').reduce((dir, name) => dir.files[name], header).size > 0, path)
@@ -52,6 +95,10 @@ pty.onExit(({exitCode}) => { assert.equal(exitCode,0); assert.equal(output.trim(
 JS
   ./clef --help >/dev/null
 )
+if [[ "${CLEF_APP_ONLY:-0}" == 1 ]]; then
+  echo "Verified $app (app only)"
+  exit 0
+fi
 printf '%s' "$signing_key" | node scripts/sign-update.ts "$app"
 unset signing_key
 cd "$release"

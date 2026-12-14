@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
+import { QuickReply } from '../src/renderer/quick-reply'
 import { Request } from '../src/renderer/request'
 
 it('renders command, file and MCP parameters before collapsed JSON', () => {
@@ -27,4 +28,18 @@ it('shows question text and keeps structured option details collapsed', () => {
   }))
   expect(html.split('<details>')[0]).toContain('选择目标')
   expect(html.split('<details>')[1]).toContain('branch')
+})
+
+it('renders inline choices with a compact label and disables unavailable sessions', () => {
+  const props = { question: { title: '选择版本', options: ['稳定版', '预览版'] }, live: true,
+    row: { session: 's', attempt: 'a' }, body: '请选择版本\n- 稳定版\n- 预览版' }
+  const html = renderToStaticMarkup(createElement(QuickReply, { ...props, enabled: true }))
+  expect(html).toContain('快捷回复')
+  expect(html).not.toContain('选择版本')
+  expect(html).not.toContain('disabled')
+  expect(html).toContain('稳定版')
+  expect(html).toContain('预览版')
+  const disabled = renderToStaticMarkup(createElement(QuickReply, { ...props, enabled: false, body: '' }))
+  expect(disabled).toContain('选择版本')
+  expect(disabled.match(/disabled=/g)).toHaveLength(2)
 })

@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "paths": { "@clef/remote-bridge": ["./packages/remote-bridge/src/index.ts"] },
     "target": "ES2024",
     "module": "NodeNext",
     "strict": true,

@@ -30,7 +30,7 @@ export const ProviderAdminRequest = z.strictObject({
     z.strictObject({ kind: z.literal("list") }),
     z.strictObject({ kind: z.literal("settingsPatch"), changes: z.array(z.strictObject({
       field: z.enum(["providers","providerKeys","customProviders","modelServices","providerPaths","project","phonePort",
-        "preventSleep","idleSleep","workspaceConflictPolicy","worktreeRoot","codexHistoryRoots","relay","shortcut","muted","onboarded","pairedPhones"]),
+        "preventSleep","idleSleep","workspaceConflictPolicy","worktreeRoot","codexHistoryRoots","relay","shortcut","muted","onboarded","pairedPhones","remoteControl"]),
       before: z.string(), value: z.json().optional(),
     })).max(20) }),
     z.strictObject({ kind: z.literal("configure"), driver: Driver, enabled: z.boolean().optional(), authMode: authMode.optional() }),

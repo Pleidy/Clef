@@ -20,6 +20,7 @@ const relay = createRelay(CLEF_RELAY_SECRET, join(STATE_DIRECTORY, "relay.sqlite
   sourceAttempts: limit("CLEF_RELAY_SOURCE_ATTEMPTS"),
   handshakes: limit("CLEF_RELAY_HANDSHAKES"),
   roomConnections: limit("CLEF_RELAY_ROOM_CONNECTIONS"),
+  remoteRoomBytes: limit("CLEF_RELAY_REMOTE_ROOM_BYTES"),
   roomBytes: limit("CLEF_RELAY_ROOM_BYTES"),
 }, log);
 relay.server.once("error", () => {

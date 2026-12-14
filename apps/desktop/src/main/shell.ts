@@ -16,6 +16,12 @@ const id = z.string().min(1)
 const driver = z.enum(['claude', 'codex'])
 export const shellRequest = z.discriminatedUnion('method', [
   ...managementRequests,
+  z.strictObject({method:z.enum(['remoteStatus','remoteDisconnect','remoteSendFiles'])}),
+  z.strictObject({method:z.literal('remoteAuthorize'),deviceId:id,allowed:z.boolean()}),
+  z.strictObject({method:z.literal('remoteRequestPermission'),permission:z.enum(['accessibility','screen','speech']).optional()}),
+  z.strictObject({method:z.literal('remoteConfig'),patch:z.strictObject({
+    enabled:z.boolean().optional(),stayAwake:z.boolean().optional(),qualityPreset:z.enum(['auto','high','balanced','saver']).optional()
+  })}),
   z.strictObject({ method: z.literal('codexHistoryRoots'), edit: z.union([z.literal('add'), z.strictObject({ remove: id })]).optional() }),
   z.strictObject({ method: z.literal('preferences'), worktrees: z.enum(['choose','default']).optional(), policy: z.enum(['queue', 'worktree']).optional() }),
   z.strictObject({ method: z.literal('selectProject'), path: id.refine(isAbsolute).optional() }),
@@ -41,7 +47,7 @@ export type ShellCall = z.infer<typeof shellRequest>
 
 export function shellActions(directory: string, store: SettingsStore, local: LocalEngine,
   link: ReturnType<typeof shellLink>, center: ReturnType<typeof notificationCenter>, phone: ReturnType<typeof phonePairing>,
-  navigate: (route: Route) => void, update: (path: string) => void, t: (zh: string, en: string) => string, keychain: import('../ports').Keychain) {
+  navigate: (route: Route) => void, update: (path: string) => void, t: (zh: string, en: string) => string, keychain: import('../ports').Keychain, remote: ReturnType<typeof import('./remote').remoteController>) {
   const manage = management(store, local, link, phone, keychain)
   let shortcut = ''
   function register(value: string) {
@@ -55,6 +61,12 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
     register,
     async dispatch(call: ShellCall, away?: { from: number; to: number }) {
       switch (call.method) {
+        case 'remoteStatus': return remote.status()
+        case 'remoteDisconnect': return remote.disconnect()
+        case 'remoteRequestPermission': return remote.permissions(call.permission)
+        case 'remoteAuthorize': return remote.authorize(call.deviceId,call.allowed)
+        case 'remoteConfig': return remote.configure(call.patch)
+        case 'remoteSendFiles': return remote.sendFiles()
         case 'ready': case 'setLanguage': return
         case 'quit': return app.quit()
         case 'dictate': return Menu.sendActionToFirstResponder('startDictation:')

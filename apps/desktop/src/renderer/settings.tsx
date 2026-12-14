@@ -5,7 +5,7 @@ import type { Counts, Route, SessionRow, SettingsPage } from '../ports'
 import { useTask } from './actions'
 import {
   Activity, ArrowUpRight, BatteryCharging, Bell, Boxes, ChevronDown, ChevronRight, Download, HardDrive,
-  History, Layers, LayoutGrid, Settings as Gear, Search, X, Smartphone, Sparkles, SquareTerminal,
+  History, Layers, LayoutGrid, Settings as Gear, Search, X, Monitor, Smartphone, Sparkles, SquareTerminal,
 } from '@clef/desktop-ui'
 import type { Master } from './model'
 import { Diagnostics, Notifications, Power, Storage } from './settings-data'
@@ -21,6 +21,7 @@ const NativeHistory = lazy(() => import('./native-history'))
 const Providers = lazy(() => import('./providers'))
 const Usage = lazy(() => import('./providers').then(m => ({ default: m.Usage })))
 const Integrations = lazy(() => import('./integrations'))
+const Remote = lazy(() => import('./remote-settings'))
 const Phone = lazy(() => import('./phone-settings'))
 
 function Projects() {
@@ -74,7 +75,7 @@ function directory() {
       ['history', History, t('原生历史', 'Native history')],
     ]],
     [t('设备与数据', 'Devices & data'), [
-      ['phone', Smartphone, t('手机与中继', 'Phone & relay')], ['power', BatteryCharging, t('电源与休眠', 'Power & sleep')],
+      ['phone', Smartphone, t('手机与中继', 'Phone & relay')], ['remote', Monitor, t('远程控制', 'Remote control')], ['power', BatteryCharging, t('电源与休眠', 'Power & sleep')],
       ['storage', HardDrive, t('存储', 'Storage')],
     ]],
     [t('应用', 'Application'), [
@@ -113,7 +114,7 @@ const keywords: Partial<Record<SettingsPage,string>> = {
   models:'接口 服务商 API 地址 密钥 模型目录 model services',
   providers:'快捷配置 思考强度 默认模型 别名 行为约束 权限 快速模式 instructions permissions effort 认证 网络 密钥 代理端 登录 安装 codex claude endpoint network key',
   appearance:'项目 文件夹 主题 深色 语言 theme language project',
-  phone:'扫码 配对 设备 pairing relay', power:'睡眠 唤醒 sleep', history:'接管 导入 native',
+  remote:'控制电脑 触控板 键盘 手机 Tailscale remote trackpad keyboard', phone:'扫码 配对 设备 pairing relay', power:'睡眠 唤醒 sleep', history:'接管 导入 native',
   diagnostics:'日志 引擎 连接 logs', storage:'清理 缓存 cache', notifications:'提醒 声音 sound',
 }
 function present(node: HTMLDialogElement | null) {
@@ -177,7 +178,8 @@ export default function Settings({ close, counts, service, online, route, open, 
             {(page === 'providers' || page === 'models') &&
               <Providers routeId={provider} select={choose} profiles={page === 'models'} visible={visible}
                 tryProfile={prompt => open({ panel:'new', query:prompt })}/>}
-            {page === 'phone' && <Phone visible={visible}/>}
+            {page === 'phone' && <Phone visible={visible} remote={()=>select('remote')}/>}
+            {page === 'remote' && <Remote phone={()=>select('phone')}/>}
             {page === 'power' && <Power running={counts.running} visible={visible} records={records} masters={masters} open={open}/>}
             {page === 'storage' && <Storage/>}
             {page === 'notifications' && <Notifications records={records} masters={masters} notices={notices} open={open}/>}

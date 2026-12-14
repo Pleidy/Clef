@@ -10,7 +10,7 @@ import { Reader, useDisclosure } from './Reader'
 import { Activity, Attachments, ReplyFooter } from './Activity'
 import { useMemo, useState, useSyncExternalStore, useDeferredValue } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import type { Decision } from '@clef/contracts'
+import type { Decision, PhoneActivity } from '@clef/contracts'
 import { choice, decisionKey, reviewState, type Client } from './client'
 import { Decide } from './Decide'
 import { approval } from './approval'
@@ -66,6 +66,28 @@ function Failure({ text }: { text?: string }) {
     {!!text && <Text selectable style={s.muted} numberOfLines={open || !long ? undefined : 2}>{text}</Text>}
     {!!long && <Pressable onPress={toggle} style={s.activityRow}><Text style={s.caption}>{open ? '收起' : '查看失败详情'}</Text></Pressable>}
   </View>
+}
+
+function QuickReplies({ client, session, turn, groups, body }: {
+  client: Client; session: Session; turn: string; groups: NonNullable<PhoneActivity['questions']>; body: string
+}) {
+  return <View style={{ gap: 10 }}>{groups.flatMap(group => group.items.map(({ title, options }, index) => {
+    const key = JSON.stringify([session.session, turn, group.id, index])
+    const { selected, sent, pending, error } = client.replyState(key)
+    const disabled = sent || pending || !client.canReply(session)
+    return <View key={key} style={{ gap: 6 }}>
+      <Text style={s.caption}>{title && title.length <= 36 && !body.includes(title) ? title : '快捷回复'}
+        {pending ? ' · 发送中…' : sent ? ' · 已发送' : ''}</Text>
+      <View style={s.wrap}>{options.map((option, i) => <Pressable key={i} accessibilityRole="button"
+        accessibilityState={{ selected: selected === i, disabled }} disabled={disabled}
+        onPress={() => client.quickReply(session, key, i, option)}
+        style={({ pressed }) => ({ maxWidth: '100%', paddingHorizontal: 13, paddingVertical: 9,
+          borderRadius: 17, backgroundColor: selected === i || pressed ? colors.selection : colors.rail })}>
+        <Text style={{ color: disabled && selected !== i ? colors.muted : colors.blue }}>{option}</Text>
+      </Pressable>)}</View>
+      {!!error && <Text accessibilityRole="alert" style={[s.caption, { color: colors.red }]}>{error}</Text>}
+    </View>
+  }))}</View>
 }
 
 export function Task({ client, session, tools }: { client: Client, session: Session, tools(page:ToolsPage):void }) {
@@ -150,17 +172,47 @@ export function Task({ client, session, tools }: { client: Client, session: Sess
         </View>
     })
   },[rows,client.listRevision,history.activityVersion,session,client.jump,client.online,client.enhanced,publicSummary,tools,client,history,latest,files,passed])
+  // Archived turns have a combined response. Live blocks retain individual message IDs.
+  const streaming = active(session) ? session.currentTurn ?? latest : undefined
+  const content = []
+  let turn = ''
+  let body = ''
+  for (const [index, row] of rows.entries()) {
+    if (row.kind === 'state') { turn = row.id; body = '' }
+    if (row.state === 'completion') body = row.text ?? ''
+    content.push(cells[index])
+    if (turn === streaming || (index + 1 < rows.length && rows[index + 1].kind !== 'state')) continue
+    const groups = history.activity.get(turn)?.questions
+    if (groups?.length) content.push(<QuickReplies key={'quick/' + turn} client={client} session={session}
+      turn={turn} body={body} groups={groups}/>)
+  }
+  const liveGroups = streaming ? history.activity.get(streaming)?.questions : undefined
+  if (streaming && liveGroups?.length) {
+    const remaining = new Map(liveGroups.map(g => [g.id, g]))
+    for (const block of blocks) {
+      if (block.kind !== 'text' || block.turnId !== streaming) continue
+      const key = JSON.stringify([block.messageId, block.blockId])
+      if (block.text.trim()) content.push(<Response key={key} text={block.text}/>)
+      const group = remaining.get(block.messageId)
+      if (!group) continue
+      content.push(<QuickReplies key={'quick/' + key} client={client} session={session}
+        turn={streaming} groups={[group]} body={block.text}/>)
+      remaining.delete(group.id)
+    }
+    if (remaining.size) content.push(<QuickReplies key="quick/live" client={client} session={session}
+      turn={streaming} groups={[...remaining.values()]} body={liveText}/>)
+  }
   if (branch && review) return <ScrollView contentContainerStyle={s.content}>
     <Pressable style={s.row} onPress={() => setReview(false)}><Icon name="arrow.left" size={16}/>
       <Text style={s.kicker}>{session.title}</Text></Pressable>
     <Decide client={client} key={branch.decision.revision} request={branch.decision}/>
     <Acknowledgement client={client} id={reminderId(branch.decision)}/>
   </ScrollView>
-  return <Reader key={client.jump} jump={client.jump} position={history.position} latest={[rows.at(-1)?.id, rows.at(-1)?.text?.length, liveText.length, requests.length].join('/')}>
+  return <Reader key={client.jump} jump={client.jump} position={history.position} latest={[rows.at(-1)?.id, rows.at(-1)?.text?.length, liveText.length, history.activityVersion, requests.length].join('/')}>
       {files.has('') && <Changes paths={files.get('')!}/>}
-      {cells}
+      {content}
       {history.more && <Text style={s.caption}>{client.online ? '正在加载记录…' : '等待重新连接…'}</Text>}
-      {active(session) && !!liveText && (partial.length>4000 ?
+      {active(session) && !liveGroups && !!liveText && (partial.length>4000 ?
         <Text key="stream" selectable style={s.response}>{partial}</Text>:<Response key="stream" text={partial}/>)}
       {active(session) && !liveText && !history.activity.has(latest ?? '') && <Text style={s.muted}>{
         session.state === 'queued' ? '排队中…' : session.state === 'waiting' ? '需要你确认' : '正在处理…'}</Text>}

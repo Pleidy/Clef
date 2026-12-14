@@ -12,6 +12,7 @@ import { phonePairing } from '../src/main/phone'
 import { parseRoute } from '../src/main/routes'
 import { startEngine } from '../../../packages/engine/src/server.ts'
 import { DirectInvite, PhoneCatalog } from '@clef/contracts'
+import { shellLink } from '../src/main/link'
 import { shellRequest } from '../src/main/shell'
 import { mcpName, scheme } from '../src/resources'
 import type { PairState } from '../src/ports'
@@ -73,8 +74,12 @@ it('pairs over an isolated encrypted socket after both confirmations and the pho
   const mobile = Promise.withResolvers<Check>()
   const server = await startEngine(dir.path)
   const device = phonePairing(dir.path, event => { if (event.kind === 'verify') mac.resolve(event) })
+  const updates:unknown[]=[]
+  const shell=shellLink(dir.path,()=>{},()=>{},undefined,undefined,event=>updates.push(event))
+  shell.start()
   let receipt: string | undefined
   try {
+    await vi.waitFor(()=>expect(updates).toMatchObject([{type:'desktop.phoneDevicesSnapshot',revision:0,devices:[],browserDevices:[]}]))
     expect(await device.devices({ projects: [], profiles: [{ routeId: 'codex' }] })).toEqual([])
     await device.start()
     expect(invite.name).toBe((await import('node:os')).hostname())
@@ -94,7 +99,11 @@ it('pairs over an isolated encrypted socket after both confirmations and the pho
     expect(await device.manage({ kind: 'readOnly', deviceId: 'phone' })).toMatchObject([{ access: 'readOnly' }])
     await session.closed
     expect(await device.manage({ kind: 'revoke', deviceId: 'phone' })).toEqual([])
+    await vi.waitFor(()=>expect(updates.slice(1)).toMatchObject([
+      {revision:1,reason:'activated'}, {revision:2,reason:'readOnly'}, {revision:3,reason:'revoked'}
+    ]))
   } finally {
+    shell.close()
     device.close()
     await server.close()
   }
@@ -136,7 +145,7 @@ it('keeps local management and the other phone available after a port collision 
   const engine = await startEngine(dir.path)
   const phone = phonePairing(dir.path, () => {})
   try {
-    expect(await phone.status()).toMatchObject({ port, listenError: { code: 'EADDRINUSE', port }, missingKeys: ['bad'] })
+    expect(await phone.status()).toMatchObject({ port, listenError: { code: 'EADDRINUSE', port }, missingKeys: ['bad'], browserDevices: [] })
     const repaired = await phone.status({ kind: 'listen', address: '127.0.0.1' })
     expect(repaired.port).not.toBe(port)
     const link = await connectWebSocket('ws://127.0.0.1:' + repaired.port, {

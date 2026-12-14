@@ -2,7 +2,7 @@
 
 准备一台 Linux 服务器和你已有备案、可以管理 DNS 的域名。将域名解析到服务器，让入口代理接收 HTTPS 和 WebSocket 连接。使用 Caddy 自动签发证书时同时开放 HTTP 和 HTTPS。所有示例都用 `relay.example.com`。仅在服务器的私有配置和 Mac 的中继设置里填写实际值。代码、构建上下文、工单、聊天、命令行参数和 URL 都不应包含口令。
 
-一套部署运行一个 Node 进程，独占 SQLite 和专用 Unix 套接字。公网只开放代理的 `/clef` 路径。不要接入 Blurt 或其他开放转发入口。代理应直接接收公网连接、覆盖来源头。不要启用请求转储或记录 URL、请求头和 WebSocket 载荷。
+一套部署运行一个 Node 进程，独占 SQLite 和专用 Unix 套接字。公网只开放代理的 `/clef` 和 `/clef-remote` 路径，后者使用独立限流和 256 KiB 二进制帧。两者共用同一套接字和撤销表，Nginx 关闭代理缓冲。不要接入 Blurt 或其他开放转发入口。代理应直接接收公网连接、覆盖来源头。不要启用请求转储或记录 URL、请求头和 WebSocket 载荷。
 
 ## 1. 在服务器上生成部署口令
 
@@ -75,5 +75,6 @@ systemctl is-active clef-relay.service
 | `CLEF_RELAY_HANDSHAKES` | 同时待认证的连接数，默认不另设全局上限 |
 | `CLEF_RELAY_ROOM_CONNECTIONS` | 每房间电脑与手机连接的总数，默认 16 |
 | `CLEF_RELAY_ROOM_BYTES` | 每房间排队和正在写出的 JSON 字节总数，默认 524288（512 KiB），超额断开接收端 |
+| `CLEF_RELAY_REMOTE_ROOM_BYTES` | 远控每房间默认 2097152（2 MiB），优先淘汰最旧视频，可靠队列超限断开 |
 
 鉴权消息在 6 秒内完成，最长 1024 字节。单条中继消息上限 64 KiB。每 30 秒进行 WebSocket ping，下次心跳仍未收到 pong 就断开。手机租期为 15 分钟，过期后可凭专属设备密钥回应新挑战。中继不保存、不回放业务消息。续传使用手机保存的业务游标和操作 ID。详见[接入约定](../../packages/relay/DEPLOY.md)。

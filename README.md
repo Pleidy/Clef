@@ -1,14 +1,61 @@
-# Clef 1.0.0
+# Clef
 
-**Build 10024 · Wire v19** · [简体中文](README.zh-CN.md)
+**Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-Run coding tasks on your Mac, follow several agents in one conversation and review their changes before merging. The local engine keeps tasks running when you close the desktop window. A paired iPhone can answer questions and review approvals while you are away.
+`v1.0.0` · `Build 10025` · `Wire v20` · [简体中文](README.zh-CN.md)
 
-![Session overview](docs/design/release/overview.png)
+---
 
-## Install and update on Apple silicon
+Clef runs multi-provider coding agents locally on your Mac behind a persistent background engine (`clefd`), allowing you to dispatch parallel subtasks, inspect diffs and checks in isolated Git worktrees before merging, supervise progress from a paired iPhone or LAN browser, and take direct low-latency remote control of your Mac when away from the desk.
 
-Download the macOS arm64 release. This build is ad-hoc signed and has no Apple notarization. Verify the checksum and signature in the folder containing `Clef.zip` and `SHA256SUMS`.
+## Core Capabilities
+
+- **Multi-Provider Agent Orchestration**: Coordinate Codex, Claude Code, Antigravity, OpenCode, Pi, and DSH from a unified conversation ledger. Closing the desktop window does not interrupt active runs; `clefd` keeps tasks running in the background.
+- **Worktree Isolation & Review Gates**: Execute edits in isolated Git worktrees, review per-turn file diffs and check outcomes before merging, fork/rewind turns, and answer inline quick-reply prompts or blocking approvals.
+- **Encrypted iPhone Companion & Sync**: Pair an iPhone over LAN or Tailscale using short-lived 6-digit verified invitations. Real-time message streams, approvals, inline quick replies, titles, folders, pins, archives, manual ordering, and acknowledgements sync across control devices. Supports optional trusted-HTTPS LAN browser access and self-hosted WSS relay.
+- **Native iPhone-to-Mac Remote Control**: Built directly in Swift (`ScreenCaptureKit`, `VideoToolbox`, `CGEvent`, `AVSampleBufferDisplayLayer`) with end-to-end encryption over direct LAN/Tailscale or `/clef-remote` relay:
+  - Hardware-accelerated HEVC/H.264 Retina streaming (up to 60 FPS on 60 Hz displays, zero-copy full-screen passthrough, GPU local zoom/pan)
+  - Direct touch mode and precision trackpad mode (two-finger scroll with inertia, three-finger Spaces / Mission Control gestures, hardware keyboard bar)
+  - Zero-idle power design: zero periodic timers when disconnected; trackpad-only mode stops capture, encoding, and 60 Hz cursor polling immediately
+  - Privacy Screen, remote lock/unlock, offline dictation, bidirectional clipboard, and resumable file transfer
+- **CLI & MCP Integration**: Bundled `clef` CLI and stdio MCP server (`agent_start`, `agent_batch`, `agent_wait`, `agent_reply`, `agent_view`, `agent_finish_run`) for programmatic or master-agent orchestration.
+
+## Architecture
+
+```text
+┌───────────────────────────── macOS (Apple silicon) ─────────────────────────────┐
+│                                                                                 │
+│  Clef.app (Electron Shell)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v20)    │
+│       │                                          ├── Providers (Codex/Claude/…) │
+│       │ stdio JSON-RPC                           ├── SQLite Ledger & Outputs    │
+│       ▼                                          ├── CLI & MCP Server           │
+│  clef-remote-host (Swift)                        └── Mobile / Browser Peer      │
+│  ScreenCaptureKit · VideoToolbox · CGEvent                    ▲                 │
+│       ▲                                                       │                 │
+└───────┼───────────────────────────────────────────────────────┼─────────────────┘
+        │ E2E Encrypted (LAN / Tailscale / /clef-remote WSS)    │ E2E Encrypted
+        ▼                                                       ▼
+              iPhone App (Expo / React Native + Native ClefRemoteKit)
+```
+
+### Repository Layout
+
+| Path | Responsibility |
+| --- | --- |
+| `apps/desktop` | macOS Electron desktop shell, renderer UI, settings, remote-control bridge |
+| `apps/mobile` | iPhone client (`Expo` / React Native) + native `clef-remote` Expo module |
+| `packages/contracts` | Shared Zod schemas, wire protocol (`PROTOCOL_VERSION = 20`), snapshots |
+| `packages/engine` | Background daemon (`clefd`), ledger, projections, mobile peer, file tools |
+| `packages/providers` | Provider adapters and stream parsers (Codex, Claude Code, Antigravity, etc.) |
+| `packages/mcp` | Bundled stdio MCP server and orchestration skill definitions |
+| `packages/relay` | Self-hosted zero-knowledge WSS relay (`/relay` + `/clef-remote` binary rooms) |
+| `packages/remote-kit` | Shared Swift crypto, framing, pointer/pad engine, video repair, and bitrate logic |
+| `packages/remote-host` | Native macOS ARM64 remote-control helper (`clef-remote-host`) |
+| `packages/remote-bridge` | Host lifecycle manager and LAN/Tailscale candidate discovery |
+
+## Installation (Apple Silicon macOS)
+
+Verify the release archive and run the bundled installer from the folder containing `Clef.zip` and `SHA256SUMS`:
 
 ```sh
 shasum -a 256 -c SHA256SUMS
@@ -18,35 +65,39 @@ codesign --verify --deep --strict "$PWD/Clef.app"
 "$res/node-runtime/bin/node" "$res/clefd/install.mjs"
 ```
 
-The installer copies Clef to `/Applications/Clef.app`, registers the per-user LaunchAgent `com.clef.clefd.v19` and opens the app. Node, the engine, terminal host, CLI and MCP server are bundled.
+The installer deploys `/Applications/Clef.app`, registers the per-user LaunchAgent `com.clef.clefd.v20`, and launches Clef. Node `24.23.0`, `clefd`, `clef-remote-host`, the `clef` CLI, and the MCP server are bundled inside the app.
 
-Use the in-app updater for later builds. Keep `Clef.app.sig` beside the extracted app when selecting a local update. The updater checks the signature, waits for active work to finish and retains a rollback snapshot until activation succeeds.
+Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongside the extracted app when selecting a local update). The updater verifies the update signature, drains active work, and retains a rollback snapshot until activation succeeds.
 
-## Start a task
+## Getting Started
 
-1. In Settings, check the provider CLI, sign in and choose a model profile. Clef supports Codex, Claude Code, Antigravity, OpenCode, Pi and DSH. Available controls vary by provider.
-2. Choose a project or a temporary workspace, start a chat and describe the change. Choose an isolated Git worktree to review edits separately.
-3. Delegate subtasks, answer requests and inspect the diff and checks before confirming a merge. External Antigravity conversations are read-only in Clef.
+### 1. Configure Providers & Start a Task
 
-![Session details and file changes](docs/design/release/session.png)
+1. Open **Settings → Providers** to verify installed provider CLIs, sign-in status, and model profiles.
+2. Select a project directory (or temporary workspace) and start a chat. Enable isolated Git worktrees when you want to review and approve changes before merging.
+3. Dispatch subtasks, respond to blocking approvals or inline quick-reply prompts, and inspect diffs and check results before confirming a merge. External Antigravity master sessions are read-only in Clef.
 
-![Providers and workspace settings](docs/design/release/settings.png)
+### 2. Pair an iPhone, Browser, or Private Relay
 
-## Connect an iPhone or browser
+1. Install the companion [iPhone client](apps/mobile/README.md) matching **Wire v20**.
+2. On the same LAN or Tailscale network, open **Settings → Phone & relay** on the Mac, scan the QR invitation within two minutes, verify the 6-digit code, and confirm on both devices.
+3. For LAN browser access, configure trusted HTTPS via `phone-https.json` (see [apps/mobile/README.md](apps/mobile/README.md)).
+4. For remote access outside the LAN after direct pairing, deploy the [private relay](deploy/relay/README.md) and configure its WSS URL and deployment secret on the Mac.
 
-Install the [iPhone client](apps/mobile/README.md) with Wire v19. On the same LAN or Tailscale network, open **Settings → Phone & relay** on the Mac. Scan the invitation within two minutes, compare the six digits and confirm on both devices. You can grant read-only access or revoke a device there.
+### 3. Enable Native Mac Remote Control
 
-For LAN browser control, configure trusted HTTPS using [phone-https.json](apps/mobile/README.md). The browser can list conversations and send messages with control access. For remote use after direct pairing, deploy a [private relay](deploy/relay/README.md) and enter its WSS URL and deployment secret on the Mac. The Mac keeps the secret in Keychain and issues device credentials.
+1. On the Mac, open **Settings → Remote control**, enable **Allow remote control**, authorize your paired iPhone, and grant macOS **Screen Recording** and **Accessibility** permissions (plus **Speech Recognition** if using offline dictation).
+2. On the iPhone, open **Settings → Devices & connections** and tap **Control computer** on the authorized Mac card.
+3. Use the toolbar menu (`···`) to switch between full Retina screen streaming and zero-video **Trackpad-only** mode, adjust quality presets, toggle Privacy Screen, or transfer files and clipboard contents.
 
-## Sync and deletion
+## Sync & Deletion Semantics
 
-Names, folders, pins, archives, manual order and acknowledged reminders sync across control devices. **Noted** dismisses a reminder without answering the request. Read-only acknowledgements stay local.
+- **Cross-device sync**: Custom titles, folders, pins, archives, manual ordering, and **Noted** acknowledgements sync across control devices. **Noted** clears reminders without approving or answering blocking requests; read-only acknowledgements stay local.
+- **Permanent deletion**: Archiving hides a chat non-destructively. **Permanent deletion** is irreversible—it stops running tasks and removes Clef history and child sessions across all devices (blocked if other tasks depend on it). Project source files, native provider histories, and modified worktrees are preserved; clean isolated worktrees and unshared temporary workspaces may be cleaned up.
 
-Archive a chat to hide it. **Permanent deletion** stops its tasks and removes its Clef history and children across devices. Other tasks that depend on it block deletion. Clef preserves project sources, native client histories and modified worktrees. It can remove clean isolated worktrees and unshared temporary workspaces. Save any files you need first.
+## CLI & MCP Usage
 
-## CLI and MCP
-
-From a project folder, start a run and wait for its results.
+### CLI
 
 ```sh
 export PATH="/Applications/Clef.app/Contents/Resources/clefd:$PATH"
@@ -55,7 +106,9 @@ clef start --run-id review-1 --provider codex --prompt "Review the test coverage
 clef wait --run-id review-1 --json
 ```
 
-In **Settings → Integrations**, preview and apply the client configuration, then restart the client. For manual stdio setup, merge this entry into the client configuration.
+### MCP Server
+
+Configure automatically from **Settings → Integrations**, or add the stdio entry manually:
 
 ```json
 {
@@ -68,18 +121,38 @@ In **Settings → Integrations**, preview and apply the client configuration, th
 }
 ```
 
-Start work with `agent_start` or `agent_batch`. Pass the returned cursor to subsequent `agent_wait` calls, reply with `agent_reply`, inspect reports with `agent_view` and close the run with `agent_finish_run`. See the [orchestration examples](packages/mcp/SKILL.md).
+Use `agent_start` or `agent_batch` to launch workers, pass the returned cursor to `agent_wait`, respond with `agent_reply`, inspect reports with `agent_view`, and close runs with `agent_finish_run`. See [packages/mcp/SKILL.md](packages/mcp/SKILL.md).
 
-## Build from source
+## Building from Source
 
-Use Node 24.23.0 and pnpm 10.34.10 on Apple silicon. For release packaging, provide the matching PEM signing key through the masked environment variable `CLEF_UPDATE_PRIVATE_KEY`.
+Requires **Apple silicon macOS**, **Node 24.23.0**, **pnpm 10.34.10**, and **Xcode Command Line Tools** (Swift toolchain).
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm version:check
 pnpm check:protocol
+pnpm check:boundaries
+pnpm typecheck
+pnpm lint
 pnpm check:artifacts
+```
+
+Package a local signed `.app` (automatically selects a matching local `Apple Development` identity so macOS TCC permissions persist across rebuilds, falling back to ad-hoc signing when none is installed; override via `CLEF_MAC_SIGN_IDENTITY`):
+
+```sh
+CLEF_APP_ONLY=1 bash scripts/package.sh
+```
+
+For full signed release artifacts (`Clef.zip`, `Clef.app.sig`, `SHA256SUMS`), supply the matching PEM private key via `CLEF_UPDATE_PRIVATE_KEY`:
+
+```sh
 bash scripts/package.sh
 ```
 
-The default output is `/private/tmp/clef-release/`. See [build checks](scripts/README.md) and the [Wire protocol](docs/next/protocol.md).
+Default output directory: `/private/tmp/clef-release/`. See [scripts/README.md](scripts/README.md) and [docs/next/protocol.md](docs/next/protocol.md).
+
+## Security Model
+
+- Relay deployment secrets and device credentials are stored in the OS Keychain; per-device remote-control auth keys are derived via HKDF inside `clefd` and never written to disk in plaintext.
+- All mobile and remote-control traffic is end-to-end encrypted (`X25519` + `ChaCha20-Poly1305` / `HKDF-SHA256`), whether over LAN, Tailscale, or self-hosted WSS relay.
+- Electron fuses enforce `OnlyLoadAppFromAsar` and `EnableEmbeddedAsarIntegrityValidation`, and disable `RunAsNode` and CLI inspect flags.

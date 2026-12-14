@@ -7,12 +7,13 @@ import { localSocketPath } from '@clef/wire'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, clipboard, Menu, nativeImage, powerMonitor, powerSaveBlocker, screen, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, Menu, Notification, nativeImage, powerMonitor, powerSaveBlocker, screen, Tray } from 'electron'
 import { relaySettings } from './relay'
 import { relayInstructions, type Counts, type Engine, type Route, type RelayStatus, type SessionRow, type SessionEvent } from '../ports'
 import { dataDirectory, dataVariable, productName } from '../resources'
 import { Sessions } from './sessions'
 import { desktopHandler } from './ipc'
+import { remoteController } from './remote'
 import { shellLink } from './link'
 import { notificationCenter } from './notifications'
 import { phonePairing } from './phone'
@@ -65,11 +66,29 @@ const center = notificationCenter(directory, store, local, navigate, items => pu
   return title + ' › ' + (number ? 'Run ' + String(number).padStart(2, '0') : delivery.runId)
 })
 const phone = phonePairing(directory, event => publish('pair', event))
+let auditNotice:Notification|undefined
+const remote = remoteController(app.isPackaged ? join(process.resourcesPath,'remote/clef-remote-host')
+  : join(import.meta.dirname,'../../../../packages/remote-host/dist/clef-remote-host'),store,phone,state=>{
+  publish('remoteStatus',state)
+  if (tray && !tray.isDestroyed()) {
+    tray.setToolTip(state.active ? productName + ' · ' + t('远程控制中','Remote control active') : productName)
+    popup?.setSize(344,state.active ? 488:404)
+    menus()
+    updatePower()
+  }
+},body=>{
+  if(!Notification.isSupported())return
+  auditNotice?.close()
+  const notice=new Notification({title:productName+' · '+t('远程控制','Remote control'),body,silent:true})
+  auditNotice=notice
+  notice.show()
+  setTimeout(()=>notice.close(),4000).unref()
+})
 const link = shellLink(directory, center.receive, event => publish('terminal', event), value=>{
   center.setNoted(value.noted ?? [])
   publish('preferences',value)
-},()=>publish('settingsChanged',true))
-const actions = shellActions(directory, store, local, link, center, phone, navigate, path => service.update(path), t, keychain)
+},()=>{publish('settingsChanged',true);remote.refresh()},remote.devices,remote.offline)
+const actions = shellActions(directory, store, local, link, center, phone, navigate, path => service.update(path), t, keychain, remote)
 
 let sessions: Sessions | undefined
 let initial: SessionEvent[] | undefined
@@ -122,7 +141,12 @@ function menus() {
     { label: t('检查更新…', 'Check for Updates…'), click: () => navigate({ panel: 'updates' }) },
   ]
   const quit = { role: 'quit', label: t('退出 ', 'Quit ') + productName } as const
-  trayMenu = Menu.buildFromTemplate([{ label: t('打开工作区', 'Open workspace'), click: openWindow }, ...tools, quit])
+  const control: Electron.MenuItemConstructorOptions[] = remote.status().active ? [
+    ...(remote.status().canSendFiles ? [{label:t('发送文件到手机…','Send files to phone…'),click:()=>void remote.sendFiles().catch(()=>{})}]:[]),
+    {label:t('远程控制中 · 断开','Remote control · Disconnect'),click:remote.disconnect},
+    {type:'separator'}
+  ] : []
+  trayMenu = Menu.buildFromTemplate([...control, { label: t('打开工作区', 'Open workspace'), click: openWindow }, ...tools, quit])
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: productName, submenu: [...tools, { type: 'separator' }, { role: 'hide', label: t('隐藏 ', 'Hide ') + productName }, quit] },
     { label: t('编辑', 'Edit'), submenu: [
@@ -195,7 +219,7 @@ function startOverview() {
 function createWindow(menu: boolean) {
   const win = new BrowserWindow({
     title: productName,
-    ...(menu ? { width: 344, height: 404, frame: false, alwaysOnTop: true, resizable: false, skipTaskbar: true }
+    ...(menu ? { width: 344, height: remote.status().active ? 488 : 404, frame: false, alwaysOnTop: true, resizable: false, skipTaskbar: true }
       : { width: 1440, height: 900, trafficLightPosition: { x: 17, y: 21 }, minWidth: 860, minHeight: 580, titleBarStyle: 'hiddenInset' }),
     show: false,
     webPreferences: {
@@ -302,8 +326,7 @@ if (!app.requestSingleInstanceLock()) {
       status = next
       publish('service', next)
       if (next.phase === 'updated' && previous === 'trial') {
-        app.relaunch()
-        app.quit()
+        void remote.stop().then(()=>{app.relaunch();app.quit()})
       } else if (connected || previous === 'trial' || (next.phase === 'rolledBack' && previous === 'waiting')) {
         unsubscribe?.()
         unsubscribe = engine.subscribeCounts(publishCounts)
@@ -336,7 +359,9 @@ if (!app.requestSingleInstanceLock()) {
       setPreventSleep(settings.preventSleep)
       if (settings.shortcut) actions.register(settings.shortcut)
     }).catch(() => console.warn('无法恢复桌面设置'))
-    app.once('will-quit', () => {
+    app.once('will-quit', event => {
+      event.preventDefault()
+      void remote.stop().finally(()=>app.quit())
       setPreventSleep(false)
       void relayLink?.then(link => link.close(), () => {})
       service.close()

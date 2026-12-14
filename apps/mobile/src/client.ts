@@ -457,6 +457,32 @@ export class Client {
   }
   get timeline() { return this.selected ? this.histories.get(this.selected) : undefined }
   get canDecide() { return this.online && this.device?.access === 'control' }
+  private replies = new Map<string, { selected?: number; sent?: boolean; error?: string }>()
+  canReply(session: Session) {
+    return this.canDecide && !session.external && !session.continuation &&
+      !(session.closed && session.parentSessionId) && session.state !== 'archived'
+  }
+  replyState(key: string) {
+    return { ...this.replies.get(key), pending: Object.values(this.local.pending).includes('quick/' + key) }
+  }
+  quickReply(session: Session, key: string, index: number, prompt: string) {
+    const current = this.summary.sessions.find(s => s.session === session.session)
+    const prior = this.replyState(key)
+    if (!current || current.attempt !== session.attempt || !this.canReply(current) || prior.pending || prior.sent) return
+    const operationId = randomId()
+    // A live steer must bypass the draft queue. Track only the receipt, never a decision.
+    this.local.pending[operationId] = 'quick/' + key
+    this.replies.set(key, { selected: index })
+    if (!this.link?.send({ type: 'command', operationId, body: {
+      kind: 'resume', sessionId: current.session, attemptId: current.attempt, prompt,
+      ...(active(current) && { mode: 'steer' as const }),
+    } })) {
+      delete this.local.pending[operationId]
+      this.replies.set(key, { error: '未送达，请重新连接后重试' })
+    }
+    this.persist()
+    this.changed()
+  }
   busy(d: Decision) { return Object.values(this.local.pending).includes(JSON.stringify(decisionKey(d))) }
 
   async load() {
@@ -495,6 +521,7 @@ export class Client {
     this.changed()
   }
   private clearView() {
+    this.replies.clear()
     clearTimeout(this.saveTimer)
     this.saveTimer=undefined
     this.activityDirty = false
@@ -559,7 +586,7 @@ export class Client {
     this.subscription = undefined
     this.link = undefined
     this.online = this.connecting = false
-    if (Object.keys(this.local.pending).length) this.error = '连接中断，决定待核对。'
+    if (Object.keys(this.local.pending).length) this.error = '连接中断，提交结果待核对。'
     this.changed()
   }
   pause() {
@@ -822,6 +849,18 @@ export class Client {
     const receive = (data: ReturnType<typeof inbound.parse>) => {
       if (link !== this.link) return
       if (data.type === 'phone.probe') return probe?.(true)
+      if (data.type === 'phone.remote') {
+        this.saving=this.saving.then(async()=>{
+          if (this.link !== link || this.current?.deviceId !== access?.device.deviceId || !this.current) return
+          const enabled = data.enabled && data.port > 0 && data.port <= 65535 && access?.device.access === 'control'
+          await this.remember({
+            ...this.current, remoteSyncedAt: Date.now(), remoteEnabled: enabled,
+            remotePort: enabled ? data.port : undefined,
+            remoteCandidates: enabled ? data.candidates : undefined,
+          }, link)
+        }).catch(()=>this.issue('手机钥匙串无法保存远控地址。'))
+        return
+      }
       if (data.type === 'relay.grant') {
         if (data.credential.deviceId !== computer.deviceId || !data.address.startsWith('wss://')) return link.close()
         this.saving = this.saving.then(async () => {
@@ -930,7 +969,13 @@ export class Client {
         const action = this.local.pending[operationId]
         if (action) {
           delete this.local.pending[operationId]
-          this.error = data.type === 'receipt.error' ? '未送达，请核对电脑上的结果。'
+          if (action.startsWith('quick/')) {
+            const key = action.slice(6)
+            this.replies.set(key, data.type === 'receipt' && data.result.status === 'accepted'
+              ? { ...this.replies.get(key), sent: true }
+              : { error: data.type === 'receipt' && data.result.status === 'rejected'
+                ? '未送达 · ' + data.result.reason : '请在电脑上核对发送结果' })
+          } else this.error = data.type === 'receipt.error' ? '未送达，请核对电脑上的结果。'
             : data.result.status === 'alreadyDecided' ? choice(data.result.result, computer.deviceId)
             : data.result.status === 'rejected' ? '未送达 · ' + data.result.reason
             : action === 'stop' ? '已请求停止' : '决定已由电脑接收'

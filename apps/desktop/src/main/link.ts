@@ -9,7 +9,18 @@ export const consumerId = bundleId + '.notifications'
 
 export function shellLink(directory: string, notices: (items: DesktopNotice[]) => void,
   output: (event: TerminalEvent) => void, preferences?: (value:import('@clef/contracts').ListPatch)=>void,
-  settings?:()=>void) {
+  settings?:()=>void, devices?:(event:Extract<ShellMessage,{type:'desktop.phoneDevicesSnapshot'|'desktop.phoneDevicesChanged'}>)=>void,
+  disconnected?:()=>void) {
+  let stopped=false, backoff=400
+  let retry: NodeJS.Timeout | undefined
+  function offline() {
+    current=undefined
+    disconnected?.()
+    if (stopped || retry) return
+    retry=setTimeout(()=>{ retry=undefined; void connect().catch(()=>{}) },backoff)
+    retry.unref()
+    backoff=Math.min(8000,backoff*2)
+  }
   const pending = new Map<string, PromiseWithResolvers<TerminalTab[] | undefined>>()
   type Page = FilePage | ProviderAdminResult | ItemPage | Extract<ShellMessage, { type: 'desktop.activity' | 'desktop.storage' }>
   const requests = new Map<string, PromiseWithResolvers<Page>>()
@@ -44,6 +55,8 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[]) =
         }
         const message = ShellMessage.parse(value)
         switch (message.type) {
+          case 'desktop.phoneDevicesSnapshot': backoff=400; return devices?.(message)
+          case 'desktop.phoneDevicesChanged': return devices?.(message)
           case 'desktop.storage':
           case 'desktop.activity':
             requests.get(message.requestId)?.resolve(message)
@@ -67,13 +80,13 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[]) =
       const error = new Error('引擎未连接')
       ready.reject(error)
       if (current !== ready.promise) return
-      current = undefined
+      offline()
       for (const request of [...pending.values(), ...probes.values(), ...requests.values()]) request.reject(error)
       pending.clear()
       probes.clear()
       requests.clear()
     }).catch(error => {
-      if (current === ready.promise) current = undefined
+      if (current === ready.promise) offline()
       ready.reject(error)
     })
     return ready.promise
@@ -117,7 +130,7 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[]) =
       return JSON.parse(Buffer.concat(parts).toString()) as unknown
     },
     start() { void connect().catch(() => {}) },
-    close() { void current?.then(link => link.close(), () => {}) },
+    close() { stopped=true; clearTimeout(retry); void current?.then(link => link.close(), () => {}) },
     unwatch() { if (current) void this.terminal({ kind: 'watch', id: null, offset: 0 }).catch(() => {}) },
     async detect(driver: ProviderHealth['driver']) {
       const link = await connect()

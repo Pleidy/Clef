@@ -1,0 +1,14 @@
+{
+  "ack" : "BgEAAAALAAAAAAAAADU=",
+  "auth" : "k9q1Bo+9EEhBuBg6Q8DvHF+X4eEZzdiR\/\/vH\/UYYLf4=",
+  "channel0" : "I7ohgJNnBkR5nOM7IcooHvQMv9cH",
+  "frame" : "AAAAFSO6IYCTZwZEeZzjOyHKKB70DL\/XBw==",
+  "hostEph" : "eaYx7t4b+cmPEgMs3q3Q56B5OY\/HhriMyEbsia+FpRo=",
+  "lost" : "BgIAAAAF",
+  "nack" : "BgAAAAAHAAAAAw==",
+  "phoneEph" : "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ=",
+  "proof" : "Gt1+wBWx02ogMc5uYle1Y0BVMB7jD4gQlkY1fQPTxy0=",
+  "relay" : "AQABAgMEBQYHCAkKCwwNDg8AAAB7AAAAAAAAAAHk04kO14A\/runEjRzYHRTNPgw8yrg=",
+  "udp" : "AAAAewAAAAAAAAAB5NOJDteAP67pxI0c2B0UzT4MPMq4",
+  "video" : "AQIDBAAAAAEFESIzRAAAAAlldw=="
+}

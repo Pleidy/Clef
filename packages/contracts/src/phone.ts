@@ -8,6 +8,22 @@ import { Decision, DecisionKey, MergePreview } from './decision.ts'
 import { Device, PairingInvite } from './device.ts'
 
 import { PROTOCOL_VERSION } from './version.ts'
+
+const quickQuestion = z.strictObject({ title: z.string().optional(), options: z.array(id).min(1) })
+export type QuickQuestion = z.infer<typeof quickQuestion>
+
+// Agent notifications are untrusted, non-blocking suggestions. Keep only public fields.
+export function normalizeQuestions(value: unknown): QuickQuestion[] {
+  if (!Array.isArray(value)) return []
+  const questions: QuickQuestion[] = []
+  for (const item of value) {
+    if (!item || !Array.isArray(item.options) || !item.options.length ||
+        !item.options.every((v: unknown) => typeof v === 'string' && v.trim())) continue
+    const title = typeof item.title === 'string' ? item.title.trim() : ''
+    questions.push({ ...(title && { title }), options: [...item.options] })
+  }
+  return questions
+}
 export const PHONE_MIN_VERSION = PROTOCOL_VERSION
 export const PHONE_MODEL_VERSION = 9
 export const PHONE_DISPATCH_VERSION = 11
@@ -78,7 +94,9 @@ export const DirectInvite = PairingInvite.extend({
 })
 export type DirectInvite = z.infer<typeof DirectInvite>
 
-const device = Device.extend({ generation: count })
+export const PairedDevice = Device.extend({ generation: count })
+const device = PairedDevice
+const candidates = z.array(z.strictObject({ kind: z.enum(['lan', 'overlay']), address: id }))
 export type PairedDevice = z.infer<typeof device>
 const credential = z.strictObject({
   deploymentId: id, roomId: id, deviceId: id, role: z.literal('phone'),
@@ -114,16 +132,24 @@ export const PhoneAdmin = z.strictObject({
     z.strictObject({ kind: z.literal('cancel'), connectionId: id }),
     z.strictObject({ kind: z.enum(['revoke', 'readOnly']), deviceId: id }),
     z.strictObject({ kind: z.literal('list') }),
+    z.strictObject({ kind: z.literal('remoteEndpoint'), enabled: z.boolean(), port: count, allowedDevices: z.array(id), candidates }),
+    z.strictObject({ kind: z.literal('remoteSecrets'), deviceIds: z.array(id) }),
+    z.strictObject({ kind: z.literal('remoteRelaySign'), deviceId: id, deploymentId: id, nonce: id }),
     z.strictObject({ kind: z.literal('preferences'), patch: ListPatch, seed: z.boolean() }),
     PhoneCatalog.extend({ kind: z.literal('catalog') }),
   ]),
 })
 export type PhoneAdmin = z.infer<typeof PhoneAdmin>
-export const PhoneNotice = z.discriminatedUnion('type', [
+export const PhoneNotice = z.union([
   preferences,
   z.strictObject({ type: z.literal('phone.invite'), link: id }),
   z.strictObject({ type: z.literal('phone.check'), connectionId: id, deviceId: id, code: id }),
-  z.strictObject({ type: z.literal('phone.devices'), devices: z.array(device), address: z.string(), port: count,
+  z.strictObject({ type: z.literal('phone.remoteSecrets'), host: id,
+    devices: z.array(z.strictObject({ deviceId: id, authKeyBase64: z.base64(), generation: count })),
+    relay: z.strictObject({ address: id, roomId: id }).optional() }),
+  z.strictObject({ type: z.literal('phone.remoteRelaySigned'), roomId: id, proof: id }),
+  z.strictObject({ type: z.literal('phone.remoteRelaySigned'), error: id }),
+  z.strictObject({ type: z.literal('phone.devices'), browserDevices: z.array(id), devices: z.array(device), address: z.string(), port: count,
     listenError: z.strictObject({ address: z.string(), port: count, code: id }).optional(),
     missingKeys: z.array(id), remoteVerifiedAt: z.record(id, count) }),
   z.strictObject({ type: z.literal('phone.cancelled') }),
@@ -164,6 +190,7 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('phone.childAssets'), subscriptionId: id, turnId: id, childId: id }),
   z.strictObject({ type: z.literal('phone.activity'), subscriptionId: id, turnId: id, childId: id.optional(),
     startedAt: count.optional(), endedAt: count.optional(),
+    questions: z.array(z.strictObject({ id, items: z.array(quickQuestion).min(1) })).optional(),
     steps: z.array(z.strictObject({ id, title: id, detail: z.string().optional(), state: id })),
     assets: z.array(z.strictObject({ id, name: id, size: count, input: z.boolean(),
       // Cache identity is never accepted as a download capability.
@@ -182,6 +209,7 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('phone.progress'), id, received: count,
     status: z.enum(['uploading', 'ready', 'failed', 'cancelled']) }),
   z.strictObject({ type: z.literal('phone.review'), decision: DecisionKey, state: id }),
+  z.strictObject({ type: z.literal('phone.remote'), enabled: z.boolean(), port: count, relayPath: z.literal('/clef-remote'), candidates }),
   z.strictObject({ type: z.literal('phone.access'), device, credential }),
   z.strictObject({ type: z.literal('phone.revoke') }),
   z.strictObject({ type: z.literal('phone.revoked'), deviceId: id }),

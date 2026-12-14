@@ -2,7 +2,7 @@ import { ChildThreads } from './children.ts'
 import { createHash, type Hash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { MessageBlock, OutputPage, OutputRequest, Projection } from '@clef/contracts'
+import { normalizeQuestions, type QuickQuestion, type MessageBlock, type OutputPage, type OutputRequest, type Projection } from '@clef/contracts'
 import { blockKey, type Effect } from '@clef/orchestrator'
 import { OutputStore } from '@clef/output'
 import type { MessageBlock as ProviderBlock, ProviderEvent } from '@clef/providers'
@@ -12,6 +12,7 @@ import type { ProjectionStream } from './stream.ts'
 
 export type StoredItem = Extract<Projection['item'], { kind: 'artifact' | 'block' }>
 type Operation = {
+  questions?: QuickQuestion[]
   type: string; id: string; status?: string; tool?: string; exitCode?: number; command?: string
   changes?: { path: string }[]; summary?: string[]; text?: string; kind?: string; agentThreadId?: string
 }
@@ -117,9 +118,12 @@ export class ProviderOutput {
       const { type, id: key, status, tool, exitCode, command, changes, summary, text: body, kind, agentThreadId } = item
       let ops = this.liveOps.get(turnId)
       if (!ops) this.liveOps.set(turnId, ops = new Map())
-      ops.set(key, { item: { type, id: key, status, tool, exitCode, command, changes, summary, text: body, kind, agentThreadId }, done: final })
+      const questions = type === 'agentMessage' ? normalizeQuestions(item.questions) : []
+      const operation = { type, id: key, status, tool, exitCode, command, changes, summary, text: body, kind, agentThreadId,
+        ...(questions.length > 0 && { questions }) }
+      ops.set(key, { item: operation, done: final })
       if (ops.size > 80) ops.delete(ops.keys().next().value!)
-      for (const notify of this.operations) notify(sessionId, turnId, item, final)
+      for (const notify of this.operations) notify(sessionId, turnId, operation, final)
       const step = item.tool || item.type
       const failure = item.status === 'failed' ? step + (item.exitCode != null ? ' · exit ' + item.exitCode : '') : undefined
       this.activity(turnId, final ? undefined : step, failure)

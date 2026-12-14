@@ -63,6 +63,7 @@ export interface RelayLimits {
   handshakes?: number;
   roomConnections?: number;
   roomBytes?: number;
+  remoteRoomBytes?: number;
 }
 
 export type RelayLog = (entry:

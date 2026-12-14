@@ -48,6 +48,13 @@ export function phonePairing(directory: string, publish: (event: PairState) => v
   }
   return {
     manage, status,
+    async remote(action: Extract<PhoneAdmin['action'], {kind:'remoteSecrets'|'remoteRelaySign'}>) {
+      const result=Promise.withResolvers<PhoneNotice>()
+      const link=await open(action,result.resolve)
+      const timeout=setTimeout(()=>link.close(),5000)
+      void link.closed.then(()=>result.reject(Error('引擎已断开')))
+      return result.promise.finally(()=>{clearTimeout(timeout);link.close()})
+    },
     async preferences(patch: ListPatch, seed: boolean) {
       const result = Promise.withResolvers<ListPatch>()
       const link = await open({ kind: 'preferences', patch, seed }, notice => {

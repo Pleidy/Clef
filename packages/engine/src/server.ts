@@ -12,7 +12,7 @@ import { desktopPeer as managementPeer, phoneServer } from './phone/index.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
 
-function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clock']) {
+function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clock'], phones?: Awaited<ReturnType<typeof phoneServer>>) {
   let by: ReturnType<typeof actor> | undefined
   let shell: ReturnType<typeof shellPeer> | undefined
   let closed = false
@@ -105,7 +105,7 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
         return session.close()
       }
       by = actor(frame.client, session.phoneId)
-      if (frame.client === 'desktop' && !session.phoneId) shell = shellPeer(ledger, session)
+      if (frame.client === 'desktop' && !session.phoneId) shell = shellPeer(ledger, session, phones)
       return send({ type: 'welcome', host: localHost, versions, version: versions.max })
     }
     if (frame.type === 'desktop.shell') return shell ? shell(frame) : session.close()
@@ -179,7 +179,7 @@ export async function startEngine(directory: string, path = localSocketPath(dire
     const listener: Listener = {
       onSession(session) {
         if (paused) return session.close()
-        peers.set(session, managementPeer(mobile, session, peer(ledger, session, services.clock)))
+        peers.set(session, managementPeer(mobile, session, peer(ledger, session, services.clock, mobile)))
       },
       onMessage(data, session) {
         void ledger.serial(() => peers.get(session)!(data)).catch(() => session.close())

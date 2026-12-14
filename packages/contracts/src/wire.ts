@@ -11,7 +11,7 @@ import {
   SnapshotNext, WaitTimeout,
 } from "./stream.ts"
 
-export { PROTOCOL_VERSION } from "./version.ts"
+export { PROTOCOL_VERSION, PHONE_REMOTE_VERSION } from "./version.ts"
 
 export const VersionRange = z.strictObject({ min: positive, max: positive })
   .refine(({ min, max }) => min <= max, "min must not exceed max")

@@ -1,5 +1,6 @@
 relay.example.com {
-    handle /clef {
+    @clef path /clef /clef-remote
+    handle @clef {
         reverse_proxy unix//run/clef-relay/relay.sock {
             header_up X-Clef-Source {remote_host}
         }

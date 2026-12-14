@@ -2,6 +2,7 @@ import { attentionFor, reminderId } from '@clef/contracts'
 import { useEffect, useReducer, useState, useMemo } from 'react'
 import { Alert, AppState, Image, KeyboardAvoidingView, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
+import { RemoteControl } from './RemoteControl'
 import { Drawer } from './Motion'
 import { ChatTools, type ToolsPage } from './ChatTools'
 import { Projects } from './Projects'
@@ -83,7 +84,12 @@ function Pair({ client }: { client: Client }) {
   </>
 }
 
-function ComputerCard({ client, computer }: { client: Client, computer: Computer }) {
+function remoteLabel(computer?: Computer) {
+  return !computer ? '待配对' : computer.remoteEnabled && computer.remotePort ? '已授权' :
+    computer.remoteSyncedAt ? '未开启' : '待同步'
+}
+
+function ComputerCard({ client, computer, remote }: { client: Client, computer: Computer, remote():void }) {
   const [address, setAddress] = useState(computer.address)
   const [alternate, setAlternate] = useState(computer.alternate ?? '')
   const [expanded, expand] = useState(false)
@@ -102,6 +108,7 @@ function ComputerCard({ client, computer }: { client: Client, computer: Computer
       <Text style={s.muted}>{hint}</Text>
       {!!client.updated && <Text style={s.caption}>上次同步 {new Date(client.updated).toLocaleString()}</Text>}
     </View>}
+    <Option icon="desktopcomputer" title="控制电脑" detail={remoteLabel(computer)} onPress={remote}/>
     <Option icon="network" title="连接地址" detail={expanded ? '收起' : '编辑'} onPress={() => expand(!expanded)}/>
     {expanded && <><TextInput accessibilityLabel="直连地址" style={s.input} autoCapitalize="none" autoCorrect={false} value={address} onChangeText={setAddress}/>
     <TextInput accessibilityLabel="另一条直连地址" placeholder={address.startsWith('ws://100.') ? '局域网地址（可选）' : '组网地址（可选）'}
@@ -170,6 +177,7 @@ function Screens() {
     const timer=setTimeout(()=>notify(''),1800)
     return ()=>clearTimeout(timer)
   },[notice])
+  const [remote,control]=useState<string>()
   const [drawer, show] = useState(false)
   const edge=useMemo(()=>PanResponder.create({
     onMoveShouldSetPanResponderCapture:(_,g)=>(g.moveX-g.dx)<24 && g.dx>12 && g.dx>Math.abs(g.dy)*1.7,
@@ -193,8 +201,11 @@ function Screens() {
   }
   const home = !pairing && !selected && page === '首页' && !!client.current
   const review = selected && client.summary.decisions.some(r => r.sessionId === selected.session && r.decision.prompt.kind === 'worktree')
-  return <SafeAreaView {...(!pairing?edge.panHandlers:{})} style={s.root}>
+  return <View style={{flex:1}}>
+  <SafeAreaView {...(!pairing&&!drawer?edge.panHandlers:{})} accessibilityElementsHidden={drawer} style={s.root}>
     <StatusBar barStyle={useColorScheme() === 'dark' ? 'light-content' : 'dark-content'}/>
+    {remote && <RemoteControl computer={client.computers.find(c=>c.deviceId===remote)} close={()=>control(undefined)}
+      settings={()=>{ control(undefined); navigate('设置') }}/> }
     {pairing ? <View style={s.top}>
       {client.computers.length ? <Pressable style={[s.tap, s.row]} onPress={() => { client.disconnect(); navigate('设置') }}>
         <Icon name="chevron.left"/><Text style={s.text}>设置</Text></Pressable> :
@@ -233,7 +244,7 @@ function Screens() {
           {pairing ? <Pair client={client}/> : page === '设置' ? <>
             <Text style={s.heading}>设备与连接</Text>
             {client.online && <Text style={s.muted}>{path} · 已加密</Text>}
-            {client.computers.map(c => <ComputerCard key={c.deviceId} client={client} computer={c}/>)}
+            {client.computers.map(c => <ComputerCard key={c.deviceId} client={client} computer={c} remote={()=>control(c.deviceId)}/>)}
             <Button title="配对其他电脑" icon="plus" quiet onPress={() => { client.disconnect(); navigate('配对') }}/>
             <Text style={s.muted}>手机进入后台后会暂停连接，回到前台时自动同步最新进展。</Text>
           </> : <Decisions client={client}/>}
@@ -258,6 +269,7 @@ function Screens() {
         setPanel(undefined)
         client.view(id)
       }}/>}
+  </SafeAreaView>
     <Drawer open={drawer} close={()=>show(false)}>
         <SafeAreaView style={{ flex:1, backgroundColor: colors.surface, borderTopRightRadius: 28, borderBottomRightRadius: 28, paddingHorizontal: 16 }}>
           <View style={[s.row, { height: 58, gap: 8 }]}>
@@ -287,6 +299,6 @@ function Screens() {
           <DrawerFooter client={client} path={path} settings={() => navigate('设置')}/>
         </SafeAreaView>
     </Drawer>
-  </SafeAreaView>
+  </View>
 }
 export function App() { return <SafeAreaProvider><Screens/></SafeAreaProvider> }

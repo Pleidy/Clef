@@ -17,6 +17,7 @@ export default {
     writeFileSync('../../packages/engine/dist/launchd.plist', clefdPlist('@RESOURCES@', '@DATA@'))
   },
   extraResources: [
+    { from: '../../packages/remote-host/dist/clef-remote-host', to: 'remote/clef-remote-host' },
     { from: 'assets', to: '.', filter: ['tray.png', 'tray@2x.png'] },
     { from: process.execPath, to: 'node-runtime/bin/node' },
     { from: '../../packages/engine/dist', to: 'clefd', filter: engineFiles },
@@ -28,7 +29,10 @@ export default {
   protocols: [{ name: productName, schemes: [scheme] }],
   buildVersion: String(root.buildNumber),
   mac: {
-    extendInfo: { ClefReleaseSeries: root.series },
+    extendInfo: { ClefReleaseSeries: root.series,
+      NSLocalNetworkUsageDescription: '允许已配对的手机通过局域网控制此 Mac。',
+      NSBonjourServices: ['_clef-remote._tcp'],
+      NSSpeechRecognitionUsageDescription: '在此 Mac 上离线识别从手机发起的听写。' },
     icon: 'assets/icon.icns',
     identity: process.env.CSC_NAME ?? '-',
     notarize: false

@@ -21,6 +21,7 @@ export interface TurnImage extends Pick<Artifact, 'artifactId' | 'ref' | 'summar
   src: string
 }
 export interface MessageProps extends Appearance {
+  afterText?: (block: MessageBlock) => ReactNode
   blocks: readonly MessageBlock[]
   tools?: ReadonlyMap<string, ToolDetail>
   decisions?: readonly Decision[]
@@ -112,7 +113,7 @@ function Gallery({ images, locale }: { images: readonly TurnImage[]; locale: App
   </div>
 }
 
-export default function MessageBlocks({ blocks, tools, images, decisions, onDecision, onLink, ...appearance }: MessageProps) {
+export default function MessageBlocks({ afterText, blocks, tools, images, decisions, onDecision, onLink, ...appearance }: MessageProps) {
   const { locale } = appearance
   const t = labels(locale)
   const [mode, setMode] = useState('all')
@@ -132,6 +133,7 @@ export default function MessageBlocks({ blocks, tools, images, decisions, onDeci
           <Markdown text={item.text} locale={locale} onLink={onLink} />
         </Suspense> :
         tools?.get(key(i))?.card ?? <Step block={item} tool={tools?.get(key(i))} locale={locale} onLink={onLink} />}
+      {item.kind === 'text' && afterText?.(item)}
     </div>
   }
   return <Surface {...appearance} className="du-messages">

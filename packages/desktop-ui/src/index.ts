@@ -26,7 +26,7 @@ export {
   ExternalLink, FileArchive, FileClock, FileCode, FileDiff, FileSearch, FileText, Flag, FlaskConical, Folder,
   FolderOpen, FolderPlus, GitBranch, GitFork, GitMerge, Globe, HardDrive, History, Inbox, Info, KeyRound, Laptop,
   Layers, LayoutGrid, Link2, ListChecks, ListFilter, ListPlus, ListTree, LockKeyhole, Maximize2,
-  MessageCircleQuestion, MessageSquare, MessageSquareText, MessagesSquare, Minimize2, Monitor, Moon, PackageOpen,
+  MessageCircleQuestion, MessageSquare, MessageSquareText, MessagesSquare, Minimize2, Mic, MousePointer2, Monitor, Moon, PackageOpen,
   PanelLeft, PanelRight, PanelsTopLeft, Paperclip, Pencil, PlugZap, Plus, Power, QrCode, RefreshCw, Rows2, Search,
   Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, SquarePen, SquareTerminal, Terminal, Trash2,
   TriangleAlert, Undo2, Unplug, Wifi, WifiOff, Workflow, X,

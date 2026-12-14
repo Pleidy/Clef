@@ -3,6 +3,7 @@ import { existsSync, watch } from 'node:fs'
 import { open, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { localSocketPath } from '@clef/wire'
+import { normalizeQuestions } from '@clef/contracts'
 import type { TurnActivity } from '../ports'
 
 // The engine streams message text and terminal bytes separately. Only extract public activity
@@ -111,7 +112,9 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
       const { type, id, startedAtMs, completedAtMs } = item
       const done = frame.method === 'item/completed'
       if (type === 'agentMessage' || type === 'reasoning') {
-        if (!messages.has(id)) messages.set(id, { id, index: steps.size, at: startedAtMs ?? frame.emittedAtMs })
+        const message = messages.get(id) ?? { id, index: steps.size, at: startedAtMs ?? frame.emittedAtMs }
+        const questions = type === 'agentMessage' ? normalizeQuestions(item.questions) : []
+        messages.set(id, questions.length ? { ...message, questions } : message)
       } else if (type === 'subAgentActivity') {
         if (!done || item.kind === 'interacted') return
         const key = item.agentThreadId

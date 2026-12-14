@@ -1,9 +1,9 @@
 import { preferences } from './preferences.ts'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { hkdfSync, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { scheme } from '@clef/product'
 import { join } from 'node:path'
-import { ShellRequest, WireFrame } from '@clef/contracts'
+import { type ShellMessage, ShellRequest, WireFrame } from '@clef/contracts'
 import { keychainServices, macKeychain } from '@clef/keychain'
 import { listenWebSocket, Pairing, type Check, type Clock, type Json, type WireSession } from '@clef/wire'
 import { PhoneAdmin, nearby, type LocalCatalog, type PairedDevice, type PhoneNotice } from '@clef/contracts'
@@ -31,6 +31,23 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
   let root: string | undefined
   const secrets = new Map<string, Buffer>()
   const clients = new Map<WireSession, ReturnType<typeof mobilePeer>>()
+  let revision = 0
+  const watchers = new Set<(message: ShellMessage) => void>()
+  const browserDevices = () => Object.keys(state.browsers ?? {})
+  let endpoint: Extract<PhoneAdmin['action'], {kind:'remoteEndpoint'}> | undefined
+  function eligible(id: string) {
+    const d = device(id)
+    return d?.status === 'active' && d.access === 'control' && !state.browsers?.[id] && secrets.get(id)?.length === 32
+  }
+  function remoteFrame(id: string) {
+    const enabled = !!endpoint?.enabled && endpoint.allowedDevices.includes(id) && eligible(id)
+    return { type: 'phone.remote' as const, enabled, port: enabled ? endpoint!.port : 0,
+      candidates: enabled ? endpoint!.candidates : [], relayPath: '/clef-remote' as const }
+  }
+  function changed(reason: 'activated'|'readOnly'|'revoked', deviceId: string) {
+    revision++
+    for (const send of watchers) send({ type: 'desktop.phoneDevicesChanged', revision, deviceId, reason })
+  }
   let web: Awaited<ReturnType<typeof webPairing>>
   async function prepareWeb() {
     if (web && web.address !== state.address) { web.close(); web = undefined }
@@ -69,6 +86,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
     d.generation++
     if (state.browsers) delete state.browsers[id]
     persist()
+    changed('revoked', id)
     secrets.get(id)?.fill(0)
     secrets.delete(id)
     requester?.send({ type: 'phone.revoked', deviceId: id })
@@ -98,7 +116,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
         if (!items.some(p=>p.routeId===routeId)) items.push({routeId})
         persist()
         for (const peer of clients.values()) peer.updateCatalog(state.catalog)
-      })
+      }, () => remoteFrame(d.deviceId))
       clients.set(link, peer)
       void link.closed.then(() => clients.delete(link))
     },
@@ -150,12 +168,28 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
   }
 
   async function manage({ action }: PhoneAdmin, notify: Notify) {
-    const list = () => notify({ type: 'phone.devices', devices: state.devices,
+    const list = () => notify({ type: 'phone.devices', browserDevices: browserDevices(), devices: state.devices,
       address: state.address, port: state.port, listenError, remoteVerifiedAt: state.remoteVerifiedAt ?? {},
       missingKeys: state.devices.filter(d => d.status === 'active' && !state.browsers?.[d.deviceId] && (!root || !secrets.has(d.deviceId))).map(d => d.deviceId),
     })
     switch (action.kind) {
       case 'list': return list()
+      case 'remoteEndpoint':
+        endpoint = action
+        for (const peer of clients.values()) peer.updateRemote()
+        return list()
+      case 'remoteSecrets':
+        return notify({ type: 'phone.remoteSecrets', host: state.host, relay: relay?.remoteSummary,
+          devices: [...new Set(action.deviceIds)].filter(eligible).map(deviceId => {
+            const key = Buffer.from(hkdfSync('sha256', secrets.get(deviceId)!, state.host, 'com.clef.remote.v1/device-key/' + deviceId, 32))
+            try { return { deviceId, authKeyBase64: key.toString('base64'), generation: device(deviceId)!.generation } }
+            finally { key.fill(0) }
+          }) })
+      case 'remoteRelaySign':
+        return notify({ type: 'phone.remoteRelaySigned', ... (eligible(action.deviceId) && endpoint?.enabled &&
+          endpoint.allowedDevices.includes(action.deviceId) && relay
+          ? relay.remoteSign(action.deviceId, action.deploymentId, action.nonce, device(action.deviceId)!.generation)
+          : { error: 'not_authorized' }) })
       case 'preferences': return notify({ type: 'phone.preferences', value: preferences(ledger, directory).apply(action.patch, action.seed) })
       case 'listen':
         cancel()
@@ -176,6 +210,8 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
         if (d?.status === 'active') {
           d.access = 'readOnly'
           persist()
+          changed('readOnly', d.deviceId)
+          for (const [session,peer] of clients) if (session.phoneId === d.deviceId) peer.updateRemote()
           disconnect(d.deviceId)
         }
         return list()
@@ -213,6 +249,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
               access: 'control', generation: 1 })
             persist()
             secrets.set(deviceId, key)
+            changed('activated', deviceId)
             invitation = undefined
             list()
           },
@@ -236,6 +273,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
           ;(state.browsers ??= {})[deviceId] = hash
           state.devices.push(entry)
           try { persist() } catch (error) { state.devices.pop(); delete state.browsers[deviceId]; throw error }
+          changed('activated', deviceId)
           invitation = undefined
           list()
         } }) ?? app
@@ -244,7 +282,11 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
     }
   }
   return {
-    manage, listener, device, revoke,
+    manage, listener, device, revoke, watchers,
+    subscribe(send: (message: ShellMessage) => void) {
+      watchers.add(send)
+      send({ type: 'desktop.phoneDevicesSnapshot', revision, devices: state.devices, browserDevices: browserDevices() })
+    },
     async activate() { if (active.length) await prepareWeb() },
     useRelay(client: ReturnType<typeof relayClient>) { relay = client },
     detach(notify: Notify) { if (invitation?.notify === notify) cancel() },

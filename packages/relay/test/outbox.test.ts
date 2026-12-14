@@ -3,6 +3,8 @@ import { WebSocket } from "ws";
 import { FRAME_BYTES, Outbox } from "../src/outbox.js";
 import type { Frame } from "../src/ports.js";
 
+import { RemoteBudget,RemoteOutbox } from "../src/remote-outbox.js";
+
 const ROOM_BYTES = 512 * 1024;
 
 function stalledSocket() {
@@ -57,3 +59,36 @@ it("allows control to pass queued bulk and preserves order within each lane", ()
   expect(writes).toEqual([bulk, control, tail]);
   expect(room.bytes).toBe(0);
 });
+
+
+it("drops oldest video but delivers reliable frames in order before video",()=>{
+ const writes:number[]=[]
+ let finish:()=>void=()=>{}
+ const socket={readyState:1, send(data:Buffer,cb:()=>void){writes.push(data[1]!);finish=cb},terminate(){throw Error("unexpected disconnect")}}
+ const budget=new RemoteBudget(8)
+ const box=new RemoteOutbox(socket as unknown as import("ws").WebSocket,budget)
+ for (const n of [1,2,3,4,5]) box.send(Buffer.of(1,n))
+ box.send(Buffer.of(0,6))
+ box.send(Buffer.of(0,7))
+ expect(budget.bytes).toBe(8)
+ for(let i=0;i<4;i++)finish()
+ expect(writes).toEqual([1,6,7,5])
+ expect(budget.bytes).toBe(0)
+})
+
+it("discards queued frames on replacement and disconnects only on reliable overflow",()=>{
+ const socket={readyState:1,send:vi.fn(),terminate:vi.fn()}
+ const budget=new RemoteBudget(12)
+ const out=new RemoteOutbox(socket as unknown as WebSocket,budget)
+ out.send(Buffer.of(1,1))
+ out.send(Buffer.of(1,2))
+ out.send(Buffer.of(0,3))
+ out.discardFrames()
+ expect(budget.bytes).toBe(2)
+ out.send(Buffer.alloc(12))
+ expect(socket.terminate).not.toHaveBeenCalled()
+ out.send(Buffer.of(0))
+ expect(socket.terminate).toHaveBeenCalledOnce()
+ out.close()
+ expect(budget.bytes).toBe(0)
+})

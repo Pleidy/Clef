@@ -18,6 +18,7 @@
     "@clef/desktop-ui": "workspace:*",
     "@clef/keychain": "workspace:*",
     "@clef/output": "workspace:*",
+    "@clef/remote-bridge": "workspace:*",
     "@clef/product": "workspace:*",
     "@clef/updater": "workspace:*",
     "@clef/wire": "workspace:*",
