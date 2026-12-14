@@ -1,0 +1,72 @@
+.file-browser { padding: 18px 12px; overflow: auto; scrollbar-width: none; font-size: 13px }
+.file-search { position: relative; margin: 0 4px 16px; color: var(--clef-muted) }
+.file-search > svg { position: absolute; left: 11px; top: 9px }
+.file-search input.wide { border: 1px solid var(--clef-dim); border-radius: 8px; background: var(--clef-surface); color: var(--clef-ink); width: 100%; height: 34px; padding-left: 34px }
+.file-search input:focus { outline: 1px solid var(--clef-accent) }
+.file-search .results { margin-top: 12px; overflow-wrap: anywhere }
+.file-search .results > button { display: grid; padding: 8px; width: 100%; gap: 3px; color: var(--clef-ink); white-space: normal }
+.file-search .results > button:hover, .file-browser button:hover { background: var(--clef-rail) }
+.file-search mark { background: var(--clef-active); color: var(--clef-accent) }
+.file-search:has(.results) ~ * { display: none }
+.file-root, .file-browser > small, .file-browser .row, .file-stats, .file-directory > button,
+.file-path, .file-path button span, .file-parts, .file-preview > small, .file-code header,
+.file-code header button, .file-code footer, .file-editor { display: flex; align-items: center; gap: 8px }
+.file-root { padding: 2px 4px; font-size: 14px }
+.file-root > svg { color: var(--clef-soft) }
+.file-browser > small { margin: 0 28px 12px; gap: 6px }
+.file-browser .row { color: var(--clef-accent); justify-content: center; gap: 16px }
+.file-directory .file-directory { margin-left: 12px; padding-left: 5px; border-left: 1px solid var(--clef-line) }
+.file-directory > button { width: 100%; padding: 0 11px 0 6px; border-radius: 8px; height: 30px; gap: 7px; position: relative }
+.file-directory > button svg { color: var(--clef-muted); stroke-width: 1.7 }
+.file-directory > button[aria-current] { padding-left: 26px }
+.file-directory > button[aria-current=true], .file-directory > button[aria-current=true] svg { color: var(--clef-accent) }
+.file-directory > button[aria-current=true] { font-weight: 500 }
+.file-directory > button[aria-current=true]::before { content: ''; position: absolute; inset: 0 0 0 -500px; border-radius: 8px; background: var(--clef-active); z-index: -1 }
+.file-browser > .results { isolation: isolate; overflow: hidden; border-radius: 8px }
+.file-stats { margin-left: auto; font-size: 12px; white-space: nowrap }
+.file-preview { display: flex; flex-direction: column; font-size: 13px; flex: 1; min-height: 0; padding: 22px 0 7px }
+.file-path { height: 28px; color: var(--clef-soft); gap: 12px }
+.file-path > button:first-child, .file-path > button span { min-width: 0; white-space: nowrap }
+.file-path > button:first-child { max-width: 31%; overflow: hidden }
+.file-path > button span:last-child { display: none }
+.file-path > button, .file-path summary { display: flex; cursor: pointer; list-style: none }
+.file-path details { position: relative }
+.file-path .shell-pop { right: 0; width: max-content }
+.file-parts { flex: 1; gap: 6px; min-width: 0; margin-left: -6px; overflow: hidden }
+.file-parts span:last-child { color: var(--clef-ink); font-weight: 600 }
+.file-editor { position: relative; cursor: pointer; color: var(--clef-soft) }
+.file-editor select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
+.file-editor:focus-within { outline: 2px solid var(--clef-accent) }
+.file-path .file-editor { border: 1px solid var(--clef-dim); color: var(--clef-ink); border-radius: 8px; font-weight: 500; padding: 0 10px; height: 28px; font-size: 12px; flex: none; gap: 6px }
+.file-preview > small { margin: 10px 0 16px; gap: 6px }
+.file-preview i:not(.preview i) { border-left: 1px solid var(--clef-line); height: 15px; margin-inline: 5px }
+.file-code { display: flex; flex-direction: column; flex: 1; min-height: 0; border: 1px solid var(--clef-line); border-radius: 12px; overflow: hidden }
+.file-code header, .file-code footer { flex: none; padding: 0 14px; white-space: nowrap }
+.file-code header { height: 45px; border-bottom: 1px solid var(--clef-line) }
+.file-code header > svg, .file-code header button { color: var(--clef-soft) }
+.file-code header button { font-size: 12px; gap: 6px }
+.file-code footer { height: 34px; font-size: 12px; border-top: 1px solid var(--clef-line); color: var(--clef-muted) }
+.file-preview button:hover, .file-code footer button { color: var(--clef-accent) }
+.file-preview .preview { flex: 1; min-height: 0; font: 12px/21px var(--mono); white-space: pre; background: var(--clef-rail); overflow: auto; scrollbar-width: none; margin-bottom: 12px; user-select: text }
+.file-preview .preview > div { position: relative }
+.preview [data-active] { position: absolute; min-width: 100%; width: max-content; border-left: 2px solid transparent; height: 21px }
+.file-preview .preview [data-active=true] { background: var(--clef-active); border-color: var(--clef-accent); color: var(--clef-ink) }
+.file-preview .preview i { display: inline-block; min-width: 44px; margin-right: 20px; font-style: normal; text-align: right; user-select: none; color: var(--clef-muted) }
+.preview [data-active=true] i { color: var(--clef-accent); font-weight: 600 }
+.preview :is(.du-token-keyword,.du-token-class-name,.du-token-builtin) { color: var(--clef-accent) }
+.preview .du-token-string { color: var(--clef-green) }
+.preview .du-token-comment { color: var(--clef-muted) }
+.tools .file-preview { height: 50vh }
+.tools .file-browser:has(+ .file-preview) > :not(.file-search) { display: none }
+.tools .file-directory > button { border: 0; background: transparent; justify-content: start; font-weight: 400 }
+.tools .file-preview button { border: 0; padding: 0 }
+@media (max-width: 1080px) {
+  .file-preview { padding: 14px 0 12px }
+  .file-path > button span:first-child { display: none }
+  .file-path > button span:last-child { display: flex }
+  .file-preview > small { margin: 6px 0 8px }
+  .file-code header { height: 39px }
+  .file-code footer { height: 28px }
+  .file-preview .preview { margin-bottom: 8px }
+  .file-preview .preview i { min-width: 34px }
+}

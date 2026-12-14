@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Clef 1.0.0 · 第一阶段界面评审</title>
+    <link rel="icon" href="../figs/logo-old-candidate.png" />
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <nav id="review" aria-label="切换界面稿"></nav>
+    <div id="stage">
+      <div id="bounds"><div id="window"></div></div>
+    </div>
+    <footer id="guide"></footer>
+    <dialog id="reference">
+      <div><strong></strong><button data-act="close-reference">关闭　Esc</button></div>
+      <section class="comparepics">
+        <figure>
+          <figcaption>原始参考图</figcaption>
+          <img alt="本次提交的原始参考图" />
+        </figure>
+        <figure>
+          <figcaption id="compare-title">1.0.0 方案 · 浅色宽屏</figcaption>
+          <img id="proposal" alt="设计稿" />
+        </figure>
+      </section>
+    </dialog>
+    <script src="assets/icons.js"></script>
+    <script src="prototype.js"></script>
+  </body>
+</html>

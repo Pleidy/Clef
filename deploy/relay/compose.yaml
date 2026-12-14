@@ -1,0 +1,28 @@
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Dockerfile
+    env_file: /etc/clef-relay.env
+    restart: unless-stopped
+    volumes:
+      - state:/var/lib/clef-relay
+      - sockets:/run/clef-relay
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - relay
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /etc/clef-relay/Caddyfile:/etc/caddy/Caddyfile:ro
+      - sockets:/run/clef-relay:ro
+      - tls:/data
+      - config:/config
+volumes:
+  state:
+  sockets:
+  tls:
+  config:

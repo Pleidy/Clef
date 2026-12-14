@@ -1,0 +1,35 @@
+{
+  "init": [
+    {
+      "id": "initialize",
+      "result": {
+        "protocolVersion": 1,
+        "agentInfo": {
+          "name": "agy",
+          "version": "1.5.26"
+        },
+        "agentCapabilities": {
+          "loadSession": true,
+          "promptCapabilities": {
+            "image": true
+          },
+          "sessionCapabilities": {
+            "resume": {},
+            "fork": {},
+            "close": {},
+            "list": {}
+          }
+        }
+      }
+    }
+  ],
+  "open": [
+    {
+      "id": "open",
+      "error": {
+        "code": -32000,
+        "message": "Authentication required"
+      }
+    }
+  ]
+}

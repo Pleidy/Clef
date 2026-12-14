@@ -1,0 +1,33 @@
+packages:
+  - apps/desktop
+  - apps/mobile
+  - packages/product
+  - packages/contracts
+  - packages/design-tokens
+  - packages/desktop-ui
+  - packages/wire
+  - packages/store
+  - packages/search
+  - packages/export
+  - packages/orchestrator
+  - packages/workspace
+  - packages/host
+  - packages/output
+  - packages/providers
+  - packages/client-runtime
+  - packages/cli
+  - packages/mcp
+  - packages/relay
+  - packages/node-runtime
+  - packages/provider-admin
+  - packages/usage
+  - packages/integrations
+  - packages/engine
+  - packages/keychain
+  - packages/updater
+
+catalog:
+  zod: 4.6.7
+  ws: 8.23.2
+  '@types/ws': 8.18.2
+  '@modelcontextprotocol/sdk': 1.32.2

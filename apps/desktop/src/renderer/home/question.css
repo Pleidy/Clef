@@ -1,0 +1,17 @@
+.home-question { font-size: 13px; line-height: 20px; overflow-wrap: anywhere }
+.home-question .home-line:first-child { font-size: 14px; margin-bottom: 12px }
+.home-question .home-line:first-child svg { color: var(--clef-amber) }
+.home-question p { color: var(--clef-soft); margin: -4px 0 12px; white-space: pre-wrap }
+.home-question label { display: flex; align-items: center; min-height: 36px; gap: 10px; padding: 6px 10px; border-radius: 8px; cursor: pointer }
+.home-question label:has(:checked) { background: color-mix(in srgb,var(--clef-accent) 8%,transparent) }
+.home-question input[type=radio] { appearance: none; flex: none; width: 14px; height: 14px; border: 1px solid var(--clef-queued); border-radius: 50%; margin: 0; cursor: pointer }
+.home-question input:checked { border: 4px solid var(--clef-accent) }
+.home-question .home-line:last-child { margin-top: 16px }
+.pane .home-question { padding: 16px; border-radius: 12px; border: 1px solid var(--clef-line) }
+.pane .home-question .home-line:first-child { font-size: 13px }
+.home-question > input, .home-form input:not([type=checkbox]), .home-form select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--clef-line); background: var(--clef-surface); width: 100% }
+
+.home-question .custom-reply { min-width: 0; max-width: 40%; flex: 1; border: 0; border-bottom: 1px solid var(--clef-line); background: transparent }
+.home-question details { margin-bottom: 8px; color: var(--clef-soft); font-size: 12px }
+.home-question summary { cursor: pointer }
+.home-question pre { font: 12px/20px var(--mono); white-space: pre-wrap }

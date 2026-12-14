@@ -1,0 +1,63 @@
+{
+  "pi": [
+    {
+      "type": "extension_ui_request",
+      "method": "select",
+      "id": "req",
+      "title": "{\"clefApproval\":true,\"toolName\":\"bash\",\"input\":{\"command\":\"pwd\"}}",
+      "options": [
+        "允许一次",
+        "拒绝"
+      ]
+    }
+  ],
+  "dsh": [
+    {
+      "method": "session/request_permission",
+      "id": 0,
+      "params": {
+        "sessionId": "s1",
+        "toolCall": {
+          "toolCallId": "tool1"
+        },
+        "options": [
+          {
+            "optionId": "allow-once",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "reject-once",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    }
+  ],
+  "opencode": [
+    {
+      "method": "session/request_permission",
+      "id": 0,
+      "params": {
+        "sessionId": "s1",
+        "toolCall": {
+          "toolCallId": "tool1",
+          "title": "bash"
+        },
+        "options": [
+          {
+            "optionId": "once",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "always",
+            "kind": "allow_always"
+          },
+          {
+            "optionId": "reject",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    }
+  ]
+}

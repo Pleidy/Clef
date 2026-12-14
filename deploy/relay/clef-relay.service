@@ -1,0 +1,18 @@
+[Unit]
+Description=Clef private relay
+
+[Service]
+User=clef-relay
+Group=caddy
+WorkingDirectory=/opt/clef-relay
+EnvironmentFile=/etc/clef-relay.env
+StateDirectory=clef-relay
+StateDirectoryMode=0700
+RuntimeDirectory=clef-relay
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/usr/bin/node /opt/clef-relay/dist/main.js
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

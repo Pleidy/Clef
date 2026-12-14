@@ -1,0 +1,96 @@
+{
+  "init": [
+    {
+      "id": "initialize",
+      "result": {
+        "protocolVersion": 1,
+        "agentInfo": {
+          "name": "agy",
+          "version": "1.5.26"
+        },
+        "agentCapabilities": {
+          "loadSession": true,
+          "promptCapabilities": {
+            "image": true
+          },
+          "sessionCapabilities": {
+            "resume": {},
+            "fork": {},
+            "close": {},
+            "list": {}
+          }
+        }
+      }
+    }
+  ],
+  "open": [
+    {
+      "id": "open",
+      "result": {
+        "sessionId": "s"
+      }
+    }
+  ],
+  "reply": [
+    {
+      "method": "session/update",
+      "params": {
+        "sessionId": "s",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "OK"
+          }
+        }
+      }
+    },
+    {
+      "id": "prompt:t",
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 9241,
+          "outputTokens": 30,
+          "totalTokens": 9271,
+          "thoughtTokens": 28,
+          "cachedReadTokens": 0,
+          "cachedWriteTokens": 0
+        }
+      }
+    }
+  ],
+  "exec": [
+    {
+      "event": "init",
+      "conversation_id": "s"
+    },
+    {
+      "event": "step_update",
+      "step_update": {
+        "step_type": "agent_response",
+        "text_delta": "OK"
+      }
+    },
+    {
+      "event": "step_update",
+      "step_update": {
+        "step_type": "agent_response",
+        "text_delta": "[text]"
+      }
+    },
+    {
+      "event": "result",
+      "result": {
+        "status": "SUCCESS",
+        "conversation_id": "s",
+        "response": "OK\n",
+        "usage": {
+          "input_tokens": 9225,
+          "output_tokens": 32,
+          "thinking_tokens": 30
+        }
+      }
+    }
+  ]
+}

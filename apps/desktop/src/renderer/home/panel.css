@@ -1,0 +1,18 @@
+.home-side .panel-row:first-child { margin-bottom: 15px }
+.home-side .panel-body { line-height: 20px }
+.home-side .panel-body > .away-counts { padding-left: 3px }
+.home-side .sibling small { line-height: 18px; margin-top: 0 }
+.home-side .sibling > i { margin-top: 10px }
+.home-side .panel-body > section > .home-line { font-size: 12px; color: var(--clef-soft); margin-top: 12px; width: 100% }
+.home-notice { width: 100%; display: grid; grid-template-columns: minmax(0,1fr); gap: 3px; color: var(--clef-soft); font-size: 12px; line-height: 20px }
+.home-notice b { color: var(--clef-ink); font-size: 13px }
+.home-notice > span:last-child { margin-top: 3px }
+.home-notice + .home-notice { margin-top: 16px }
+.home-side .panel-body > section:has(> .home-notice) { padding-bottom: 21px }
+.home-side .panel-body > section:has(> .home-notice) .panel-row { margin-bottom: 17px }
+.home-side .panel-body > section:has(> button.panel-row:only-of-type + small) .panel-row { margin-bottom: 4px }
+.home-activity { display: flex; align-items: flex-start; gap: 10px; width: 100%; line-height: 22px }
+.home-activity + .home-activity { margin-top: 14px }
+.home-activity time { margin-left: auto }
+.home-activity svg { margin-top: 2px }
+.home-activity:hover b, .home-notice:hover b, .home-side button.panel-row:hover b { color: var(--clef-accent) }

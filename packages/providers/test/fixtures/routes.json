@@ -1,0 +1,126 @@
+{
+  "codex openai-responses": [
+    {
+      "route": "responses",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "claude anthropic": [
+    {
+      "route": "messages",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "opencode openai-responses": [
+    {
+      "route": "responses",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    },
+    {
+      "route": "responses",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "opencode openai-chat": [
+    {
+      "route": "chat/completions",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    },
+    {
+      "route": "chat/completions",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "opencode anthropic": [
+    {
+      "route": "messages",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    },
+    {
+      "route": "messages",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "pi openai-responses": [
+    {
+      "route": "responses",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "pi openai-chat": [
+    {
+      "route": "chat/completions",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "pi anthropic": [
+    {
+      "route": "messages",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "dsh openai-responses": [
+    {
+      "route": "responses",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    },
+    {
+      "route": "responses",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "dsh openai-chat": [
+    {
+      "route": "chat/completions",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    },
+    {
+      "route": "chat/completions",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ],
+  "dsh anthropic": [
+    {
+      "route": "messages",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    },
+    {
+      "route": "messages",
+      "model": true,
+      "authorized": true,
+      "stream": true
+    }
+  ]
+}

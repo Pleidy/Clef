@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": true,
+    "rootDir": ".",
+    "outDir": "dist",
+    "declaration": true,
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": [
+    "src",
+    "scripts",
+    "test"
+  ]
+}

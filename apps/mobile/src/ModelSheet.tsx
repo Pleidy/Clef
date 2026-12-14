@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react'
+import { Switch, Text, TextInput, View } from 'react-native'
+import type { Execution } from '@clef/contracts'
+import type { Client } from './client'
+import { useDismissal, easeLayout } from './Motion'
+import { effortLevels, modelProviders, modelSelection, providerDefault, selectModel } from './models'
+import { routeName } from './tasks'
+import { colors } from './theme'
+import { Icon, s } from './ui'
+import { Sheet, Option } from './Sheet'
+
+function EffortSlider({levels,value,change}:{levels:string[],value?:string,change:(v:string)=>void}){
+  const [width,measure]=useState(0)
+  const index=Math.max(0,levels.indexOf(value||''))
+  const track=Math.max(width-28,1)
+  function select(x:number){
+    if(!width)return
+    const i=Math.max(0,Math.min(levels.length-1,Math.round((x-14)/track*(levels.length-1))))
+    if(levels[i]!==value) change(levels[i])
+  }
+  return <View style={{height:48,justifyContent:'center'}} accessibilityRole="adjustable" accessibilityLabel="思考强度"
+    accessibilityValue={{min:0,max:levels.length-1,now:index,text:levels[index]}}
+    accessibilityActions={[{name:'increment'},{name:'decrement'}]}
+    onAccessibilityAction={e=>change(levels[Math.max(0,Math.min(levels.length-1,index+(e.nativeEvent.actionName==='increment'?1:-1)))])}
+    onLayout={e=>measure(e.nativeEvent.layout.width)}
+    onStartShouldSetResponder={()=>true} onResponderTerminationRequest={()=>false}
+    onResponderGrant={e=>select(e.nativeEvent.locationX)} onResponderMove={e=>select(e.nativeEvent.locationX)}>
+    <View pointerEvents="none" style={{height:8,borderRadius:4,marginHorizontal:14,backgroundColor:colors.line,justifyContent:'center'}}>
+      <View style={{height:8,width:track*index/(levels.length-1),backgroundColor:'#4585ea',borderRadius:4}}/>
+      {levels.map((l,i)=><View key={i} style={{position:'absolute',left:track*i/(levels.length-1)-2,height:4,width:4,borderRadius:2,backgroundColor:colors.dim}}/>)}
+      <View style={{position:'absolute',left:track*index/(levels.length-1)-13,height:26,width:26,borderRadius:13,backgroundColor:colors.surface,borderWidth:2,borderColor:'#4585ea'}}/>
+    </View>
+  </View>
+}
+
+export function ModelSheet({ client, initial, close, apply }: {
+  client: Client, initial?: Execution, close(): void, apply(value: Execution): void
+}) {
+  const {modal,dismiss}=useDismissal()
+  const { catalog } = client.local
+  const providers = modelProviders(catalog)
+  const [draft, setDraft] = useState(initial)
+  const [page, open] = useState<'执行端'|'模型'>()
+  const [query, search] = useState('')
+  const pending = draft ?? providerDefault(catalog, providers[0])
+  const { route, model, execution } = modelSelection(catalog, pending ?? { routeId: '' })
+  const id = execution.routeId
+  const levels = effortLevels(model)
+  const requested = useRef(new Set<string>())
+  useEffect(() => {
+    if (!client.online) { requested.current.clear(); return }
+    if (id && !requested.current.has(id) && catalog.routes?.some(r=>r.id===id)) {
+      requested.current.add(id)
+      client.requestModels(id)
+    }
+  }, [client, client.online, id, catalog])
+  const filtered = (route?.models ?? []).filter(m =>
+    [m.label, m.id, m.serviceName].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const loading = client.online && route && route.failed == null
+  const retry = () => client.requestModels(id, true)
+  const back = () => { easeLayout();open(undefined); search('') }
+  const level = execution.effort ?? levels[0]
+  const status = !client.online ? '已离线，显示缓存的模型' : loading ? '正在刷新模型目录…' :
+    route?.failed ? '模型目录刷新失败' : !route?.models?.length ? '暂无可用模型' : ''
+  const modelTitle = model?.serviceName ? model.serviceName + ' · ' + model.id :
+    model?.label || execution.model || route?.defaultModel || (loading ? '正在读取…' : '选择模型')
+  return <Sheet modal={modal} title={page ?? '选择模型'} close={close} back={page ? back : undefined}
+    disabled={!id} done={page ? undefined : () => dismiss(()=>apply(execution))}>
+    {page === '执行端' ? providers.map(key => <Option key={key} selected={key === id} title={routeName(catalog,key)}
+      onPress={() => { if(key !== id) setDraft(key === initial?.routeId ? initial : providerDefault(catalog,key)); back() }}/>) :
+    page === '模型' ? <>
+      <TextInput style={s.input} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing"
+        placeholder="搜索模型或服务" value={query} onChangeText={search}/>
+      {!!status && <Text style={[s.caption,{marginVertical:10}]}>{status}</Text>}
+      {!filtered.length && !!route?.models?.length && <Text style={[s.muted,{padding:12}]}>没有匹配的模型</Text>}
+      {filtered.map((m,i) => <View key={JSON.stringify([m.serviceId,m.id])}>
+        {i === 0 || filtered[i-1].serviceId !== m.serviceId ? <Text style={[s.caption,{marginTop:18,marginBottom:6}]}>{m.serviceName || routeName(catalog,id)}</Text> : null}
+        <Option title={m.serviceName ? m.id : m.label} selected={model === m} onPress={()=>{
+          if (model !== m) setDraft(selectModel({...execution, effort:undefined},m,providerDefault(catalog,id)))
+          back()
+        }}/>
+      </View>)}
+      {client.online && !!id && <Option title="刷新模型" icon="arrow.clockwise" onPress={retry}/>}
+    </> : <>
+      <Option next icon="terminal" title="执行端" detail={id ? routeName(catalog,id) : '暂无执行端'} onPress={()=>open('执行端')}/>
+      <View style={s.line}/>
+      <Option next icon="cube" title="模型" detail={modelTitle} onPress={()=>open('模型')}/>
+      {!!status && <Text style={s.caption}>{status}</Text>}
+      {!!levels.length && <>
+        <View style={s.line}/>
+        <View style={[s.option,{paddingHorizontal:7}]}><Icon name="speedometer" size={17}/>
+          <Text style={[s.text,{flex:1}]}>思考强度</Text><Text style={[s.text,{color:colors.blue}]}>{level}</Text>
+        </View>
+        {levels.length > 1 && <>
+          <EffortSlider levels={levels} value={level} change={effort=>setDraft({...execution,effort})}/>
+          <View style={[s.row,{justifyContent:'space-between',gap:2,marginBottom:15}]}>
+            {levels.map(l=><Text key={l} style={{fontSize:12,flexShrink:1,color:l===level ? colors.blue : colors.soft}}>{l}</Text>)}
+          </View>
+        </>}
+      </>}
+      {model?.fast && <><View style={s.line}/>
+        <View style={[s.option,{paddingHorizontal:7}]}><Icon name="bolt" size={17}/><Text style={[s.text,{flex:1}]}>快速模式</Text>
+          <Switch accessibilityLabel="快速模式" value={!!execution.fast} onValueChange={fast => setDraft({...execution,fast})}/>
+        </View></>}
+      {!!id && <><View style={s.line}/><View style={[s.row,{justifyContent:'space-between'}]}>
+        <View style={{flex:1}}><Option compact title="恢复默认" icon="arrow.counterclockwise" onPress={()=>setDraft(providerDefault(catalog,id))}/></View>
+        {client.online && <View style={{width:110}}><Option compact title="刷新模型" icon="arrow.clockwise" onPress={retry}/></View>}
+      </View></>}
+    </>}
+  </Sheet>
+}

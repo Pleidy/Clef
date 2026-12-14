@@ -1,0 +1,150 @@
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { connectWebSocket, Pairing, type Check } from '@clef/wire'
+import { expect, it, vi } from 'vitest'
+import { registerProjectMcp } from '../src/main/integrations'
+import { phoneCatalog } from '../src/main/management'
+import { fileSettings } from '../src/main/settings'
+import { phonePairing } from '../src/main/phone'
+import { parseRoute } from '../src/main/routes'
+import { startEngine } from '../../../packages/engine/src/server.ts'
+import { DirectInvite, PhoneCatalog } from '@clef/contracts'
+import { shellRequest } from '../src/main/shell'
+import { mcpName, scheme } from '../src/resources'
+import type { PairState } from '../src/ports'
+
+it('limits deep links and terminal calls to product routes and named operations', () => {
+  expect(parseRoute(scheme + '://session/s-123')).toEqual({ panel: 'session', sessionId: 's-123' })
+  expect(parseRoute(scheme + '://session/s-123?turn=t-1')).toEqual({ panel: 'session', sessionId: 's-123', turnId: 't-1' })
+  expect(parseRoute(scheme + '://decision/o_1')).toEqual({ panel: 'inbox', resultId: 'o_1' })
+  for (const url of ['other://session/id', scheme + '://session/id?next=file', scheme + '://decision/id/approve']) {
+    expect(parseRoute(url)).toBeUndefined()
+  }
+  const open = { kind: 'open', cols: 132, rows: 42 }
+  expect(shellRequest.safeParse({ method: 'terminal', action: open }).success).toBe(true)
+  for (const extra of [{ cwd: '/' }, { file: '/bin/sh' }, { env: {} }, { cols: 0 }]) {
+    expect(shellRequest.safeParse({ method: 'terminal', action: { ...open, ...extra } }).success).toBe(false)
+  }
+})
+
+it('registers MCP once in the selected project and keeps the existing entries', async () => {
+  using dir = mkdtempDisposableSync('/tmp/sh-mcp-')
+  const file = join(dir.path, '.mcp.json')
+  const existing = { command: 'example' }
+  writeFileSync(file, JSON.stringify({ mcpServers: { existing } }))
+  for (const driver of ['codex', 'claude'] as const) {
+    const add = () => registerProjectMcp(dir.path, driver, process.execPath, '/test/mcp.js', dir.path)
+    expect(await add()).toBe(true)
+    expect(await add()).toBe(false)
+  }
+  expect(JSON.parse(readFileSync(file, 'utf8')).mcpServers).toMatchObject({ existing, [mcpName]: { args: ['/test/mcp.js'] } })
+  expect(readFileSync(join(dir.path, '.codex/config.toml'), 'utf8')).toContain('[mcp_servers.' + mcpName + ']')
+})
+
+let invite: DirectInvite
+vi.mock('qrcode-generator', () => ({ default: () => ({
+  addData(value: string) {
+    invite = DirectInvite.parse(JSON.parse(Buffer.from(decodeURIComponent(value.split('#')[1]), 'base64').toString()))
+  },
+  make() {}, createSvgTag() { return '<svg/>' },
+}) }))
+vi.mock('node:os', async original => ({
+  ...await original<typeof import('node:os')>(),
+  networkInterfaces: () => ({ local: [{ address: '127.0.0.1', family: 'IPv4', internal: false }] }),
+}))
+const saved = vi.hoisted(() => new Map<string, string>())
+vi.mock('@clef/keychain', async original => ({
+  ...await original<typeof import('@clef/keychain')>(),
+  macKeychain: () => ({
+    async set(ref: { account: string }, secret: string) { saved.set(ref.account, secret) },
+    async get(ref: { account: string }) {
+      if (!saved.has(ref.account)) throw Error('missing key')
+      return saved.get(ref.account)!
+    },
+  }),
+}))
+
+it('pairs over an isolated encrypted socket after both confirmations and the phone receipt', async () => {
+  using dir = mkdtempDisposableSync('/tmp/sh-phone-')
+  const mac = Promise.withResolvers<Extract<PairState, { kind: 'verify' }>>()
+  const mobile = Promise.withResolvers<Check>()
+  const server = await startEngine(dir.path)
+  const device = phonePairing(dir.path, event => { if (event.kind === 'verify') mac.resolve(event) })
+  let receipt: string | undefined
+  try {
+    expect(await device.devices({ projects: [], profiles: [{ routeId: 'codex' }] })).toEqual([])
+    await device.start()
+    expect(invite.name).toBe((await import('node:os')).hostname())
+    const phone = new Pairing({ role: 'phone', invitationKey: Buffer.from(invite.invitationKey, 'base64'),
+      onCheck: mobile.resolve, async save(key) { receipt = key.toString('base64') } })
+    const link = connectWebSocket(invite.candidates[0].address, {
+      phoneId: 'phone', macId: invite.host, pairing: phone, onMessage() {},
+    })
+    const [left, right] = await Promise.all([mac.promise, mobile.promise])
+    expect(left.code === right.code).toBe(true)
+    device.confirm(left.code)
+    expect(saved.size).toBe(0)
+    right.confirm()
+    const session = await link
+    expect(!!receipt && saved.get(invite.host + '/phone') === receipt).toBe(true)
+    expect(await device.devices()).toEqual(['phone'])
+    expect(await device.manage({ kind: 'readOnly', deviceId: 'phone' })).toMatchObject([{ access: 'readOnly' }])
+    await session.closed
+    expect(await device.manage({ kind: 'revoke', deviceId: 'phone' })).toEqual([])
+  } finally {
+    device.close()
+    await server.close()
+  }
+})
+
+it('reads preview profiles with CLI defaults and publishes both Antigravity choices under agy', async () => {
+  using dir = mkdtempDisposableSync('/tmp/profiles-')
+  const profile = { id: 'default', alias: '默认' }
+  writeFileSync(join(dir.path, 'settings.json'), JSON.stringify({ providers: {
+    opencode: { modelProfiles: [{ ...profile, model: '', effort: '' }] },
+    antigravity: { modelProfiles: [profile, { id: 'deep', alias: '深度', effort: 'high' }] },
+  } }))
+  const settings = await fileSettings(dir.path).read()
+  expect(settings.providers?.opencode?.modelProfiles).toEqual([profile])
+  const { profiles } = PhoneCatalog.parse(phoneCatalog(settings, []))
+  expect(profiles.filter(p => p.routeId === 'agy').map(p => p.profile)).toEqual(['默认', '深度'])
+})
+
+it('publishes the default and configured conflict policies with the project', () => {
+  const settings = { providerKeys: {}, preventSleep: false, idleSleep: false, project: '/demo' }
+  expect(phoneCatalog(settings, []).projects[0]).toMatchObject({ isolation: 'auto', conflictPolicy: 'worktree' })
+  const projects = [{ projectId: '/demo', name: 'Demo' }]
+  expect(phoneCatalog({ ...settings, workspaceConflictPolicy: 'queue' }, projects).projects)
+    .toMatchObject([{ isolation: 'auto', conflictPolicy: 'queue', name: 'Demo' }])
+})
+
+it('keeps local management and the other phone available after a port collision and a missing key', async () => {
+  using dir = mkdtempDisposableSync('/tmp/sh-direct-')
+  await using occupied = createServer().listen(0, '127.0.0.1')
+  await once(occupied, 'listening')
+  const { port } = occupied.address() as import('node:net').AddressInfo
+  const host = 'test-mac'
+  const key = randomBytes(32)
+  saved.set(host, randomBytes(32).toString('hex'))
+  saved.set(host + '/good', key.toString('base64'))
+  writeFileSync(join(dir.path, 'phones.json'), JSON.stringify({ host, address: '127.0.0.1', port,
+    devices: ['bad', 'good'].map(deviceId => ({ host, deviceId, name: deviceId, status: 'active', access: 'control', generation: 1 })),
+  }))
+  const engine = await startEngine(dir.path)
+  const phone = phonePairing(dir.path, () => {})
+  try {
+    expect(await phone.status()).toMatchObject({ port, listenError: { code: 'EADDRINUSE', port }, missingKeys: ['bad'] })
+    const repaired = await phone.status({ kind: 'listen', address: '127.0.0.1' })
+    expect(repaired.port).not.toBe(port)
+    const link = await connectWebSocket('ws://127.0.0.1:' + repaired.port, {
+      macId: host, phoneId: 'good', key, onMessage() {},
+    })
+    link.close()
+  } finally {
+    await engine.close()
+    saved.clear()
+  }
+})

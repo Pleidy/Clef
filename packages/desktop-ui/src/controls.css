@@ -1,0 +1,90 @@
+@import '@clef/design-tokens/css';
+
+.cf-button, .cf-tag, .cf-input, .cf-tabs, .cf-node, .cf-node button, .cf-tabs button, .cf-review summary,
+.cf-approval header, .cf-approval footer {
+  display: flex; align-items: center; gap: 6px; font: 500 13px/20px -apple-system, "PingFang SC", sans-serif; box-sizing: border-box;
+}
+:is(.cf-button,.cf-input,.cf-node,.cf-tabs,.cf-card,.cf-tag) svg { flex: none; stroke-width: 1.75 }
+.cf-button, .cf-node button, .cf-tabs button {
+  background: none; border: none; color: inherit; padding: 0; cursor: pointer; min-width: 0; border-radius: 8px;
+}
+.cf-button { justify-content: center; height: 32px; padding-inline: 12px; border: 1px solid var(--clef-dim); white-space: nowrap }
+.cf-button[data-tone=primary] { color: var(--clef-on-primary); background: var(--clef-primary); border-color: transparent }
+.cf-button[data-tone=danger], .cf-button[data-tone=plain] { border-color: transparent }
+.cf-button[data-tone=danger] { color: var(--clef-red) }
+.cf-button:hover:enabled { background: var(--clef-panel) }
+.cf-button[data-tone=primary]:hover:enabled { background: var(--clef-primary); filter: brightness(.93) }
+.cf-button:disabled { cursor: default; background: var(--clef-panel); color: var(--clef-muted); border-color: transparent; opacity: .6 }
+.cf-tag { display: inline-flex; background: var(--clef-panel); color: var(--clef-soft); height: 22px; border-radius: 6px; gap: 4px; padding-inline: 7px; font-size: 12px; white-space: nowrap; flex: none }
+.cf-tag[data-tone=accent] { background: var(--clef-active); color: var(--clef-accent) }
+.cf-tag[data-tone=amber] { color: var(--clef-amber); background: color-mix(in srgb,currentColor 11%,transparent) }
+.cf-tag:is([data-tone=count],[data-tone=unread]) { height: 18px; min-width: 18px; padding-inline: 5px; justify-content: center; font-size: 11px }
+.cf-tag[data-tone=unread] { background: var(--clef-accent); color: var(--clef-surface); border-radius: 10px }
+.cf-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-sizing: border-box }
+.cf-dot[data-state=running] { color: var(--clef-accent) }
+.cf-dot[data-state=waiting] { color: var(--clef-amber) }
+.cf-dot:is([data-state=running],[data-state=waiting]) { box-shadow: 0 0 0 3px color-mix(in srgb,currentColor 14%,transparent) }
+.cf-dot[data-state=completed] { color: var(--clef-green) }
+.cf-dot[data-state=failed] { color: var(--clef-red) }
+.cf-dot[data-state=stopped] { color: var(--clef-stopped); height: 3px; width: 8px; border-radius: 2px }
+.cf-dot[data-state=queued] { color: var(--clef-queued); background: none; border: 1px solid }
+.cf-input { height: 38px; padding-inline: 12px; gap: 9px; border-radius: 8px; border: 1px solid var(--clef-dim); color: var(--clef-muted); font-weight: 400 }
+.cf-input input { background: none; border: none; outline: none; flex: 1; min-width: 0; color: var(--clef-ink); font: inherit; padding: 0 }
+.cf-input input::placeholder { color: var(--clef-muted) }
+.cf-input:focus-within { border-color: var(--clef-accent); box-shadow: 0 0 0 3px var(--clef-active) }
+.cf-tabs { height: 47px; gap: 24px; border-bottom: 1px solid var(--clef-line); flex: none }
+.cf-tabs button { height: 100%; position: relative; color: var(--clef-soft); font-weight: 400; white-space: nowrap }
+.cf-tabs button[aria-pressed=true] { color: var(--clef-ink); font-weight: 600 }
+.cf-tabs button[aria-pressed=true]::after { content: ''; height: 2px; background: var(--clef-accent); position: absolute; inset: auto 0 -1px }
+.cf-node { --indent: 5px; position: relative; height: 33px; border-radius: 8px; gap: 0; padding-inline: var(--indent) 8px; color: var(--clef-ink) }
+.cf-node[data-level=master] { height: 36px; font-weight: 600 }
+.cf-node[data-level=run], .cf-node[data-level=child] { --indent: 23px }
+.cf-node[data-level=run] { height: 30px; color: var(--clef-muted) }
+.cf-node[data-level=agent] { --indent: 65px; height: 30px; font-size: 12px; color: var(--clef-soft) }
+.cf-node[data-level=standalone] { --indent: 14px }
+.cf-node:is([data-level=child],[data-level=run],[data-level=agent])::before {
+  content: ''; position: absolute; left: 15px; width: 9px; top: 0; bottom: 50%; border: solid var(--clef-dim); border-width: 0 0 1px 1px; border-radius: 0 0 0 5px;
+}
+.cf-node[data-level=agent]::before { left: 51px }
+.cf-node:is([data-level=child],[data-level=run],[data-level=agent]):not(:last-child)::after {
+  content: ''; position: absolute; left: 15px; top: 0; bottom: 0; border-left: 1px solid var(--clef-dim);
+}
+.cf-node[data-level=agent]:not(:last-child)::after { left: 51px }
+.cf-node button { height: 100%; font: inherit; font-weight: 400; flex: 1; gap: 8px; text-align: start }
+.cf-node .cf-toggle { flex: 0 0 20px; justify-content: center; color: var(--clef-muted) }
+.cf-node[data-level=child] button:only-child { padding-left: 25px }
+.cf-node[data-level=child] .cf-toggle + button, .cf-node[data-level=master] .cf-toggle + button { padding-left: 5px }
+.cf-node[data-level=run] button { font-size: 11px }
+.cf-node[data-level=run] .cf-name { margin-left: 2px }
+.cf-node[data-level=master] .cf-name, .cf-node[data-selected=true] .cf-name { font-weight: 600 }
+.cf-name { flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; min-width: 0 }
+.cf-node:hover { background: color-mix(in srgb,var(--clef-ink) 6%,transparent) }
+.cf-node[data-selected=true] { color: var(--clef-accent); background: var(--clef-active) }
+.cf-node[data-selected=true] .cf-toggle { color: inherit }
+.cf-node:has(:focus-visible) { outline: 1.5px solid var(--clef-accent); outline-offset: -1.5px }
+.cf-node button:focus-visible { outline: none }
+.cf-table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 20px; text-align: start }
+.cf-table :is(th,td) { text-align: start; height: 55px; padding: 0; border-bottom: 1px solid var(--clef-line) }
+.cf-table th { height: 38px; font-weight: 500; font-size: 12px; color: var(--clef-muted) }
+.cf-table :is(th,td):last-child { text-align: end }
+.cf-card { border: 1px solid var(--clef-line); border-radius: 12px; background: var(--clef-surface); font-size: 13px; line-height: 20px; overflow: hidden }
+.cf-review summary { cursor: pointer; list-style: none; height: 42px; gap: 9px; padding: 0 14px; color: var(--clef-soft); font-size: 12px }
+.cf-review summary .cf-name:not(.cf-mono) { font-size: 13px; color: var(--clef-ink) }
+.cf-review[open] summary svg:last-child { transform: rotate(90deg) }
+.cf-mono, .cf-command, .cf-diff { font: 12px/20px "SF Mono", ui-monospace, Menlo, monospace }
+.cf-command, .cf-diff { border-top: 1px solid var(--clef-line); overflow: auto; white-space: pre }
+.cf-command { padding: 11px 16px; background: var(--clef-rail) }
+.cf-diff { padding: 6px 0; line-height: 23px }
+.cf-diff .du-lines { overflow: auto }
+.cf-diff [data-edit] { padding-inline: 12px; color: var(--clef-ink) }
+.cf-diff [data-edit=add] { background: var(--clef-add) }
+.cf-diff [data-edit=remove] { background: var(--clef-remove) }
+.cf-diff [data-edit] span:first-child { display: inline-block; width: 5ch; color: var(--clef-muted) }
+.cf-diff [data-edit=add] .cf-sign { color: var(--clef-green) }
+.cf-diff [data-edit=remove] .cf-sign { color: var(--clef-red) }
+.cf-approval { padding: 16px }
+.cf-approval header, .cf-approval footer { gap: 8px }
+.cf-approval header > svg { color: var(--clef-amber) }
+.cf-approval strong { flex: 1; font-size: 14px }
+.cf-approval header + div { margin: 6px 0 12px 24px; font-size: 12px; color: var(--clef-soft) }
+.cf-approval footer { margin-top: 16px }

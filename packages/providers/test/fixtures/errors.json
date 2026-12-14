@@ -1,0 +1,23 @@
+{
+  "opencode": {
+    "id": "resume",
+    "error": {
+      "code": -32603,
+      "message": "<error>"
+    }
+  },
+  "pi": {
+    "type": "response",
+    "id": "set_model",
+    "command": "set_model",
+    "success": false,
+    "error": "<error>"
+  },
+  "dsh": {
+    "id": "resume",
+    "error": {
+      "code": -32602,
+      "message": "<error>"
+    }
+  }
+}

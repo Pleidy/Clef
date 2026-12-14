@@ -1,0 +1,48 @@
+.management {
+  font-size: var(--clef-font-small); line-height: 1.55; color: var(--clef-ink); overflow-wrap: anywhere;
+  section { border: 1px solid var(--clef-line); background: var(--clef-surface); padding: 19px 22px; border-radius: 14px; margin: 15px 0 }
+  h2, h3 { font-weight: 600; font-size: var(--clef-font-label) }
+  p, small { color: var(--clef-soft); font-size: inherit }
+  summary { cursor: pointer; color: var(--clef-accent) }
+  .row, label, button { display: flex; align-items: center; gap: 9px }
+  .row { flex-wrap: wrap }
+  label:not(:has([type=checkbox])) { color: var(--clef-soft) }
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px }
+  .fields label:not(.check), form > label:not(.check) { display: grid; grid-template-columns: auto minmax(0, 1fr) }
+  fieldset, form { border: 0; padding: 0; margin: 0; min-width: 0 }
+  section > * + *, form > * + *, fieldset > * + *, .inset > * + *, &.tools > * + * { margin-top: 13px }
+  form > .row { gap: 10px }
+  input, textarea, select, button { min-width: 0; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--clef-line); background: var(--clef-panel); color: var(--clef-ink); max-width: 100% }
+  input, textarea { user-select: text; background: var(--clef-surface) }
+  .check { gap: 6px }
+  textarea { resize: vertical }
+  input[type=checkbox] { margin: 0; width: 16px; height: 16px; accent-color: var(--clef-primary) }
+  button { font-weight: 500; white-space: nowrap; justify-content: center; background: var(--clef-surface) }
+  button.failed { color: var(--clef-red) }
+  button:hover:enabled { border-color: var(--clef-accent); color: var(--clef-accent) }
+  button[aria-pressed=true] { border-color: transparent; background: var(--clef-active); color: var(--clef-accent) }
+  button.accent { background: var(--clef-primary); color: var(--clef-on-primary); border-color: transparent }
+  button.accent:enabled:hover { color: var(--clef-on-primary); filter: brightness(1.1) }
+  .wide { width: 100% }
+  .row select { max-width: min(50vw, 490px) }
+  .row label { min-width: 0 }
+  .entry { padding-top: 12px; border-top: 1px solid var(--clef-line) }
+  .inset, pre, .saved { padding: 12px; display: block; background: var(--clef-panel); border-radius: 9px }
+  code, pre { font: 12px/1.6 var(--mono); white-space: pre-wrap; user-select: text; color: var(--clef-soft) }
+  output { display: block; color: var(--clef-accent) }
+  output:empty, .row:empty { display: none }
+}
+dialog.tools { padding: 24px; width: min(760px, 88vw); max-height: 84dvh; background: var(--clef-surface); border-radius: 16px; border: 1px solid var(--clef-line); box-shadow: 0 14px 60px var(--clef-shadow) }
+dialog.tools::backdrop { background: var(--clef-scrim) }
+.tools header { flex-wrap: nowrap }
+.tools nav { border-bottom: 1px solid var(--clef-line); padding-bottom: 14px }
+.tools nav button, .tools header button, .tools .results > button { border-color: transparent }
+.tools .results { max-height: 45vh; overflow: auto }
+.tools .results > button { width: 100%; justify-content: start; align-items: start; padding: 9px; white-space: normal }
+.tools .results > button:has(small) { flex-direction: column; gap: 2px }
+.tools .results > button:hover { background: var(--clef-panel); border-color: transparent }
+.tools mark { border-radius: 3px; background: var(--clef-active); color: var(--clef-accent) }
+.tools .preview { overflow: auto; white-space: pre; max-height: 40vh }
+.tools .preview span[data-active=true] { background: var(--clef-active); color: var(--clef-accent) }
+.tools .preview i { display: inline-block; min-width: 45px; color: var(--clef-muted); user-select: none; font-style: normal }
+.tools .path code { min-width: 0; flex: 1 }

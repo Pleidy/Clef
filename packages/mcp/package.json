@@ -1,0 +1,25 @@
+{
+  "name": "@clef/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "clef-mcp": "src/main.ts"
+  },
+  "dependencies": {
+    "@clef/client-runtime": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
+    "zod": "catalog:",
+    "@clef/product": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "measure": "node scripts/measure.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    ".": "./src/server.ts",
+    "./main": "./src/main.ts"
+  }
+}

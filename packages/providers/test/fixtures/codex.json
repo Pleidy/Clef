@@ -1,0 +1,74 @@
+{
+  "init": [
+    {"id": "initialize", "result": {}}
+  ],
+  "reply": [
+    {"id": "thread/start", "result": {"thread": {"id": "s1", "turns": []}}},
+    {"method": "thread/started", "params": {"thread": {"id": "s1"}}},
+    {"id": "turn/start:client", "result": {"turn": {"id": "t1", "status": "inProgress"}}},
+    {"method": "turn/started", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "inProgress"}}},
+    {"method": "item/agentMessage/delta", "params": {"threadId": "s1", "turnId": "t1", "itemId": "m1", "delta": "你好"}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "agentMessage", "id": "m1", "text": "你好"}}},
+    {"method": "thread/tokenUsage/updated", "params": {"threadId": "s1", "turnId": "t1", "tokenUsage": {"last": {"inputTokens": 8085, "cachedInputTokens": 3584, "outputTokens": 3, "reasoningOutputTokens": 0, "totalTokens": 8088}, "total": {"inputTokens": 8085, "cachedInputTokens": 3584, "outputTokens": 3, "reasoningOutputTokens": 0, "totalTokens": 8088}}}},
+    {"method": "turn/completed", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "completed"}}}
+  ],
+  "stream": [
+    {"id": "thread/start", "result": {"thread": {"id": "s1", "turns": []}}},
+    {"method": "thread/started", "params": {"thread": {"id": "s1"}}},
+    {"id": "turn/start:client", "result": {"turn": {"id": "t1", "status": "inProgress"}}},
+    {"method": "turn/started", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "inProgress"}}},
+    {"method": "item/agentMessage/delta", "params": {"threadId": "s1", "turnId": "t1", "itemId": "m1", "delta": "你好，世界！"}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "agentMessage", "id": "m1", "text": "你好，世界！"}}},
+    {"method": "thread/tokenUsage/updated", "params": {"threadId": "s1", "turnId": "t1", "tokenUsage": {"last": {"inputTokens": 8091, "cachedInputTokens": 4352, "outputTokens": 6, "reasoningOutputTokens": 0, "totalTokens": 8097}, "total": {"inputTokens": 8091, "cachedInputTokens": 4352, "outputTokens": 6, "reasoningOutputTokens": 0, "totalTokens": 8097}}}},
+    {"method": "turn/completed", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "completed"}}}
+  ],
+  "nativeSubagent": [
+    {"id": "thread/start", "result": {"thread": {"id": "s1"}}},
+    {"method": "turn/started", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "inProgress"}}},
+    {"method": "item/started", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "subAgentActivity", "model": "model", "reasoningEffort": "xhigh", "id": "call1", "kind": "started", "agentThreadId": "s2", "agentPath": "/root/reader", "startedAtMs": 10, "completedAtMs": null}}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "subAgentActivity", "model": "model", "reasoningEffort": "xhigh", "id": "call1", "kind": "started", "agentThreadId": "s2", "agentPath": "/root/reader", "startedAtMs": 10, "completedAtMs": 12}}},
+    {"method": "thread/status/changed", "params": {"threadId": "s2", "status": {"type": "active"}}},
+    {"method": "turn/started", "params": {"threadId": "s2", "turn": {"id": "t2", "status": "inProgress"}}},
+    {"method": "item/completed", "params": {"threadId": "s2", "turnId": "t2", "item": {"type": "agentMessage", "id": "m2", "text": "child"}}},
+    {"method": "turn/completed", "params": {"threadId": "s2", "turn": {"id": "t2", "status": "completed"}}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "subAgentActivity", "id": "call2", "kind": "completed", "agentThreadId": "s2", "agentPath": "/root/reader"}}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "agentMessage", "id": "m1", "text": "parent"}}},
+    {"method": "turn/completed", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "completed"}}}
+  ],
+  "approval": [
+    {"id": "thread/start", "result": {"thread": {"id": "s1", "turns": []}}},
+    {"method": "thread/started", "params": {"thread": {"id": "s1"}}},
+    {"id": "turn/start:client", "result": {"turn": {"id": "t1", "status": "inProgress"}}},
+    {"method": "turn/started", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "inProgress"}}},
+    {"id": 0, "method": "item/commandExecution/requestApproval", "params": {"threadId": "s1", "turnId": "t1", "itemId": "cmd1", "command": "<shell> -lc 'printf APPROVAL'", "cwd": "<workspace>", "reason": "Recording approval"}},
+    {"method": "serverRequest/resolved", "params": {"threadId": "s1", "requestId": 0}},
+    {"method": "thread/tokenUsage/updated", "params": {"threadId": "s1", "turnId": "t1", "tokenUsage": {"last": {"inputTokens": 9114, "cachedInputTokens": 896, "outputTokens": 117, "reasoningOutputTokens": 35, "totalTokens": 9231}, "total": {"inputTokens": 9114, "cachedInputTokens": 896, "outputTokens": 117, "reasoningOutputTokens": 35, "totalTokens": 9231}}}},
+    {"method": "item/agentMessage/delta", "params": {"threadId": "s1", "turnId": "t1", "itemId": "m1", "delta": "OK"}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "agentMessage", "id": "m1", "text": "OK"}}},
+    {"method": "thread/tokenUsage/updated", "params": {"threadId": "s1", "turnId": "t1", "tokenUsage": {"last": {"inputTokens": 9264, "cachedInputTokens": 9088, "outputTokens": 3, "reasoningOutputTokens": 0, "totalTokens": 9267}, "total": {"inputTokens": 18378, "cachedInputTokens": 9984, "outputTokens": 120, "reasoningOutputTokens": 35, "totalTokens": 18498}}}},
+    {"method": "turn/completed", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "completed"}}}
+  ],
+  "interrupt": [
+    {"id": "thread/start", "result": {"thread": {"id": "s1", "turns": []}}},
+    {"method": "thread/started", "params": {"thread": {"id": "s1"}}},
+    {"id": "turn/start:client", "result": {"turn": {"id": "t1", "status": "inProgress"}}},
+    {"method": "turn/started", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "inProgress"}}},
+    {"id": "turn/interrupt:t1", "result": {}},
+    {"method": "turn/completed", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "interrupted"}}}
+  ],
+  "resume": [
+    {"id": "thread/resume", "result": {"thread": {"id": "s1", "turns": [{"id": "t1", "status": "completed"}]}}},
+    {"method": "thread/tokenUsage/updated", "params": {"threadId": "s1", "turnId": "t1", "tokenUsage": {"last": {"inputTokens": 8085, "cachedInputTokens": 3584, "outputTokens": 3, "reasoningOutputTokens": 0, "totalTokens": 8088}, "total": {"inputTokens": 8085, "cachedInputTokens": 3584, "outputTokens": 3, "reasoningOutputTokens": 0, "totalTokens": 8088}}}},
+    {"id": "turn/start:client", "result": {"turn": {"id": "t2", "status": "inProgress"}}},
+    {"method": "turn/started", "params": {"threadId": "s1", "turn": {"id": "t2", "status": "inProgress"}}},
+    {"method": "item/agentMessage/delta", "params": {"threadId": "s1", "turnId": "t2", "itemId": "m2", "delta": "继续"}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t2", "item": {"type": "agentMessage", "id": "m2", "text": "继续"}}},
+    {"method": "thread/tokenUsage/updated", "params": {"threadId": "s1", "turnId": "t2", "tokenUsage": {"last": {"inputTokens": 8106, "cachedInputTokens": 8064, "outputTokens": 3, "reasoningOutputTokens": 0, "totalTokens": 8109}, "total": {"inputTokens": 16191, "cachedInputTokens": 11648, "outputTokens": 6, "reasoningOutputTokens": 0, "totalTokens": 16197}}}},
+    {"method": "turn/completed", "params": {"threadId": "s1", "turn": {"id": "t2", "status": "completed"}}}
+  ],
+  "error": [
+    {"id": "thread/start", "result": {"thread": {"id": "s1", "turns": []}}},
+    {"method": "thread/started", "params": {"thread": {"id": "s1"}}},
+    {"id": "turn/start:client", "error": {"code": -32600, "message": "<error>"}}
+  ]
+}

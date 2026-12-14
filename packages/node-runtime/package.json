@@ -1,0 +1,12 @@
+{
+  "name": "@clef/node-runtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "download": "node src/download.ts",
+    "verify": "node src/verify.ts"
+  }
+}

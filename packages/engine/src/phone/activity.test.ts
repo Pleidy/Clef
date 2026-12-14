@@ -1,0 +1,135 @@
+import { mkdirSync, mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { PhoneFrame } from '@clef/contracts'
+import { OutputStore } from '@clef/output'
+import type { Turn } from '@clef/orchestrator'
+import { activity } from './activity.ts'
+import { task } from './tasks.ts'
+
+it('serves only scoped attachments and public summaries, including chunked generated images', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-mobile-artifacts-'))
+  using outside = mkdtempDisposableSync(join(tmpdir(), 'clef-private-'))
+  writeFileSync(join(dir.path, 'report.pdf'), 'project file')
+  writeFileSync(join(outside.path, 'private.pdf'), 'private bytes')
+  symlinkSync(join(outside.path, 'private.pdf'), join(dir.path, 'linked.pdf'))
+  const store = new OutputStore(join(dir.path, 'outputs'), 0)
+  const original = Buffer.alloc(52000, 37)
+  await store.open('turn')
+  for (const item of [
+    { type: 'reasoning', id: 'thought', summary: ['Public'], content: ['private bytes'] },
+    { type: 'imageGeneration', id: 'picture', result: original.toString('base64') },
+  ]) await store.append('turn', Buffer.from(JSON.stringify({ method: 'item/completed', params: { item } }) + '\n'))
+  await store.close('turn')
+  const frames: PhoneFrame[] = []
+  const view = activity(dir.path, 'sub', f => frames.push(PhoneFrame.parse(f)))
+  const t = { turnId: 'turn', input: '', workspaceId: dir.path, endedAt: 10 } as Turn
+  const folder = 'eca04fa4-f82f-4813-80ee-823730eadaa2'
+  mkdirSync(join(dir.path, 'attachments', folder), { recursive: true })
+  writeFileSync(join(dir.path, 'attachments', folder, '原稿.txt'), 'draft')
+  await view.history(t, ['linked.pdf', 'report.pdf'], () => true, [folder + '/原稿.txt'])
+  const frame = frames[0]
+  if (frame.type !== 'phone.activity') throw Error('expected activity')
+  expect(JSON.stringify(frame)).not.toContain('private bytes')
+  expect(frame.steps[0].detail).toBe('Public')
+  expect(frame.assets.map(a => a.name)).toEqual(['原稿.txt', '生成图片.png', 'report.pdf'])
+  const id = frame.assets[1].id
+  await view.download(id, 0)
+  await view.download(id, 49152)
+  const data = frames.flatMap(f => f.type === 'phone.chunk' ? [Buffer.from(f.data, 'base64')] : [])
+  expect(Buffer.concat(data).equals(original)).toBe(true)
+  await activity(dir.path, 'other', f => frames.push(f)).download(id, 0)
+  expect(frames.at(-1)).toMatchObject({ failed: true, data: '' })
+})
+
+it('retains a published configuration while validating overrides against actual model capabilities', () => {
+  const config = { routeId: 'custom', profile: '63A', model: 'base', effort: 'high' }
+  const catalog = { projects: [], profiles: [config], routes: [{ id: 'custom', name: 'ocgo',
+    models: [{ id: 'sol', label: 'Sol', efforts: ['max', 'ultra'] }] }] }
+  const choose = (model: string, effort: string) => task({ kind: 'resume', attemptId: 'a', sessionId: 's',
+    prompt: 'next', execution: { ...config, model, effort } }, [], catalog, 'phone', 'operation')
+  expect(choose('sol', 'ultra')?.body).toMatchObject({ execution: { profile: '63A', model: 'sol', effort: 'ultra' } })
+  expect(choose('sol', 'high')).toBeUndefined()
+  expect(choose('unknown', 'ultra')).toBeUndefined()
+})
+
+it('keeps cache revisions across subscriptions without reusing capabilities or stale files', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-cache-'))
+  const path = join(dir.path, 'example.txt')
+  writeFileSync(path, 'first')
+  const store = new OutputStore(join(dir.path, 'outputs'), 0)
+  await store.open('turn')
+  await store.close('turn')
+  const t = { turnId: 'turn', workspaceId: dir.path, endedAt: 10 } as Turn
+  async function load(sub: string, modern: boolean, old?: string) {
+    const sent: PhoneFrame[] = []
+    const view = activity(dir.path, sub, f => sent.push(PhoneFrame.parse(f)), true, modern)
+    await view.history(t, ['example.txt'], () => true)
+    if (old) {
+      await view.download(old, 0)
+      expect(sent.at(-1)).toMatchObject({ failed: true })
+    }
+    if (sent[0].type !== 'phone.activity') throw Error('expected activity')
+    return sent[0].assets[0]
+  }
+  const first = await load('a', true)
+  const second = await load('b', true, first.id)
+  expect(first.revision).toHaveLength(64)
+  expect(first.revision).toBe(second.revision)
+  expect(first.id).not.toBe(second.id)
+  expect((await load('legacy', false)).revision).toBeUndefined()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  writeFileSync(path, 'other')
+  expect((await load('changed', true)).revision).not.toBe(first.revision)
+})
+
+it.runIf(process.platform === 'darwin')('generates a smaller preview with its own scoped download handle', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-preview-test-'))
+  const { copyFileSync, statSync } = await import('node:fs')
+  const target = join(dir.path, 'art.png')
+  copyFileSync(new URL('../../../../apps/mobile/icon.png', import.meta.url), target)
+  const store = new OutputStore(join(dir.path, 'outputs'), 0)
+  await store.open('t')
+  await store.close('t')
+  const sent: PhoneFrame[] = []
+  const view = activity(dir.path, 'sub', f => sent.push(PhoneFrame.parse(f)), true, true)
+  await view.history({ turnId: 't', workspaceId: dir.path, endedAt: 1 } as Turn, ['art.png'], () => true)
+  if (sent[0].type !== 'phone.activity') throw Error('expected activity')
+  const asset = sent[0].assets[0]
+  expect(asset.image?.width).toBeGreaterThan(0)
+  const preview = asset.image!.preview!
+  expect(preview.id).not.toBe(asset.id)
+  expect(preview.size).toBeLessThan(statSync(target).size)
+  await view.download(preview.id, 0)
+  expect(sent.at(-1)).toMatchObject({ type: 'phone.chunk', failed: false, id: preview.id })
+}, 15000)
+
+it('allows only announced native children to load their own photos and files', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-child-files-'))
+  writeFileSync(join(dir.path, 'child.txt'), 'task')
+  const store = new OutputStore(join(dir.path, 'outputs'), 0)
+  await store.open('turn')
+  const push = (threadId: string, item: object) => store.append('turn', Buffer.from(JSON.stringify({
+    method: 'item/completed', params: { threadId, item } }) + '\n'))
+  await push('parent', { type: 'collabAgentToolCall', id: 'spawn', tool: 'spawnAgent', receiverThreadIds: ['a', 'b'], prompt: 'run' })
+  for (const id of ['a', 'b']) await push(id, { type: 'imageGeneration', id: 'same', result: Buffer.from(id).toString('base64') })
+  await push('a', { type: 'agentMessage', id: 'text', text: '[report](child.txt) [outside](../private.txt)' })
+  await store.close('turn')
+  const t = { turnId: 'turn', workspaceId: dir.path, endedAt: 10 } as Turn
+  const sent: PhoneFrame[] = []
+  const view = activity(dir.path, 'sub', f => sent.push(PhoneFrame.parse(f)), true, true)
+  await view.history(t, [], () => true)
+  expect(sent.at(-1)).toMatchObject({ type: 'phone.activity', assets: [] })
+  sent.length = 0
+  await view.childAssets(t, 'parent', () => true)
+  expect(sent).toHaveLength(0)
+  for (const id of ['a', 'b', 'a']) {
+    await view.childAssets(t, id, () => true)
+    const frame = sent.at(-1)
+    if (frame?.type !== 'phone.activity' || frame.childId !== id) throw Error('missing child')
+    expect(frame.assets.map(a => a.name)).toEqual(id === 'a' ? ['生成图片.png', 'child.txt'] : ['生成图片.png'])
+    await view.download(frame.assets[0].id, 0)
+    expect(sent.at(-1)).toMatchObject({ type: 'phone.chunk', data: Buffer.from(id).toString('base64') })
+  }
+})

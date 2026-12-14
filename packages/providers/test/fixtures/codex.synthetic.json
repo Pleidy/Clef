@@ -1,0 +1,20 @@
+{
+  "stream": [
+    {"method": "item/reasoning/summaryTextDelta", "params": {"threadId": "s1", "turnId": "t1", "itemId": "r1", "summaryIndex": 0, "delta": "思"}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "reasoning", "id": "r1", "summary": ["思考"]}}},
+    {"method": "item/agentMessage/delta", "params": {"threadId": "s1", "turnId": "t1", "itemId": "m1", "delta": "哈"}},
+    {"method": "item/agentMessage/delta", "params": {"threadId": "s1", "turnId": "t1", "itemId": "m1", "delta": "哈"}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "agentMessage", "id": "m1", "text": "哈哈！"}}},
+    {"method": "item/agentMessage/delta", "params": {"threadId": "s1", "turnId": "t1", "itemId": "m1", "delta": "晚到"}}
+  ],
+  "question": [
+    {"id": "q1", "method": "item/tool/requestUserInput", "params": {"threadId": "s1", "turnId": "t1", "questions": [{"id": "color", "header": "颜色", "question": "选择颜色", "options": [{"label": "蓝"}, {"label": "绿"}]}]}}
+  ],
+  "subagent": [
+    {"method": "item/started", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "collabAgentToolCall", "id": "agent1"}}},
+    {"method": "item/completed", "params": {"threadId": "s1", "turnId": "t1", "item": {"type": "collabAgentToolCall", "id": "agent1", "status": "completed"}}}
+  ],
+  "turnFailure": [
+    {"method": "turn/completed", "params": {"threadId": "s1", "turn": {"id": "t1", "status": "failed", "error": {"message": "演示错误"}}}}
+  ]
+}

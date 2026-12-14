@@ -1,0 +1,63 @@
+.right-panel { flex: 0 0 var(--right); width: var(--right); min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--clef-line); background: var(--clef-surface); font-size: 13px }
+.right-panel .cf-tabs { padding: 0 20px }
+.panel-body { overflow: auto; flex: 1; min-height: 0; padding: 0 20px; scrollbar-width: none }
+.panel-body > section { padding-block: 20px; border-bottom: 1px solid var(--clef-line) }
+.panel-body > section:last-child { border-bottom: none }
+.panel-body b { font-weight: 600 }
+.panel-body small:not(.panel-row) { display: block; font-size: 12px; white-space: nowrap }
+.panel-master, .panel-row, .sibling, .panel-item { display: flex; gap: 9px; align-items: center; width: 100%; min-width: 0 }
+.panel-master { margin: 10px 0 15px; font-size: 15px }
+.panel-master svg:first-child { border-radius: 8px; background: var(--clef-active); color: var(--clef-accent); padding: 7px }
+.panel-master svg:last-child, .panel-row > :last-child, .sibling > :last-child { margin-left: auto }
+.panel-row { height: 32px }
+.panel-row:first-child { height: 20px; margin-bottom: 10px }
+.panel-row b { font-size: 14px }
+.panel-row select { min-width: 0; field-sizing: content; border: 0; padding: 0; background: none }
+.panel-body p { padding: 5px 0 7px }
+.panel-master svg:last-child, .panel-row svg, .sibling > svg { color: var(--clef-muted) }
+.panel-item { display: grid; padding-block: 16px; border-bottom: 1px solid var(--clef-line) }
+.sibling { padding: 6px 12px; min-height: 56px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 9px }
+.sibling > i { align-self: flex-start; margin-top: 7px }
+.sibling small { margin-top: 2px; color: var(--clef-soft) }
+.sibling[aria-current=true] { background: var(--clef-active); color: var(--clef-accent) }
+.sibling[aria-current=true] > small { color: inherit }
+.sibling[aria-current=false]:hover, .panel-item:hover { background: var(--clef-rail) }
+.run-progress { display: flex; gap: 4px; margin: 7px 0 8px }
+.run-progress .cf-dot { border-radius: 2px; height: 5px; flex: 1; box-shadow: none }
+.run-progress .cf-dot[data-state=queued] { background: var(--clef-line); border: 0 }
+.panel-body.management { padding-block: 18px }
+@media (max-width: 1080px) {
+  .right-panel { position: absolute; inset: 0 0 0 auto; z-index: 3; box-shadow: var(--clef-shadow-overlay) }
+}
+.right-panel:has(.run-children) .panel-body { padding-inline:16px }
+.right-panel .panel-body > .run-children { padding: 3px 0 8px; border: none }
+.run-children .child-group + .child-group { border-top:1px solid var(--clef-line); margin-top:7px }
+.run-children .child-group h3 { display:flex; align-items:center; gap:6px; margin:8px 0 2px; font-size:11.5px; line-height:17px; font-weight:400; color:var(--clef-soft) }
+.child-group h3 button { display:flex; align-items:center; gap:6px; width:calc(100% + 14px); margin:-4px -7px; padding:4px 7px; border-radius:6px; font:inherit; color:inherit }
+.child-group h3 button:hover { background:var(--clef-rail) }
+.child-group h3 button svg:last-child { margin-left:auto; color:var(--clef-muted) }
+.child-group h3 button[aria-expanded=true] svg:last-child { transform:rotate(90deg) }
+.child-group h3 span { font-weight:400; color:var(--clef-muted) }
+.child-group.phase-waiting h3 svg { color:var(--clef-amber) }
+.child-group.phase-running h3 i { width:12px; height:12px; border:1.5px solid var(--clef-accent); border-right-color:transparent; border-radius:50% }
+.child-line > button {
+  display:grid; width:calc(100% + 14px); margin:0 -7px; padding:5px 7px; grid-template-columns:minmax(0,1fr) auto;
+  gap:0 7px; text-align:left; align-items:center; border-radius:7px; height:44px; line-height:17px; color:var(--clef-muted);
+  font-size:11.5px; font-variant-numeric:tabular-nums;
+}
+.child-line > button:hover, .child-line button[aria-current=true] { background:var(--clef-rail) }
+.child-line .child-title { font-size:13px; font-weight:400; color:var(--clef-ink) }
+.child-line > button time, .child-line > button span:last-child { display:flex; align-items:center; gap:4px; justify-self:end; color:var(--clef-muted) }
+.children-toggle { display:flex; align-items:center; gap:6px; font-size:13px; padding:6px 9px; border-radius:7px; color:var(--clef-soft) }
+.children-toggle[aria-pressed=true], .children-toggle:hover { color:var(--clef-accent); background:var(--clef-active) }
+.right-panel .panel-close { position:absolute; top:10px; right:10px; display:grid; place-items:center; width:24px; height:24px; border-radius:5px; color:var(--clef-soft) }
+.right-panel .panel-close:hover { background:var(--clef-rail) }
+@media (min-width:1081px) { .right-panel:has(.panel-close) { position:relative } }
+.panel-body .batch-info summary { padding:15px 0; cursor:pointer; color:var(--clef-soft) }
+.panel-body .batch-info section { padding-bottom:15px }
+
+.children-toggle { white-space:nowrap; flex-shrink:0 }
+.child-group.phase-failed h3 { color:var(--clef-red) }
+.note-action { display:flex; align-items:center; justify-content:flex-end; gap:4px; margin:3px 0; color:var(--clef-muted); font-size:12px }
+.note-action > button { padding:4px 9px; background:var(--clef-rail); border-radius:7px; color:var(--clef-soft); font-weight:400 }
+.note-action > button:hover { background:var(--clef-active); color:var(--clef-accent) }

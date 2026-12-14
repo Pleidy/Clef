@@ -1,0 +1,246 @@
+import type { NativeAgent, OrchestrationRun, Decision, MessageBlock, SessionTurn } from '@clef/contracts'
+import { stateLabel, t } from './language'
+import { CommandOutput, blockId, mergeBlock, type SessionEvent, type SessionRow } from '../ports'
+
+export const states = {
+  running: '运行中', waiting: '等待你', completed: '已完成', failed: '失败',
+  queued: '排队中', stopped: '已中断'
+}
+export type Status = keyof typeof states
+export function status(value: SessionRow['state'] | 'succeeded' | 'interrupted'): Status {
+  switch (value) {
+    case 'succeeded': case 'completed': return 'completed'
+    case 'starting': case 'running': case 'responding': return 'running'
+    case 'waiting': case 'queued': case 'failed': case 'stopped': return value
+    // Interrupted turns need the user's review, unlike an explicit stop.
+    case 'unknown': case 'interrupted': return 'waiting'
+  }
+}
+
+export function stateCount(state: Status) {
+  const label = stateLabel(state, states[state])
+  return t(' 个' + label, ' ' + label.toLowerCase())
+}
+
+export function timing(row: SessionRow) {
+  return row.startedAt !== undefined && row.providerEndedAt === undefined &&
+    (status(row.state) === 'running' || row.state === 'waiting')
+}
+
+export function elapsed(row: SessionRow, now: number) {
+  const end = timing(row) ? now : row.providerEndedAt
+  if (row.startedAt === undefined || end === undefined || end < row.startedAt) return '—'
+  const ms = end - row.startedAt
+  if (ms < 1000) return row.providerEndedAt === undefined ? '<1 s' : ms + ' ms'
+  const seconds = Math.floor(ms / 1000)
+  const two = (v: number) => String(v).padStart(2, '0')
+  return (seconds >= 3600 ? Math.floor(seconds / 3600) + ':' : '') + two(Math.floor(seconds / 60) % 60) + ':' + two(seconds % 60)
+}
+
+export function checkLabel(value: SessionTurn['checks']) {
+  return value === 'passed' ? t('验证通过', 'Passed') : value === 'failed' ? t('验证失败', 'Failed')
+    : value === 'not-run' ? t('未运行验证', 'Not run') : t('未知', 'Unknown')
+}
+
+export function mergeLabel(value: string) {
+  return ({
+    ready: t('待合并', 'Awaiting merge'), merged: t('已合并', 'Merged'), discarded: t('已放弃', 'Discarded'),
+    conflict: t('存在冲突 · 现场已保留', 'Conflict · worktree retained'), pending: t('等待工作区释放', 'Waiting for workspace')
+  } as Record<string, string>)[value]
+}
+
+export function activityLabel(row: SessionRow) {
+  const steps: Record<string, string> = {
+    commandExecution: t('执行命令', 'Executing command'), fileChange: t('修改文件', 'Editing files'),
+    reasoning: t('思考中', 'Reasoning'), agentMessage: t('生成回复', 'Writing reply'),
+    webSearch: t('搜索网页', 'Searching the web'), plan: t('更新计划', 'Updating plan'),
+    queued: t('等待执行', 'Queued'), starting: t('正在启动', 'Starting'), running: t('正在执行', 'In progress'),
+    waiting: t('等待回答', 'Awaiting response'), responding: t('正在发送决定', 'Sending decision'),
+    stopped: stateLabel('stopped', states.stopped), unknown: t('待核对', 'Review')
+  }
+  if (row.checkpoint === 'pending') return t('正在整理变更', 'Saving changes')
+  if (row.checkpoint === 'failed') return t('检查点失败', 'Checkpoint failed')
+  if (row.state === 'unknown') return steps.unknown
+  if (row.activity) return steps[row.activity] ?? row.activity
+  return row.failure || steps[row.state] || mergeLabel(row.merge) || '—'
+}
+
+export function isLive(row: SessionRow) {
+  return !!row.pending || ['queued', 'starting', 'running', 'waiting', 'responding'].includes(row.state)
+}
+
+export function pending(row: SessionRow) {
+  return row.pending
+}
+
+export function matches(row: SessionRow, filter: string) {
+  if (filter === 'review') return row.state === 'unknown'
+  return filter === 'waiting' ? pending(row) > 0 : filter === 'grid' || status(row.state) === filter
+}
+
+export type Nested = SessionRow & { depth: number }
+export function groups(rows: SessionRow[], by = (r: SessionRow) => r.run) {
+  return [...Map.groupBy(rows, by)].map(([run, sessions]) => {
+    const ids = new Set(sessions.map(s => s.session))
+    const children = Map.groupBy(sessions, r => r.parentSessionId && ids.has(r.parentSessionId) ? r.parentSessionId : null)
+    const nested: Nested[] = []
+    function add(parent: string | null, depth: number) {
+      for (const row of children.get(parent) ?? []) {
+        nested.push({ ...row, depth })
+        add(row.session, depth + 1)
+      }
+    }
+    add(null, 0)
+    return { run, title: run, rows: nested }
+  })
+}
+
+export function decisionId(d: Decision) {
+  return JSON.stringify([d.attemptId, d.requestId, d.revision])
+}
+
+export function rowKey(row: SessionRow) {
+  return JSON.stringify([row.run, row.session])
+}
+
+export class View {
+  earlier?: string
+  syncedAt?: number
+  turns = new Map<string, SessionTurn>()
+  commands = new Map<string, string>()
+  blocks = new Map<string, MessageBlock>()
+  outputs = new Map<string, CommandOutput>()
+  requests = new Map<string, Decision>()
+  cleaned = false
+  scroll?: number
+  pane: { scroll?: number } = {}
+
+  decisions(attempt: string) {
+    return [...this.requests.values()].filter(d => d.attemptId === attempt)
+  }
+
+  block(update: MessageBlock) {
+    const id = blockId(update)
+    const next = mergeBlock(this.blocks.get(id), update)
+    if (!next) return false
+    this.blocks.set(id, next)
+    return true
+  }
+}
+
+export type TreeRun = OrchestrationRun & { number: string; rows: SessionRow[] }
+export type Master = { id: string; title: string; source?: OrchestrationRun['source']; runs: TreeRun[]; row?: SessionRow }
+
+// Cached views survive navigation. Background sessions receive no detail frames.
+export class Overview {
+  readonly runs = new Map<string, OrchestrationRun>()
+  readonly agents = new Map<string, Map<string, NativeAgent>>()
+
+  tree(rows: SessionRow[]) {
+    const byId = new Map(rows.map(row => [row.session, row]))
+    const groups = Map.groupBy(rows, row => JSON.stringify([row.masterSessionId, row.run]))
+    const masters = new Map<string, Master>()
+    const numbers = new Map<string, number>()
+    for (const [key, run] of this.runs) {
+      const number = (numbers.get(run.masterSessionId) ?? 0) + 1
+      numbers.set(run.masterSessionId, number)
+      const members = groups.get(key)
+      if (!members) continue
+      const id = run.masterSessionId
+      const row = byId.get(id)
+      const master: Master = masters.get(id) ?? { id, row, title: row?.title ?? run.masterTitle ?? run.title ?? ((run.source ?? 'CLI') + ' · ' + id.slice(0, 8)), runs: [] }
+      master.source = run.source
+      master.runs.push({ ...run, number: String(number).padStart(2, '0'), rows: members })
+      masters.set(id, master)
+    }
+    for (const master of masters.values()) master.runs.reverse()
+    const standalone = rows.filter(row => !row.masterSessionId && !masters.has(row.session) && !row.reused)
+    // Overview snapshots retain insertion order. A continuation replaces the
+    // current turn (including startedAt), but doesn't move its original key.
+    const creation = new Map<string, number>()
+    rows.forEach((row, index) => {
+      for (const id of [row.session, row.masterSessionId]) if (id && (!creation.has(id) || row.createdAt && row.createdAt < creation.get(id)!)) creation.set(id, row.createdAt ?? index)
+    })
+    return { masters, standalone, creation }
+  }
+
+  private rows = new Map<string, SessionRow>()
+  private records?: SessionRow[]
+  private views = new Map<string, View>()
+  online?: boolean
+  ready = false
+
+  view(id: string) {
+    if (!this.views.has(id)) this.views.set(id, new View())
+    return this.views.get(id)!
+  }
+
+  list() {
+    return this.records ??= [...this.rows.values()]
+  }
+
+  apply(event: SessionEvent) {
+    if (event.kind === 'offline' || event.kind === 'online') {
+      this.online = event.kind === 'online'
+      return
+    }
+    if (event.kind === 'projection' && !event.session) {
+      this.online = true
+      if (event.agentTurn) {
+        const agents = this.agents.get(event.agentTurn) ?? new Map<string, NativeAgent>()
+        if (event.reset) agents.clear()
+        for (const { item } of event.items) if (item.kind === 'nativeAgent') agents.set(item.value.agentId, item.value)
+        this.agents.set(event.agentTurn, agents)
+        return
+      }
+      if (event.reset) {
+        this.ready = true
+        this.rows.clear()
+        this.runs.clear()
+      }
+      for (const { item } of event.items) {
+        if (item.kind === 'orchestrationRun') this.runs.set(JSON.stringify([item.value.masterSessionId, item.value.run]), item.value)
+        if (item.kind === 'sessionSummary') {
+          const row = item.value
+          const provider = row.provider.replace(/--svc-[0-9a-f]{12}$/, '')
+          this.rows.set(rowKey(row), provider === row.provider ? row : {
+            ...row, provider, bindingRoute:row.provider,
+            title:row.title.endsWith(' · ' + row.provider) ? row.title.slice(0,-row.provider.length) + provider : row.title,
+          })
+        }
+      }
+      if (event.reset) {
+        const ids = new Set([...this.rows.values()].map(r=>r.session))
+        for (const id of this.views.keys()) if (!ids.has(id)) this.views.delete(id)
+      }
+      this.records = undefined
+      return
+    }
+    const view = this.view(event.session!)
+    view.syncedAt = Date.now()
+    if (event.kind === 'block' && !view.block(event.block)) return 'gap'
+    if (event.kind === 'output') {
+      const { commandId } = event.chunk
+      const output = view.outputs.get(commandId) ?? new CommandOutput()
+      output.append(event.chunk)
+      view.outputs.set(commandId, output)
+    }
+    if (event.kind === 'projection') {
+      if (event.reset) {
+        view.earlier = event.earlier
+        view.turns.clear()
+        view.commands.clear()
+        view.requests.clear()
+        view.blocks.clear()
+      }
+      for (const { item } of event.items) {
+        if (item.kind === 'sessionTurn') view.turns.set(item.value.turnId, item.value)
+        if (item.kind === 'artifact' && item.value.kind === 'output' && item.value.turnId) {
+          view.commands.set(item.value.ref, item.value.turnId)
+        }
+        if (item.kind === 'block') view.block(item.value)
+        if (item.kind === 'decision') view.requests.set(decisionId(item.value), item.value)
+      }
+    }
+  }
+}

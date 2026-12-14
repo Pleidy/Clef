@@ -1,0 +1,654 @@
+import { resolve } from 'node:path'
+import { blockKey, checkout } from '@clef/orchestrator'
+import { mobileActions } from './actions.ts'
+import { continuation, nativeParents, parentOf } from '../delete.ts'
+import { sessionRows } from '../commands/queries.ts'
+import { temporary } from '../projects/index.ts'
+import type { TurnData } from '../session-features/state.ts'
+import { preferences } from './preferences.ts'
+import { repositoryLookup } from './repository.ts'
+import { externalReader } from './external.ts'
+import type { ListPatch } from '@clef/contracts'
+import { randomUUID } from 'node:crypto'
+import { normalizeAgyExecution } from '@clef/product'
+import { owner, route, settings } from '../provider-env/settings.ts'
+import { Decision, WireFrame, type Cursor, type MessageBlock } from '@clef/contracts'
+import { encodeFrame, localHost, readLabel, versions, type Json, type WireSession } from '@clef/wire'
+import { PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
+import type { openLedger } from '../ledger.ts'
+import { actor, decisionItem, isPending } from '../decisions/wire.ts'
+import { relaySaved } from '../relay-client/index.ts'
+import { activity } from './activity.ts'
+import { uploads } from './uploads.ts'
+import { boundModels } from './models.ts'
+import { launcher, task } from './tasks.ts'
+
+type Ledger = Awaited<ReturnType<typeof openLedger>>
+type Detail = { reading?: { ref: string, text: string, next: number }, attach?: () => void, activity?: ReturnType<typeof activity>, scanned: Set<string>, pending: Promise<void>, leave: () => void, sessionId: string, requestId: string, cursor: Cursor, turnId?: string, more?: boolean, questions: Map<string, string>, stop?: () => void }
+
+function steers(turn: TurnData) {
+  return JSON.stringify(turn.steers?.map(({ messageId, prompt }) => ({ messageId, prompt })) ?? [])
+}
+
+const windowBytes = 64 * 1024
+const compress = (value: Json) => Buffer.byteLength(JSON.stringify(value)) >= 4096
+
+// Wire wraps a length-prefixed payload and a 16-byte tag in base64. Reserve
+// the widest sequence number and include relay envelopes for either route.
+function deliveredBytes(value: Json) {
+  const bytes = encodeFrame(['data', value], undefined, compress(value)).length + 16
+  const sealed = encodeFrame(['sealed', '18446744073709551615', '']).length + 4 * Math.ceil(bytes / 3)
+  const chunks = Math.ceil(sealed / 1028)
+  const envelope = JSON.stringify({ type: 'frame', lane: 'control', sessionId: '0'.repeat(36), ciphertext: '' }).length
+  return Math.ceil(sealed * 4 / 3) + chunks * (envelope + 1)
+}
+
+export function mobilePeer(directory: string, ledger: Ledger, link: WireSession, device: PairedDevice,
+  credential: () => PhoneCredential, revoke: () => void, catalog: LocalCatalog = { projects: [], profiles: [] }, paired?: (deviceName?: string) => void,
+  publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void) {
+  const photos = uploads(directory, device)
+  const by = actor('mobile', device.deviceId)
+  const lookup = async (id: string) => await ledger.lookup(id, by) ?? ledger.lookup(id, launcher(device.deviceId))
+  let announceTimer: ReturnType<typeof setTimeout> | undefined
+  // A burst of providers completing should not send the entire catalog per provider.
+  function modelsChanged() {
+    announceTimer ??= setTimeout(()=>{
+      announceTimer=undefined
+      if (!closed) { announce(); update() }
+    },65)
+  }
+  const fetching = new Map<PhoneRoute, Promise<void>>()
+  let config = settings(directory)
+  function describe(execution: PhoneSummary['sessions'][number]['execution']) {
+    if (!execution) return execution
+    const provider = route(config, execution.routeId)
+    const profile = provider?.profiles.find(p => p.id === execution.profile || p.alias === execution.profile)
+    const runner = owner(config, execution.routeId)
+    const binding = runner?.bindings?.find(b => b.routeId === execution.routeId)
+    const routeId = runner?.id ?? execution.routeId
+    const info = catalog.routes?.find(r => r.id === routeId)
+    return normalizeAgyExecution({ ...execution, routeId, ...(binding && { serviceId: binding.serviceId }), profile: profile?.alias || execution.profile,
+      model: execution.model || profile?.model || info?.defaultModel })
+  }
+  let greeted = false, closed = false
+  let detail: Detail | undefined
+  let previous = ''
+  const sessions = new Map<string, PhoneSummary['sessions'][number]>()
+  function send(value: WireFrame | PhoneFrame) {
+    if (!closed && device.status === 'active') link.send(value, compress(value))
+  }
+  const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles)
+  const prefs = preferences(ledger, directory)
+  const announceList = (value: ListPatch) => send({ type: 'phone.preferences', value })
+  const external = new Map<string, string>()
+  const history = externalReader(ledger, id => external.get(id),
+    () => !closed && device.status === 'active' && device.access === 'control', send)
+  let scheduled = false
+  const repository = repositoryLookup(() => {
+    if (scheduled || closed) return
+    scheduled = true
+    setTimeout(() => { scheduled = false; if (!closed) update() }, 75)
+  })
+  void link.closed.then(() => {
+    prefs.listeners.delete(announceList)
+    closed = true
+    // A submitted photo can still be awaiting the ledger commit.
+    void ledger.serial(async () => photos.close(device.status === 'active' && device.access === 'control'))
+    ledger.listeners.delete(update)
+    detail?.stop?.()
+    detail?.leave()
+  })
+
+  async function overview() {
+    if (detail && !ledger.desktopState().sessions[detail.sessionId]) {
+      detail.stop?.()
+      detail.leave()
+      detail = undefined
+    }
+    const decisions: PhoneSummary['decisions'] = []
+    const state = ledger.desktopState()
+    for (const entry of Object.values(state.decisions)) {
+      if (!isPending(state,entry)) continue
+      const decision = decisionItem(entry)
+      const turn: TurnData = state.turns[decision.turnId]
+      if (turn.hidden) continue
+      const changes = decision.prompt.kind === 'worktree'
+        ? JSON.parse((await ledger.item('changes/' + decision.turnId))!).changes : undefined
+      decisions.push({sessionId:turn.sessionId,decision,changes,checks:turn.outcome?.checks})
+    }
+    const pages: PhoneSummary[] = []
+    sessions.clear()
+    const parents = nativeParents(state)
+    const totals = ledger.admin.phoneTotals()
+    const created = new Map<string, number>()
+    const masters = new Map<string, PhoneSummary['sessions'][number]>()
+    external.clear()
+    {
+      const state = ledger.desktopState()
+      for (const turn of Object.values(state.turns)) {
+        if (turn.startedAt) created.set(turn.sessionId, Math.min(created.get(turn.sessionId) ?? Infinity, turn.startedAt))
+      }
+      for (const row of Object.values(state.sessions)) {
+        const tags = readLabel(row.name)
+        const id = tags.master_session_id
+        if (id && !row.parentSessionId && !state.sessions[id] && !parents.has(id) && tags.master_source !== 'Mobile' && tags.master_source !== 'Clef')
+          external.set(id, tags.master_source || 'CLI')
+      }
+    }
+    const all = sessionRows(state)
+    const projects = new Map(catalog.projects.map(p=>[p.path,p]))
+    for (let offset=0; offset===0 || offset<all.length; offset+=64) {
+      const more = offset+64 < all.length
+      const rows = all.slice(offset,offset+64).map(row => {
+        const task = state.tasks[state.attempts[row.attempt].taskId]
+        const source = state.sessions[row.session]
+        const tags = readLabel(row.title)
+        const master = tags.master_session_id
+        const borrowed = continuation(row.run)
+        const parent = parentOf(source,row.run,parents)
+        const projection = ledger.desktop.sessionSummary(row.session)
+        const project = task.worktree?.project ?? task.workspaceId
+        const published = projects.get(project)
+        const turn = state.turns?.[state.attempts[row.attempt].currentTurnId]
+        const item: PhoneSummary['sessions'][number] = {
+          ...row, provider: owner(config,row.provider)?.id ?? row.provider,
+          parentSessionId: parent && parent !== row.session ? parent : undefined,
+          closed: source.status !== 'open', temporary: !!project && temporary(directory,project),
+          taskId: task.taskId, dependencies: task.dependsOn, currentTurn: turn?.turnId,
+          ...(!project || temporary(directory,project) ? { repositoryKnown: true } : repository(project)),
+          createdAt: created.get(row.session), updatedAt: projection?.updatedAt ?? turn?.endedAt ?? turn?.startedAt,
+          startedAt: turn?.startedAt, endedAt: turn?.endedAt ?? (row.state === 'waiting' ? projection?.updatedAt : undefined),
+          tokens: totals.get(row.attempt), continuation: borrowed ? true : undefined,
+          pendingKeys: projection?.pendingKeys,
+          checksFailed: projection?.checks === 'failed' || undefined,
+          mergeState: projection?.merge === 'ready' || projection?.merge === 'conflict' ? projection.merge : undefined,
+          attention: !!projection?.pending ||
+            projection?.merge === 'ready' || projection?.merge === 'conflict' || undefined,
+          execution: describe(source.execution && { ...source.execution,
+            ...(source.access === 'read-only' && { permissionMode: 'read-only' }) }),
+          projectId: published?.id,
+          title: projection?.title || tags.title || row.provider,
+          isolation: task.worktree ? 'worktree' : state.sessions[row.session].shared ? 'shared' : 'project',
+        }
+        if (borrowed && !external.has(borrowed)) external.set(borrowed,tags.master_source || 'CLI')
+        if (parent && (master === parent || borrowed) && !state.sessions[parent] && !masters.has(parent)) {
+          const provider = external.get(parent) ?? tags.master_source ?? 'Clef'
+          masters.set(parent, { session: parent, attempt: row.attempt, provider, state: 'succeeded', run: row.run,
+            title: tags.master_title || tags.run_title || provider + ' · ' + parent.slice(0, 8),
+            external: external.has(parent), closed: true, projectId: item.projectId, isolation: item.isolation,
+            repoId: item.repoId, repoName: item.repoName, repositoryKnown: item.repositoryKnown, createdAt: item.createdAt })
+        }
+        sessions.set(row.session, item)
+        return item
+      })
+      pages.push({ type: 'phone.summary', sessions: rows, more, decisions: more ? [] : decisions })
+    }
+    if (masters.size) {
+      const last = pages[pages.length - 1]
+      last.more = true
+      last.decisions = []
+      const roots = [...masters.values()]
+      while (roots.length) {
+        const rows = roots.splice(0, 64)
+        pages.push({ type: 'phone.summary', sessions: rows, more: !!roots.length, decisions: roots.length ? [] : decisions })
+      }
+    }
+    const current = JSON.stringify(pages)
+    if (current !== previous) {
+      for (const page of pages) send(page)
+      previous = current
+    }
+  }
+
+  function follow(view: Detail, turnId: string, snapshot: MessageBlock[]) {
+    let timer: NodeJS.Timeout | undefined
+    let blocks: MessageBlock[] = []
+    let replaying = true, attached = false, disposed = false
+    const versions = new Map<string, number>()
+    const operations = new Map<string, (silent?: boolean) => void>()
+    function flush() {
+      clearTimeout(timer)
+      timer = undefined
+      if (!blocks.length || disposed || !attached) return
+      send({ type: 'phone.blocks', subscriptionId: view.requestId, blocks })
+      blocks = []
+    }
+    const stop = ledger.desktop.output.follow(view.sessionId, turnId, block => {
+      if (disposed) return
+      if (replaying && block.mode !== 'delta') {
+        snapshot.push({ ...block, text: block.text.slice(-windowBytes) })
+        versions.set(blockKey(block), block.version)
+        return
+      }
+      blocks.push(block)
+      if (!attached) return
+      if (block.mode === 'final') flush()
+      else timer ??= setTimeout(flush, 50)
+    }, (item, done) => {
+      const show = (silent = false) => {
+        const turn = ledger.desktopState().turns[turnId]
+        if (turn && detail === view) view.activity?.live(turn, item, done, silent)
+      }
+      if (attached) show()
+      else operations.set(item.id, show)
+    })
+    replaying = false
+    let stopChildren: (() => void) | undefined
+    view.attach = () => {
+      if (disposed) return
+      attached = true
+      blocks = blocks.filter(block => {
+        const prev = versions.get(blockKey(block))
+        return prev === undefined || block.version > prev || (block.version === prev && block.mode === 'final')
+      })
+      versions.clear()
+      flush()
+      for (const show of operations.values()) show(true)
+      if (operations.size) view.activity?.start(ledger.desktopState().turns[turnId])
+      operations.clear()
+      if (view.activity) stopChildren = ledger.desktop.output.children(turnId).follow(view.activity.child(turnId))
+    }
+    view.stop = () => { disposed = true; stopChildren?.(); clearTimeout(timer); stop() }
+  }
+
+  async function publish(view: Detail, request?: Json) {
+    const { sessionId, requestId } = view
+    const state = ledger.desktopState()
+    if (!state.sessions[sessionId]) return overview()
+    const session = sessions.get(sessionId)
+    const turnId = session && ['starting', 'running', 'waiting', 'responding'].includes(session.state)
+      ? state.attempts[session.attempt].currentTurnId : undefined
+    const snapshot: MessageBlock[] = []
+    if (view.more && !request && turnId === view.turnId) return
+    const page = await ledger.query({ type: 'agent.query', requestId, query: {
+      kind: 'view', sessionId, cursor: { ...view.cursor, host: localHost },
+    } })
+    if (closed || detail !== view) return
+    // Keep the ledger index immutable. Read full results only when requested.
+    page.events = page.events!.map(event => ({ ...event, cursor: { ...event.cursor, host: device.host } }))
+    page.cursor = { ...page.cursor!, host: device.host }
+    if (page.snapshot) {
+      view.questions.clear()
+      view.scanned.clear()
+      view.activity = activity(directory,requestId,value=>{ if(detail===view) send(value) },true,true)
+    }
+    if (page.snapshot || turnId !== view.turnId) {
+      view.stop?.()
+      view.turnId = turnId
+      if (turnId) follow(view,turnId,snapshot)
+    }
+    const results: Record<string, string> = {}
+    const steering = new Set<string>()
+    const budget = windowBytes - (request ? deliveredBytes(request) : 0)
+    let remaining = budget
+    for (const event of page.events) {
+      if (event.kind === 'state') {
+        const turn: TurnData = state.turns[event.id]
+        if (turn?.steers?.length) steering.add(event.id)
+        const input = turn?.input
+        if (input != null && !(event.id in results) && input.length <= remaining) {
+          results[event.id] = input
+          remaining -= input.length
+        }
+      }
+      if (!event.ref) continue
+      if (event.state === 'question') {
+        view.questions.set(event.ref, '')
+      } else {
+        const row = state.deliveries.find(d => d.deliveryId === event.ref)
+        const text = event.ref.startsWith('outcome/') ? state.turns[event.ref.slice(8)]?.outcome?.summary
+          : row?.kind === 'completion' ? row.outcome.summary : row?.kind === 'escalation' ? row.message : undefined
+        if (text != null && text.length <= remaining) {
+          results[event.ref] = text
+          remaining -= text.length
+        }
+      }
+    }
+    // A decision can change without adding a new delivery to the timeline.
+    const changedQuestions: string[] = []
+    for (const [ref, previous] of view.questions) {
+      const text = (await ledger.item(ref))!
+      if (previous === text) continue
+      changedQuestions.push(ref)
+      results[ref] = text
+      const question = Decision.parse(JSON.parse(text))
+      if (question.state.status === 'pending' || question.state.status === 'decided') view.questions.set(ref, text)
+      else view.questions.delete(ref)
+      if (question.prompt.kind === 'worktree') {
+        results['changes/' + question.turnId] = JSON.stringify({ merge: state.turns[question.turnId].merge })
+      }
+    }
+    if (!request && !view.attach && !snapshot.length && !page.events.length && !page.snapshot && !Object.keys(results).length) return
+    const deferred: string[] = []
+    for (const id of steering) {
+      const text = steers(state.turns[id])
+      if (text.length <= remaining) {
+        results['steers/' + id] = text
+        remaining -= text.length
+      } else deferred.push('steers/' + id)
+    }
+    const frame: PhoneFrame = { type: 'phone.view', page, results, blocks: snapshot.length ? snapshot : undefined }
+    if (deferred.length) frame.deferred = deferred
+    if (deliveredBytes(frame) > budget) {
+      // Keep merge state and invalidate stale question bodies even on updates without events.
+      frame.results = Object.fromEntries(Object.entries(results).filter(([key]) => key.startsWith('changes/')))
+      frame.deferred = [...changedQuestions, ...Array.from(steering, id => 'steers/' + id)]
+      while (snapshot.some(block => block.text) && deliveredBytes(frame) > budget) {
+        for (const block of snapshot) block.text = block.text.slice(Math.ceil(block.text.length / 2))
+      }
+      while (page.events.length > 1 && deliveredBytes(frame) > budget) {
+        page.events.length = Math.ceil(page.events.length / 2)
+        page.cursor = page.events.at(-1)!.cursor
+        page.more = true
+      }
+    }
+    if (frame.results !== results) {
+      // Prefer recent messages. The peer fetches remaining bodies one bounded chunk at a time.
+      for (const event of [...page.events].reverse()) {
+        const key = event.ref ?? event.id
+        if (results[key] === undefined || key in frame.results || changedQuestions.includes(key)) continue
+        frame.results[key] = results[key]
+        if (deliveredBytes(frame) > budget) { delete frame.results[key]; break }
+      }
+    }
+    if (detail !== view) return
+    view.more = page.more
+    view.cursor = page.cursor
+    send(frame)
+    view.attach?.()
+    view.attach = undefined
+    for (const event of page.events) if (event.kind === 'state') scan(view,event.id)
+  }
+
+  // Reissue handles on the current subscription only. Never accept file paths from a peer.
+  function scan(view: Detail, id: string, completedOnly = false) {
+    const state = ledger.desktopState()
+    const turn: TurnData = state.turns[id]
+    if (!turn || turn.hidden || turn.sessionId !== view.sessionId || view.scanned.has(id)) return
+    if (turn.endedAt === undefined || turn.checkpoint === 'pending') {
+      if (!completedOnly) view.activity?.start(turn)
+      return
+    }
+    view.scanned.add(id)
+    const attempt = state.attempts[turn.attemptId]
+    const files = attempt.artifacts.filter(a => a.turnId === id && a.kind === 'file').map(a => a.ref)
+    if (turn.changes) {
+      const root = checkout(state.tasks[attempt.taskId])
+      for (const file of turn.changes.files) files.push(resolve(root, file.path))
+    }
+    const alive = () => !closed && detail === view && !(ledger.desktopState().turns[id] as TurnData)?.hidden
+    view.pending = view.pending.then(async () => {
+      if (alive()) await view.activity?.history(turn, files, alive, await ledger.attachmentRefs(id))
+    }).catch(() => { view.scanned.delete(id) })
+  }
+
+  let refreshQueued = false
+  function update() {
+    if (refreshQueued) return
+    refreshQueued = true
+    void ledger.serial(async () => {
+      refreshQueued = false
+      if (closed) return
+      await overview()
+      if (detail) await publish(detail)
+    }).catch(() => link.close())
+  }
+
+  function updateCatalog(value: LocalCatalog) {
+    {
+      config = settings(directory)
+      const profiles: LocalCatalog['profiles'] = []
+      const routes = [...new Set(value.profiles.map(p => p.routeId))].map(id => {
+        const provider = route(config, id)
+        const runner = owner(config, id)
+        const published = value.profiles.filter(p => p.routeId === id)
+        {
+          const fallback = provider?.profiles.find(p => p.id === 'default')
+          const plain = published.find(p => !p.profile)
+          const model = plain?.model ?? fallback?.model ?? provider?.endpoint?.defaultModel
+          const serviceId = plain?.serviceId ?? (fallback?.model === model ? fallback?.serviceId : undefined)
+            ?? runner?.bindings?.find(b => model && b.models.includes(model))?.serviceId ?? runner?.bindings?.[0]?.serviceId
+          const same = fallback?.model === model && (!fallback?.serviceId || fallback.serviceId === serviceId)
+          profiles.push({ routeId: id, model, ...(serviceId && { serviceId }),
+            effort: plain?.effort ?? (same ? fallback?.effort : undefined),
+            fast: plain?.fast ?? (same ? fallback?.fast : undefined),
+            ...((fallback?.permissionMode === 'plan' || fallback?.permissionMode === 'read-only') &&
+              { permissionMode: fallback.permissionMode }) })
+          for (const p of published) {
+            if (!p.profile) continue
+            const preset = provider?.profiles.find(item => item.alias === p.profile || item.id === p.profile)
+            const serviceId = preset?.serviceId ?? runner?.bindings?.find(b => p.model && b.models.includes(p.model))?.serviceId
+            profiles.push({ ...p, ...(serviceId && { serviceId }) })
+          }
+        }
+        if (runner?.bindings) {
+          const models = runner.bindings.flatMap(binding =>
+            boundModels(config, runner, binding, ledger.admin.cachedCatalog(binding.routeId)?.models))
+          return { id, name: runner.name || id, driver: provider?.driver, models, defaultModel: runner.defaultModel }
+        }
+        const configured = provider?.endpoint?.models?.map(m => typeof m === 'string'
+          ? { id: m, label: m, efforts: [] } : { id: m.id, label: m.label || m.id, efforts: m.efforts ?? [], fast: m.fast })
+        const cached = ledger.admin.cachedCatalog(id)
+        return { id, name: provider?.endpoint?.name || id, driver: provider?.driver,
+          models: cached?.models ?? (configured?.length ? configured : undefined),
+          defaultModel: provider?.endpoint?.defaultModel ?? cached?.defaultModel }
+      })
+      catalog = { ...value, routes, profiles: profiles.map(normalizeAgyExecution) }
+    }
+    announce()
+    if (greeted) update()
+  }
+  function loadModels(routeId: string) {
+    const info = catalog.routes?.find(r => r.id === routeId)
+    if (!info) return Promise.resolve()
+    const active = fetching.get(info)
+    if (active) return active
+    const pending = readModels(routeId, info).finally(() => fetching.delete(info))
+    fetching.set(info, pending)
+    return pending
+  }
+  async function readModels(routeId: string, info: PhoneRoute) {
+    const snapshot = config
+    const runner = owner(snapshot, routeId)
+    const fetchModels = async (id: string) => {
+      const { result } = await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command: { kind: 'catalog', routeId: id } })
+      return result
+    }
+    try {
+      if (runner?.bindings) {
+        // A catalog may advertise more models than were published to this phone.
+        // Refresh capabilities independently and retain each failed service's last known values.
+        let failed = false
+        const groups = await Promise.all(runner.bindings.map(async binding => {
+          const previous = info.models?.filter(m => m.serviceId === binding.serviceId) ?? []
+          if (!previous.length) return previous
+          const result = await fetchModels(binding.routeId).catch(() => undefined)
+          if (result?.kind === 'catalog' && result.models.length && (result.httpStatus ?? 200) < 300)
+            return boundModels(snapshot, runner, binding, result.models)
+          failed = true
+          return previous
+        }))
+        info.models = groups.flat()
+        info.failed = failed || !info.models.length
+      } else {
+        const result = await fetchModels(routeId)
+        if (result.kind === 'catalog' && result.models.length && (result.httpStatus ?? 200) < 300) {
+          info.models = result.models
+          info.defaultModel ??= result.defaultModel
+          info.failed = false
+        } else info.failed = true
+      }
+    } catch { info.failed = true }
+    if (!closed && catalog.routes?.includes(info)) modelsChanged()
+  }
+  function announce() {
+    clearTimeout(announceTimer)
+    announceTimer=undefined
+    if (greeted) send({ type: 'phone.catalog', routes: catalog.routes?.map(route => ({ ...route,
+        models: route.models?.map(m => ({ ...m, serviceName: config.modelServices?.find(s => s.id === m.serviceId)?.name })) })), profiles: catalog.profiles,
+      projects: catalog.projects.map(({ id, name, isolation, conflictPolicy }) => ({ id, name, isolation, conflictPolicy })) })
+  }
+
+  async function receive(raw: Json, refreshed = false) {
+    if (closed || device.status !== 'active') return
+    if (greeted && typeof raw === 'object' && raw && 'type' in raw && String(raw.type).startsWith('phone.')) {
+      const message = PhoneFrame.parse(raw)
+      if (message.type === 'phone.action') {
+        void actions(message).catch(() => link.close())
+        return
+      }
+      if (message.type === 'phone.organize') {
+        const value = device.access === 'control' ? prefs.apply(message.patch, message.seed) : prefs.read()
+        return send({ type: 'phone.preferences', value, ack: message.request })
+      }
+      if (message.type === 'phone.history') {
+        // Takeover re-enters the serialized ledger. Do not wait inside this writer.
+        void history(message).catch(() => link.close())
+        return
+      }
+      if (message.type === 'phone.models') {
+        void loadModels(message.routeId).catch(() => link.close())
+        return
+      }
+      if (message.type === 'phone.refreshAssets') {
+        if (detail?.requestId === message.subscriptionId) for (const id of message.turnIds) scan(detail,id,true)
+        return
+      }
+      if (message.type === 'phone.childAssets') {
+        const view = detail
+        if (!view || view.requestId !== message.subscriptionId || !view.activity) return
+        const turn = ledger.desktopState().turns[message.turnId]
+        if (!turn || (turn as TurnData).hidden || turn.sessionId !== view.sessionId) return
+        void view.activity.childAssets(turn, message.childId, () => !closed && detail === view).catch(() => {})
+        return
+      }
+      if (message.type === 'phone.download') {
+        if (detail?.requestId === message.subscriptionId) void detail.activity?.download(message.id, message.offset).catch(() => link.close())
+        return
+      }
+      if (message.type === 'phone.probe') return send(message)
+      if (message.type === 'phone.relaySaved') return relaySaved.get(link)?.(message.ticket)
+      if (message.type === 'phone.more' && detail?.requestId === message.subscriptionId) return publish(detail, message)
+      if (message.type === 'phone.read' && detail?.requestId === message.subscriptionId) {
+        const view = detail
+        const { ref, subscriptionId, offset = 0 } = message
+        const state = ledger.desktopState()
+        const source = state.deliveries.find(d => d.sessionId === view.sessionId && d.deliveryId === ref)
+        const turn = state.turns[source?.turnId ?? ref.replace(/^(outcome|steers)\//, '')] as TurnData | undefined
+        let text: string | undefined
+        if (turn && turn.sessionId === view.sessionId && !turn.hidden) {
+          if (!offset) text = source ? await ledger.item(ref) : ref.startsWith('steers/') ? steers(turn)
+            : ref.startsWith('outcome/') ? turn.outcome?.summary : turn.input
+          else if (view.reading?.ref === ref && view.reading.next === offset) text = view.reading.text
+        }
+        if (detail !== view) return
+        if (text == null) return send({ type: 'phone.item', subscriptionId, ref, text: '', failed: true })
+        const chunk = text.slice(offset, offset + 6000)
+        const next = offset + chunk.length
+        const more = next < text.length
+        view.reading = more ? { ref, text, next } : undefined
+        return send({ type: 'phone.item', subscriptionId, ref, text: chunk, offset, more })
+      }
+      if (message.type === 'phone.revoke') return revoke()
+      if (message.type === 'phone.upload') return send(device.access === 'readOnly'
+        ? { type: 'phone.progress', id: message.id, received: 0, status: 'failed' } : photos.receive(message))
+      return link.close()
+    }
+    const frame = WireFrame.parse(raw)
+    if (!greeted) {
+      if (frame.type !== 'hello' || frame.client !== 'mobile') return link.close()
+      const supported = { min: PHONE_MIN_VERSION, max: versions.max }
+      if (frame.versions.min > supported.max || frame.versions.max < supported.min) {
+        send({ type: 'incompatible', versions: supported })
+        return link.close()
+      }
+      prefs.listeners.add(announceList)
+      greeted = true
+      send({ type: 'welcome', host: device.host, versions: supported, version: Math.min(frame.versions.max, supported.max) })
+      send({ type: 'phone.access', device: { ...device, name: frame.deviceName ?? device.name }, credential: credential() })
+      updateCatalog(catalog)
+      paired?.(frame.deviceName)
+      ledger.listeners.add(update)
+      return overview()
+    }
+    if (frame.type === 'receipt.get') return send(await lookup(frame.operationId)
+      ?? { type: 'receipt.error', operationId: frame.operationId, code: 'unknown' })
+    if (frame.type !== 'command') return link.close()
+    const { body, operationId } = frame
+    if (body.kind === 'subscribe') {
+      const { subscriptionId: requestId, cursor } = body
+      if (cursor.host !== device.host || !cursor.stream.startsWith('session/')) return link.close()
+      detail?.stop?.()
+      detail?.leave()
+      detail = undefined
+      const sessionId = cursor.stream.slice(8)
+      if (!ledger.desktopState().sessions[sessionId]) { previous = ''; return overview() }
+      detail = { sessionId, scanned: new Set(), pending: Promise.resolve(),
+        activity: activity(directory, requestId, value => { if (detail?.requestId === requestId) send(value) }, true, true), leave: ledger.watchSession(sessionId), requestId, cursor, questions: new Map() }
+      return publish(detail, frame)
+    }
+    if (body.kind === 'unsubscribe') {
+      if (detail?.requestId === body.subscriptionId) {
+        detail.stop?.()
+        detail.leave()
+        detail = undefined
+      }
+      return
+    }
+    if (device.access === 'readOnly' || !['answer', 'merge', 'discard', 'stop', 'dispatch', 'resume'].includes(body.kind)) {
+      return send({ type: 'receipt', operationId, recordedAt: Date.now(), digest: 'denied',
+        result: { status: 'rejected', reason: device.access === 'readOnly' ? 'read-only' : 'phone-operation' } })
+    }
+    if (body.kind === 'dispatch' || body.kind === 'resume') {
+      const prior = await lookup(operationId)
+      if (prior?.result.status==='rejected' && prior.result.reason==='session-deleted') return send(prior)
+      // Replayed drafts can arrive before the new connection requests its model catalog.
+      if (body.kind === 'resume' && (!sessions.has(body.sessionId) || sessions.get(body.sessionId)?.continuation || external.has(body.sessionId)))
+        return send({ type: 'receipt', operationId, recordedAt: Date.now(), digest: 'denied',
+          result: { status: 'rejected', reason: 'phone-operation' } })
+      const execution = body.execution
+      if (!refreshed && execution?.model) {
+        const route = catalog.routes?.find(r => r.id === execution.routeId)
+        const model = route?.models?.find(m => m.id === execution.model && m.serviceId === execution.serviceId)
+        if (route && (!route.models || (model && ((execution.effort && !model.efforts.includes(execution.effort)) ||
+          (execution.fast && !model.fast))))) {
+          // Network reads must not hold the writer. Recheck access and the current
+          // allowlist when the result arrives, including revocation during the fetch.
+          void loadModels(route.id).then(() => ledger.serial(() => receive(raw, true))).catch(() => link.close())
+          return
+        }
+      }
+      const ids = body.attachments ?? []
+      const paths = photos.paths(ids)
+      const previous = body.kind === 'resume' ? sessions.get(body.sessionId)?.execution : undefined
+      const request = paths && (body.kind !== 'resume' || !body.requestedPermission || body.execution) &&
+        task(body, paths, catalog, device.deviceId, operationId, previous)
+      if (!request) return send({ type: 'receipt', operationId, recordedAt: Date.now(), digest: 'denied',
+        result: { status: 'rejected', reason: paths ? 'unknown-project-or-profile' : 'missing-photo' } })
+      if (body.kind === 'dispatch' && request.body.kind === 'dispatch') {
+        const { permissionMode, effort, fast } = body.execution
+        const preset = request.body.execution
+        request.body.execution = { ...preset, permissionMode: permissionMode ?? preset.permissionMode,
+          effort: effort ?? preset.effort, fast: fast ?? preset.fast }
+      }
+      // A desktop policy change must not re-execute an operation under another issuer.
+      const other = request.by.source === 'phone' ? launcher(device.deviceId) : by
+      if (await ledger.lookup(operationId, other)) return send({ type: 'receipt.error', operationId, code: 'conflict' })
+      const receipt = await ledger.command({ ...frame, body: request.body }, request.by)
+      if (receipt.type === 'receipt' && receipt.result.status === 'accepted') photos.retain(ids)
+      return send(receipt)
+    }
+    if (await ledger.lookup(operationId, launcher(device.deviceId))) {
+      return send({ type: 'receipt.error', operationId, code: 'conflict' })
+    }
+    const receipt = await ledger.command(frame, by)
+    send(receipt)
+    if ((body.kind === 'merge' || body.kind === 'discard') && receipt.type === 'receipt' && receipt.result.status === 'accepted') {
+      // Git completion re-enters the ledger writer. Do not hold it while waiting.
+      const { decision } = body
+      void ledger.query({ type: 'agent.query', requestId: operationId, query: { kind: 'worktree', decision } })
+        .then(page => send({ type: 'phone.review', decision, state: page.state! })).catch(() => link.close())
+    }
+  }
+  return Object.assign(receive, { updateCatalog })
+}

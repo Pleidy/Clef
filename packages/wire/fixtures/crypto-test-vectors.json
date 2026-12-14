@@ -1,0 +1,273 @@
+{
+  "encoding": "UTF-8 / standard padded base64 / u32be frame length",
+  "protocol": "com.clef.next.wire",
+  "version": 1,
+  "pair": {
+    "macScalar": "KQm9hQh95vSi4KyvtOXSByNGjQV0V73U0eFkDYPciBo=",
+    "phoneScalar": "wtx3OsWRYTDaJf3xc+dhAuOCg4+KTepWdHFLQQk54Uk=",
+    "salt": "FcUabDd9uYgo/74L6I7CPoRWDYdhPZsLIpdzgZNYVos=",
+    "offer": [
+      "connect",
+      "com.clef.next.wire",
+      1,
+      1,
+      "mac-01",
+      "phone-01",
+      "yfqZiz/OSIoCmrBb6QD7UmITPofKiLTVnWTrPFZtxyA=",
+      "zcG61dCkdkGNQnQ0iGvcskgYRAdbuokYXe0pHCqaFdY="
+    ],
+    "accept": [
+      "accept",
+      "com.clef.next.wire",
+      1,
+      "jsLvPaBAs74y1MbacWm6n+7ifCTxa3M3Xrhi8oEkhDA=",
+      "X+Y/ie3XUx3EWRx+NaSrbnJof9llbo89kHpgwP8GtT0="
+    ],
+    "transcript": "LeDqNOPxGWhLjYu/93nRVNcVDmE/pE50eI9YkivVhiw=",
+    "shared": "XjDFtCSqlQhs1cN25iGINXPymETeywZgKu/AvcjWBjY=",
+    "phoneKey": "F1XkBacx2flp2vINN3gJQ3zqRJdbx3ezGVZHDVcM4xA=",
+    "macKey": "jbiOkdg7wFlufdkVBpMq+cCWozUBiMSbz3KceDHi3HQ=",
+    "checkCode": "046396",
+    "newKey": "DvDi2v+dkRjb7/lSCxvLasVlBoKDSJlRALxMK9bmeZA=",
+    "packets": [
+      {
+        "role": "phone",
+        "message": [
+          "hello",
+          "O1VoSulHPa0b0baq+Uos4Ts5D7YowHpTa1/O/sdO0Xs="
+        ],
+        "nonce": "AAAAAAAAAAAAAAAA",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsInBob25lIiwiMCJd",
+        "sealed": [
+          "sealed",
+          "0",
+          "FUfncCPPjch8ecfH4NEFmx5qkgucY5L2Ee4z0er5aB94jhn8Jc8FIIWn7KVokhdVij4ZGBtQ6Esi8Qn1KesOYTmVAM0ASNVpSkfiZg=="
+        ],
+        "frame": "AAAAeVsic2VhbGVkIiwiMCIsIkZVZm5jQ1BQamNoOGVjZkg0TkVGbXg1cWtndWNZNUwyRWU0ejBlcjVhQjk0amhuOEpjOEZJSVduN0tWb2toZFZpajRaR0J0UTZFc2k4UW4xS2VzT1lUbVZBTTBBU05WcFNrZmlaZz09Il0="
+      },
+      {
+        "role": "mac",
+        "message": [
+          "check"
+        ],
+        "nonce": "AAAAAAAAAAAAAAAA",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsIm1hYyIsIjAiXQ==",
+        "sealed": [
+          "sealed",
+          "0",
+          "TwDMe7cDymyEspuwhyMokyFIYoDxdXytdFspgPM="
+        ],
+        "frame": "AAAAOVsic2VhbGVkIiwiMCIsIlR3RE1lN2NEeW15RXNwdXdoeU1va3lGSVlvRHhkWHl0ZEZzcGdQTT0iXQ=="
+      },
+      {
+        "role": "mac",
+        "message": [
+          "key",
+          "DvDi2v+dkRjb7/lSCxvLasVlBoKDSJlRALxMK9bmeZA="
+        ],
+        "nonce": "AAAAAAAAAAAAAAAB",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsIm1hYyIsIjEiXQ==",
+        "sealed": [
+          "sealed",
+          "1",
+          "0JGZ9chvwBBLwt1RKmECCu0Mqjob60AHyu6xHIwDuWU8WrQiOTLFTY3P6LnftrBoNqkRNVg7ohi0U0I6cz9i61peV9rQYNY98/8="
+        ],
+        "frame": "AAAAdVsic2VhbGVkIiwiMSIsIjBKR1o5Y2h2d0JCTHd0MVJLbUVDQ3UwTXFqb2I2MEFIeXU2eEhJd0R1V1U4V3JRaU9UTEZUWTNQNkxuZnRyQm9OcWtSTlZnN29oaTBVMEk2Y3o5aTYxcGVWOXJRWU5ZOTgvOD0iXQ=="
+      },
+      {
+        "role": "phone",
+        "message": [
+          "saved",
+          "XW83qlf96gwq81ZFtWCx+OhTWpIGnztol+iSHAMa8m0="
+        ],
+        "nonce": "AAAAAAAAAAAAAAAB",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsInBob25lIiwiMSJd",
+        "sealed": [
+          "sealed",
+          "1",
+          "dcVdrDoc0o+S35cQihsWbkMLLm5Ks0m0dOoP8MQR+BqAIX2pn88OaTyRUYXh0uppCJkVHp4bo2LKUEMLK5TsZzyN4xRXXr0vMtU51Q=="
+        ],
+        "frame": "AAAAeVsic2VhbGVkIiwiMSIsImRjVmRyRG9jMG8rUzM1Y1FpaHNXYmtNTExtNUtzMG0wZE9vUDhNUVIrQnFBSVgycG44OE9hVHlSVVlYaDB1cHBDSmtWSHA0Ym8yTEtVRU1MSzVUc1p6eU40eFJYWHIwdk10VTUxUT09Il0="
+      },
+      {
+        "role": "mac",
+        "message": [
+          "hello"
+        ],
+        "nonce": "AAAAAAAAAAAAAAAC",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsIm1hYyIsIjIiXQ==",
+        "sealed": [
+          "sealed",
+          "2",
+          "Zlkp8Jl05YEkWdvY8aqKLqkepn5ZvrM1VnrgCnI="
+        ],
+        "frame": "AAAAOVsic2VhbGVkIiwiMiIsIlpsa3A4SmwwNVlFa1dkdlk4YXFLTHFrZXBuNVp2ck0xVm5yZ0NuST0iXQ=="
+      },
+      {
+        "role": "phone",
+        "message": [
+          "data",
+          {
+            "text": "Clef Next ✓"
+          }
+        ],
+        "nonce": "AAAAAAAAAAAAAAAC",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsInBob25lIiwiMiJd",
+        "sealed": [
+          "sealed",
+          "2",
+          "g1vBz3+hisyKrlC+d1NCL0DE/SkUMEG3xxLcGcTMji6GDjQ/b35PiAKGTnOhjTUXc1qKWn4="
+        ],
+        "frame": "AAAAWVsic2VhbGVkIiwiMiIsImcxdkJ6MytoaXN5S3JsQytkMU5DTDBERS9Ta1VNRUczeHhMY0djVE1qaTZHRGpRL2IzNVBpQUtHVG5PaGpUVVhjMXFLV240PSJd"
+      },
+      {
+        "role": "mac",
+        "message": [
+          "data",
+          {
+            "ok": true
+          }
+        ],
+        "nonce": "AAAAAAAAAAAAAAAD",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsIm1hYyIsIjMiXQ==",
+        "sealed": [
+          "sealed",
+          "3",
+          "onJs/xU32OzC8HvhTLh88MR+1VWT4etA6Co+01FX9FKQK3h9tcAruQ=="
+        ],
+        "frame": "AAAASVsic2VhbGVkIiwiMyIsIm9uSnMveFUzMk96QzhIdmhUTGg4OE1SKzFWV1Q0ZXRBNkNvKzAxRlg5RktRSzNoOXRjQXJ1UT09Il0="
+      }
+    ]
+  },
+  "reconnect": {
+    "macScalar": "yRBI1twoOze/TJDNFVGKHlnOVha89/beu4/2mRDg3R4=",
+    "phoneScalar": "nBh4DlTIAnofL0Pl11KQLU47daKSASwHav6Ag9ka6xg=",
+    "salt": "DvDi2v+dkRjb7/lSCxvLasVlBoKDSJlRALxMK9bmeZA=",
+    "offer": [
+      "connect",
+      "com.clef.next.wire",
+      1,
+      1,
+      "mac-01",
+      "phone-01",
+      "rjwfeUBX6gqIGyW888SuwRaZHWN+2Oay3JO1toXHoFk=",
+      null
+    ],
+    "accept": [
+      "accept",
+      "com.clef.next.wire",
+      1,
+      "Li+7hfmX92YUOeyUGezCTvaFC1yr1KiyWvmCoAG8GVc=",
+      "f+iYXICD4CvNJURPuTqmtKJk68Q63AazA1pmiKhHsRU="
+    ],
+    "transcript": "w2+9kzmpLWG5UGF91BvXiC1ywtzwM7a0G3POIGFQMSE=",
+    "shared": "Ajbh31r9klRiNCbrrBpkcCF/p6dpNWuaU7m8ztRY80w=",
+    "phoneKey": "1zHt9c5iOkPFocoeupY6R75DO2rPUTgh1BO7SyLHicY=",
+    "macKey": "5fpsG54D+RKmdEGmTwV/Ba7vV5UHf0LI9UhWrgf+jDo=",
+    "packets": [
+      {
+        "role": "phone",
+        "message": [
+          "hello",
+          null
+        ],
+        "nonce": "AAAAAAAAAAAAAAAA",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsInBob25lIiwiMCJd",
+        "sealed": [
+          "sealed",
+          "0",
+          "kR1+C8qIp0bGg3QGWXe1R0i2lr+eF68qrSKK0GJKO99gOg=="
+        ],
+        "frame": "AAAAQVsic2VhbGVkIiwiMCIsImtSMStDOHFJcDBiR2czUUdXWGUxUjBpMmxyK2VGNjhxclNLSzBHSktPOTlnT2c9PSJd"
+      },
+      {
+        "role": "mac",
+        "message": [
+          "hello"
+        ],
+        "nonce": "AAAAAAAAAAAAAAAA",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsIm1hYyIsIjAiXQ==",
+        "sealed": [
+          "sealed",
+          "0",
+          "7kXaaEBF5bLPgOijfk8T3aBXHOk8aNiEQrDZV+g="
+        ],
+        "frame": "AAAAOVsic2VhbGVkIiwiMCIsIjdrWGFhRUJGNWJMUGdPaWpmazhUM2FCWEhPazhhTmlFUXJEWlYrZz0iXQ=="
+      },
+      {
+        "role": "phone",
+        "message": [
+          "data",
+          {
+            "text": "Clef Next ✓"
+          }
+        ],
+        "nonce": "AAAAAAAAAAAAAAAB",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsInBob25lIiwiMSJd",
+        "sealed": [
+          "sealed",
+          "1",
+          "YyE9LqJFphhggXt+c4GL0GEy8vifutDiUpHkZPHgqLEP/PLkuFZkrFdNoTTMHp0A6Sbyikc="
+        ],
+        "frame": "AAAAWVsic2VhbGVkIiwiMSIsIll5RTlMcUpGcGhoZ2dYdCtjNEdMMEdFeTh2aWZ1dERpVXBIa1pQSGdxTEVQL1BMa3VGWmtyRmROb1RUTUhwMEE2U2J5aWtjPSJd"
+      },
+      {
+        "role": "mac",
+        "message": [
+          "data",
+          {
+            "ok": true
+          }
+        ],
+        "nonce": "AAAAAAAAAAAAAAAB",
+        "aad": "WyJjb20uY2xlZi5uZXh0LndpcmUiLDEsIm1hYyIsIjEiXQ==",
+        "sealed": [
+          "sealed",
+          "1",
+          "urH+bD9xvvbx8KqZN6efBqKMA4wYzJR1kA07iWaP45rfn6LLQsKKlg=="
+        ],
+        "frame": "AAAASVsic2VhbGVkIiwiMSIsInVySCtiRDl4dnZieDhLcVpONmVmQnFLTUE0d1l6SlIxa0EwN2lXYVA0NXJmbjZMTFFzS0tsZz09Il0="
+      }
+    ]
+  },
+  "wrongProof": {
+    "offer": [
+      "connect",
+      "com.clef.next.wire",
+      1,
+      1,
+      "mac-01",
+      "phone-01",
+      "yfqZiz/OSIoCmrBb6QD7UmITPofKiLTVnWTrPFZtxyA=",
+      "zcG61dCkdkGNQnQ0iGvcskgYRAdbuokYXe0pHCqaFdY="
+    ],
+    "accept": [
+      "accept",
+      "com.clef.next.wire",
+      1,
+      "jsLvPaBAs74y1MbacWm6n+7ifCTxa3M3Xrhi8oEkhDA=",
+      "XuY/ie3XUx3EWRx+NaSrbnJof9llbo89kHpgwP8GtT0="
+    ],
+    "expect": "disconnect before reveal"
+  },
+  "oldFrame": {
+    "connection": "reconnect",
+    "sender": "phone",
+    "sealed": [
+      "sealed",
+      "0",
+      "FUfncCPPjch8ecfH4NEFmx5qkgucY5L2Ee4z0er5aB94jhn8Jc8FIIWn7KVokhdVij4ZGBtQ6Esi8Qn1KesOYTmVAM0ASNVpSkfiZg=="
+    ],
+    "expect": "disconnect at seq 0"
+  },
+  "interruptedPairing": {
+    "connection": "pair",
+    "throughPacketIndex": 2,
+    "event": "disconnect before phone confirmation",
+    "expect": {
+      "saved": false,
+      "receipt": false,
+      "activated": false
+    }
+  }
+}

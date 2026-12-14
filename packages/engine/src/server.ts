@@ -1,0 +1,222 @@
+import { SNAPSHOT_PAGE_SIZE, type ShellRequest, WireFrame, type Counts, type Receipt, type Subscription } from '@clef/contracts'
+import { digest } from '@clef/orchestrator'
+import type { ProviderKeys } from '@clef/providers'
+import { listenUnix, localHost, localSocketPath, versions, type Listener, type WireSession } from '@clef/wire'
+import type { CommandServices } from './commands/workspace.ts'
+import { openLedger } from './ledger.ts'
+import { desktopPeer } from './projections/peer.ts'
+import { desktopPeer as shellPeer } from './terminals/desktop.ts'
+import { actor } from './decisions/wire.ts'
+import { relayClient } from './relay-client/index.ts'
+import { desktopPeer as managementPeer, phoneServer } from './phone/index.ts'
+
+type Ledger = Awaited<ReturnType<typeof openLedger>>
+
+function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clock']) {
+  let by: ReturnType<typeof actor> | undefined
+  let shell: ReturnType<typeof shellPeer> | undefined
+  let closed = false
+  const receipts = new Map<string, Receipt>()
+  const subscriptions = new Map<string, () => void>()
+  void session.closed.then(() => {
+    closed = true
+    for (const cancel of subscriptions.values()) cancel()
+  })
+  function send(frame: WireFrame) {
+    if (!closed) session.send(frame)
+  }
+
+  const desktop = desktopPeer(ledger.desktop, send, () => session.close())
+  async function subscribe({ subscriptionId, cursor, inbox }: Subscription) {
+    const { stream } = cursor
+    let seq = cursor.host === localHost && cursor.generation === 1 ? cursor.seq : 0
+    const current = () => ({ host: localHost, stream, generation: 1, seq })
+    let cancelTimer: (() => void) | undefined
+    let previous: Counts | undefined
+    function cancel() {
+      cancelTimer?.()
+      subscriptions.delete(subscriptionId)
+      ledger.listeners.delete(update)
+    }
+    async function publish() {
+      if (closed || !subscriptions.has(subscriptionId)) return
+      if (inbox) {
+        if (inbox.target && 'turnId' in inbox.target) {
+          const turn = inbox.target.turnId
+          const state = ledger.desktopState()
+          const owner = !Object.hasOwn(state.turns,turn) && Object.values(state.turns).find(
+            (t: import('./session-features/state.ts').TurnData) => t.steers?.some(m => m.messageId === turn))
+          if (owner) inbox.target = {turnId:owner.turnId}
+          else if (!Object.hasOwn(state.turns, turn) && !Object.values(state.sessions).some(s =>
+            (s as { messages?: { messageId: string }[] }).messages?.some(m => m.messageId === turn))) {
+            cancel()
+            send({ type: 'wait.timeout', subscriptionId, cursor: current(), pending: 0, reason: 'withdrawn' })
+            return
+          }
+        }
+        const items = await ledger.unread(inbox, seq)
+        for (const [i, value] of items.entries()) {
+          seq = value.seq
+          send({ type: 'event', cursor: current(), subscriptionId, source: 'engine',
+            pending: items.length - i - 1, projection: { revision: 1, item: { kind: 'delivery', value } } })
+        }
+      } else if (stream === 'counts') {
+        const value = ledger.counts()
+        if (previous?.running === value.running && previous.needsYou === value.needsYou) return
+        previous = value
+        seq++
+        send({ type: 'event', cursor: current(), subscriptionId, source: 'engine',
+          projection: { revision: seq, item: { kind: 'counts', value } } })
+      } else {
+        const rows = ledger.view(stream, seq)
+        const page = rows.slice(0, SNAPSHOT_PAGE_SIZE)
+        seq = page.at(-1)?.seq ?? seq
+        send({ type: 'snapshot', subscriptionId, watermark: current(),
+          items: page.map(value => ({ revision: 1, item: { kind: 'delivery', value } })),
+          next: rows.length > page.length ? String(seq) : null })
+      }
+    }
+    function update() {
+      void ledger.serial(publish).catch(() => session.close())
+    }
+    subscriptions.get(subscriptionId)?.()
+    subscriptions.set(subscriptionId, cancel)
+    if (inbox || stream === 'counts') ledger.listeners.add(update)
+    await publish()
+    if (!closed && subscriptions.has(subscriptionId) && inbox?.timeoutMs !== undefined) {
+      const expire = () => {
+        cancel()
+        send({ type: 'wait.timeout', subscriptionId, cursor: current(), pending: ledger.pending(inbox) })
+      }
+      if (clock) cancelTimer = clock.schedule(inbox.timeoutMs, expire)
+      else {
+        const timer = setTimeout(expire, inbox.timeoutMs)
+        cancelTimer = () => clearTimeout(timer)
+      }
+    }
+  }
+
+  return async (frame: WireFrame | ShellRequest) => {
+    if (closed) return
+    if (!by) {
+      if (frame.type !== 'hello') return session.close()
+      if (frame.versions.min > versions.max || frame.versions.max < versions.min) {
+        send({ type: 'incompatible', versions })
+        return session.close()
+      }
+      by = actor(frame.client, session.phoneId)
+      if (frame.client === 'desktop' && !session.phoneId) shell = shellPeer(ledger, session)
+      return send({ type: 'welcome', host: localHost, versions, version: versions.max })
+    }
+    if (frame.type === 'desktop.shell') return shell ? shell(frame) : session.close()
+    if (desktop.receive(frame)) return
+    if (frame.type === 'command' || frame.type === 'receipt.get') {
+      const prior = receipts.get(frame.operationId)
+      if (prior) return send(frame.type === 'receipt.get' || prior.digest === digest(frame.body) ? prior :
+        { type: 'receipt.error', operationId: frame.operationId, code: 'conflict' })
+    }
+    const file = ledger.files.handle(frame, by)
+    if (file) {
+      ledger.track(file)
+      void file.then(send, () => session.close())
+      return
+    }
+    if (frame.type === 'provider.admin') {
+      if (by.source !== 'mac' || by.name !== 'desktop') return session.close()
+      void ledger.admin.request(frame).then(send, () => session.close())
+      return
+    }
+    if (frame.type === 'provider.health.get') {
+      void ledger.admin.health(frame).then(send).catch(() => session.close())
+      return
+    }
+    if (frame.type === 'agent.query') {
+      void ledger.query(frame).then(send, () => session.close())
+      return
+    }
+    if (frame.type === 'receipt.get') {
+      return send(await ledger.lookup(frame.operationId, by) ??
+        { type: 'receipt.error', operationId: frame.operationId, code: 'unknown' })
+    }
+    if (frame.type === 'item.get') {
+      const { requestId, offset, maxBytes, ref } = frame
+      void Promise.resolve(ledger.item(ref)).then(item => {
+        const bytes = Buffer.from(item ?? '')
+        const end = offset + maxBytes
+        send({ type: 'item.page', requestId, ref, offset, data: bytes.subarray(offset, end).toString('base64'),
+          nextOffset: end < bytes.length ? end : null })
+      }).catch(() => session.close())
+      return
+    }
+    if (frame.type !== 'command') return session.close()
+    const receipt = await ledger.command(frame, by)
+    send(receipt)
+    if (closed || receipt.type !== 'receipt' || receipt.result.status !== 'accepted') return
+    if (frame.body.kind === 'subscribe' || frame.body.kind === 'unsubscribe') receipts.set(frame.operationId, receipt)
+    if (frame.body.kind === 'subscribe') {
+      const { subscriptionId } = frame.body
+      subscriptions.get(subscriptionId)?.()
+      const cancel = await desktop.subscribe(frame.body, by)
+      if (closed) return cancel?.()
+      if (cancel) {
+        const stream = frame.body.cursor.stream
+        const leave = stream.startsWith('session/') ? ledger.watchSession(stream.slice(8)) : undefined
+        subscriptions.set(subscriptionId, () => { leave?.(); cancel(); subscriptions.delete(subscriptionId) })
+      }
+      else await subscribe(frame.body)
+    }
+    if (frame.body.kind === 'unsubscribe') subscriptions.get(frame.body.subscriptionId)?.()
+  }
+}
+
+export async function startEngine(directory: string, path = localSocketPath(directory), keys?: ProviderKeys, services: CommandServices = {}, paused = false) {
+  const ledger = await openLedger(directory, keys, services)
+  ledger.prefs.listeners.add(() => { for (const update of ledger.listeners) update() })
+  const peers = new WeakMap<WireSession, ReturnType<typeof managementPeer>>()
+  let phones: Awaited<ReturnType<typeof phoneServer>> | undefined
+  try {
+    const mobile = phones = await phoneServer(directory, ledger, () => paused, services.clock)
+    const listener: Listener = {
+      onSession(session) {
+        if (paused) return session.close()
+        peers.set(session, managementPeer(mobile, session, peer(ledger, session, services.clock)))
+      },
+      onMessage(data, session) {
+        void ledger.serial(() => peers.get(session)!(data)).catch(() => session.close())
+      },
+    }
+    const relay = relayClient(directory, {
+      onSession(session) {
+        if (mobile.device(session.phoneId!)) return mobile.listener.onSession(session, true)
+        listener.onSession(session)
+      },
+      onMessage(data, session) {
+        if (mobile.device(session.phoneId!)) return mobile.listener.onMessage(data, session)
+        listener.onMessage(data, session)
+      },
+    }, undefined, mobile.revoke)
+    mobile.useRelay(relay)
+    const socket = await listenUnix(path, {
+      onSession: listener.onSession,
+      onMessage(data, session) {
+        if (!relay.manage(data, session)) listener.onMessage(data, session)
+      },
+    })
+    if (!paused) void relay.reload()
+    return {
+      path, relay,
+      async activate() { paused = false; await mobile.activate(); void relay.reload() },
+      drain: ledger.drain, status: ledger.status, listeners: ledger.listeners,
+      async close() {
+        await relay.close()
+        await socket.close()
+        await mobile.close()
+        await ledger.close()
+      },
+    }
+  } catch (error) {
+    await phones?.close()
+    await ledger.close()
+    throw error
+  }
+}

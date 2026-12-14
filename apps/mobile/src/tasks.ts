@@ -1,0 +1,119 @@
+import type { Command, Execution, Receipt, ReceiptError } from '@clef/contracts'
+import type { ListPatch, Catalog, PhoneSummary, Upload } from '@clef/contracts'
+import type { ListView } from './session-list'
+
+export type Session = PhoneSummary['sessions'][number]
+export type Photo = { name?: string;  file: string, size: number, extension: Extract<Upload['part'], { kind: 'begin' }>['extension'] }
+export type Permission = Extract<Command['body'], { kind: 'resume' }>['requestedPermission']
+export type Draft = { selectedProfile?: string, requestedPermission?: Permission, override?: boolean, text: string, project?: string, execution?: Execution, photos?: Photo[] }
+export type Message = {
+  id: string, key: string, draft: Draft, attempt?: string, sent: boolean, failure?: string, attachments?: string[]
+}
+export type Local = {
+  project?: string
+  listView?: ListView
+  seed21?: boolean
+  listSeeded?: boolean
+  noted?: string[]
+  localNoted?: string[]
+  listQueue?: { request: string; patch: ListPatch }[]
+  folders?: Record<string, { removed?: boolean, collapsed?: boolean, pinned?: boolean, order?: number, name?: string }>
+  chats?: Record<string, { name?: string, folder?: string, archived?: boolean, pinned?: boolean, activityAt?: number }>
+  drafts: Record<string, Draft>
+  messages: Message[]
+  promptOwners?: Record<string,string>
+  prompts: Record<string, string>
+  pending: Record<string, string>
+  catalog: Catalog
+}
+export function empty(): Local {
+  return { drafts: {}, messages: [], prompts: {}, pending: {}, catalog: { projects: [], profiles: [] } }
+}
+export function routeName(catalog: Catalog, id: string) {
+  const builtins: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', opencode: 'OpenCode', pi: 'Pi', dsh: 'DSH' }
+  return builtins[id] ?? catalog.routes?.find(r => r.id === id)?.name ??
+    (/^[0-9a-f-]{32,}$/i.test(id) ? '自定义执行端' : id)
+}
+export const launchKey = (project?: string) => 'new:' + (project ?? '')
+export const isolation = { project: '项目目录', shared: '共享目录', worktree: '独立工作树' }
+export function policy(project: Catalog['projects'][number]) {
+  if (project.isolation && project.isolation !== 'auto') return isolation[project.isolation]
+  return project.conflictPolicy === 'queue' ? '自动 · 写入冲突时排队' : '自动 · 写入冲突时使用独立工作树'
+}
+export const active = (s: Session) => ['queued', 'starting', 'running', 'waiting', 'responding'].includes(s.state)
+export const replies = ['继续', '总结进展', '运行测试']
+export function groups({ sessions, decisions }: PhoneSummary, search = '') {
+  const waiting = new Set(decisions.map(d => d.sessionId))
+  const result: Record<string, Session[]> = { 等你决定: [], 进行中: [], 已结束: [] }
+  const query = search.trim().toLowerCase()
+  for (const row of sessions.toReversed()) {
+    if (query && ![row.title, row.provider].some(text => text.toLowerCase().includes(query))) continue
+    result[waiting.has(row.session) ? '等你决定' : active(row) ? '进行中' : '已结束'].push(row)
+  }
+  return result
+}
+
+export function chatGroups(summary: PhoneSummary, projects: Catalog['projects'], search: string) {
+  const names = new Map(projects.map(p => [p.id, p.name]))
+  if (!summary.sessions.some(s => s.projectId && names.has(s.projectId))) return groups(summary, search)
+  const result: Record<string, Session[]> = Object.create(null)
+  const query = search.trim().toLowerCase()
+  for (const row of summary.sessions.toReversed()) {
+    const name = names.get(row.projectId ?? '') ?? '其他聊天'
+    if (!query || [name, row.title, row.provider].some(v => v.toLowerCase().includes(query))) {
+      (result[name] ??= []).push(row)
+    }
+  }
+  return result
+}
+
+export function command({ id, key, attempt, draft, attachments }: Message): Command {
+  const prompt = draft.text
+  const body: Command['body'] = attempt
+    ? { kind: 'resume', mode: 'queue', sessionId: key, attemptId: attempt, prompt, attachments,
+      ...(draft.override ? { execution: draft.execution, requestedPermission: draft.requestedPermission } : {}) }
+    : { kind: 'dispatch', runId: id, taskId: id, prompt, execution: draft.execution!, projectId: draft.project, attachments }
+  return { type: 'command', operationId: id, body }
+}
+
+// Only the first entry in each conversation can be in flight.
+export function heads(messages: Message[], summary: PhoneSummary) {
+  const keys = new Set<string>()
+  return messages.filter(m => {
+    if (m.failure || keys.has(m.key)) return false
+    keys.add(m.key)
+    return !m.sent && !summary.sessions.some(s => s.session === m.key && active(s))
+  })
+}
+
+export function settle(store: Local, receipt: Receipt | ReceiptError) {
+  const index = store.messages.findIndex(m => m.id === receipt.operationId)
+  if (index === -1) return
+  const message = store.messages[index]
+  const { draft } = message
+  if (receipt.type === 'receipt.error' && receipt.code === 'unknown' && !message.attachments) {
+    message.sent = false
+    return
+  }
+  if (receipt.type === 'receipt' && receipt.result.status === 'accepted') {
+    store.messages.splice(index, 1)
+    const { turnId, sessionId } = receipt.result
+    if (turnId && sessionId) (store.promptOwners ??= {})[turnId] = sessionId
+    if (turnId) store.prompts[turnId] = draft.text || '附件'
+    return { sessionId, message }
+  }
+  if (receipt.type==='receipt' && receipt.result.status==='rejected' && receipt.result.reason==='session-deleted') {
+    store.messages.splice(index,1)
+    return
+  }
+  const reason = receipt.type === 'receipt' && receipt.result.status === 'rejected' ? receipt.result.reason : '请核对电脑上的结果'
+  const conflict = reason === 'phone-worktree' || reason === 'workspace-busy'
+  message.sent = false
+  message.failure = conflict ? '项目正在写入，请等待当前任务结束或在电脑上配置独立工作树。'
+    : reason === 'model-switch-unavailable' ? '当前会话还不能切换模型，请等待任务结束或新建聊天。'
+    : reason === 'permission-restricted' ? '当前任务或上级会话限制了权限，请重新选择。'
+    : reason === 'different-provider' ? '切换执行端需要新建聊天。'
+    : reason === 'provider-disabled' ? '执行端已停用，请在电脑上启用后重新发送。'
+    : reason === 'unknown-project-or-profile' ? '项目或模型配置已变更，请重新选择。' : reason
+  return { error: '未送达 · ' + message.failure, message }
+}

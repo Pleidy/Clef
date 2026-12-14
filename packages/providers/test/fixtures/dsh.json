@@ -1,0 +1,102 @@
+{
+  "init": [
+    {
+      "id": "initialize",
+      "result": {
+        "protocolVersion": 1,
+        "agentInfo": {
+          "name": "dsh",
+          "version": "0.0.1"
+        },
+        "agentCapabilities": {
+          "promptCapabilities": {
+            "image": false
+          },
+          "sessionCapabilities": {
+            "resume": {},
+            "close": {},
+            "list": {}
+          }
+        }
+      }
+    }
+  ],
+  "open": [
+    {
+      "id": "open",
+      "result": {
+        "sessionId": "s1",
+        "configOptions": [
+          {
+            "id": "model",
+            "currentValue": "[\"clef-ocgo\",\"m1\"]",
+            "options": [
+              {
+                "value": "[\"clef-ocgo\",\"m1\"]"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "reply": [
+    {
+      "method": "session/update",
+      "params": {
+        "sessionId": "s1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "OK"
+          },
+          "messageId": "m1"
+        }
+      }
+    },
+    {
+      "method": "session/update",
+      "params": {
+        "sessionId": "s1",
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 5826,
+          "size": 1000000
+        }
+      }
+    },
+    {
+      "id": "prompt:t1",
+      "result": {
+        "stopReason": "end_turn"
+      }
+    }
+  ],
+  "cancel": [
+    {
+      "id": "prompt:t2",
+      "result": {
+        "stopReason": "cancelled"
+      }
+    }
+  ],
+  "resume": [
+    {
+      "id": "resume",
+      "result": {
+        "configOptions": [
+          {
+            "id": "model",
+            "currentValue": "[\"clef-ocgo\",\"m1\"]",
+            "options": [
+              {
+                "value": "[\"clef-ocgo\",\"m1\"]"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

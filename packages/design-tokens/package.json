@@ -1,0 +1,13 @@
+{
+  "name": "@clef/design-tokens",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./css": "./tokens.css"
+  },
+  "scripts": {
+    "generate": "node generate.ts",
+    "typecheck": "tsc --noEmit"
+  }
+}

@@ -1,0 +1,24 @@
+.home-away .home-title { margin-bottom: 7px }
+.away-period { color: var(--clef-muted); font-size: 12px; margin-bottom: 23px }
+.home-away .away-counts { background: var(--clef-rail); border-radius: 12px; height: 72px; gap: 0; font-size: 13px }
+.home-away .away-counts > span { flex: 1; justify-content: center; gap: 14px; height: 32px }
+.home-away .away-counts > span + span { border-left: 1px solid var(--clef-line) }
+.home-away .away-counts b { font-weight: 600; font-size: 24px; color: var(--clef-ink) }
+.home-away section { padding: 32px 0 12px; border-bottom: 1px solid var(--clef-line) }
+.away-head { margin-bottom: 12px; gap: 10px }
+.away-head button { color: var(--clef-soft); font-size: 12px; white-space: nowrap }
+.away-head button:hover { color: var(--clef-accent) }
+.away-item { height: 74px; display: grid; width: 100%; grid-template-columns: 34px 11px minmax(0,1fr) auto; padding: 0 12px; align-items: center; gap: 15px; border-radius: 10px; position: relative }
+.away-item:hover { background: var(--clef-rail) }
+.away-item[aria-current=true] { background: color-mix(in srgb,var(--clef-accent) 9%,transparent) }
+.away-item:not(:last-child)::after { content: ''; position: absolute; top: calc(50% + 7px); height: calc(100% - 14px); left: 64px; border-left: 1px solid var(--clef-line) }
+.away-item .failed { font-size: 12px; padding: 1px 7px; border-radius: 6px; background: color-mix(in srgb,currentColor 10%,transparent) }
+.away-item .home-line + span { display: block; margin-top: 4px; color: var(--clef-soft) }
+.away-details .home-path { margin-top: 14px }
+.away-details .panel-body > section:first-child small { display: flex; align-items: center; gap: 8px; margin-top: 5px; white-space: normal; overflow-wrap: anywhere }
+.away-details .home-path + small { margin-top: 12px !important }
+.away-details .cf-command { max-height: 30vh; white-space: pre-wrap; overflow-wrap: anywhere }
+.away-details .cf-review { margin: 14px 0 5px }
+.away-details p { color: var(--clef-soft); margin: 10px 0; overflow-wrap: anywhere }
+.away-details .cf-button { width: 100% }
+.away-details .home-link { margin: 14px auto }

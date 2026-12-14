@@ -1,0 +1,68 @@
+.home-board { padding: 28px 24px 24px; container-type: inline-size }
+.home-board .home-title nav, .home-board nav button, .home-board nav label { display: flex; align-items: center; gap: 12px; color: var(--clef-soft); font-size: 12px }
+.home-board nav button { height: 28px; justify-content: center }
+.home-board nav button:hover { color: var(--clef-accent) }
+.home-board nav label { position: relative; gap: 10px }
+.home-board nav select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
+.home-board nav label:focus-within { outline: 2px solid var(--clef-accent) }
+.pane-square { width: 13px; height: 13px; border-radius: 2px; border: 1.5px solid }
+.pane-strip { flex: 1; display: flex; min-height: 0; overflow: auto hidden; scroll-snap-type: x mandatory; margin: -3px -8px; scrollbar-width: none }
+.pane-slot { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; padding: 3px 8px }
+@container (min-width: 750px) { .pane-strip[data-single=false] .pane-slot:not(:only-child) { flex-basis: 50% } }
+@container (min-width: 1170px) { .pane-strip[data-single=false]:has(:nth-child(3)) .pane-slot { flex-basis: calc(100% / 3) } }
+.pane-slot .pane { border-radius: 12px }
+.pane-slot[data-current=true] .pane { border-color: color-mix(in srgb,var(--clef-accent) 58%,var(--clef-line)); box-shadow: 0 0 0 2px color-mix(in srgb,var(--clef-accent) 8%,transparent) }
+.pane-slot .pane-heading { padding: 16px; border-bottom: 1px solid var(--clef-line); display: grid; gap: 7px; background: transparent; line-height: 20px }
+.pane-heading button { display: flex; align-items: center; color: var(--clef-soft) }
+.pane-heading button:hover { color: var(--clef-accent) }
+.pane-heading .home-line { gap: 9px; white-space: nowrap }
+.pane-heading .home-line b { color: var(--clef-ink); font-size: 17px; line-height: 24px; font-weight: 600 }
+.pane-heading .home-line b:hover { color: inherit }
+.pane-heading small { gap: 7px; font-size: 12px }
+.pane-heading .home-divider { margin: 0 2px }
+.pane-slot .pane .live { padding-inline: 16px; padding-bottom: 16px }
+.pane-slot .pane .task-editor { padding-bottom: 0 }
+.pane-slot .pane .task-info { gap: 4px; max-width: 64% }
+.pane-slot .pane .task-info .clip { margin-right: 0 }
+.pane-slot .pane .task-info svg { margin-left: 3px }
+.pane-slot .pane .du-toolbar { gap: 2px }
+.pane-slot .pane .timeline { padding-bottom: 6px; scrollbar-width: none }
+.pane .requests { order: 1; margin-top: 8px }
+.pane .turn-input { line-height: 22px; padding: 9px 14px; font-size: 14px }
+.pane .turn-activity { font-size: 12px; margin-top: 8px }
+.pane-slot .pane .du-entry { padding: 10px 12px; border-color: var(--clef-dim) }
+.pane-slot .pane .du-entry:focus-within { border-color: var(--clef-accent) }
+.pane-slot .pane .du-entry textarea { min-height: 36px; line-height: 20px; padding: 2px }
+.pane-slot .pane .du-messages { padding: 0 }
+@media (max-width: 1080px) {
+  .home-board { padding-block: 14px 20px }
+  .pane-slot .pane-heading { padding: 8px 16px; gap: 4px }
+  .pane-slot .pane-heading .home-line b { font-size: 16px }
+  .pane-slot .pane .live { padding-bottom: 12px }
+  .pane-slot .pane .du-entry { padding-block: 8px }
+  .pane-slot .pane .du-entry textarea { height: 32px; min-height: 32px }
+  .pane-slot .pane .turn-input { margin-top: 12px }
+}
+
+.pane-provider { font-size: 13px; gap: 6px }
+.pane .du-messages .du-block:has(> .du-md) { padding: 5px 0 8px }
+.pane .du-messages .du-md { line-height: 24px }
+.pane .du-messages > header { padding: 0; margin-bottom: 3px; font-size: 12px }
+.pane .du-messages > header select { font-size: 12px; padding-block: 0 }
+.pane .du-messages .du-step-title { padding: 8px 10px }
+.pane .du-messages .success .du-step-title .du-status { display: none }
+.pane .du-messages .du-step-title .du-fill { font-size: 12px }
+.pane .du-messages .du-step-body { padding: 6px 14px 10px }
+.pane .cf-diff .du-lines { scrollbar-width: none }
+.pane .cf-diff [data-edit] { padding-inline: 9px }
+.pane .cf-diff [data-edit] span { width: 3.5ch }
+.pane .cf-review { margin-bottom: 7px }
+.pane .cf-review summary { height: 40px }
+.pane .native-agents { padding-bottom: 14px }
+@media (max-width: 1080px) {
+  .pane .cf-review summary { height: 36px }
+  .pane .du-messages .du-step-title { padding-block: 6px }
+  .pane .du-messages .du-block:has(> .du-md) { padding: 2px 0 4px }
+  .pane .du-messages .du-md { line-height: 21px }
+  .pane .pane-provider { margin-top: 6px }
+}

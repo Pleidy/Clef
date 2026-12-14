@@ -1,0 +1,20 @@
+{
+  "open": [{ "id": "open", "result": { "sessionId": "s1" } }],
+  "reply": [
+    { "method": "session/update", "params": { "sessionId": "s1", "update": {
+      "sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": { "type": "text", "text": "OK" } } } },
+    { "id": "prompt:t1", "result": { "stopReason": "end_turn" } }
+  ],
+  "cancel": [{ "id": "prompt:t2", "result": { "stopReason": "cancelled" } }],
+  "resume": [{ "id": "resume", "result": {} }],
+  "approval": [{ "id": 0, "method": "session/request_permission", "params": {
+    "sessionId": "s1", "toolCall": { "title": "bash" },
+    "options": [{ "kind": "reject_once", "optionId": "reject" }]
+  } }],
+  "exec": [
+    { "event": "init", "conversation_id": "s1" },
+    { "event": "step_update", "step_update": { "step_type": "agent_response", "text_delta": "O" } },
+    { "event": "result", "result": { "status": "SUCCESS", "response": "OK",
+      "usage": { "input_tokens": 12, "output_tokens": 4 } } }
+  ]
+}

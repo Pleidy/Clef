@@ -1,0 +1,36 @@
+.du-messages > header { justify-content: space-between; padding: 0 0 6px }
+.du-messages > header select { color: var(--muted); background-color: var(--wash) }
+.du-messages .du-block { padding: 3px 0 }
+.du-messages .du-block:has(> .du-md) { padding: 14px 0 8px }
+.du-messages .du-raw, .du-messages .du-step-error { white-space: pre-wrap; overflow-wrap: anywhere }
+.du-messages .du-step { border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+.du-messages .du-step-title { justify-content: flex-start; width: 100%; text-align: left; padding: 9px 12px; overflow-wrap: anywhere }
+.du-messages .du-step-title .du-fill { font: 12px/22px var(--mono); color: var(--clef-soft) }
+.du-messages .du-step-title svg:first-child { color: var(--accent) }
+.du-messages .du-step-title:disabled { opacity: 1 }
+.du-messages .du-step-title[aria-expanded=true] svg:last-child { transform: rotate(90deg) }
+.du-messages .du-step-body { padding: 2px 14px 11px 36px; font-size: 13px; overflow-wrap: anywhere }
+.du-messages .du-step-body .du-md > ul { padding-left: 22px }
+.du-messages .du-step-body .du-lines { color: var(--muted) }
+.du-messages .du-status { font-size: 12px; color: var(--muted) }
+.du-messages .success :is(.du-status,svg:first-child) { color: var(--ok) }
+.du-messages .failed { background: var(--remove) }
+.du-messages .failed :is(.du-status,svg:first-child), .du-messages .du-step-error { color: var(--error) }
+.du-messages .du-step-error { font-size: 13px; padding: 0 12px 10px 36px }
+.du-messages .du-decision, .du-messages .waiting { color: var(--warn); background: var(--warning) }
+.du-messages .du-decision { border-radius: 9px; padding: 8px 12px; margin-top: 12px; font-size: 13px; overflow-wrap: anywhere }
+.du-messages .du-gallery { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 9px }
+.du-thumb { min-width:0; max-width:100% }
+.du-messages .du-thumb > button { display:block; padding:0; width:fit-content; max-width:min(204px,100%); border-radius:9px; overflow:hidden; background:transparent }
+.du-thumb img { display:block; width:auto; height:auto; max-width:100%; max-height:148px; object-fit:contain }
+.du-gallery[data-multiple=true] .du-thumb > button { max-width:min(142px,100%) }
+.du-gallery[data-multiple=true] .du-thumb img { max-height:112px }
+.du-image-tools { display:flex; align-items:center; gap:2px; height:27px; color:var(--muted); opacity:0; transition:opacity .12s }
+.du-image-tools :is(button,a) { color:inherit; display:inline-flex; justify-content:center; align-items:center; padding:0; width:26px; height:24px; border-radius:6px }
+.du-image-tools a:hover { background:var(--wash) }
+.du-thumb:is(:hover,:focus-within) .du-image-tools { opacity:1 }
+@media (hover:none) { .du-image-tools { opacity:1 } }
+.du-gallery dialog { color: var(--ink); background: var(--paper); border: none; padding: 12px; border-radius: 14px }
+.du-gallery dialog::backdrop { background: #0f172ab3 }
+.du-gallery dialog img { width: min(80vw, 860px); max-height: 78vh; object-fit: contain; display: block }
+.du-gallery dialog header { font-weight: 600; margin-bottom: 10px }

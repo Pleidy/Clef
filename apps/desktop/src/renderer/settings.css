@@ -1,0 +1,321 @@
+.settings { display: grid; height: 100%; grid-template: 100% / minmax(0,1fr) }
+.settings-body { overflow: auto; padding: 32px clamp(24px, 5vw, 76px) 48px }
+.settings-body > div { max-width: 810px; margin: auto }
+.settings-body h1 { margin-bottom: 20px }
+.settings .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 12px }
+.settings .metrics > div { padding: 14px; background: var(--clef-panel); border-radius: 8px }
+.settings .metrics strong { display: block; font-size: 18px; font-variant-numeric: tabular-nums }
+
+.settings-location { position: relative; display: flex; gap: 6px; align-items: center; -webkit-app-region: no-drag }
+.settings-location select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
+.settings-location:focus-within b, .settings-location:hover b { color: var(--clef-accent) }
+.with-panel .settings-location:not(:hover) svg { display: none }
+.with-panel .prefs { grid-template-columns: minmax(0,1fr) var(--right) }
+.prefs .right-panel { grid-column: 2; grid-row: 1 }
+.app-shell:not(.with-panel) .prefs .right-panel { display: none }
+.settings-scroll { flex: 1; overflow: auto; padding: 0 12px; scrollbar-width: none }
+.settings-nav-title { display: flex; align-items: center; gap: 10px; flex: none; height: 47px; padding-inline: 20px; border-bottom: 1px solid var(--clef-line) }
+.settings-nav-title b { display: flex; align-items: center; align-self: stretch; font-weight: 600; border-bottom: 2px solid var(--clef-accent); margin-bottom: -1px }
+.settings-nav-title kbd { font: 12px -apple-system, sans-serif }
+.settings-nav-title :is(svg,kbd), .settings-scroll h3 { color: var(--clef-muted) }
+.settings-scroll h3 { padding: 24px 8px 7px; font: 500 12px/18px -apple-system,"PingFang SC",sans-serif }
+.settings-scroll nav > div + div h3 { padding-top: 26px }
+.settings-scroll nav { margin-bottom: 20px }
+.settings-scroll .side-row { height: 38px; padding-inline: 10px; margin-top: 4px; font-weight: 500 }
+.settings-scroll .side-row:not([aria-current=true]) { color: var(--clef-ink) }
+.settings-scroll .side-row svg:not(:first-child) { margin-left: auto }
+.settings-scroll .side-row:not([aria-current=true]) svg { color: var(--clef-soft) }
+.settings-scroll .side-row[aria-current=true] { font-weight: 600 }
+.settings-nav-title .shell-icon { anchor-name: --more-settings }
+.settings-nav-title .shell-icon svg { width: 14px; height: 14px }
+#settings-more { position: fixed; position-anchor: --more-settings; inset: auto; top: anchor(bottom); left: anchor(left); margin: 4px 0 0 -64px; color: var(--clef-ink) }
+#settings-more button { display: flex; margin: 0; gap: 10px }
+.prefs details[open] > summary .disclosure { transform: rotate(90deg) }
+.settings-scroll .side-row.reopen { height: 64px; margin: 0 8px; padding: 0 2px; width: calc(100% - 16px); border-block: 1px solid var(--clef-line); border-radius: 0; color: var(--clef-soft) }
+.settings-run { width: 100%; padding: 20px 8px }
+.settings-run > :first-child { color: var(--clef-muted); font-weight: 500; font-size: 12px }
+.settings-run > :nth-child(2) { margin: 12px 0 14px; gap: 10px }
+.settings-run:hover strong { color: var(--clef-accent) }
+.settings-run .run-progress { margin-top: 12px }
+.settings-run small { display: block; line-height: 18px; white-space: nowrap }
+
+.prefs, .settings-location { font-size: 13px; line-height: 20px }
+.prefs { --clef-primary: var(--clef-accent) }
+.prefs .cf-button[data-tone=primary], .prefs .management button.accent { --clef-on-primary: var(--clef-surface) }
+.prefs svg, .settings-location svg { stroke-width: 1.75 }
+.pref-scroll { min-width: 0; overflow: auto; padding: 30px 24px; scrollbar-width: thin }
+.pref-page { margin: auto; max-width: var(--clef-layout-reading); overflow-wrap: anywhere }
+.pref-page :is(fieldset, form) { margin: 0; border: 0; padding: 0; min-width: 0 }
+.pref-page :is(input,textarea,code,pre) { user-select: text }
+.pref-page code { font: 12px/20px var(--mono) }
+.pref-page .management h1 { margin-bottom: 20px }
+.prefs :is(b,strong) { font-weight: 600 }
+.prefs strong { font-size: 14px; line-height: 22px }
+.prefs h1, .prefs .pref-value { font-size: 24px; line-height: 32px; letter-spacing: -.6px; font-weight: 620 }
+.prefs h2 { line-height: 24px; font-weight: 600; letter-spacing: -.25px }
+.prefs p { color: var(--clef-soft) }
+.prefs small { line-height: 18px }
+.pref-page output { display: block; color: var(--clef-accent); margin-top: 10px }
+.pref-page output:empty { display: none }
+.prefs [role=alert] { color: var(--clef-red) }
+.pref-row, .pref-title, .pref-head, .pref-action, .pref-hint, .pref-status, .pref-link, .pref-bare, .pref-icon, .pref-path {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.pref-title, .pref-head { flex-wrap: wrap }
+.pref-title h1, .pref-head h2 { flex: 1 }
+.pref-summary { font-size: 14px; line-height: 22px; padding-top: 7px }
+.pref-head { margin: 29px 0 12px }
+.pref-head h2:has(.cf-tag) { display: flex; align-items: center; gap: 16px }
+.pref-link, .pref-bare { font-weight: 500; color: var(--clef-soft); gap: 6px }
+.pref-link { color: var(--clef-accent) }
+.pref-bare:hover:enabled, .prefs summary:hover { color: var(--clef-accent) }
+.pref-link:hover:enabled { text-decoration: underline }
+.pref-icon { height: 30px; width: 30px; justify-content: center; border-radius: 8px; color: var(--clef-soft); background: var(--clef-panel); flex: none }
+.pref-icon.tinted { background: var(--clef-active); color: var(--clef-accent) }
+.pref-card { padding: 20px }
+.pref-action { padding: 20px; gap: 12px; min-height: 85px }
+.pref-row > .stretch, .pref-action > .stretch { min-width: 0 }
+.pref-hint, .pref-path { font-size: 12px; line-height: 19px; color: var(--clef-muted) }
+.pref-hint { margin-top: 12px; align-items: flex-start }
+.pref-hint svg { margin-top: 2px }
+.pref-status { font-size: 12px; font-weight: 500; gap: 7px; white-space: nowrap }
+.pref-status.pill { height: 24px; padding-inline: 10px; border-radius: 20px; background: color-mix(in srgb,currentColor 9%,transparent) }
+.pref-status.pill .cf-dot { width: 6px; height: 6px }
+.pref-rows { padding-inline: 18px }
+.pref-rows > * + *, .pref-list > * + * { border-top: 1px solid var(--clef-line) }
+.pref-item { width: 100%; min-height: 77px; gap: 12px; padding: 14px 4px }
+.pref-item .stretch > :last-child:not(:first-child) { margin-top: 4px }
+button.pref-item:hover { color: var(--clef-accent) }
+.pref-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px 16px; align-items: end }
+.pref-label { display: block; margin-bottom: 6px; font-size: 13px; line-height: 20px; font-weight: 500 }
+.pref-select { display: flex; align-items: center; position: relative; min-width: 0; color: var(--clef-muted) }
+.pref-select svg { position: absolute; left: 13px; pointer-events: none }
+.pref-select svg:last-child { left: auto; right: 13px }
+.pref-select select, .pref-page textarea.wide-text {
+  width: 100%; height: 38px; border: 1px solid var(--clef-dim); border-radius: 8px; padding: 0 30px 0 12px;
+  font: inherit; color: var(--clef-ink); background: var(--clef-surface); appearance: none;
+}
+.pref-select select { cursor: pointer; text-overflow: ellipsis }
+.pref-select svg + select { padding-left: 37px }
+.pref-select select:focus, .pref-page textarea.wide-text:focus { outline: none; border-color: var(--clef-accent); box-shadow: 0 0 0 3px var(--clef-active) }
+.pref-page input.switch {
+  appearance: none; cursor: pointer; width: 34px; height: 20px; flex: none; padding: 2px; border-radius: 12px;
+  background: light-dark(#c5c5ca,#56565e); border: none; margin: 0;
+}
+.pref-page input.switch::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: white; box-shadow: 0 1px 3px var(--clef-shadow) }
+.pref-page input.switch:checked { background: var(--clef-primary) }
+.pref-page input.switch:checked::before { margin-left: auto }
+.pref-page input.switch:disabled { opacity: .5; cursor: default }
+@media (max-width: 1080px) {
+  .with-panel .prefs { grid-template-columns: minmax(0,1fr) }
+  .pref-scroll { padding-block: 18px }
+  .prefs h1 { font-size: 20px; line-height: 28px }
+  .prefs h2 { font-size: 15px; line-height: 22px }
+  .pref-title + .pref-summary { display: none }
+  .phone-page .pref-title { min-height: 34px }
+  .pref-page .cf-input, .pref-select select { height: 34px }
+  .pref-card { padding: 16px }
+  .pref-head { margin: 24px 0 8px }
+}
+
+.power-source, .diagnostic-status { margin-top: 28px }
+.power-source { min-height: 154px; background: var(--clef-rail); padding: 18px 24px }
+.power-source .pref-value { margin: 8px 0 6px }
+.power-diagram { display: flex; align-items: center; justify-content: center; width: 42%; margin-right: 16px; height: 108px; background: radial-gradient(var(--clef-line) 1px,transparent 1.5px) center/12px 12px }
+.power-diagram svg { width: 50px; height: 50px; padding: 13px; background: var(--clef-surface); border: 1px solid var(--clef-dim); border-radius: 12px; box-shadow: var(--clef-shadow-composer) }
+.power-diagram svg:nth-child(3) { background: var(--clef-active); color: var(--clef-accent); border-color: color-mix(in srgb,currentColor 28%,transparent) }
+.power-diagram i { display: grid; place-items: center; width: 54px; height: 1px; background: var(--clef-accent) }
+.power-diagram i::before { content: ''; width: 5px; height: 5px; margin-top: -4px; border: 2px solid var(--clef-active); border-radius: 50%; background: var(--clef-accent) }
+.sleep-options label { min-height: 89px; gap: 16px; cursor: pointer }
+.sleep-options .stretch span { display: block; color: var(--clef-soft); margin-top: 4px }
+.pref-item time { min-width: 52px; text-align: right; font-size: 13px; color: var(--clef-soft) }
+.pref-item > svg, .sleep-options label > svg { color: var(--clef-soft) }
+.storage-chart { margin-top: 26px }
+.storage-chart .pref-row > :last-child { text-align: right }
+.storage-chart .pref-value { margin-top: 4px }
+.storage-bar { display: flex; height: 12px; gap: 3px; margin-top: 18px; background: var(--clef-rail) }
+.storage-bar i, .storage-meter i { display: block; height: 100%; background: var(--clef-accent); border-radius: 2px }
+.storage-meter { width: 23%; height: 5px; background: var(--clef-panel); border-radius: 3px }
+.storage .pref-list > div { height: 39px; gap: 12px; font-variant-numeric: tabular-nums }
+.storage .pref-list svg, .storage .pref-list span:nth-last-child(2) { color: var(--clef-soft) }
+.storage .pref-list span:nth-last-child(2) { width: 64px; text-align: right }
+.storage .pref-list span:last-child { width: 85px; text-align: right; font-weight: 500 }
+.storage .pref-action { margin-top: 26px }
+.mute-projects label { min-height: 77px; padding-inline: 0; color: var(--clef-soft); cursor: pointer }
+.mute-projects strong { color: var(--clef-ink) }
+.mute-projects code { display: block }
+.pref-notices.cf-card { overflow: auto; max-height: 232px; scrollbar-width: thin }
+.pref-notices > div { min-height: 115px; padding-block: 16px; gap: 16px }
+.pref-notices strong { margin: 9px 0 6px }
+.pref-notices code, .pref-history summary, .diagnostic-size { color: var(--clef-soft) }
+.pref-history summary, .pref-history button { width: 100%; list-style: none; height: 50px; cursor: pointer }
+.pref-history button:hover { color: var(--clef-accent) }
+.diagnostic-metrics { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--clef-line); display: grid; grid-template-columns: repeat(3,1fr) .85fr }
+.diagnostic-metrics > div + div { padding-left: 24px; border-left: 1px solid var(--clef-line) }
+.diagnostic-metrics > div { min-height: 60px }
+.diagnostic-metrics small { display: block; padding: 3px 0 7px }
+.diagnostic-list .pref-item { min-height: 84px }
+.diagnostic-list .pref-path { white-space: nowrap; gap: 4px }
+.diagnostic-list code:not(:first-child) { padding-left: 12px; margin-left: 8px; border-left: 1px solid var(--clef-line) }
+.prefs .export-note { margin: 0 20px; border-top: 1px solid var(--clef-line); padding: 16px 0 20px }
+.prefs .export-note + .row button, .prefs .saved { margin: 0 20px 16px; color: var(--clef-accent); display: block }
+.diagnostic-size { margin-top: 22px }
+
+.native-history .pref-head { margin-top: 26px }
+.native-sources > div { min-height: 51px }
+.native-sources svg, .native-sessions code, .native-sessions svg, .native-detail span { color: var(--clef-soft) }
+.native-history textarea.wide-text { display: block; height: auto; min-height: 48px; padding: 12px 14px; line-height: 22px; field-sizing: content; resize: vertical; font-size: 13px }
+.native-sessions > div > .pref-row { min-height: 72px; gap: 18px }
+.native-sessions > div:has(.native-detail) + div { border: none }
+.native-sessions button.stretch { gap: 12px }
+.native-sessions button.stretch:hover strong { color: var(--clef-accent) }
+.native-sessions .clip { display: block }
+.native-sessions code { margin-top: 4px }
+.native-detail { background: var(--clef-rail); max-height: 36vh; overflow: auto; padding: 15px 18px; margin-inline: -18px; border-top: 1px solid var(--clef-line) }
+.native-detail div { display: grid; grid-template-columns: 78px minmax(0,1fr) }
+.native-detail pre { font: 13px/22px -apple-system,"PingFang SC",sans-serif; white-space: pre-wrap }
+.native-detail > * + * { margin-top: 8px }
+
+.phone-page .pref-head { margin-top: 34px }
+.phone-address { flex-wrap: wrap }
+.phone-address label { width: 282px }
+.pairing { margin-top: 12px; padding: 20px; min-height: 93px; display: grid; align-content: center; gap: 14px }
+.pairing .pref-row, .device .pref-row:first-child { gap: 12px }
+.qr { background: white; margin: 8px auto; padding: 6px; width: 260px; line-height: 0 }
+.phone-page code.digits { letter-spacing: 3px; font: 600 26px/32px var(--mono); color: var(--clef-accent); white-space: nowrap }
+.device { padding: 14px 12px 14px 18px; min-height: 80px; display: grid; align-content: center; gap: 12px }
+.device + .device { margin-top: 8px }
+.device small { display: block; padding-top: 6px }
+.relay-card { padding-block: 24px }
+.relay-card input { font: 12px var(--mono) }
+.relay-card .pref-row { margin-top: 20px }
+.phone-page .pref-status { white-space: normal; max-width: 78% }
+.relay-toggle { border-top: 1px solid var(--clef-line); width: 100%; margin-top: 20px; min-height: 54px }
+.relay-toggle[aria-expanded=true] > svg:last-child { transform: rotate(90deg) }
+@media (max-width: 1080px) {
+  .phone-page .pref-head { margin-top: 24px }
+  .pairing { padding: 20px 16px }
+  .pairing:has(.digits) { min-height: 113px }
+  .device { padding: 10px 8px 10px 14px; min-height: 70px }
+}
+
+.welcome-tree { font-size: 13px }
+.welcome-tree .tree-heading { padding-right: 10px }
+.welcome-tree .tree-heading .cf-tag { height: 22px; font-size: 12px }
+.welcome-tree button:not([aria-expanded]) { cursor: default }
+.welcome-tree .tree-child > .cf-node[data-level=child], .welcome-tree .cf-node[data-level=master] { cursor: pointer }
+.welcome-note { border-top: 1px solid var(--clef-line); padding-top: 16px; margin: 18px 10px; line-height: 21px }
+.welcome-note p { margin-top: 4px; color: var(--clef-soft) }
+.welcome-intro { gap: 12px; min-height: 70px }
+.welcome-intro > svg { width: 54px; height: 54px; margin-bottom: -4px }
+.welcome-intro p { margin-top: 4px }
+.welcome-page .pref-head { margin-top: 36px }
+.welcome-page .welcome-intro + .pref-head { margin-top: 29px }
+.welcome-project > .pref-row { gap: 12px; min-height: 76px; padding-block: 12px }
+.welcome-project > .pref-row + .pref-row { min-height: 81px }
+.welcome-project code, .welcome-project p { display: block; margin-top: 5px; color: var(--clef-soft) }
+.welcome-project > p { padding: 12px 0 }
+.welcome-providers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 30px }
+.welcome-providers button { height: 46px; padding-inline: 5px; gap: 8px }
+.welcome-providers button:hover { color: var(--clef-accent) }
+.welcome-providers button:nth-child(n+3) { border-top: 1px solid var(--clef-line) }
+.welcome-providers button > svg { color: var(--clef-soft) }
+.welcome-providers .all-providers { display: none }
+.welcome-dispatch { margin-top: 18px; justify-content: space-between; flex-wrap: wrap }
+.welcome-dispatch .pref-row:first-child { gap: 10px }
+.welcome-page footer { margin-top: 37px; padding-top: 20px; border-top: 1px solid var(--clef-line) }
+.example-panel section > .pref-row { margin-top: 10px }
+.example-panel section > .pref-row + .pref-row { margin-top: 18px }
+.example-panel .run-progress { margin: 12px 0 2px }
+.example-panel > strong { display: block; margin: 24px 0 20px }
+.example-step { position: relative; padding: 4px 0 22px 40px }
+.example-step:not(:last-child)::before { content: ""; position: absolute; inset: 0 auto 0 15px; border-left: 1px solid var(--clef-dim) }
+.example-step .pref-icon { position: absolute; left: 0; top: 0; background: var(--clef-surface); border: 1px solid var(--clef-dim) }
+.example-step p { line-height: 21px; padding: 6px 0 4px }
+.example-step .cf-tag { margin-top: 5px }
+.update-check { margin-top: 28px; display: flex; flex-direction: column; align-items: center; background: var(--clef-rail); padding: 36px 20px }
+.update-check > svg { width: 63px; height: 63px; margin: 0 -5px 12px 0 }
+.update-check > [role=status] { margin-top: 6px }
+.update-check button { margin-top: 22px }
+.update-check small { margin-top: 10px }
+.update-engine > div { min-height: 53px; gap: 12px; font-size: 14px }
+.update-engine svg { color: var(--clef-soft) }
+.updates-page .pref-action { margin-top: 28px }
+@media (max-width: 1080px) {
+  .welcome-note, .welcome-providers button:not([data-first=true]), .welcome-page .welcome-project .pref-row + .pref-row p { display: none }
+  .welcome-intro { min-height: 54px; gap: 13px }
+  .welcome-intro > svg { width: 39px; height: 39px }
+  .welcome-page .pref-head, .welcome-page .welcome-intro + .pref-head { margin-top: 19px }
+  .welcome-page .welcome-project { padding-inline: 14px }
+  .welcome-page .welcome-project > .pref-row { min-height: 66px; padding-block: 8px }
+  .welcome-page .welcome-project > .pref-row + .pref-row { min-height: 53px }
+  .welcome-providers { display: block }
+  .welcome-providers button[data-first=true] { width: 100%; border: none; padding-inline: 0 }
+  .welcome-providers button .stretch { flex: 0 }
+  .welcome-providers .all-providers { display: block; margin-left: auto; font-weight: 500; color: var(--clef-accent) }
+  .welcome-dispatch { margin-top: 14px; flex-direction: column; align-items: flex-start; gap: 8px }
+  .welcome-page footer { margin-top: 14px; padding-top: 12px }
+}
+
+.providers-page .cf-table + output + .pref-head { margin-top: 25px }
+.providers-page .pref-head { margin: 24px 0 12px }
+.providers-page .pref-head > svg + h2 { flex: none }
+.providers-page .pref-head select { color: var(--clef-muted); font-size: 12px; border: none; background: none }
+.providers-page .cf-table { table-layout: fixed; color: var(--clef-soft) }
+.providers-page th:first-child { width: 24.3% }
+.providers-page th:nth-child(2) { width: 25.7% }
+.providers-page th:nth-child(3) { width: 22.2% }
+.providers-page th:nth-child(4) { width: 14% }
+.providers-page .cf-table :is(th,td) { padding-left: 12px }
+.providers-page .cf-table th { height: 34px }
+.providers-page .cf-table td { height: 48px; cursor: pointer }
+.providers-page .cf-table td:first-child { border-radius: 8px 0 0 8px }
+.providers-page .cf-table td:last-child { padding-inline: 0 12px; border-radius: 0 8px 8px 0 }
+.providers-page .cf-table td > :is(svg, input) { display: inline-block; vertical-align: middle }
+.providers-page .cf-table tr:last-child td { border: 0 }
+.providers-page .cf-table tr:hover td, .endpoints button:hover { background: var(--clef-rail) }
+.providers-page .cf-table tr[aria-selected=true] td, .endpoints button[aria-current=true] { background: var(--clef-active); color: var(--clef-ink); border-color: transparent }
+.providers-page .cf-table b { color: var(--clef-ink) }
+.providers-page .cf-table tr[aria-selected=true] :is(b, svg) { color: var(--clef-accent) }
+.endpoints button { width: 100%; height: 42px; padding: 0 12px; border-radius: 8px }
+.provider-options { padding: 17px 20px 16px }
+.provider-options .cf-input { flex: 1; min-width: 0 }
+.provider-options .cf-input input { font: 12px var(--mono) }
+.provider-options .pref-fields { margin-top: 17px }
+.provider-links { padding-top: 16px; margin-top: 18px; border-top: 1px solid var(--clef-line) }
+.network-options > * { margin-top: 12px }
+.profile-target { width: 154px }
+.saved-profiles .pref-head { margin: 24px 0 10px }
+.profile-item { padding: 0 12px 0 16px; height: 44px; gap: 6px; border-radius: 8px }
+.profile-item button { display: grid; grid-template-columns: 5.25% 16% 17.5% 45% 1fr; align-items: center; min-width: 0; height: 100% }
+.profile-item button:not(.stretch) { grid-template-columns: 1fr; justify-items: center; width: 25px; color: var(--clef-muted) }
+.profile-item button span:last-child, .profile-item code, .profile-item svg { color: var(--clef-soft) }
+.profile-item:hover { background: var(--clef-rail) }
+.profile-item[aria-current=true] { background: var(--clef-active); color: var(--clef-accent) }
+.profile-item[aria-current=true] button:not(:last-child) svg, .profile-item button:hover svg { color: var(--clef-accent) }
+.profile-item button:last-child:hover svg { color: var(--clef-red) }
+.model-profiles .pref-head:not(.saved-profiles *) { margin-top: 24px; margin-bottom: 10px }
+.edit-heading:empty, .edit-heading .pref-link { display: none }
+.model-profiles .pref-card { padding: 16px 20px }
+.model-profiles .cf-input:has(input:read-only) { background: var(--clef-rail); border-color: var(--clef-line) }
+.model-profiles input:read-only { color: var(--clef-soft) }
+.model-profiles input::-webkit-calendar-picker-indicator { opacity: 0; cursor: pointer }
+.model-profiles .cf-input:has(input[list]) svg:last-child { pointer-events: none; margin-left: -22px }
+.profile-fast { justify-content: space-between; min-height: 38px; font-weight: 500 }
+.profile-actions { border-top: 1px solid var(--clef-line); margin-top: 20px; padding-top: 16px; gap: 2px }
+.profile-preview { display: flex; flex-direction: column; justify-content: space-between; padding: 14px 14px 10px 16px; min-height: 103px;
+  border-radius: var(--clef-radius-composer); box-shadow: var(--clef-shadow-composer); border: 1px solid var(--clef-dim); color: var(--clef-soft) }
+.profile-preview p { font-size: 14px; line-height: 22px }
+.profile-preview > .pref-row { gap: 17px; font-weight: 500 }
+.profile-preview span.pref-row { gap: 4px; white-space: nowrap }
+.profile-preview > div > svg:last-child { margin-left: auto; padding: 7px; border-radius: 50%; background: var(--clef-primary); color: var(--clef-surface) }
+@media (max-width: 1080px) {
+  .model-profiles[data-list=false] :is(.saved-profiles,.profile-identity,.edit-heading small) { display: none }
+  .edit-heading .pref-link { display: flex }
+  .model-profiles .pref-card { padding: 15px 16px 16px }
+  .model-profiles .pref-head:not(.saved-profiles *) { margin-bottom: 8px }
+  .model-profiles .pref-fields { row-gap: 9px; column-gap: 12px }
+  .profile-fast { min-height: 34px }
+  .profile-actions { margin-top: 12px; padding-top: 10px }
+  .profile-preview { min-height: 98px }
+}

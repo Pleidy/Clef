@@ -1,0 +1,111 @@
+.app-shell {
+  --side: var(--clef-layout-sidebar); --top: var(--clef-layout-toolbar); --right: var(--clef-layout-inspector);
+  height: 100dvh; display: grid; grid-template: var(--top) minmax(0,1fr) / var(--side) minmax(0,1fr);
+}
+.app-shell.folded { --side: 0px }
+.folded .rail { display: none }
+.folded .top { padding-left: 90px }
+.shell-page { grid-column: 2; min-width: 0; min-height: 0; display: flex; position: relative }
+.shell-page > main, .shell-page > .session, .shell-page > .settings-wrap { flex: 1; min-width: 0 }
+.rail { grid-row: 1/3; display: flex; flex-direction: column; background: var(--clef-rail); border-right: 1px solid var(--clef-line); position: relative; user-select: none }
+.rail-top, .top, .history, .crumbs, .switch-child, .rail-nav button, .tree-heading, .rail footer, .source {
+  display: flex; align-items: center;
+}
+.top, .rail-top { -webkit-app-region: drag; height: var(--top); flex: none; user-select: none }
+.top { grid-column: 2; border-bottom: 1px solid var(--clef-line); gap: 6px; padding: 0 20px 0 14px; color: var(--clef-soft); min-width: 0 }
+.rail-top { justify-content: space-between; padding: 0 11px 0 90px }
+.rail-top .brand { font-size: 19px; gap: 8px; letter-spacing: -.7px }
+.shell-icon, .tree-heading button { display: grid; place-items: center; border-radius: 7px; color: var(--clef-soft); width: 29px; height: 29px; flex: none }
+.shell-icon:enabled:hover, .shell-icon[aria-pressed=true], .tree-heading button:hover, .shell-pop button:hover { background: var(--clef-panel); color: var(--clef-ink) }
+.rail-nav svg, .shell-icon svg { width: 16px; height: 16px; stroke-width: 1.75 }
+.top > i, .history i { width: 1px; height: 16px; background: var(--clef-line); margin: 0 10px }
+.top > i { margin: 0 16px 0 10px }
+.crumbs { gap: 9px; min-width: 0; font-size: 13px; white-space: nowrap }
+.crumbs details { min-width:0 }
+.crumbs summary { display:flex; align-items:center; gap:4px; cursor:pointer; list-style:none }
+.crumbs button:hover { color: var(--clef-accent) }
+.crumbs b { font-weight: 600; color: var(--clef-ink) }
+.switch-child { min-width: 0; gap: 5px; border-radius: 6px; padding: 4px 5px; margin-left: -5px; anchor-name: --child }
+.switch-child:hover, .crumbs:has(:popover-open) .switch-child { background: var(--clef-panel) }
+#siblings { position: fixed; position-anchor: --child; inset: calc(var(--top) - 8px) auto auto clamp(16px, anchor(right) - 72px, 100vw - 372px);
+  margin: 0; width: 356px; padding: 6px; max-height: 70vh; overflow: auto; border-radius: 12px; color: var(--clef-ink);
+  background: var(--clef-surface); box-shadow: var(--clef-shadow-overlay); border: 1px solid var(--clef-line); -webkit-app-region: no-drag }
+#siblings > small { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px 7px; font-weight: 500 }
+#siblings .sibling { margin: 2px 0 0; width: 100%; padding: 4px 12px; gap: 11px; border-radius: 8px; line-height: 19px }
+#siblings .sibling > i { margin-top: 12px }
+#siblings .sibling b { color: inherit }
+#siblings .sibling small { display: block; margin: 0 }
+#siblings .sibling > small { margin-left: auto; flex: none; color: var(--clef-muted) }
+#siblings .sibling > .amber { color: var(--clef-amber) }
+#siblings .sibling[aria-current=true] svg { color: inherit }
+#siblings .sibling[aria-current=false]:hover { background: var(--clef-panel); color: inherit }
+.shell-pop, .tree-filters { background: var(--clef-surface); box-shadow: var(--clef-shadow-overlay); border: 1px solid var(--clef-line); position: absolute; z-index: 6; border-radius: 12px; padding: 6px; overflow: auto; max-height: 50vh }
+.shell-pop { top: 100%; width: 230px; margin-top: 6px }
+.shell-pop button { display: block; width: 100%; padding: 7px 10px; border-radius: 7px }
+.rail-nav { padding: 0 10px; flex: none }
+.rail-nav button { height: 32px; gap: 10px; padding: 0 10px; width: 100%; border-radius: 8px; font-size: 13px; font-weight: 500 }
+.rail-nav svg { color: var(--clef-soft); width: 17px; height: 17px }
+.rail-nav kbd { font: 500 11px -apple-system,sans-serif; color: var(--clef-muted) }
+.rail-nav kbd, .rail-nav .cf-tag { margin-left: auto }
+.rail-nav .cf-tag { font-size: 11px; height: 18px; padding-inline: 6px }
+.rail-nav button:hover { background: color-mix(in srgb,var(--clef-ink) 5%,transparent) }
+.rail-nav button[aria-current=true] { background: var(--clef-active); color: var(--clef-accent) }
+.rail-nav button[aria-current=true] svg { color: inherit }
+.tree-scroll { flex: 1; overflow: auto; padding: 10px; scrollbar-width: none }
+.tree-heading { height: 40px; color: var(--clef-muted); font-size: 12px; font-weight: 500; padding: 0 6px 0 10px }
+.tree-heading button { color: inherit; width: 23px; height: 23px }
+.tree-heading.independent { width: 100%; margin-top: 10px; padding-right: 10px }
+.source { color: var(--clef-muted); font-size: 11px; gap: 3px; white-space: nowrap }
+.tree-scroll .cf-tag { height: 20px; font-size: 11px; padding-inline: 6px }
+.tree-scroll .cf-tag[data-tone=unread] { height: 18px }
+.tree-run, .tree-child { position: relative }
+.tree-run:not(:last-child)::before, .tree-run .tree-child:not(:last-child)::before { content: ''; position: absolute; inset: 0 auto 0 15px; border-left: 1px solid var(--clef-dim); z-index: 1; pointer-events: none }
+.tree-run .cf-node[data-level=child]::after { display: none }
+.tree-child > .cf-node[data-level=agent] > button > svg { color: var(--clef-muted) }
+.rail footer { height: var(--top); border-top: 1px solid var(--clef-line); font-size: 12px; color: var(--clef-muted); gap: 16px; padding: 0 13px 0 19px; flex: none }
+.rail footer button { margin-left: auto }
+.rail footer button[aria-pressed=true] { color: var(--clef-accent); background: var(--clef-active) }
+@media (max-width: 1080px) {
+  .app-shell { --side: var(--clef-layout-compact-sidebar); --top: var(--clef-layout-compact-toolbar) }
+  .top { padding-inline: 15px 10px }
+  .history { display: none }
+  .rail-nav button { height: 31px }
+  .tree-scroll { padding-top: 0 }
+  .crumbs { gap: 7px }
+  #siblings { top: calc(var(--top) - 6px); left: calc(var(--side) + 16px); width: 304px }
+  html:lang(en) #siblings { width: 338px }
+  #siblings .sibling { min-height: 48px }
+  .rail footer { height: 43px }
+}
+
+.rail, .shell-page, .top { -webkit-font-smoothing: antialiased }
+.rail-nav, .cf-node { line-height: 20px }
+.rail .cf-node[data-level=master] .cf-name { font-weight: 550 }
+.rail .cf-node[data-level=agent] { height: 30px }
+.rail .tree-run:last-child > .cf-node:only-child::after { display: none }
+.app-shell:not(.folded) { --side:255px }
+.rail .tree-heading { margin-top:8px; height:28px }
+.rail .tree-empty { display:block; padding:7px 10px; font-size:12px; color:var(--clef-muted) }
+
+
+.rail-search,.rail-line,.rail-line button { display:flex; align-items:center; gap:7px; min-width:0 }
+.rail-search { background:var(--clef-panel); color:var(--clef-muted); height:30px; border-radius:8px; padding:0 9px; margin:2px 3px 6px }
+.rail-search input { width:100%; min-width:0; font:inherit; font-size:12px; background:transparent; border:none; outline:none; color:var(--clef-ink) }
+.rail-search:focus-within { box-shadow:0 0 0 1px var(--clef-accent) }
+#chat-actions { -webkit-app-region:no-drag; position:relative }
+#chat-actions summary { display:grid; place-items:center; width:30px; height:30px; cursor:pointer; border-radius:7px }
+#chat-actions summary:hover { background:var(--clef-panel) }
+#chat-actions .shell-pop { position:absolute; top:34px; right:0; z-index:15; width:154px }
+#chat-actions .shell-pop button { display:block; text-align:left; width:100%; height:31px; padding-inline:10px; border-radius:7px }
+#chat-actions .shell-pop button:hover { background:var(--clef-rail) }
+#overview-filters {
+  position: fixed; inset: calc(var(--top) - 5px) 128px auto auto; width: 254px; margin: 0; padding: 8px;
+  max-height: min(520px, 100dvh - var(--top) - 12px); scrollbar-width: thin; -webkit-app-region: no-drag
+}
+.top .tree-filters .side-row { height:28px; font-size:12px; margin-top:1px; gap:8px; padding-inline:9px }
+.top .tree-filters :is(select,.search) { width:100%; height:30px; border-radius:7px; background:var(--clef-rail); border:1px solid transparent; color:var(--clef-soft); font-size:12px; padding:0 8px; margin:2px 0 5px }
+.top .tree-filters .side-row svg { width:15px }
+.top .tree-filters .search input { font-size:12px }
+.folded .top { padding-left:86px; gap:4px }
+.delegate-hint { display:flex; gap:12px; padding:5px 10px; font-size:12px; align-items:center; color:var(--clef-soft); flex-wrap:wrap }
+.delegate-hint b { color:var(--clef-accent) }

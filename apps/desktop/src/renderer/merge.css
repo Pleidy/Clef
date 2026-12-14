@@ -1,0 +1,96 @@
+.merge-review .live { padding-bottom: 26px; font-size: 13px; color: var(--clef-soft) }
+.merge-review .badge.failed { border-radius: 6px; padding: 0 7px; line-height: 22px }
+.merge-review svg { stroke-width: 1.75 }
+.merge-review .session-title { padding-bottom: 21px; color: var(--clef-muted) }
+.merge-review .session-title h1 { color: var(--clef-ink); flex: none }
+.merge-review .session-title > div { gap: 12px }
+.merge-review .session-title > div > button, .patch-comment button:not(.cf-button) { display: flex; color: var(--clef-soft) }
+.merge-review .session-title b { font-weight: 550; color: var(--clef-soft) }
+.merge-review .live > footer { border-top: 1px solid var(--clef-line); padding-top: 16px; gap: 8px; flex: none }
+.merge-review .live > footer .cf-button:first-child { padding-left: 0 }
+.merge-review .live > footer .cf-button:not([data-tone=plain]) { color: var(--clef-ink) }
+.merge-review .live > footer .cf-button[data-tone=danger] { color: var(--clef-red) }
+.merge-review .live > footer .cf-button[data-tone=primary] { color: light-dark(white, #202025); max-width: 50% }
+.merge-review .live > footer > button:not(.cf-button) { display: grid; place-items: center; border-radius: 7px; width: 30px; height: 30px }
+.merge-review button:enabled:hover:not(.cf-button) { color: var(--clef-accent) }
+.merge-body { flex: 1; overflow: auto; scrollbar-width: none; color: var(--clef-ink); padding-bottom: 12px; overflow-wrap: anywhere }
+.merge-body p { font-size: 14px; line-height: 24px; white-space: pre-wrap; margin-top: 6px }
+.merge-body h2 { margin: 26px 0 12px }
+.merge-body h2 button { color: var(--clef-accent); font-size: 13px; font-weight: 500 }
+.merge-stats { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 400 }
+.merge-direction > div { display: flex; align-items: center; padding: 15px 20px; gap: 24px }
+.merge-direction > div:first-child > svg { color: var(--clef-accent); background: var(--clef-active); border-radius: 8px; padding: 7px; width: 30px; height: 30px }
+.merge-direction > div + div { padding-block: 11px; border-top: 1px solid var(--clef-line); background: var(--clef-rail); gap: 8px; font-size: 12px }
+.merge-branch { flex: 1; min-width: 0 }
+.merge-branch > div { margin-top: 6px; gap: 8px; color: var(--clef-ink); font-size: 14px; font-weight: 600 }
+.merge-branch svg { color: var(--clef-soft) }
+.merge-branch code { color: var(--clef-muted); font: 12px var(--mono) }
+.merge-check { display: inline-flex; align-items: center; font-size: 12px; gap: 6px }
+.merge-summary { margin-top: 24px }
+.merge-summary > div { color: var(--clef-muted) }
+.merge-summary b { color: var(--clef-ink); font-size: 14px; font-weight: 600 }
+.merge-summary b + .clip, .patch-comment b + small, .patch-side small { border-left: 1px solid var(--clef-line); line-height: 15px; padding-left: 11px; margin-left: 2px }
+.merge-summary svg, .patch-comment .flex > svg { color: var(--clef-accent) }
+.merge-files { display: grid; gap: 11px; grid-template-columns: minmax(0,1fr) }
+.merge-file, .merge-auto { display: flex; height: 42px; align-items: center; gap: 10px; width: 100%; padding-inline: 14px; font-weight: 500 }
+.merge-file svg, .conflict-help h3 svg { color: var(--clef-soft) }
+.merge-body > .cf-review { margin-top: 16px }
+.patch-lines { font: 12px/23px var(--mono); padding-block: 5px; border-top: 1px solid var(--clef-line) }
+.patch-lines .du-scroll { overflow: auto; scrollbar-width: thin }
+.patch-code { display: flex; gap: 0; color: var(--clef-ink); padding-right: 10px; min-width: 0 }
+.patch-code > :first-child { flex: none; color: var(--clef-muted); width: 36px; text-align: end; padding-right: 10px }
+.patch-code i { font-style: normal; width: 30px; padding-left: 2px; flex: none }
+.patch-code code { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
+.patch-code .du-token-keyword { color: var(--clef-accent) }
+.patch-lines:not(.conflict-lines) .add { background: var(--clef-add) }
+.patch-lines:not(.conflict-lines) .remove { background: var(--clef-remove) }
+.patch-code.add i { color: var(--clef-green) }
+.patch-code.remove i { color: var(--clef-red) }
+.patch-code[data-selected=true] { box-shadow: inset 3px 0 var(--clef-accent) }
+.patch-code[data-selected=true] button { color: var(--clef-accent); font-weight: 600 }
+.patch-pair { display: grid; grid-template-columns: 1fr 1fr }
+.patch-pair > div + div { border-left: 1px solid var(--clef-line) }
+.patch-pair .patch-code i { width: 16px }
+.patch-hunk, .patch-side { min-height: 34px; display: flex; align-items: center; color: var(--clef-soft); background: var(--clef-rail); border-block: 1px solid var(--clef-line); gap: 8px; padding-inline: 14px }
+.patch-lines > div:first-child > .patch-hunk { margin-top: -6px; margin-bottom: 4px }
+.patch-hunk small { margin-left: auto; font-family: -apple-system, sans-serif; white-space: nowrap }
+.patch-side { font: 550 12px/20px -apple-system, sans-serif; color: var(--clef-ink) }
+.patch-side small { font-weight: 400 }
+.patch-comment { padding: 14px 16px; margin: 10px 14px 10px 42px; border: 1px solid var(--clef-line); background: var(--clef-surface); border-radius: 12px; box-shadow: var(--clef-shadow-composer); font: 13px/20px -apple-system, "PingFang SC", sans-serif }
+.patch-comment textarea { display: block; width: 100%; height: 68px; padding: 10px 12px; margin: 12px 0; resize: none; border: 1px solid var(--clef-dim); background: var(--clef-surface); border-radius: 8px }
+.patch-comment textarea:focus { outline: 0; border-color: var(--clef-accent); box-shadow: 0 0 0 3px var(--clef-active) }
+.patch-comment .flex:last-child { color: var(--clef-soft); gap: 6px }
+.conflict-heading { margin-bottom: 6px; font-size: 14px }
+.conflict-heading svg { color: var(--clef-amber) }
+.conflict-explanation { margin-bottom: 17px }
+.conflict-lines { padding-block: 6px; line-height: 32px }
+.merge-auto { margin-top: 12px; font-weight: 400 }
+.merge-auto svg { color: var(--clef-green) }
+.conflict-help { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--clef-line) }
+.conflict-help p { color: var(--clef-soft); margin-bottom: 12px; font-size: 13px }
+.merge-panel section > .flex { margin-top: 5px }
+.merge-panel > section { padding-block: 18px }
+.merge-panel .flex + small { margin: 2px 0 0 16px; color: var(--clef-soft) }
+.merge-panel .merge-branch { margin-top: 12px; line-height: 18px }
+.merge-panel .merge-branch .flex { font-size: 12px; font-weight: 400 }
+.merge-panel summary:not([hidden]) { display: flex; align-items: center; gap: 7px; height: 32px; cursor: pointer; list-style: none; color: var(--clef-soft); overflow-wrap: anywhere }
+.merge-panel details[open] summary svg:first-child { transform: rotate(90deg) }
+.merge-panel details button.panel-row { width: calc(100% + 16px); margin: 0 -8px; padding: 0 10px 0 32px; height: 34px; border-radius: 8px }
+.merge-panel .panel-row[aria-current=true] { background: var(--clef-active); color: var(--clef-accent) }
+.merge-panel [aria-current=true] svg, .merge-panel .merge-check svg { color: inherit }
+.merge-panel .panel-row svg.completed { color: var(--clef-green) }
+.merge-panel .panel-row small { line-height: 20px }
+@media (max-width: 1080px), (max-height: 680px) {
+  .merge-review .live { padding: 0 24px 20px }
+  .merge-review .session-title { padding-bottom: 10px }
+  .merge-review .session-title > small { margin-top: 3px }
+  .merge-review .live > footer { padding-top: 10px }
+  .patch-comment { padding: 10px 12px; margin: 6px 12px 6px 32px }
+  .patch-comment textarea { height: 56px; margin-block: 8px; padding: 8px 10px }
+  .conflict-lines { line-height: 26px }
+  .patch-side { min-height: 28px }
+  .conflict-heading { margin-bottom: 10px }
+  .conflict-explanation, .merge-auto, .conflict-help h3 { display: none }
+  .conflict-help { margin-top: 10px; border: 0; padding: 0 }
+  .conflict-help p { font-size: 12px }
+}

@@ -1,0 +1,8 @@
+**
+!package.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
+!tsconfig.base.json
+!packages/relay/package.json
+!packages/relay/tsconfig*.json
+!packages/relay/src/**/*.ts

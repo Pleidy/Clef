@@ -1,0 +1,43 @@
+{
+  "name": "@clef/desktop-ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./messages": "./src/messages.tsx",
+    "./diff": "./src/diff.tsx",
+    "./composer": "./src/composer.tsx",
+    "./sessions": "./src/sessions.tsx",
+    "./usage": "./src/usage.tsx",
+    "./blocks": "./src/blocks.ts"
+  },
+  "scripts": {
+    "preview": "vite",
+    "build": "vite build",
+    "measure": "node preview/measure.mjs",
+    "screenshots": "node preview/screenshots.mjs",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "dependencies": {
+    "@clef/design-tokens": "workspace:*",
+    "@clef/contracts": "workspace:*",
+    "@tanstack/react-virtual": "3.13.12",
+    "lucide-react": "0.552.0",
+    "marked": "17.0.1",
+    "prismjs": "1.30.0"
+  },
+  "devDependencies": {
+    "@types/prismjs": "1.26.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright-core": "1.56.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.2"
+  }
+}

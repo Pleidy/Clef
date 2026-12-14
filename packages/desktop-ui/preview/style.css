@@ -1,0 +1,17 @@
+:root { color-scheme: light; --preview-bg: #f3f5f9; --preview-paper: #fff; --preview-line: #dfe4ed; font: 14px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: #1e2735; background: var(--preview-bg) }
+:root[data-theme=dark] { color-scheme: dark; --preview-bg: #13171d; --preview-paper: #1d222a; --preview-line: #343b48; color: #e6ebf4 }
+body { margin: 0 }
+nav, .preview-switches { display: flex; align-items: center; gap: 16px; justify-content: center; padding: 12px; background: var(--preview-paper); border-bottom: 1px solid var(--preview-line) }
+nav > *, .preview-action, .preview-switches button { font: inherit; cursor: pointer; color: inherit; border: 1px solid var(--preview-line); border-radius: 7px; padding: 6px 12px; background: var(--preview-paper) }
+.preview-action { margin-top: 16px }
+main { margin: auto; padding: 32px; width: min(100%,850px); box-sizing: border-box; background: var(--preview-bg) }
+article { background: var(--preview-paper); padding: 24px 28px 26px; border-radius: 20px; border: 1px solid var(--preview-line); box-shadow: 0 4px 20px #09132a08 }
+h1 { margin: 0 0 17px; font-size: 20px; font-weight: 650; letter-spacing: -.02em }
+main[data-view=sessions] { max-width: 550px }
+main[data-view=diff] { width: min(100%,1190px) }
+main[data-view=composer] .du-entry:has(.du-pop) { margin-top: 248px }
+main[data-view=gallery] { width: min(100%,590px) }
+.preview-switches { justify-content: start; font-size: 13px; margin-bottom: 20px }
+.preview-result { display: block; word-break: break-all; margin-top: 12px }
+body[data-capture] :is(nav, .preview-action, .preview-switches, .preview-result) { display: none }
+@media (max-width: 650px) { main { padding: 12px } article { padding: 14px } }

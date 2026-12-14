@@ -1,0 +1,14 @@
+.du-diff { border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+.du-diff .du-heading { padding: 11px 14px; border-bottom: 1px solid var(--line) }
+.du-diff .du-heading b:first-of-type, .du-diff .add .du-sign { color: var(--ok) }
+.du-diff .du-pair { display: grid; grid-template-columns: 1fr 1fr; height: 100% }
+.du-diff .du-pair > :nth-child(2) { border-inline-start: 1px solid var(--line) }
+.du-diff .du-cell { gap: 0; padding-right: 14px; min-width: max-content }
+.du-diff .du-blank { background: var(--wash) }
+.du-diff .du-ln { text-align: right; width: var(--gutter, 6.5ch); font: inherit; padding: 0 10px 0 0; user-select: none; color: var(--muted); display: inline-block }
+.du-diff .du-lines:has(.du-wide) { --gutter: 8.5ch }
+.du-diff .du-sign { display: inline-block; width: 2.5ch; user-select: none }
+.du-diff .add { background: var(--add) }
+.du-diff .remove { background: var(--remove) }
+.du-diff .remove .du-sign { color: var(--error) }
+.du-diff .du-hunk { padding: 0 14px; color: var(--accent); background: var(--tint) }

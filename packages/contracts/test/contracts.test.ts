@@ -1,0 +1,88 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { expect, test } from "vitest"
+import {
+  Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
+} from "../src/index.ts"
+import { directory, filename, serializeSchemas } from "./snapshot.ts"
+
+test("all public JSON Schemas match the newest protocol version", () => {
+  const versions = readdirSync(directory).map(file => Number(/^v(\d+)\.json$/.exec(file)?.[1] ?? 0))
+  expect(PROTOCOL_VERSION).toBe(Math.max(...versions))
+  expect(serializeSchemas(), "Bump PROTOCOL_VERSION and run pnpm snapshot for wire changes")
+    .toBe(readFileSync(filename, "utf8"))
+})
+
+test("hello exchanges a closed interval", () => {
+  const hello = { type: "hello", client: "mcp", versions: { min: 1, max: PROTOCOL_VERSION } }
+  expect(WireFrame.parse(hello)).toEqual(hello)
+  expect(WireFrame.safeParse({ ...hello, versions: { min: 2, max: 1 } }).success).toBe(false)
+  const welcome = { type: "welcome", host: "h1", versions: hello.versions, version: PROTOCOL_VERSION + 1 }
+  expect(WireFrame.safeParse(welcome).success).toBe(false)
+})
+
+test("an answer names one revision of one attempt and cannot use a plain message as approval", () => {
+  const decision = { requestId: "q1", attemptId: "a1", revision: 2 }
+  const body = { kind: "answer", decision, answer: { kind: "approve", scope: "once" } }
+  const command = { type: "command", operationId: "op1", body }
+  expect(WireFrame.parse(command)).toEqual(command)
+  expect(Command.safeParse({ ...command, body: { ...body, decision: { requestId: "q1" } } }).success).toBe(false)
+  expect(Command.safeParse({ ...command, body: { ...body, answer: "是" } }).success).toBe(false)
+  expect(Command.safeParse({ type: "command", body }).success).toBe(false)
+})
+
+test("a completed review can have failed checks, a live process and an unmerged branch", () => {
+  const attempt = {
+    taskId: "t1", attemptId: "a2", retryOf: "a1", sessionId: "s1", archived: false,
+    work: "completed", checks: "failed", process: "running", merge: "pending",
+  }
+  expect(Attempt.parse(attempt)).toEqual(attempt)
+  const item = { revision: 1, item: { kind: "attempt", value: attempt } }
+  const snapshot = {
+    type: "snapshot", subscriptionId: "sub1",
+    watermark: { host: "h1", stream: "run/r1", generation: 1, seq: 42 },
+    items: [item], next: null,
+  }
+  expect(WireFrame.parse(snapshot)).toEqual(snapshot)
+  expect(Snapshot.safeParse({ ...snapshot, items: Array(SNAPSHOT_PAGE_SIZE + 1).fill(item) }).success).toBe(false)
+})
+
+test("a delivery retains its decision reference and peek has an explicit receipt", () => {
+  const receipt = {
+    type: "receipt", operationId: "op2", recordedAt: 1, digest: "d2",
+    result: {
+      status: "inbox", mode: "peek", pending: 1,
+      delivery: {
+        resultId: "d1", runId: "r1", seq: 1, ref: "item1", summary: "需要确认",
+        payload: { kind: "escalation", decision: { requestId: "q1", attemptId: "a1", revision: 2 } },
+      },
+    },
+  }
+  expect(WireFrame.parse(receipt)).toEqual(receipt)
+})
+
+test("a block snapshot carries full text and cannot re-append a delta", () => {
+  const block = {
+    sessionId: "s1", turnId: "n1", messageId: "m1", blockId: "b1",
+    kind: "text", mode: "delta", version: 1, text: "好",
+  }
+  const update = { type: "block", subscriptionId: "sub1", block }
+  expect(WireFrame.parse(update)).toEqual(update)
+  const event = {
+    type: "event", subscriptionId: "sub1", source: "provider",
+    cursor: { host: "h1", stream: "session/s1", generation: 1, seq: 2 },
+    projection: { revision: 1, item: { kind: "block", value: block } },
+  }
+  expect(WireFrame.safeParse(event).success).toBe(false)
+  const final = { ...block, mode: "final", version: 3, text: "好好" }
+  event.projection.item.value = final
+  expect(WireFrame.parse(event)).toEqual(event)
+})
+
+test("pairing metadata is limited to direct candidates and public fields", () => {
+  const invite = {
+    inviteId: "i1", host: "h1", name: "Mac", expiresAt: 10,
+    candidates: [{ kind: "lan", address: "<host>" }],
+  }
+  expect(PairingInvite.parse(invite)).toEqual(invite)
+  expect(PairingInvite.safeParse({ ...invite, relay: "relay.example.com" }).success).toBe(false)
+})

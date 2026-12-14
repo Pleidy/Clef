@@ -1,0 +1,78 @@
+{
+  "openai-responses": [
+    {
+      "type": "response.output_text.delta",
+      "delta": "OK"
+    },
+    {
+      "type": "response.completed",
+      "response": {
+        "usage": {
+          "input_tokens": 34,
+          "output_tokens": 16,
+          "total_tokens": 50
+        }
+      }
+    }
+  ],
+  "openai-chat": [
+    {
+      "choices": [
+        {
+          "delta": {
+            "content": "OK"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "content": ""
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 34,
+        "completion_tokens": 15,
+        "total_tokens": 49
+      }
+    },
+    "[DONE]"
+  ],
+  "anthropic": [
+    {
+      "type": "message_start",
+      "message": {
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation_input_tokens": 0
+        }
+      }
+    },
+    {
+      "type": "content_block_delta",
+      "delta": {
+        "type": "text_delta",
+        "text": "OK"
+      }
+    },
+    {
+      "type": "message_delta",
+      "usage": {
+        "input_tokens": 34,
+        "output_tokens": 14,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0
+      }
+    },
+    {
+      "type": "message_stop"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "codexAppServer": [
+    { "method": "turn/started", "params": { "threadId": "fixture-thread", "turn": { "id": "native-plan", "items": [], "status": "inProgress", "error": null } } },
+    { "method": "turn/plan/updated", "params": { "threadId": "fixture-thread", "turnId": "native-plan", "explanation": null, "plan": [
+      { "step": "核对现有逻辑", "status": "completed" }, { "step": "统一候选列表", "status": "inProgress" }, { "step": "检查深浅色", "status": "pending" }
+    ] } },
+    { "method": "turn/plan/updated", "params": { "threadId": "fixture-thread", "turnId": "native-plan", "explanation": null, "plan": [
+      { "step": "核对现有逻辑", "status": "completed" }, { "step": "统一候选列表", "status": "completed" }, { "step": "检查深浅色", "status": "inProgress" }
+    ] } },
+    { "method": "turn/plan/updated", "params": { "threadId": "fixture-thread", "turnId": "native-plan", "explanation": null, "plan": [
+      { "step": "核对现有逻辑", "status": "completed" }, { "step": "统一候选列表", "status": "completed" }, { "step": "检查深浅色", "status": "completed" }
+    ] } }
+  ],
+  "codexExec": [
+    { "type": "item.started", "item": { "id": "item_1", "type": "todo_list", "items": [{ "text": "统一候选列表", "completed": false }] } },
+    { "type": "item.updated", "item": { "id": "item_1", "type": "todo_list", "items": [{ "text": "统一候选列表", "completed": true }, { "text": "检查深浅色", "completed": false }] } },
+    { "type": "item.completed", "item": { "id": "item_1", "type": "todo_list", "items": [{ "text": "统一候选列表", "completed": true }, { "text": "检查深浅色", "completed": false }] } }
+  ],
+  "claude": [
+    { "type": "stream_event", "parent_tool_use_id": null, "event": { "type": "content_block_start", "index": 0,
+      "content_block": { "type": "tool_use", "id": "todo-1", "name": "TodoWrite", "input": {} } } },
+    { "type": "assistant", "parent_tool_use_id": null, "message": { "id": "assistant-1", "content": [
+      { "type": "tool_use", "id": "todo-1", "name": "TodoWrite", "input": { "todos": [
+        { "content": "确认清单文案", "activeForm": "正在确认清单文案", "status": "in_progress" },
+        { "content": "检查键盘操作", "activeForm": "正在检查键盘操作", "status": "pending" }
+      ] } }
+    ] } },
+    { "type": "user", "parent_tool_use_id": null, "message": { "content": [
+      { "type": "tool_result", "tool_use_id": "todo-1", "content": "Todos have been modified successfully." }
+    ] } },
+    { "type": "assistant", "parent_tool_use_id": null, "message": { "id": "assistant-2", "content": [
+      { "type": "tool_use", "id": "todo-2", "name": "TodoWrite", "input": { "todos": [
+        { "content": "确认清单文案", "activeForm": "正在确认清单文案", "status": "completed" },
+        { "content": "检查键盘操作", "activeForm": "正在检查键盘操作", "status": "in_progress" }
+      ] } }
+    ] } },
+    { "type": "user", "parent_tool_use_id": null, "message": { "content": [
+      { "type": "tool_result", "tool_use_id": "todo-2", "content": "Todos have been modified successfully." }
+    ] } }
+  ]
+}

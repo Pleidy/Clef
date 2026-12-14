@@ -1,0 +1,152 @@
+.dispatch { --field: 38px; --space: 22px; --label-gap: 8px; --entry: 162px }
+.dispatch :where(.task-label, .task-label label, h3, .task-picker, .task-picker button, h3 button, .batch-row button),
+#destination button, .task-pop :is(button,label), .dispatch-panel :is(.task-result b, h3 ~ div) {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.dispatch :is(h3,.task-label,.destination,.dependencies) { margin-top: var(--space) }
+.dispatch .task-label { margin-bottom: var(--label-gap); font-weight: 500 }
+.dispatch .task-label small { font-weight: 400 }
+.dispatch :is(.destination,.dependencies,.dispatch-editor) .task-label { margin-top: 0 }
+.dispatch h3 button { font-size: 13px; font-weight: 500; color: var(--clef-accent); gap: 4px }
+.dispatch .destination { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; anchor-name: --dest }
+.destination > div:first-child:nth-last-child(2) { grid-column: span 2 }
+.dispatch .task-picker { height: var(--field); width: 100%; border-radius: 8px; border: 1px solid var(--clef-dim); padding-inline: 12px; gap: 9px }
+.dispatch .task-picker svg { color: var(--clef-soft) }
+.dispatch .task-picker .source { font-size: 12px }
+.dispatch .task-picker input, .dispatch .task-label input { color: inherit; background: none; outline: none; border: 0; padding: 0; min-width: 0 }
+.dispatch .task-picker:focus-within {
+  border-color: var(--clef-accent); box-shadow: 0 0 0 3px var(--clef-active); outline: none;
+}
+.destination:has(:popover-open) .task-picker:focus > svg:last-child { transform: rotate(180deg) }
+.task-pop, #destination {
+  margin: 0; position: fixed; inset: auto; padding: 6px; max-height: 45vh; overflow: auto;
+  box-shadow: var(--clef-shadow-overlay); background: var(--clef-surface); color: var(--clef-ink);
+  border: 1px solid var(--clef-line); border-radius: 12px; position-try-fallbacks: flip-block;
+}
+.task-pop { position-area: bottom span-left; margin-block: 6px; max-width: min(440px,80vw); min-width: 130px }
+#new-project { min-width: 248px }
+#destination {
+  position-anchor: --dest; top: calc(anchor(bottom) + 8px); left: anchor(left); width: anchor-size(width);
+  max-height: min(51vh,calc(100vh - anchor(bottom) - 25px)); padding: 0; grid-template-columns: repeat(2,minmax(0,1fr));
+}
+#destination:popover-open { display: grid }
+#destination section { padding: 8px }
+#destination section + section { border-left: 1px solid var(--clef-line) }
+#destination section > small { display: block; padding: 5px 10px; height: 30px; font-weight: 500 }
+#destination hr, .task-pop hr { margin: 6px 3px }
+#destination button, .task-pop :is(button,label) { width: 100%; padding: 0 10px; border-radius: 7px; height: var(--field); gap: 10px; cursor: pointer }
+#destination button small { font-size: 11px }
+#destination button[aria-current=true] small { color: inherit }
+#destination button:hover, .task-pop button:hover, .task-pop label:hover, .dependency-table label:hover { background: var(--clef-rail) }
+#destination button[aria-current=true] { color: var(--clef-accent); background: var(--clef-active); font-weight: 500 }
+#destination .new-run { color: var(--clef-accent) }
+.dependency-table { border: 1px solid var(--clef-line); border-radius: 12px; overflow: auto; max-height: 29vh }
+.dependency-table label {
+  display: grid; grid-template-columns: 30px 36.4% 16.5% minmax(0,1fr) auto;
+  align-items: center; height: 55px; cursor: pointer; padding: 0 12px; color: var(--clef-soft);
+}
+.dependency-table label + label, .batch-row:not(:last-child) { border-bottom: 1px solid var(--clef-line) }
+.dependency-table label > span:nth-child(2) { color: var(--clef-ink) }
+.dependency-table label > .task-status { justify-self: end }
+.dispatch input[type=checkbox] { margin: 0; appearance: none; height: 15px; width: 15px; cursor: pointer; border: 1px solid var(--clef-dim); border-radius: 4px }
+.dispatch input[type=checkbox]:checked { background: var(--clef-accent); border-color: transparent }
+.dispatch input[type=checkbox]:checked::after {
+  content: ''; display: block; width: 4px; height: 7px; border: solid var(--clef-surface); border-width: 0 1.5px 1.5px 0; margin: 1px 4px; transform: rotate(45deg);
+}
+.dispatch .dependencies .task-picker { gap: 6px; anchor-name: --deps }
+.dependencies .task-picker button:not(.stretch) { border-radius: 6px; padding: 2px 7px; gap: 5px; color: var(--clef-soft); background: var(--clef-panel) }
+.dependencies .task-picker button.stretch { justify-content: flex-end; min-width: 16px; height: 100% }
+#dependency-menu { position-anchor: --deps; width: anchor-size(width); position-area: bottom; max-width: none; max-height: 36vh; padding: 0 }
+#dependency-menu label { display: grid; gap: 0; border-radius: 0; height: 38px }
+.dispatch.batch h3 { line-height: 22px }
+.batch-head, .batch-row { display: grid; grid-template-columns: 34px minmax(0,1.45fr) minmax(0,1fr) minmax(0,.65fr) 26px; padding: 0 12px; align-items: center }
+.batch-head { color: var(--clef-muted); height: 42px; padding-top: 6px; font-size: 12px; border-bottom: 1px solid var(--clef-line) }
+.batch-list { max-height: 34vh; overflow: auto; scrollbar-width: thin }
+.batch-row { height: 78px; cursor: pointer }
+.batch-row:hover { background: var(--clef-rail) }
+.batch-row[aria-current=true] { background: var(--clef-active); border-radius: 8px; border-color: transparent }
+.batch-row > button:first-child { grid-column: span 3; display: grid; grid-template-columns: subgrid; height: 100%; gap: 0 }
+.task-number { display: inline-grid; place-items: center; width: 22px; height: 22px; background: var(--clef-panel); color: var(--clef-soft); font-size: 12px; border-radius: 6px; font-weight: 500; flex: none }
+.batch-row[aria-current=true] > button > .task-number, .dispatch-editor .task-number, .task-result .task-number { background: var(--clef-accent); color: var(--clef-surface) }
+.batch-row button span:nth-child(2) { font-weight: 500 }
+.batch-row[aria-current=true] button > span:nth-child(2):not(.cf-tag) { color: var(--clef-accent); font-weight: 600 }
+.batch-row button > .clip { margin-right: 9px }
+.batch-row button small { display: block; margin-top: 2px; font-weight: 400 }
+.dispatch .batch-deps { font-size: 12px; color: var(--clef-soft); gap: 5px; height: 32px; overflow: hidden }
+.batch-deps .cf-tag { max-width: 80%; overflow: hidden; color: var(--clef-accent) }
+.batch-row[aria-current=true] .cf-tag { background: var(--clef-surface) }
+.row-more { justify-content: center; height: 28px; color: var(--clef-soft) }
+.dispatch-editor { margin-top: auto; padding-top: 12px }
+.dispatch-editor .task-label label { cursor: text; max-width: 100% }
+.dispatch-editor .task-label svg { color: var(--clef-muted) }
+.dispatch-editor .task-label input { field-sizing: content; min-width: 4em; max-width: 90% }
+.dispatch-editor .du-entry {
+  display: flex; flex-direction: column; padding: 12px 12px 10px; min-height: var(--entry);
+  border: 1px solid var(--clef-dim); caret-color: var(--clef-accent);
+}
+.dispatch-editor .du-entry:focus-within { border-color: var(--clef-accent) }
+.dispatch-editor .du-entry textarea { flex: 1; padding: 2px 4px; font-size: 14px; line-height: 24px }
+.dispatch-editor .du-composer .du-toolbar { flex-wrap: nowrap; gap: 0; margin-top: 6px; min-height: 32px }
+.dispatch-editor .du-toolbar label {
+  display: flex; align-items: center; gap: 5px; border-radius: 6px; padding: 4px 8px; position: relative;
+  font-size: 12px; font-weight: 500; white-space: nowrap; min-width: 0; color: var(--clef-soft);
+}
+.dispatch-editor .du-toolbar label svg { width: 14px; height: 14px }
+.dispatch-editor .du-toolbar label svg:last-of-type { width: 13px; height: 13px }
+.dispatch-editor .du-toolbar label:is(:hover,:focus-within) { background: var(--clef-panel) }
+.dispatch-editor .du-toolbar label select {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
+.dispatch-editor .du-toolbar .du-primary { flex: none; border-radius: 8px; padding: 6px 12px; background: var(--clef-accent); color: var(--clef-surface) }
+.dispatch-editor .du-pop { overflow: auto; max-height: 45vh }
+.dispatch-editor .du-pop label { display: flex; align-items: center; gap: 9px; padding: 6px 10px; font-size: 13px }
+.dispatch-editor .du-pop label select { margin-left: auto; max-width: 200px; background: var(--clef-panel) }
+.dispatch-editor .du-tags { max-height: 14vh; overflow-y: auto }
+.dispatch-panel .panel-master { margin: 7px 0 14px }
+.dispatch-panel .panel-row { gap: 8px }
+.dispatch-panel .panel-row strong { font-weight: 600 }
+.dispatch-panel .panel-row:first-child { margin: 2px 0 19px }
+.dispatch-panel .panel-row:has(.clip) .clip { margin-left: 0 }
+.dispatch-panel .run-progress { margin: 6px 0 5px }
+.dispatch-panel .task-flow { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; position: relative; margin-bottom: 44px }
+.task-flow > div, .task-result {
+  padding: 10px 6px; min-height: 67px; display: grid; justify-items: center; align-content: center; gap: 2px;
+  border-radius: 10px; line-height: 22px; border: 1px solid var(--clef-dim);
+}
+.task-flow > div:only-child { grid-column: span 2 }
+.task-flow > div:has(.task-number) { min-height: 94px; gap: 3px }
+.task-flow b, .task-result > * { max-width: 100% }
+.task-flow b { font-size: 12px; font-weight: 500 }
+.task-flow .task-number { margin-bottom: 1px }
+.task-flow::before, .task-flow::after, .task-result::before { content: ''; position: absolute; border-color: var(--clef-muted); border-style: solid }
+.task-flow::before { inset: 100% 24% -18px; border-width: 0 1.5px 1.5px; border-radius: 0 0 6px 6px }
+.task-flow:has(> :only-child)::before { left: 50%; right: auto; border-width: 0 0 0 1.5px; border-radius: 0 }
+.task-flow::after { width: 1.5px; height: 19px; border: none; background: var(--clef-muted); bottom: -37px; left: calc(50% - .75px) }
+.dispatch-panel .task-result { position: relative; min-height: 65px; background: var(--clef-active); color: var(--clef-accent); border: 0 }
+.task-result::before { transform: rotate(45deg); width: 5px; height: 5px; border-width: 0 1.5px 1.5px 0; top: -13px; left: calc(50% - 3px) }
+.task-result:not(.task-flow + *)::before { display: none }
+.task-result small { color: inherit }
+.dispatch-panel .task-result + p { color: var(--clef-soft); padding: 14px 0 0; line-height: 21px; overflow-wrap: anywhere }
+.dispatch-panel h3 ~ div { margin-top: 12px }
+.dispatch-panel h3 ~ div svg { color: var(--clef-soft) }
+.dispatch-panel section:last-child h3 + div svg:first-child { color: var(--clef-accent) }
+@media (max-width: 1080px), (max-height: 735px) {
+  .dispatch { --field: 34px; --space: 14px; --label-gap: 5px; --entry: 144px }
+  .dispatch.batch { --entry: 119px }
+  .dispatch .destination { gap: 12px }
+  .dispatch .task-picker { padding-inline: 10px; gap: 7px }
+  #destination section { padding: 6px }
+  #destination button { padding: 0 8px; gap: 7px }
+  .batch-head { height: 25px; padding-top: 0 }
+  .batch-row, .batch-head { grid-template-columns: 29px minmax(0,1.05fr) minmax(0,1fr) 74px 30px; padding: 0 6px }
+  .batch-list { max-height: 21vh }
+  .batch-row { height: 37px }
+  .batch-row button > .clip:nth-child(2) small, .dispatch-editor .task-label label svg, .dispatch-editor .du-toolbar .du-primary svg { display: none }
+  .batch-row button > span:nth-child(3) { display: flex; gap: 8px; align-items: center }
+  .batch-row button small { font-size: 11px; margin: 0 }
+  .batch-row .task-number, .batch-deps .cf-tag { width: 18px; height: 18px; padding: 0; justify-content: center; font-size: 11px }
+  .dispatch-editor .du-entry { padding: 10px 10px 8px }
+  .dispatch-editor .du-entry textarea { padding: 0 2px; font-size: 13px; line-height: 21px }
+  .dispatch-editor .du-toolbar label { gap: 3px; padding-inline: 5px }
+  .dispatch-editor .du-toolbar .du-primary { padding-inline: 10px; font-size: 12px }
+}

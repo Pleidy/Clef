@@ -1,0 +1,180 @@
+.master-page { display: flex; flex-direction: column; container-type: inline-size; font-size: 13px; line-height: 20px }
+.master-scroll { min-height: 0; flex: 1; overflow: auto; scrollbar-width: none }
+.master-body, .master-input { width: min(calc(100% - 48px), var(--clef-layout-reading)); margin-inline: auto }
+.master-body { padding: 30px 0 20px }
+.m-line, .m-state { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.m-line svg { stroke-width: 1.75 }
+.m-state { font-size: 12px; line-height: 18px; font-weight: 500; padding: 3px 10px; border-radius: 14px; background: color-mix(in srgb,currentColor 9%,transparent); white-space: nowrap; flex: none }
+.m-state .cf-dot { width: 6px; height: 6px; box-shadow: none }
+.master-heading h1 { line-height: 32px; margin-right: 4px }
+.master-heading button { flex: none }
+:is(.master-heading,.master-panel) .cf-button[data-tone=primary] { color: var(--clef-surface); background: var(--clef-accent) }
+.master-meta, .master-input > small { gap: 6px; color: var(--clef-muted); font-size: 12px; line-height: 18px; white-space: nowrap }
+.master-meta { margin-top: 7px }
+.master-meta .m-line { gap: 6px }
+.master-meta b { font-weight: 500; color: var(--clef-ink) }
+:is(.master-meta,.master-actions,.master-input > small) > i { height: 16px; width: 1px; background: var(--clef-line); margin-inline: 6px }
+.master-run { margin-top: 34px; color: var(--clef-muted); gap: 12px; font-size: 12px; white-space: nowrap; line-height: 24px }
+.master-run label { position: relative; font-size: 17px; font-weight: 600; letter-spacing: -.35px }
+.master-run select { appearance: none; field-sizing: content; padding: 0 24px 0 0; cursor: pointer; background: none; border: none; color: var(--clef-ink); min-width: 0; text-overflow: ellipsis; letter-spacing: inherit }
+.master-run label svg { position: absolute; right: 0; pointer-events: none }
+.master-run b { color: var(--clef-ink); font-weight: 500 }
+.master-run button { display: none; gap: 4px; color: var(--clef-amber) }
+.master-run button::after { content: ''; height: 16px; width: 1px; margin-left: 8px; background: var(--clef-line) }
+.master-run button .cf-tag { height: 18px; font-size: 11px; padding-inline: 6px }
+.master-page .run-progress { margin: 14px 0 8px }
+.master-page .run-progress .cf-dot { min-width: 0 }
+.master-counts { color: var(--clef-muted); font-size: 12px; margin-bottom: 12px }
+.master-counts span + span:not(.stretch)::before { content: '·'; margin-right: 8px; color: var(--clef-muted) }
+.master-actions { height: 47px; border-bottom: 1px solid var(--clef-line); color: var(--clef-soft); font-weight: 500; gap: 20px; white-space: nowrap }
+.master-actions .cf-tabs { border-bottom: none; height: 100% }
+.master-actions .cf-tabs button { gap: 5px }
+.master-actions > button, .master-actions .shell-pop button { display: flex; align-items: center; gap: 6px; border-radius: 7px; height: 29px }
+.master-actions .failed:disabled { color: var(--clef-muted) }
+.master-actions > button[aria-pressed=true] { background: var(--clef-active); color: var(--clef-accent); padding: 0 8px }
+.master-actions > i { margin: 0 }
+.master-actions .failed i { width: 12px; height: 12px; border: 1px solid; border-radius: 2px }
+.master-actions details { display: none; position: relative }
+.master-actions summary { list-style: none; display: flex; cursor: pointer }
+.master-actions .shell-pop { right: 0; width: max-content }
+.master-body [role=status] { padding: 6px 0; color: var(--clef-soft) }
+.master-page .cf-table { table-layout: fixed }
+.master-page .cf-table th:nth-child(1) { width: 24.72% }
+.master-page .cf-table th:nth-child(2) { width: 20.69% }
+.master-page .cf-table th:nth-child(3) { width: 14.17% }
+.master-page .cf-table th:nth-child(4) { width: 14.44% }
+.master-page .cf-table th:nth-child(6) { width: 10.5% }
+.master-page .cf-table small { display: block; line-height: 18px; margin-top: 2px; font-variant-numeric: normal }
+.master-page .cf-table small.m-line { display: flex }
+.master-page .cf-table td:nth-child(-n+2) { padding-right: 10px }
+.master-page .cf-table td:first-child .m-line { gap: 6px; max-width: 100% }
+.master-page .cf-table td:first-child svg { color: var(--clef-muted) }
+.master-page .cf-table td:nth-child(3) { font-weight: 500 }
+.master-page .cf-table td:nth-child(n+5) { color: var(--clef-muted); font-size: 12px; white-space: nowrap }
+.master-page .cf-table td:nth-child(5) .m-line { gap: 4px }
+.master-page .cf-table td:last-child svg { vertical-align: -2px }
+.master-page .cf-table time { color: inherit; font: inherit }
+.master-page .cf-table tr:has(td) { cursor: pointer }
+.master-page .cf-table tr:has(td):hover, .master-history button:hover, .master-results button:hover { background: var(--clef-rail) }
+.master-history { margin-top: 34px }
+.master-history h3 { color: var(--clef-muted); font-size: 12px; font-weight: 500; padding-bottom: 8px; border-bottom: 1px solid var(--clef-line) }
+.master-history button { width: 100%; gap: 12px; padding: 15px 0 }
+.master-history button svg { color: var(--clef-muted) }
+.master-history b { font-weight: 600 }
+.master-history small.m-line { margin-top: 5px; gap: 6px }
+.master-input { flex: none; padding: 12px 0 16px }
+.master-input > small { margin: 10px 5px 0 }
+.master-input .du-composer .du-entry { border-color: var(--clef-dim); padding: 11px }
+.master-input .du-composer .du-entry textarea { min-height: 44px; line-height: 22px; padding-inline: 4px }
+.master-input .du-composer .du-toolbar { margin-top: 8px }
+.master-input .du-toolbar .du-send { opacity: 1 }
+.master-input .du-toolbar > .du-icon:first-child { padding: 4px }
+.master-input .task-info { display: inline-flex; align-items: center; color: var(--clef-soft); white-space: nowrap; max-width: calc(100% - 85px) }
+.master-input .task-info button { font-size: 12px; padding-inline: 8px; gap: 5px }
+.master-input .task-info button:not(:first-child) { flex: none }
+.master-input .task-info svg { width: 14px; height: 14px }
+.master-input .task-info svg:last-child { width: 12px; height: 12px; color: var(--clef-muted) }
+.master-input .task-info [popover] { position-area: top span-right; margin: 0 0 6px; padding: 9px 12px; font-size: 12px; width: max-content; max-width: 340px; white-space: normal; overflow-wrap: anywhere; background: var(--clef-surface); border: 1px solid var(--clef-line); border-radius: 9px; box-shadow: var(--clef-shadow-overlay) }
+.master-input .task-info [popover]:not(:popover-open) { display: none }
+.m-merge-dialog::backdrop { background: var(--clef-scrim) }
+
+.master-graph { overflow: auto; border: 1px solid var(--clef-line); border-radius: 12px; margin-top: 20px; scrollbar-width: thin }
+.master-graph > div { position: relative; background: radial-gradient(circle, var(--clef-line) 1px,transparent 1px) 0 0 / 16px 16px }
+.master-graph > div > small { position: absolute; top: 20px; font-weight: 500; background: var(--clef-surface) }
+.master-graph > div > svg { display: block; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.master-node { position: absolute; transform: translateY(-50%); border: 1px solid var(--clef-dim); border-radius: 12px; width: 236px; background: var(--clef-surface) }
+.master-node[data-selected=true] { border-color: var(--clef-accent); box-shadow: 0 0 0 3px var(--clef-active) }
+.master-node button:first-child { width: 100%; padding: 15px 16px; border-radius: inherit }
+.master-node button:last-child { position: absolute; right: 12px; top: 14px; color: var(--clef-muted); padding: 3px }
+.master-node b { padding: 0 20px 0 1px; font-size: 14px; font-weight: 600 }
+.master-node small { margin-top: 8px; line-height: 18px }
+.master-node small > span:last-child { font-weight: 500 }
+.master-node small + small { color: var(--clef-accent); gap: 6px; margin-top: 10px }
+
+.master-results { margin-top: 35px }
+.master-results h3 { margin-bottom: 16px; gap: 10px }
+.master-results h3 svg, .m-latest > span:first-of-type svg { color: var(--clef-accent) }
+.master-results button { width: 100%; align-items: start; gap: 12px; margin-bottom: 32px; position: relative }
+.master-results button:not(:last-child)::after { content: ''; width: 1px; height: 20px; position: absolute; bottom: -26px; left: 14px; background: var(--clef-line) }
+.master-results button > span:first-child { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--clef-panel) }
+.master-results b { font-weight: 600 }
+.m-summary, .m-description, .m-prompt { display: block; text-align: left; overflow-wrap: anywhere; color: var(--clef-soft); line-height: 22px; font-size: 13px }
+.master-results .m-summary { margin-top: 4px }
+.master-panel .panel-body > section { padding: 22px 0 }
+.master-panel h3 { margin-bottom: 14px; line-height: 22px }
+.master-panel h3 svg, .m-file svg { color: var(--clef-muted) }
+.master-panel .panel-row { height: 33px }
+.master-panel .panel-row b { font-size: 13px }
+.master-panel .panel-row small { font-weight: 400 }
+.master-panel .panel-body > section:has(.m-provider) { padding-bottom: 16px }
+.master-panel code { font: 12px var(--mono) }
+.m-provider { gap: 10px; margin-bottom: 8px; font-size: 14px }
+.m-provider svg { padding: 7px; background: var(--clef-active); color: var(--clef-accent); border-radius: 8px }
+.m-wide, .m-need { width: 100%; display: block }
+.m-need + .m-need { margin-top: 23px }
+.master-panel .panel-body > section:has(.m-need) h3 { margin-bottom: 16px }
+.master-panel .panel-body > section:has(.m-need) { padding-bottom: 24px }
+.m-need > span:first-child, .master-panel button.panel-row { padding-left: 1px }
+.m-description { margin-top: 6px; font-size: 12px; line-height: 19px; color: var(--clef-muted) }
+.m-prompt { margin-top: 8px; background: var(--clef-rail); color: var(--clef-ink); font-size: 12px; border-radius: 8px; padding: 8px 10px; line-height: 18px; white-space: pre-wrap }
+.m-prompt.cf-mono { font-size: 11px }
+.m-need > span:last-child { margin-top: 8px; font-weight: 500; gap: 4px; font-size: 12px; color: var(--clef-accent); line-height: 18px }
+.m-need .cf-tag:not([data-tone]) { color: var(--clef-red); background: color-mix(in srgb,currentColor 10%,transparent) }
+.m-latest .m-summary, .m-branch { margin-top: 8px }
+.m-branch { color: var(--clef-muted); font-size: 12px; gap: 6px }
+.m-file { font-size: 12px; height: 32px }
+.master-panel .panel-body.m-merge > section { padding-bottom: 17px }
+.m-merge .panel-row svg { color: inherit }
+.m-merge section:first-child h3 { margin-bottom: 11px }
+.m-merge .m-wide { padding: 16px 0 12px; border-bottom: 1px solid var(--clef-line) }
+.m-merge .m-wide:first-of-type { padding-top: 0 }
+.m-merge .m-wide:last-of-type { border-bottom: none; padding-bottom: 0 }
+.m-merge .m-file { padding-left: 20px }
+.m-merge .m-branch { margin: 2px 0 4px }
+.m-merge .cf-button { width: 100% }
+.m-merge-dialog { background: var(--clef-surface); border: 1px solid var(--clef-line); padding: 26px; border-radius: var(--clef-radius-xl); box-shadow: 0 24px 80px var(--clef-shadow); color: var(--clef-ink); width: min(540px,90vw); overflow-wrap: anywhere }
+.m-merge-dialog > div { margin-top: 16px }
+.m-merge-dialog .cf-button { width: auto; margin-left: auto }
+.m-merge-dialog .cf-button + button { margin-left: 0 }
+.master-actions button:enabled:hover, .master-meta button:hover, .master-panel button:not(.cf-button):hover b, .master-node button:hover b, .master-node button:last-child:hover { color: var(--clef-accent) }
+
+@container (max-width: 751px) {
+  .master-body { padding-top: 15px }
+  .master-heading h1 { font-size: 20px; line-height: 29px }
+  .master-heading .cf-button { height: 29px; padding-inline: 9px }
+  .master-meta { margin-top: 3px }
+  .master-run { margin-top: 11px; line-height: 22px }
+  .master-run label { font-size: 14px }
+  .master-run button { display: flex }
+  .master-page .run-progress { margin: 8px 0 6px }
+  .master-counts, .master-actions > button:not([aria-pressed]), .master-actions > i { display: none }
+  .master-actions { height: 37px; gap: 14px }
+  .master-actions details { display: block }
+  .master-page .cf-table { font-size: 12px; line-height: 18px }
+  .master-page .cf-table :is(td,th):nth-child(5), .master-page .cf-table small > span:only-child, .master-page .cf-table td:first-child button svg { display: none }
+  .master-page .cf-table th { height: 30px }
+  .master-page .cf-table td { height: 51px }
+  .master-page .cf-table th:nth-child(1) { width: 27.66% }
+  .master-page .cf-table th:nth-child(2) { width: 24.82% }
+  .master-page .cf-table th:nth-child(3) { width: 17.91% }
+  .master-page .cf-table th:nth-child(4) { width: auto }
+  .master-page .cf-table th:nth-child(6) { width: 13% }
+  .master-input { padding: 8px 0 12px }
+  .master-input > small { margin-top: 7px }
+  .master-input .du-composer .du-entry { padding-block: 10px }
+  .master-input .du-composer .du-entry textarea { min-height: 32px; padding-block: 0 }
+  .master-input .du-composer .du-toolbar { margin-top: 4px }
+}
+.master-body .master-heading h1 { font-size:20px; font-weight:560 }
+.master-page .master-body .master-run button, .master-page .master-actions .show-children { display:inline-flex }
+.run-brief { padding:22px 0; line-height:1.75; font-size:14px }
+.run-brief h2 { font-size:19px; line-height:1.7; font-weight:550; margin-bottom:6px }
+.run-brief p { margin:4px 0 14px; color:var(--clef-soft) }
+.run-brief h3 { font-size:14px; margin:24px 0 6px }
+.run-brief .brief-issue { display:flex; gap:12px; width:100%; align-items:center; text-align:left; padding:11px 5px; border-radius:9px }
+.brief-issue > span:nth-child(2) { flex:1; overflow-wrap:anywhere }
+.brief-issue:hover { background:var(--clef-rail) }
+.brief-issue small { display:block; color:var(--clef-muted); font-size:12px; max-height:4em; overflow:auto }
+.brief-action { color:var(--clef-accent); display:inline-flex; gap:6px; align-items:center; padding:7px 0 }
+.run-brief > details { border-top:1px solid var(--clef-line); margin-top:14px; padding:14px 0 0 }
+.run-brief > details > summary { cursor:pointer; font-size:13px; font-weight:550; color:var(--clef-soft) }

@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest'
+import type { PhoneSummary } from '@clef/contracts'
+import { empty, type Local, type Session } from '../src/tasks'
+import { calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
+
+const now = new Date(2026, 11, 13, 0, 10)
+const day = (offset = 0) => new Date(2026, 11, 13 - offset, 0, 5).getTime()
+const chat = (session: string, patch: Partial<Session> = {}): Session => ({
+  session, title: session, attempt: 'attempt-' + session, run: 'run', state: 'succeeded', provider: 'codex',
+  projectId: 'a', ...patch,
+})
+function fixture(view: Partial<ListView> = {}): Local {
+  const local = empty()
+  local.catalog.projects = [{ id: 'a', name: 'Clef' }, { id: 'b', name: 'Clef' }]
+  local.listView = { ...defaultView, ...view }
+  return local
+}
+function show(local: Local, sessions: Session[], search = '', archived = false, decisions: PhoneSummary['decisions'] = []) {
+  return sessionList(local, { type: 'phone.summary', sessions, decisions, more: false }, search, archived, now)
+}
+const names = (result: ReturnType<typeof show>) => result.groups.map(g => g.rows.map(item => item.title))
+
+describe('手机会话列表', () => {
+  it('opens all groups despite legacy folds and preserves temporary folds across search', () => {
+    const local = fixture()
+    delete local.listView
+    local.folders = { a: { collapsed: true }, b: { pinned: true, name: '项目乙' } }
+    local.chats = { old: { archived: true }, new: { name: '旧覆盖' }, moved: { folder: 'b' } }
+    const sessions = [chat('new',{title:'联调'}), chat('old'), chat('moved')]
+    expect(show(local, sessions).groups.map(g => [g.name, g.collapsed])).toEqual([['项目乙', false], ['Clef', false]])
+    const folded = new Set(['project/a'])
+    const inDrawer = (q: string) => sessionList(local, {type:'phone.summary', sessions, decisions:[], more:false}, q, false, now, folded)
+    expect(inDrawer('').groups[1].collapsed).toBe(true)
+    expect(inDrawer(' 联调 ').groups[0].collapsed).toBe(false)
+    expect(inDrawer('').groups[1].collapsed).toBe(true)
+    expect(show(local, sessions).groups[1].collapsed).toBe(false)
+    expect(local.folders.a.collapsed).toBe(true)
+    expect(names(show(local, sessions, '项目乙'))).toEqual([['moved']])
+    expect(names(show(local, sessions, '', true))).toEqual([['old']])
+  })
+  it('separates pinned sessions, aggregates child activity and hides children of archived chats', () => {
+    const local = fixture({ mode: 'status' })
+    local.chats = { pin: { pinned: true }, gone: { archived: true } }
+    const data = [chat('pin'), chat('parent'), chat('child', { parentSessionId: 'parent', state: 'running', startedAt: day() }),
+      chat('wait'), chat('gone'), chat('orphan', { parentSessionId: 'gone' })]
+    const result = show(local, data, '', false, [{ sessionId: 'wait' } as PhoneSummary['decisions'][number]])
+    expect(result.groups.map(g => g.name)).toEqual(['置顶', '进行中', '待处理'])
+    expect(names(result)).toEqual([['pin'], ['parent'], ['wait']])
+    expect(result.groups[1].rows[0].at).toBe(day())
+    expect(result.counts.get('a')).toBe(3)
+  })
+  it('uses local calendar boundaries across a year change and never fabricates missing dates', () => {
+    expect([0, 1, 2, 6, 7, 29, 30].map(i => calendar(day(i), now).period)).toEqual([0, 1, 2, 2, 3, 3, 4])
+    expect(calendar(day(1), now).stamp).toBe('00:05')
+    expect(calendar(new Date(2025, 11, 31, 23, 59).getTime(), new Date(2026, 0, 1)).period).toBe(1)
+    expect(calendar(0, now)).toEqual({ period: 5, stamp: '' })
+    const local = fixture({ mode: 'time' })
+    expect(rememberActivity(local, 'a', day(1))).toBe(true)
+    expect(rememberActivity(local, 'a', day(3))).toBe(false)
+    const data = [chat('a'), chat('b', { startedAt: day(10), endedAt: day() }), chat('c')]
+    const result = show(local, data)
+    expect(result.groups.map(g => g.name)).toEqual(['今天', '昨天', '时间未知'])
+    expect(names(result)).toEqual([['b'], ['a'], ['c']])
+  })
+  it('keeps the previous order when switching out of a fixed sort and sorts by the displayed name', () => {
+    const local = fixture({ mode: 'none', sort: 'title' })
+    local.chats = { b: { name: '项目10' }, a: { name: '项目2' }, c: { name: '项目3' } }
+    const data = [chat('a', { title:'项目2', startedAt: day() }), chat('c',{title:'项目3'}), chat('b', { title:'项目10', startedAt: day(2) })]
+    expect(names(show(local, data))).toEqual([['项目2', '项目3', '项目10']])
+    const view = local.listView!
+    for (const mode of ['time', 'status'] as const) {
+      view.mode = mode
+      expect(effectiveSort(view)).toBe('updated')
+      expect(show(local, data).groups.flatMap(g => g.rows.map(c => c.row.session))).toEqual(['a', 'b', 'c'])
+    }
+    view.mode = 'none'
+    expect(effectiveSort(view)).toBe('title')
+    view.sort = 'created'
+    expect(names(show(local, data))).toEqual([['项目10', '项目3', '项目2']])
+    view.sort = 'updated'
+    expect(show(local, data).hint).toContain('时间未知')
+  })
+  it('keeps similarly named projects distinct and discloses the original-project repository fallback', () => {
+    const local = fixture({ mode: 'repo' })
+    local.chats = { first: { folder: 'b' } }
+    const data = [chat('first'), chat('second', { projectId: 'b', isolation: 'worktree' }), chat('temp', { projectId: undefined })]
+    const result = show(local, data)
+    expect(result.hint).toContain('缺少仓库信息')
+    expect(result.groups.map(g => g.key)).toEqual(['repo/project/', 'repo/project/b', 'repo/project/a'])
+    local.listView!.mode = 'environment'
+    expect(show(local, data).groups.map(g => g.name)).toEqual(['本机', '工作树', '临时工作区'])
+  })
+  it('reorders within a group, preserving filtered rows and saved order after reload', () => {
+    const original = ['a', 'x', 'b', 'c']
+    expect(moveChat(original, ['a', 'b', 'c'], 'a', 'x')).toBe(original)
+    const order = moveChat(original, ['a', 'b', 'c'], 'a', 'c')
+    expect(order).toEqual(['b', 'x', 'c', 'a'])
+    expect(moveChat(order, ['b', 'c', 'a'], 'a', 'b')).toEqual(original)
+    const local = fixture({ mode: 'none', order })
+    expect(names(show(JSON.parse(JSON.stringify(local)), [...original, 'fresh'].map(id => chat(id))))).toEqual([['fresh', ...order]])
+  })
+})

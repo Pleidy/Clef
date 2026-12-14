@@ -1,0 +1,29 @@
+.du .du-md { line-height: 1.75; overflow-wrap: anywhere; display: flow-root }
+.du .du-md > * { margin: 0 0 12px }
+.du .du-md > :last-child { margin-bottom: 0 }
+.du .du-md :is(h1,h2,h3,h4,h5,h6) { font-weight: 650; font-size: 1.07em; line-height: 1.45; letter-spacing: -.015em }
+.du .du-md h1 { font-size: 1.4em }
+.du .du-md h2 { font-size: 1.24em }
+.du .du-md blockquote { border-left: 3px solid var(--accent); padding-left: 14px; color: var(--muted) }
+.du .du-md :is(ol,ul) { padding-left: 23px }
+.du .du-md li::marker { color: var(--muted) }
+.du .du-md li:has(>input[type=checkbox]) { list-style: none; margin-left: -22px }
+.du .du-md input[type=checkbox] { margin-right: 8px; opacity: 1; accent-color: var(--ok) }
+.du .du-md a { color: var(--accent); text-underline-offset: 3px }
+.du .du-md :is(td,th) { padding: 5px 12px; border: 1px solid var(--line); text-align: start }
+.du .du-md th { background: var(--wash) }
+.du .du-md table { border-collapse: collapse; width: 100%; font-size: 13px }
+.du .du-md hr { height: 1px; border: 0; background: var(--line) }
+.du .du-md code { font: .9em var(--mono); background: var(--wash); padding: 2px 5px; border-radius: 4px }
+.du .du-code { background: var(--subtle); border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
+.du .du-code header { background: var(--wash); padding: 2px 7px 2px 15px; border-bottom: 1px solid var(--line) }
+.du .du-code header .du-fill { font-family: var(--mono) }
+.du .du-code .du-lines { margin: 10px 0 }
+.du .du-code code { font: inherit; padding: 0 16px 0 0; background: transparent }
+.du .du-code i { font-style: normal; display: inline-block; color: var(--muted); opacity: .75; padding-inline: 12px 17px; text-align: end; min-width: 5.5ch; user-select: none }
+.du .du-code .du-fold { width: 100%; border-top: 1px solid var(--line); border-radius: 0; color: var(--accent) }
+.du .du-code :is(.du-token-keyword,.du-token-tag,.du-token-atrule,.du-token-deleted) { color: light-dark(#923996,#efa9ff) }
+.du .du-code :is(.du-token-string,.du-token-attr-value,.du-token-regex,.du-token-inserted) { color: var(--ok) }
+.du .du-code :is(.du-token-function,.du-token-property,.du-token-class-name,.du-token-variable,.du-token-builtin) { color: var(--accent) }
+.du .du-code :is(.du-token-number,.du-token-boolean,.du-token-constant) { color: var(--warn) }
+.du .du-code .du-token-comment { color: var(--muted) }

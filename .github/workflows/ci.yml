@@ -1,0 +1,70 @@
+name: Clef CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            package.json
+            packages/*/package.json
+            apps/*/package.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm version:check
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm check:boundaries
+      - name: Check protocol version
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]]; then
+            BASE="$(git merge-base HEAD "origin/$DEFAULT_BRANCH")"
+          fi
+          pnpm check:protocol "$BASE"
+      - name: Build and check artifacts
+        run: |
+          export HOME="$(mktemp -d)" TMPDIR="$(mktemp -d)"
+          pnpm check:artifacts
+      - name: Run Vitest projects serially
+        run: |
+          export HOME="$(mktemp -d)" TMPDIR="$(mktemp -d)"
+          pnpm test
+      - name: Electron E2E
+        run: pnpm --filter @clef/desktop test:e2e
+
+  perf-budgets:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check deterministic desktop and MCP budgets offline
+        run: |
+          export HOME="$(mktemp -d)" TMPDIR="$(mktemp -d)"
+          (cd apps/desktop && node node_modules/electron-vite/bin/electron-vite.js build)
+          node --test scripts/perf/budgets.mjs

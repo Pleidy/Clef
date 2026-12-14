@@ -1,0 +1,36 @@
+.palette {
+  margin: 14vh auto auto; width: 640px; max-height: 82vh; padding: 0; border-radius: 16px;
+  background: var(--clef-surface); color: var(--clef-ink); border: 1px solid var(--clef-line);
+  box-shadow: var(--clef-shadow-overlay); -webkit-font-smoothing: antialiased;
+}
+.palette[open] { display: flex; flex-direction: column }
+.palette::backdrop { background: light-dark(#1214212b,#0008) }
+.palette :where(header,footer,button,#command-list > div,section > div) { display: flex; align-items: center; gap: 8px }
+.palette header, .palette footer { flex: none; padding: 0 20px }
+.palette header { height: 60px; color: var(--clef-accent); gap: 14px; border-bottom: 1px solid var(--clef-line) }
+.palette input { font-size: 15px; background: none; outline: 0; border: 0; flex: 1; color: var(--clef-ink); padding: 0; caret-color: var(--clef-accent) }
+.palette input::placeholder { color: var(--clef-muted) }
+.palette kbd {
+  font: 500 12px/19px -apple-system,sans-serif; text-align: center; min-width: 21px; padding-inline: 5px;
+  border-radius: 5px; border: 1px solid var(--clef-line); background: var(--clef-panel); color: var(--clef-soft);
+}
+.palette kbd + kbd { margin-left: -4px }
+.palette footer { border-top: 1px solid var(--clef-line); height: 46px; color: var(--clef-muted); font-size: 12px }
+.palette footer kbd:last-child { margin-left: 10px }
+#command-list { overflow: auto; scrollbar-width: none; padding: 9px 10px 10px; max-height: 453px }
+#command-list > div, #command-list section > div { height: 31px; padding: 0 11px; font-size: 12px; color: var(--clef-muted); font-weight: 500 }
+#command-list section:not(:first-child) > div { margin: 6px 3px 0; border-top: 1px solid var(--clef-line); height: 37px; padding: 5px 8px 0 }
+#command-list button { height: 40px; padding: 0 12px; width: 100%; border-radius: 8px; gap: 12px; scroll-margin-block: 12px }
+#command-list button > svg { color: var(--clef-soft) }
+#command-list button[aria-current=true] { color: var(--clef-accent); background: var(--clef-active); font-weight: 600 }
+#command-list button[aria-current=true] svg { color: inherit }
+#command-list button kbd + kbd { margin-left: -8px }
+@media (max-width: 1080px), (max-height: 690px) {
+  .palette { width: 568px; margin-top: 7.4vh; max-height: 88vh }
+  .palette header { height: 48px }
+  .palette footer { height: 40px }
+  #command-list { max-height: 370px; padding: 5px 8px 6px }
+  #command-list button { height: 33px }
+  #command-list > div, #command-list section > div { height: 27px }
+  #command-list section:not(:first-child) > div { margin-top: 4px; height: 31px }
+}

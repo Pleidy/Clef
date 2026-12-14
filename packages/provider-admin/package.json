@@ -1,0 +1,16 @@
+{
+  "name": "@clef/provider-admin",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism"
+  },
+  "dependencies": {
+    "@clef/contracts": "workspace:*",
+    "@clef/providers": "workspace:*",
+    "@clef/keychain": "workspace:*",
+    "smol-toml": "1.9.1"
+  }
+}

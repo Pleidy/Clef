@@ -1,0 +1,248 @@
+.session { display: flex; flex-direction: column; min-width: 0 }
+.flex { display: flex; gap: 9px; align-items: center }
+.session-title { padding: 30px 0 8px }
+.session-title h1 { font: 600 24px/32px -apple-system,"PingFang SC",sans-serif }
+.session-title > small { gap: 7px; margin-top: 7px; line-height: 18px }
+.session-title small i, .session-footer i { background: var(--clef-line); width: 1px; height: 15px; margin-inline: 4px }
+.session-title details { position: relative; color: var(--clef-soft) }
+.session-title summary { cursor: pointer; list-style: none; display: flex }
+.session-title .shell-pop { right: 0; width: 164px; font-size: 13px }
+.session-title .badge { border-radius: 14px; padding: 3px 10px; margin-left: 3px; gap: 8px; line-height: 18px }
+.split { display: flex; flex: 1; min-height: 0 }
+.live { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; padding: 0 24px; max-width: calc(var(--clef-layout-reading) + 48px); margin: auto; height: 100% }
+@media (max-width: 1080px) {
+  .session-title { padding-top: 17px }
+  .session-title h1 { font-size: 20px; line-height: 26px }
+}
+.timeline { padding: 21px 0 8px; scrollbar-width: none }
+.step { padding: var(--clef-space-md) 0; font-size: var(--clef-font-small) }
+.step strong { font-weight: 540 }
+.step:not(.failed) .flex { color: var(--clef-soft) }
+.step:not(.failed) svg { color: var(--clef-accent) }
+.step p { padding: 9px 0 0 25px; line-height: 1.8; font-size: var(--clef-font-body); white-space: pre-wrap; overflow-wrap: anywhere }
+.inspector { overflow: auto; font-size: var(--clef-font-small); overflow-wrap: anywhere }
+.inspector section { padding: 23px; border-bottom: 1px solid var(--clef-line) }
+.inspector dl { display: grid; grid-template-columns: 65px 1fr; gap: 15px; margin: var(--clef-space-xl) 0 0 }
+.inspector dt, .inspector p { color: var(--clef-muted) }
+.inspector dd { margin: 0 }
+.inspector p { margin-top: 12px; line-height: 1.7 }
+.inspector code { font: var(--clef-font-caption) var(--mono) }
+.stats { padding: 15px 0 10px; margin-top: 16px; border-top: 1px solid var(--clef-line); font-weight: 550 }
+.file { font-size: var(--clef-font-caption); padding: 7px 0; color: var(--clef-soft) }
+.file small { flex: none; white-space: nowrap }
+.file svg { color: var(--clef-muted) }
+.link { color: var(--clef-accent); font-size: var(--clef-font-small); margin: 9px 0; display: flex; align-items: center }
+.ready { padding-top: 18px; margin-top: 13px; border-top: 1px solid var(--clef-line); font: var(--clef-font-caption) var(--mono); line-height: 1.5 }
+.actions { margin-top: 16px; flex-wrap: wrap }
+.actions button { padding: 7px 14px; font: 500 var(--clef-font-small)/1.5 system-ui; border-radius: var(--clef-radius-md); border: 1px solid var(--clef-line); background: var(--clef-surface); display: inline-flex; gap: 6px; align-items: center }
+.actions .primary { background: var(--clef-primary); color: var(--clef-on-primary); border-color: transparent }
+.actions .danger { background: var(--clef-danger); color: var(--clef-on-primary) }
+.actions button:enabled:hover { filter: brightness(.91) }
+.handled { margin: 14px 0; padding: var(--clef-space-md) 15px; background: var(--clef-panel); border-radius: var(--clef-radius-md); font-size: var(--clef-font-small) }
+.handled p { color: var(--clef-soft); margin-top: 4px; overflow-wrap: anywhere }
+.modal::backdrop { background: var(--clef-scrim) }
+.modal { color: var(--clef-ink); overflow-wrap: anywhere }
+.modal { width: 534px; padding: 26px; max-height: 86vh; overflow: auto; border: 1px solid var(--clef-line); border-radius: var(--clef-radius-xl); background: var(--clef-surface); box-shadow: 0 16px 58px var(--clef-shadow) }
+.modal h2 { font-size: var(--clef-font-subtitle); margin-bottom: 21px }
+.modal p { margin: 18px 0 21px }
+.modal .file { font-size: var(--clef-font-small) }
+@media (max-width: 980px) { .inspector section { padding-inline: 16px } }
+
+.session .du { color-scheme: inherit; --paper: var(--clef-surface); --wash: var(--clef-panel); --line: var(--clef-line); --ink: var(--clef-ink); --muted: var(--clef-muted); --accent: var(--clef-accent); --tint: var(--clef-active) }
+.live .du-usage .du-metrics { grid-template-columns: repeat(auto-fit, minmax(99px, 1fr)) }
+.pane { height: 100%; border: 1px solid var(--clef-line); border-radius: 13px; overflow: hidden }
+.pane .live { padding-inline: 15px }
+.pane-heading { display: grid; gap: 8px; padding: 12px 15px; border-bottom: 1px solid var(--clef-line); background: var(--clef-panel) }
+.pane-heading:hover { background: var(--clef-active) }
+.pane-heading > span { min-width: 0 }
+.pane-heading > span > small { white-space: nowrap }
+.turn-menu { display: flex; align-items: center; justify-content: end; gap: 8px; color: var(--clef-accent); font-size: 12px; flex-wrap: wrap }
+.turn-menu button[popovertarget] { display: grid; place-items: center; color: var(--clef-soft); border-radius: 8px; width: 30px; height: 30px }
+.turn-menu button[popovertarget]:hover, .turn-menu:has(:popover-open) button[popovertarget] { background: var(--clef-panel); color: var(--clef-ink) }
+.turn-options { position-area: bottom span-left; position-try-fallbacks: flip-block; margin: 8px 0; padding: 6px; width: 264px; max-height: 80vh; border-radius: 12px; border: 1px solid var(--clef-line); color: var(--clef-ink); background: var(--clef-surface); box-shadow: var(--clef-shadow-overlay) }
+.turn-options:lang(en) { width: 334px }
+.turn-options button { display: flex; gap: 10px; align-items: start; width: 100%; min-height: 34px; padding: 7px 10px; font: 500 13px/20px -apple-system, "PingFang SC", sans-serif; border-radius: 7px }
+.turn-options svg { width: 15px; height: 15px; margin-top: 2px; color: var(--clef-soft); stroke-width: 1.75 }
+.turn-options small { display: block; font-weight: 400; color: var(--clef-soft); line-height: 19px }
+.turn-options hr { margin: 5px }
+.turn-options hr:last-child { display: none }
+.turn-options button:is(:hover,:focus-visible) { color: var(--clef-accent); background: var(--clef-active) }
+.turn-options button:is(:hover,:focus-visible) svg { color: inherit }
+.turn-menu output { width: 100%; text-align: end }
+
+.dispatch-origin { justify-content: end; gap: 7px; line-height: 20px }
+.dispatch-origin time { margin-left: 4px }
+.turn-input { background: var(--clef-panel); border-radius: 16px 16px 4px 16px; padding: 11px 16px; line-height: 23px; white-space: pre-wrap; overflow-wrap: anywhere; width: fit-content; max-width: 92%; margin: 7px 0 16px auto }
+.turn-response { position: relative; padding-bottom: 14px }
+.turn-head { gap: 7px; font-size: 13px; line-height: 20px; margin-bottom: 6px }
+.turn-head b { font-weight: 600 }
+.turn-activity { color: var(--clef-soft); padding: 3px; font-size: 13px; gap: 11px }
+.turn-response .du-usage:not(:has(details[open])), .turn-response .du-messages > header { position: absolute; top: 0; right: 90px; border: 0 }
+.turn-response .du-messages > header { right: 122px; padding: 0; max-width: 30% }
+.turn-response .du-messages > header .du-muted { display: none }
+.turn-response .du-messages > header select { font-size: 12px; padding-block: 0; max-width: 100% }
+.turn-response .du-usage summary { padding: 0 5px; height: 20px }
+.turn-response .du-usage details:not([open]) summary { gap: 0; font-size: 0 }
+.turn-response .du-usage details:not([open]) summary :is(span,svg:last-child) { display: none }
+.turn-response .du-usage:has(details[open]) { margin: 10px 0; padding-block: 8px }
+.turn-response .du-usage details[open] summary { margin-bottom: 10px }
+.turn-response:not(:hover,:has(:focus-visible)) :is(.du-usage:not(:has([open])),.du-messages > header) { opacity: 0 }
+.live .turn-response .du-messages .du-block { padding: 0 }
+.turn-response .du .du-md { line-height: 24px }
+.turn-response .du-md code { font-size: 13px }
+.turn-response .du-block + .du-block, .turn-response > .cf-review, .turn-response > .du-step, .turn-response .cf-review + .cf-review { margin-top: 10px }
+.turn-response .du-block:has(.native-agents), .turn-response .du-block:has(.native-agents) + .du-block { margin-top: 15px }
+.turn-response .du-block + .du-block:has(> .du-md) { margin-top: 14px }
+.turn-response .du-block:has(> .du-md) + .du-block:has(> .cf-review) { margin-top: 15px }
+.turn-response .du-block:has(> .du-step > .cf-card) .du-step { border: none; color: inherit; background: none }
+.turn-response .du-step .du-step-error { padding: 6px 14px }
+.turn-response .cf-review { border: 1px solid var(--clef-line); border-radius: 12px }
+.turn-response .cf-review summary svg:last-child { height: 13px; width: 13px; color: var(--clef-muted) }
+.turn-response .cf-review .cf-mono { font: 12px/20px var(--mono) }
+.turn-response .cf-review .cf-command { max-height: 35vh; color: var(--clef-ink) }
+.turn-response .cf-command:empty { display: none }
+.turn-response .cf-command > div { overflow: hidden }
+.turn-response .cf-command .xterm { font-variant-numeric: normal }
+.turn-response .cf-diff .du-lines { scrollbar-width: thin; max-height: 92px !important }
+.turn-response .cf-diff [data-edit] > span:first-child { width: 3.5ch }
+.turn-response .cf-review summary svg:first-child { color: var(--clef-soft) }
+.turn-response .cf-review .completed, .turn-response .native-agents .completed { color: var(--clef-green) }
+.turn-response .cf-review .failed, .turn-response .native-agents .failed { color: var(--clef-red); background: none }
+.session .file-totals { display: inline-flex; gap: 9px; font-size: 12px; font-weight: 400; white-space: nowrap }
+.session .file-totals .completed { color: var(--clef-green) }
+.session .file-totals .failed { color: var(--clef-red); background: none }
+
+.native-agents { font-size: 13px; color: var(--clef-soft) }
+.native-agents summary { list-style: none; cursor: pointer; line-height: 22px; gap: 8px }
+.native-agents summary > svg:first-child { width: 14px; height: 14px; color: var(--clef-muted) }
+.native-agents[open] > summary > svg:first-child, .agent-thread[open] > summary > svg:first-child { transform: rotate(90deg) }
+.native-agents .cf-tag { display: inline-flex; padding: 0 7px; font-size: 12px; font-weight: 500; gap: 4px; color: var(--clef-soft) }
+.native-agents .cf-tag[data-tone=count] { padding: 0 5px; font-size: 11px }
+.native-agents .cf-tag svg, .agent-thread > summary > svg:last-of-type { width: 13px; height: 13px; color: var(--clef-muted) }
+.native-agents .agent-thread { position: relative; padding: 19px 0 0 54px; color: var(--clef-ink) }
+.agent-thread > summary { margin-left: -22px }
+.agent-thread > summary b { font-weight: 600 }
+.agent-thread::before, .agent-thread:not(:last-child)::after { content: ''; position: absolute; top: 0; left: 7px; width: 15px; height: 30px; border: solid var(--clef-dim); border-width: 0 0 1px 1px; border-radius: 0 0 0 5px }
+.agent-thread:not(:last-child)::after { border-width: 0 0 0 1px; height: 100%; border-radius: 0 }
+.native-agents .agent-thread p { padding-top: 10px; font: 14px/24px -apple-system, "PingFang SC", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere }
+.agent-thread .agent-read { margin-top: 10px }
+.agent-thread .cf-command > span { color: var(--clef-muted) }
+.agent-thread .agent-read summary { font-size: 13px }
+.handoff { margin-top: 16px; padding: 14px 16px; overflow-wrap: anywhere }
+.handoff > button { width: 100%; white-space: nowrap }
+.handoff > button svg:first-child, .handoff > button:hover { color: var(--clef-accent) }
+.handoff > button svg:not(:first-child) { color: var(--clef-muted) }
+.handoff p { margin: 8px 0; color: var(--clef-soft); white-space: pre-wrap }
+.handoff > div { color: var(--clef-muted); font-size: 12px; white-space: nowrap }
+
+.session .live .task-editor { padding-block: 10px 0 }
+.live .du-composer .du-entry { padding: 10px 12px; border-color: var(--clef-dim) }
+.session .live .du-composer .du-entry:focus-within { border-color: var(--clef-dim); box-shadow: var(--clef-shadow-composer) }
+.live .du-composer .du-entry textarea { min-height: 46px; caret-color: var(--clef-accent) }
+.live .du-composer .du-toolbar { gap: 6px; margin-top: 8px }
+.live .du-composer .du-icon:first-child svg { width: 18px; height: 18px }
+.live .du-composer .du-icon.du-danger svg { width: 14px; height: 14px }
+.live .du-composer .du-icon.du-send { background: var(--clef-primary); color: var(--clef-on-primary) }
+.live .task-info { display: flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--clef-soft); min-width: 0; max-width: calc(100% - 80px) }
+.live .task-info button { font-size: 12px; padding-inline: 7px; gap: 5px }
+.live .task-info button:not(:first-child) { flex: none }
+.live .task-info .clip { max-width: 155px }
+.live .task-info svg { width: 14px; height: 14px }
+.live .task-info svg:last-child { width: 12px; height: 12px; color: var(--clef-muted) }
+.live .task-info [popover] { position-area: top span-right; margin: 0 0 6px; padding: 9px 12px; font-size: 12px; max-width: 340px; white-space: normal; overflow-wrap: anywhere; background: var(--clef-surface); border: 1px solid var(--clef-line); border-radius: 9px; box-shadow: var(--clef-shadow-overlay) }
+.live .task-info [popover]:not(:popover-open) { display: none }
+.live .session-footer { padding: 0 5px 6px; height: 44px; flex: none; white-space: nowrap; gap: 6px }
+.live .context { gap: 6px }
+.session .panel-run { display: flex; gap: 7px; align-items: center; white-space: nowrap; position: relative; min-width: 0 }
+.session .panel-run b { font-size: 13px }
+.panel-run select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
+.panel-run:focus-within { outline: 1px solid var(--clef-accent) }
+.session .panel-row .completed svg, .session .panel-row .cf-tag svg { color: inherit }
+.session .panel-row:enabled:hover, .session .panel-master:hover { color: var(--clef-accent) }
+.session .panel-body .sibling { gap: 11px; line-height: 18px; margin-bottom: 2px }
+.session .panel-body .sibling time { color: inherit }
+.session .panel-body .sibling > i { margin-top: 9px }
+.session .panel-body .sibling > small, .session .panel-body .sibling .cf-tag { margin-right: -3px }
+.session .panel-body .sibling > .cf-tag { font-size: 11px }
+.session .panel-body > section > small:first-child { font-weight: 500 }
+.session .panel-body .panel-master { margin: 8px 0 13px }
+.session .panel-body .run-progress + small { white-space: pre-wrap; line-height: 18px }
+.session .panel-body .panel-row:first-child { margin-bottom: 9px }
+.session .panel-body p.flex { padding: 4px 0 6px }
+.session .panel-body section:has(.sibling) { padding-bottom: 18px }
+.session .panel-body section:has(p.flex) { padding-bottom: 16px }
+.session .panel-body section:has(.file-totals) .panel-row:first-child { margin-bottom: 5px }
+.panel-patches { display: grid; gap: 8px; max-height: 46%; overflow: auto; padding: 16px 12px 0 }
+.panel-patches .cf-review { min-width: 0 }
+.session .panel-body.management .preview { overflow: auto; white-space: pre; font: 12px/20px var(--mono) }
+.session .panel-body.management .preview i { display: inline-block; min-width: 32px; color: var(--clef-muted) }
+.session .panel-body.management .preview [data-active=true] { background: var(--clef-active) }
+.session .panel-body.management .results button { width: 100%; justify-content: start; overflow: hidden; border: none; white-space: normal }
+@media (max-width: 1080px) {
+  .session-title > small { margin-top: 5px }
+  .live .timeline { padding-top: 9px; padding-bottom: 0 }
+  .live .turn-input { margin-bottom: 14px }
+  .live .tools-only:has(.du-step:last-child) { padding-bottom: 18px }
+  .live .du-composer .du-entry { padding: 9px 10px }
+  .live .du-composer .du-entry textarea { min-height: 34px }
+  .live .du-composer .du-toolbar { margin-top: 4px }
+  .live .session-footer { height: 37px }
+  .live .agent-thread { padding-top: 15px }
+  .live .agent-thread::before { height: 26px }
+  .live .agent-thread p { padding-top: 7px }
+  .live .tools-only .turn-head { position: absolute; right: 110px; top: 11px; z-index: 1; max-width: calc(100% - 110px); border-radius: 7px }
+  .live .tools-only .turn-head > :not(.turn-menu) { display: none }
+  .live .tools-only .turn-menu { background: var(--clef-surface) }
+  .live .tools-only .turn-menu > small { display: none }
+  .live .tools-only .du-usage:not(:has(details[open])) { right: 144px; top: 11px }
+  .live .tools-only .du-messages > header { right: 176px; top: 11px; max-width: 90px }
+  .live .tools-only .du-block:has(.native-agents) + .du-block { margin-top: 8px }
+  .live .tools-only .du-block:has(.native-agents) { margin-top: 10px }
+}
+
+.session-title { padding:10px 0 5px }
+.session-title h1 { font-size:16px; line-height:24px }
+.session-title > small { font-size:11px; margin-top:2px }
+.turn-input { background:light-dark(#e7f2ff,#173557); color:light-dark(#142f51,#e8f4ff); border-radius:22px; padding:10px 17px; margin:18px 0 32px auto; max-width:84%; }
+.turn-response .du-messages > header { display:none }
+.turn-response .du .du-md { font-size:15px; line-height:1.7; }
+.turn-response .du-md p { margin:0 0 10px }
+.turn-response .du-messages .du-block { padding:5px 0 }
+.turn-head, .chat-actions, .chat-duration { color:var(--clef-soft); font-size:13px }
+.chat-actions summary, .chat-duration summary { display:flex; align-items:center; gap:6px; cursor:pointer; width:fit-content; list-style:none; line-height:22px; }
+:is(.chat-actions,.chat-duration) > summary::after { content:'⌄'; transform:translateY(-2px); }
+:is(.chat-actions,.chat-duration)[open] > summary::after { transform:rotate(180deg) }
+.chat-actions[open] { margin-bottom:10px }
+.chat-actions[open] > div { margin-top:6px; color:var(--clef-ink); }
+.chat-actions summary:hover, .chat-duration summary:hover { color:var(--clef-ink) }
+.session .live .task-editor { padding-bottom:15px }
+.app-shell { --clef-layout-reading:736px }
+.session .live .session-title { padding:8px 0 0; min-height:28px }
+.turn-response .du .du-md { line-height:1.82 }
+.live .timeline .turn-input { margin-block:22px 28px; padding:10px 16px; line-height:1.65 }
+.live .timeline .turn-input:has(.attachment-strip) { width:fit-content; white-space:pre-wrap }
+.turn-head .turn-menu > small { display:none }
+.turn-head .turn-menu:not(:focus-within,:has(:popover-open)) { opacity:.55 }
+.turn-head .turn-menu:hover { opacity:1 }
+.turn-response .du-usage:not(:has(details[open])) { right:39px }
+.live .turn-response .cf-card:has(.file-totals) { width:fit-content; max-width:100% }
+.live .turn-response .cf-card:has(.file-totals):is([open],:has([open])) { width:100% }
+.change-scope { display:flex; gap:3px; border-radius:10px; padding:3px; background:var(--clef-rail); margin-bottom:18px }
+.change-scope button { flex:1; border-radius:7px; padding:5px; color:var(--clef-soft) }
+.change-scope button[aria-pressed=true] { color:var(--clef-ink); background:var(--clef-surface); box-shadow:0 1px 4px #0001 }
+.past-change { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px }
+.past-change b { flex:1; min-width:90px; font-weight:500 }
+
+.turn-files { box-sizing:border-box; width:min(100%, 560px); min-width:0; margin:12px 0; border:1px solid var(--clef-line); border-radius:13px; overflow:hidden; color:var(--clef-ink); font-size:14px }
+.turn-files header, .turn-files footer, .turn-files footer button { display:flex; gap:9px; align-items:center }
+.turn-files header { justify-content:space-between; padding:10px 16px; margin-bottom:4px; border-bottom:1px solid var(--clef-line) }
+.turn-files header button, .turn-files .show-files { color:var(--clef-muted) }
+.turn-files .show-files { padding:5px 16px 4px 41px }
+.turn-files footer { padding:6px 16px 11px }
+.turn-files button:hover { color:var(--clef-accent) }
+.turn-files .cf-card.cf-review { border:0; margin:0; width:100%; border-radius:0; box-shadow:none }
+.turn-files .cf-review summary { height:31px; padding:0 16px; gap:9px }
+.turn-files .cf-review summary .cf-name { font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.turn-files .cf-review:not([open]) summary:not(:hover) svg:last-child { visibility:hidden }
+.turn-files .cf-review summary:hover { background:var(--clef-rail) }
+.turn-files small { display:block; padding:6px 16px; color:var(--clef-muted) }

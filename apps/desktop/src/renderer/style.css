@@ -1,0 +1,62 @@
+@import '@clef/design-tokens/css';
+
+:root {
+  --mono: 'SF Mono', ui-monospace, Menlo, monospace;
+  font: var(--clef-font-body)/22px -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+  background: var(--clef-surface); color: var(--clef-ink);
+}
+* { box-sizing: border-box }
+body,h1,h2,h3,p,hr,pre { margin: 0 }
+body { overflow: hidden }
+h1 { font-size: var(--clef-font-display); font-weight: 650; letter-spacing: -.6px }
+h2 { font-size: var(--clef-font-heading); font-weight: 600 }
+h3 { font-size: var(--clef-font-body); font-weight: 600 }
+small, time { font-size: var(--clef-font-caption); color: var(--clef-muted); font-variant-numeric: tabular-nums }
+hr { border: none; border-top: 1px solid var(--clef-line) }
+button, input, textarea, select { color: inherit; font: inherit }
+button { cursor: pointer; border: none; background: none; padding: 0; text-align: left; -webkit-app-region: no-drag }
+button:disabled { opacity: .5; cursor: default }
+button:focus-visible { outline: 2px solid var(--clef-accent); outline-offset: -2px }
+svg, .dot { flex: none }
+.stretch { flex: 1 }
+.clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.brand, .connection, .side-row, .back, .heading, .search,
+.provider, .badge { display: flex; align-items: center }
+.brand { gap: 9px; font-weight: 650; letter-spacing: -.5px; font-size: var(--clef-font-heading); flex: none }
+.side-row:hover { background: color-mix(in srgb, var(--clef-ink) 5%, transparent) }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+.waiting,.amber { color: var(--clef-amber) }
+.completed { color: var(--clef-green) }
+.running { color: var(--clef-blue) }
+.failed { color: var(--clef-red) }
+.queued,.stopped,.review { color: var(--clef-muted) }
+.settings-wrap { overflow: auto }
+.work-page[open] { display: flex; height: 100%; max-height: none; flex: 1; min-width: 0; position: relative; width: 100%; margin: 0; padding: 0; border: 0; background: var(--clef-surface); color: inherit; overflow: hidden }
+.sidebar { display: flex; flex-direction: column; background: var(--clef-rail); border-right: 1px solid var(--clef-line); user-select: none }
+.side-scroll { overflow: auto; flex: 1; padding: 7px 13px var(--clef-space-xl) }
+.sidebar h3 { margin: 21px var(--clef-space-md) 10px; color: var(--clef-muted); font-size: var(--clef-font-caption); font-weight: 500 }
+.sidebar hr { margin: 19px var(--clef-space-md) 0 }
+.back { gap: var(--clef-space-sm); margin: 14px 7px 26px; color: var(--clef-soft); font-size: var(--clef-font-small) }
+.side-row { width: 100%; gap: 11px; height: 37px; padding: 0 var(--clef-space-md); margin-top: 3px; border-radius: var(--clef-radius-md); color: var(--clef-soft); font-size: var(--clef-font-small) }
+.side-row small { margin-left: auto; color: inherit }
+.side-row[aria-current=true] { background: var(--clef-active); color: var(--clef-accent); font-weight: 550 }
+.connection { border-top: 1px solid var(--clef-line); padding: 18px 12px; gap: 6px; font-size: var(--clef-font-caption); color: var(--clef-soft) }
+.connection small { white-space: nowrap; font-size: var(--clef-font-micro); margin-left: auto }
+.overview { min-width: 0; display: flex; flex-direction: column; padding: 0 clamp(var(--clef-space-xl),3vw,44px); overflow: auto }
+.heading { flex-wrap: wrap; justify-content: space-between; gap: 18px; padding: 31px 0 5px }
+.heading h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.search { width: 222px; background: var(--clef-panel); border: 1px solid var(--clef-line); border-radius: var(--clef-radius-md); padding: 6px 10px; color: var(--clef-muted); gap: 7px }
+.search:focus-within { border-color: var(--clef-accent) }
+.search input { background: transparent; border: 0; outline: none; width: 100%; color: var(--clef-ink); font-size: var(--clef-font-small) }
+.run-list, .timeline { flex: 1; overflow-y: auto; overflow-anchor: none; padding-bottom: 24px }
+.provider { gap: 7px; color: var(--clef-soft); font-size: var(--clef-font-small) }
+.provider b { width: 19px; height: 19px; border-radius: 5px; background: var(--clef-provider); color: var(--clef-on-primary); display: inline-grid; place-items: center }
+.provider .orange { background: var(--clef-claude); font-size: var(--clef-font-label); line-height: 19px }
+.badge { width: fit-content; gap: 6px; padding: 3px 9px; border-radius: 7px; font-size: var(--clef-font-caption); white-space: nowrap; font-weight: 500; background: color-mix(in srgb, currentColor 9%, transparent) }
+.badge .dot { width: 6px; height: 6px }
+.loading { display: grid; justify-items: center; align-content: center; text-align: center; flex: 1; color: var(--clef-muted); padding-bottom: 75px }
+@media (max-width: 980px) {
+  .connection { padding-inline: 13px }
+}
+.undo { position: fixed; z-index: 5; bottom: 24px; left: 50%; transform: translateX(-50%); box-shadow: 0 4px 24px var(--clef-shadow); background: var(--clef-surface); padding: 12px 18px; border: 1px solid var(--clef-line); border-radius: 12px; display: flex; gap: 16px }
+.undo button { display: flex; align-items: center; color: var(--clef-accent) }

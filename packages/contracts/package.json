@@ -1,0 +1,15 @@
+{
+  "name": "@clef/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "snapshot": "node --experimental-strip-types test/write-snapshot.ts"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  }
+}

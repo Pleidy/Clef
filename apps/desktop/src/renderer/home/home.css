@@ -1,0 +1,95 @@
+.home-overview, .home-board, .home-page { min-width: 0; display: flex; flex-direction: column; padding: 30px 40px 0; font-size: 13px; line-height: 20px }
+.home-page { overflow-y: auto; scrollbar-width: none; display: block; padding-bottom: 32px }
+.home-page > div { margin-inline: auto; max-width: var(--clef-layout-reading) }
+.tree-filters > select:first-child { width: 100%; margin: 4px 0 8px }
+.tree-filters .search { width: 100% }
+.tree-filters .search input { min-width: 0 }
+.home-title, .home-link, .home-path, .home-tile, .home-state, .home-master, .home-master-name, .home-mini,
+.home-run, .home-run button, .home-name, .home-name small, .home-tabs, .home-tabs label, .away-bar,
+.away-counts, .away-counts > span, .home-line { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.home-title { justify-content: space-between; flex: none; min-height: 32px; margin-bottom: 20px }
+.home-title h1 { line-height: 32px; font-weight: 600 }
+.home-title .cf-button, .home-page .cf-button[data-tone=primary], .home-board .cf-button[data-tone=primary] { color: var(--clef-surface); background: var(--clef-accent) }
+.home-link { color: var(--clef-accent); gap: 4px; font-size: 12px; font-weight: 500; white-space: nowrap }
+.home-link:hover { text-decoration: underline }
+.home-path { color: var(--clef-soft); gap: 6px; font-size: 12px; white-space: nowrap }
+.home-path > svg { stroke-width: 1.75 }
+.home-divider { flex: none; width: 1px; height: 16px; background: var(--clef-line) }
+.home-tile { justify-content: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--clef-active); color: var(--clef-accent) }
+.away-bar { width: 100%; height: 60px; flex: none; gap: 16px; border-radius: 12px; padding: 0 16px; margin-bottom: 12px; background: var(--clef-rail); white-space: nowrap }
+.away-bar:hover { background: var(--clef-panel) }
+.away-bar time { margin-left: -4px }
+.away-counts { gap: 18px; font-size: 12px; color: var(--clef-soft); white-space: nowrap }
+.home-tabs { border-bottom: 1px solid var(--clef-line); justify-content: space-between }
+.home-tabs .cf-tabs { height: 47px; border: none }
+.home-tabs label { gap: 6px; font-size: 12px; color: var(--clef-muted); position: relative }
+.home-tabs select { field-sizing: content; appearance: none; border: 0; background: none; padding: 0 18px 0 0; cursor: pointer }
+.home-tabs label > svg:last-child { position: absolute; right: 0; pointer-events: none }
+.home-overview .run-list { min-height: 0; scrollbar-width: none }
+.home-master { height: 65px; white-space: nowrap; gap: 12px }
+.home-master[data-open=false], .home-end { border-bottom: 1px solid var(--clef-line) }
+.home-end { height: 13px }
+.home-master[data-open=false] .home-tile { background: var(--clef-panel); color: var(--clef-soft) }
+.home-master > button:first-child, .home-run > button:first-child { display: grid; place-items: center; width: 25px; flex: none; color: var(--clef-muted); height: 100% }
+.home-master > button:first-child { margin-inline: -6px -6px }
+.home-master-name { gap: 12px; font-size: 16px }
+.home-master-name:hover, .home-run-name:hover, .home-master > button:first-child:hover, .home-run > button:first-child:hover { color: var(--clef-accent) }
+.home-overview b, .home-run strong { font-weight: 600 }
+.home-master time { min-width: 44px; text-align: end }
+.home-mini { gap: 14px; font-size: 12px; color: var(--clef-soft); margin-right: 32px; flex: none }
+.home-mini .run-progress { width: 72px }
+.home-master .source, .home-page .source { color: inherit; font-size: 12px }
+.home-run { height: 40px; padding: 0 12px 0 6px; border-radius: 8px; background: var(--clef-rail); font-size: 12px; gap: 4px }
+.home-run.nested, .home-child.nested { margin-left: 24px }
+.home-run-name { flex: 1; height: 100%; white-space: nowrap; gap: 10px }
+.home-run-name .run-progress { flex: 0 0 128px }
+.home-run-name > span:last-child { color: var(--clef-soft) }
+.home-overview .run-progress { margin: 0 }
+.home-state { flex: none; font-size: 12px; white-space: nowrap; font-weight: 500 }
+.home-state.queued { color: var(--clef-queued) }
+.home-state.pill { height: 24px; padding: 0 12px; background: color-mix(in srgb,currentColor 9%,transparent); border-radius: 12px }
+.home-overview .run-progress [data-state=stopped] { background: var(--clef-line) }
+.home-state.pill i { width: 6px; height: 6px; box-shadow: none; background: currentColor; border-radius: 50% }
+.home-child { position: relative; padding-left: 12px; border-radius: 7px }
+.home-child.nested { padding-left: 36px }
+.home-child.nested::before, .home-child.nested:not(.last)::after { content: ''; position: absolute; inset: 0 auto 50% 18px; width: 11px; border: solid var(--clef-dim); border-width: 0 0 1px 1px; border-radius: 0 0 0 5px; pointer-events: none }
+.home-child.nested:not(.last)::after { bottom: 0; border-bottom: 0; border-radius: 0 }
+.home-child:hover, .home-child:focus-within { background: var(--clef-rail) }
+.home-child .session-row { display: grid; align-items: center; width: 100%; height: 48px; grid-template-columns: minmax(0,1.16fr) minmax(0,.65fr) minmax(0,1fr) 92px 64px; gap: 12px; padding-right: 12px; font-size: 12px; color: var(--clef-soft) }
+.home-child .session-row > time { text-align: end; color: var(--clef-soft) }
+.home-name { color: var(--clef-ink); font-size: 13px; gap: 9px }
+.home-name svg, .home-name small { color: var(--clef-muted) }
+.home-name small { gap: 4px; flex: none }
+.home-child .manage-row { position: absolute; inset: 5px 4px 5px auto; padding: 0 8px; display: grid; place-items: center; color: var(--clef-muted); opacity: 0; border-radius: 6px }
+.home-child:is(:hover,:focus-within) .manage-row { opacity: 1; background: var(--clef-rail) }
+.home-child:is(:hover,:focus-within) time { visibility: hidden }
+.home-child .manage-row:hover { color: var(--clef-accent) }
+.home-progress .panel-row { font-weight: 550; margin-bottom: 10px }
+.home-progress .panel-row small { font-weight: 400 }
+.panel-body .home-progress > small { white-space: normal }
+@media (max-width: 1240px) {
+  .home-overview, .home-page { padding-inline: 24px }
+  .away-bar { gap: 10px; padding-inline: 12px }
+  .away-bar time, .away-bar .home-tile, .home-mini .run-progress, .home-name small { display: none }
+  .away-counts { gap: 10px }
+  .home-mini { margin-right: 0; gap: 4px }
+  .home-mini > span:last-child::before { content: '· ' }
+  :lang(zh) .away-bar time { display: inline }
+  .home-child .session-row { grid-template-columns: minmax(0,1.15fr) 74px minmax(0,.95fr) 80px 36px; gap: 10px }
+  .home-master { gap: 8px }
+  .home-master-name { gap: 10px; font-size: 15px }
+  .home-master > button:first-child { margin-right: -2px }
+}
+@media (max-width: 1080px) {
+  .home-overview, .home-page, .home-board { padding-top: 16px }
+  .home-title { margin-bottom: 12px }
+  .home-title h1 { font-size: 20px; line-height: 26px }
+  .away-bar { height: 40px; margin-bottom: 5px }
+  .home-tabs .cf-tabs { height: 40px }
+  .home-master { height: 53px }
+  .home-overview { padding-bottom: 40px }
+  .home-run { height: 34px }
+  .home-child .session-row { height: 40px }
+  .home-child.nested { padding-left: 34px }
+  .home-child.nested::before, .home-child.nested:not(.last)::after { left: 16px }
+}

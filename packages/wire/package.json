@@ -1,0 +1,24 @@
+{
+  "name": "@clef/wire",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./frames": "./src/frames.ts",
+    "./crypto-test-vectors.json": "./fixtures/crypto-test-vectors.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism"
+  },
+  "dependencies": {
+    "@clef/contracts": "workspace:*",
+    "ws": "catalog:",
+    "@clef/product": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/ws": "catalog:"
+  }
+}

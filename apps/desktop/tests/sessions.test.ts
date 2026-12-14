@@ -1,0 +1,211 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { LocalEngine } from '@clef/client-runtime/local'
+import type { Decision, MessageBlock, SessionSummary, WireFrame } from '@clef/contracts'
+import * as wire from '@clef/wire'
+import { expect, it, vi } from 'vitest'
+import { Sessions } from '../src/main/sessions'
+import { DecisionCard } from '../src/renderer/decision'
+import { activityLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, stateCount, status } from '../src/renderer/model'
+import { Badge, Elapsed } from '../src/renderer/ui'
+import type { SessionEvent } from '../src/ports'
+
+const row: SessionSummary = {
+  run: '发布', provider: 'codex', state: 'running', title: '主任务', session: 'main', attempt: 'a1',
+  origin: 'main', projectId: '/tmp/project', turnId: 't1', pending: 0, checkpoint: 'none', merge: 'unavailable'
+}
+
+it('groups by run, uses the parent identity, and keeps end time independent from checkpoint', () => {
+  const model = new Overview()
+  model.apply({ kind: 'projection', session: null, reset: true, items: [
+    { revision: 1, item: { kind: 'sessionSummary', value: {
+      ...row, session: 'child', parentSessionId: 'main', origin: 'delegated', attempt: 'a2', turnId: 't2',
+      title: '子任务', pending: 1, startedAt: 1000, providerEndedAt: 65000, checkpoint: 'pending', state: 'completed'
+    } } },
+    { revision: 1, item: { kind: 'sessionSummary', value: row } },
+    { revision: 1, item: { kind: 'sessionSummary', value: { ...row, run: 'other' } } }
+  ] })
+  const runs = groups(model.list())
+  expect(runs).toHaveLength(2)
+  expect(runs[0].title).toBe('发布')
+  const [main, child] = runs[0].rows
+  expect(main).toMatchObject({ depth: 0, origin: 'main' })
+  expect(child).toMatchObject({ depth: 1, projectId: '/tmp/project', state: 'completed' })
+  expect(matches(child, 'waiting')).toBe(true)
+  expect(elapsed(child, 999000)).toBe('01:04')
+  expect(elapsed(main, 999000)).toBe('—')
+  expect(matches({ ...row, state: 'unknown' }, 'review')).toBe(true)
+  expect(stateCount(status('unknown'))).toBe(' 个等待你')
+  expect(stateCount(status('stopped'))).toBe(' 个已中断')
+  expect(renderToStaticMarkup(createElement(Badge, { state: 'responding' }))).toContain('运行中')
+})
+
+it('shows the latest master source when older runs have no source', () => {
+  const model = new Overview()
+  const masterSessionId = 'external'
+  const first = { masterSessionId, run: 'first', total: 1, completed: 1 }
+  model.apply({ kind: 'projection', session: null, reset: true, items: [
+    { revision: 1, item: { kind: 'orchestrationRun', value: first } },
+    { revision: 1, item: { kind: 'orchestrationRun', value: { ...first, run: 'second', source: 'CLI' } } },
+  ] })
+  const tree = model.tree(['first', 'second'].map(run => ({ ...row, session: run, run, masterSessionId })))
+  expect(tree.masters.get(masterSessionId)?.source).toBe('CLI')
+})
+
+it('keeps execution, checks and merge independent in the overview and live panes', () => {
+  const review = { ...row, state: 'completed', checks: 'failed', merge: 'ready', pending: 1 } as const
+  expect(isLive(review)).toBe(true)
+  expect(checkLabel(review.checks)).toBe('验证失败')
+  expect(mergeLabel(review.merge)).toBe('待合并')
+  expect(isLive({ ...review, merge: 'merged', pending: 0 })).toBe(false)
+  expect(activityLabel({ ...row, activity: 'commandExecution' })).toBe('执行命令')
+  expect(activityLabel({ ...review, failure: 'lint failed' })).toBe('lint failed')
+  expect(checkLabel(undefined)).toBe('未知')
+})
+
+it('shows measured milliseconds, live seconds and unknown session times in both views', () => {
+  const startedAt = 1796876523863
+  const render = (fields: Partial<SessionSummary>) =>
+    renderToStaticMarkup(createElement(Elapsed, { row: { ...row, startedAt, ...fields } }))
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(startedAt + 1000)
+    expect(render({})).toBe('<time>00:01</time>')
+    vi.advanceTimersByTime(1000)
+    expect(render({})).toBe('<time>00:02</time>')
+    expect(render({ state: 'completed', providerEndedAt: startedAt + 37 })).toBe('<time>37 ms</time>')
+    expect(render({ state: 'completed' })).toBe('<time>—</time>')
+    expect(render({ startedAt: undefined })).toBe('<time>—</time>')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('renders the complete approval only with its offered scopes and names the winner on delivery', () => {
+  const request: Decision = {
+    requestId: 'request', attemptId: 'a', turnId: 't', revision: 1, requestedAt: 10,
+    prompt: { kind: 'approval', text: '确认更新测试快照', sessionApproval: false }, impact: '覆盖现有文件',
+    risk: 'high', state: { status: 'pending' }
+  }
+  const render = () => renderToStaticMarkup(createElement(DecisionCard, { decision: request, row }))
+  const html = render()
+  expect(html).toContain('确认更新测试快照')
+  expect(html).toContain('覆盖现有文件')
+  expect(html).toContain('允许一次')
+  expect(html).not.toContain('本次会话允许')
+  request.state = { status: 'delivered', deliveredAt: 20, result: {
+    actorId: 'mobile', decidedAt: 19, choice: { kind: 'reject', reason: '保留现场' }
+  } }
+  const decided = render()
+  expect(decided).toContain('手机')
+  expect(decided).toContain('保留现场')
+  expect(decided).not.toContain('<button')
+})
+
+it('keeps the reading position and replaces repeated deltas with the final block', () => {
+  const overview = new Overview()
+  const view = overview.view('s')
+  const block: MessageBlock = { sessionId: 's', turnId: 'n', messageId: 'm', blockId: 'b',
+    version: 1, kind: 'text', mode: 'delta', text: '好' }
+  view.pane.scroll = 78
+  view.scroll = 42
+  view.block(block)
+  expect(view.block({ ...block, version: 3 })).toBe(false)
+  view.block({ ...block, version: 2 })
+  expect([...view.blocks.values()][0].text).toBe('好好')
+  overview.view('other').scroll = 13
+  overview.apply({ kind: 'offline' })
+  view.block({ ...block, version: 3, mode: 'final', text: '好好。' })
+  view.block({ ...block, version: 4 })
+  expect(overview.view('s').scroll).toBe(42)
+  expect(overview.view('s').pane.scroll).toBe(78)
+  expect([...view.blocks.values()].map(b => b.text)).toEqual(['好好。'])
+})
+
+it('subscribes only to the visible detail and resumes the last complete watermark', async () => {
+  let receive!: (frame: WireFrame) => void
+  const frames: WireFrame[] = []
+  const link: wire.WireSession = {
+    closed: new Promise(() => {}), close() {},
+    send(frame) { frames.push(frame as WireFrame) }
+  }
+  const connect = vi.spyOn(wire, 'connectUnix').mockImplementation(async (_, endpoint) => {
+    receive = frame => endpoint.onMessage(frame, link)
+    return link
+  })
+  const events: SessionEvent[] = []
+  const sessions = new Sessions(new LocalEngine(undefined, 'desktop'), event => events.push(event))
+  try {
+    await sessions.connect()
+    receive({ type: 'welcome', versions: wire.versions, version: wire.versions.max, host: wire.localHost })
+    const subscriptions = () => frames.flatMap(f => f.type === 'command' && f.body.kind === 'subscribe' ? [f.body] : [])
+    sessions.show('first')
+    const first = subscriptions()[1]
+    expect(first.history).toBeDefined()
+    expect(subscriptions()[0].history).toBeUndefined()
+    const watermark = { ...first.cursor, generation: 1, seq: 12 }
+    const page = { type: 'snapshot' as const, subscriptionId: first.subscriptionId, watermark, items: [] }
+    const outputs = Array.from({ length: 152 }, (_, i) => ({ revision: 1, item: {
+      kind: 'artifact' as const, value: { kind: 'output' as const, ref: 'log-' + i, artifactId: 'log-' + i, turnId: 't1', attemptId: 'a1' }
+    } }))
+    receive({ ...page, items: outputs.slice(0, 100), next: 'page-2' })
+    expect(frames.at(-1)).toMatchObject({ type: 'snapshot.next', watermark })
+    expect(events.some(e => e.kind === 'projection')).toBe(false)
+    receive({ ...page, items: outputs.slice(100), next: null })
+    expect(frames.filter(f => f.type === 'output.get')).toHaveLength(0)
+    sessions.show('second')
+    expect(frames.at(-2)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: first.subscriptionId } })
+    receive({ type: 'output', subscriptionId: first.subscriptionId, commandId: 'c', offset: 0, data: 'YQ==' })
+    expect(events.some(e => e.kind === 'output')).toBe(false)
+    sessions.show('first')
+    const resumed = subscriptions().at(-1)!
+    expect(resumed.subscriptionId).not.toBe(first.subscriptionId)
+    expect(resumed.cursor).toEqual(watermark)
+    expect(frames.filter(f => f.type === 'output.get')).toHaveLength(0)
+    receive({ type: 'output', subscriptionId: resumed.subscriptionId, commandId: 'c', offset: 3, data: 'YQ==' })
+    expect(frames.at(-1)).toMatchObject({ type: 'output.get', commandId: 'c', offset: 0, maxBytes: 3 })
+    const overview = subscriptions()[0]
+    receive({ ...page, subscriptionId: overview.subscriptionId, watermark: { ...watermark, stream: 'overview' }, next: null })
+    sessions.rendererReady()
+    expect(frames.at(-3)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: resumed.subscriptionId } })
+    expect(frames.at(-2)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: overview.subscriptionId } })
+    expect(subscriptions().at(-1)?.cursor).toEqual(overview.cursor)
+    sessions.show('first')
+    expect(subscriptions().at(-1)?.cursor).toEqual(first.cursor)
+    expect(connect).toHaveBeenCalledTimes(1)
+    const restored = subscriptions().at(-1)!
+    sessions.show(['first', 'second'])
+    const second = subscriptions().at(-1)!
+    expect(subscriptions().slice(-2)).toEqual([restored, second])
+    sessions.show(['second', 'third'])
+    expect(frames.at(-2)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: restored.subscriptionId } })
+    expect(subscriptions().at(-1)?.cursor.stream).toBe('session/third')
+    receive({ type: 'output', subscriptionId: second.subscriptionId, commandId: 'b', offset: 0, data: 'Yg==' })
+    expect(events.at(-1)).toMatchObject({ kind: 'output', session: 'second' })
+    sessions.moreHistory('second', 'earlier')
+    const expanded = subscriptions().at(-1)!
+    expect(expanded).toMatchObject({ history: { from: 'earlier' }, cursor: { generation: 0, seq: 0 } })
+    const before = events.length
+    receive({ ...page, subscriptionId: expanded.subscriptionId, watermark: { ...watermark, stream: 'session/second' }, next: '100', earlier: 'first-turn' })
+    receive({ type: 'output', subscriptionId: second.subscriptionId, commandId: 'b', offset: 1, data: 'Yg==' })
+    expect(events).toHaveLength(before)
+    receive({ ...page, subscriptionId: expanded.subscriptionId, watermark: { ...watermark, stream: 'session/second' }, next: null, earlier: 'first-turn' })
+    expect(events.at(-1)).toMatchObject({ kind: 'projection', session: 'second', reset: true, earlier: 'first-turn' })
+    sessions.show(null)
+    expect(frames.at(-1)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: expanded.subscriptionId } })
+    sessions.showTree(['turn'])
+    const branch = subscriptions().at(-1)!
+    expect(branch.cursor.stream).toBe('agents/turn')
+    const branchCursor = { ...branch.cursor, seq: 2, generation: 3 }
+    receive({ ...page, subscriptionId: branch.subscriptionId, watermark: branchCursor, next: null })
+    expect(events.at(-1)).toMatchObject({ kind: 'projection', agentTurn: 'turn', reset: true })
+    sessions.showTree(null)
+    expect(frames.at(-2)).toMatchObject({ body: { kind: 'unsubscribe' } })
+    expect(frames.at(-1)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: branch.subscriptionId } })
+    sessions.showTree(['turn'])
+    expect(subscriptions().slice(-2).map(s => s.cursor)).toEqual([overview.cursor, branchCursor])
+  } finally {
+    sessions.close()
+    connect.mockRestore()
+  }
+})

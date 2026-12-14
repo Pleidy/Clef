@@ -1,0 +1,23 @@
+{
+  "name": "@clef/updater",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./sign": "./src/sign.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism"
+  },
+  "dependencies": {
+    "@clef/contracts": "workspace:*",
+    "@clef/wire": "workspace:*",
+    "@clef/product": "workspace:*"
+  },
+  "devDependencies": {
+    "@clef/host": "workspace:*",
+    "@clef/client-runtime": "workspace:*"
+  }
+}

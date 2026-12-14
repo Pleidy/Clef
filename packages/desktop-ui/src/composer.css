@@ -1,0 +1,32 @@
+.du-composer { background: transparent }
+.du-composer .du-entry { background: var(--paper); border: 1px solid var(--line); border-radius: var(--clef-radius-composer); box-shadow: var(--clef-shadow-composer); padding: 12px; position: relative }
+.du-composer .du-entry:focus-within { border-color: color-mix(in srgb, var(--accent) 58%, var(--line)); box-shadow: 0 0 0 3px var(--tint) }
+.du-composer .du-entry.du-drag { border: 1px dashed var(--accent); background: var(--tint) }
+.du-composer textarea { width: 100%; min-height: 42px; max-height: 220px; field-sizing: content; display: block; border: 0; resize: none; outline: none; padding: 3px 5px; font-size: 14px }
+.du-composer textarea::placeholder { color: var(--muted) }
+.du-composer .du-entry textarea:focus-visible { outline: none }
+.du-composer .du-tags { gap: 6px; flex-wrap: wrap; margin-bottom: 5px }
+.du-composer .du-tags button { max-width: 55%; color: var(--accent); background: var(--tint); font-size: 12px; padding: 4px 7px }
+.du-composer .du-tags img { width: 22px; height: 22px; object-fit: cover; border-radius: 4px }
+.du-composer .du-tags svg { width: 14px }
+.du-composer .du-toolbar { gap: 4px; flex-wrap: wrap; margin-top: 8px }
+.du-composer .du-toolbar select { color: var(--muted); padding: 4px 3px; max-width: 185px }
+.du-composer .du-toolbar select:first-of-type { color: var(--ink); font-weight: 600 }
+.du-composer .du-toolbar .du-icon { border-radius: 50% }
+.du-composer .du-toolbar .du-send { background: var(--accent); color: var(--paper); width: 32px; height: 32px }
+.du-composer .du-toolbar .du-danger:last-child { color: var(--paper); background: var(--ink); width: 32px; height: 32px }
+.du-composer .du-toolbar .du-danger svg { fill: currentColor; width: 12px }
+.du-composer .du-toolbar [aria-pressed=true] { color: var(--accent); background: var(--tint) }
+.du-composer .du-toolbar .du-primary { padding: 6px 13px; border-radius: 10px }
+.du-composer .du-pop { position: absolute; z-index: 5; bottom: calc(100% + 8px); left: 0; min-width: min(250px, 100%); max-width: 100%; max-height: min(36vh, 300px); padding: 6px; background: var(--paper); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--clef-shadow-overlay) }
+.du-composer .du-pop[role=listbox] { width: min(460px, 100%) }
+.du-composer .du-pop > div { padding: 5px 9px }
+.du-composer .du-pop button { display: flex; width: 100%; justify-content: flex-start; text-align: left; padding: 8px 10px; gap: 10px }
+.du-composer .du-pop button[aria-selected=true] { background: var(--tint); color: var(--accent) }
+.du-composer .du-queue { border: 1px solid var(--line); background: var(--subtle); border-radius: 12px; margin: 0 6px 10px; padding: 12px 14px 7px }
+.du-composer .du-queue .du-heading { color: var(--muted); font-size: 12px; margin-bottom: 5px }
+.du-composer .du-queue-item { font-size: 13px; padding: 3px 0 }
+.du-composer .du-queue-item + .du-queue-item { border-top: 1px solid var(--line) }
+.du-composer .du-queue-item svg { color: var(--muted); width: 14px }
+.du-composer .du-queue-item textarea { min-height: 36px; padding: 6px; border: 1px solid var(--accent); font-size: 13px; border-radius: 5px }
+.du-composer .du-alert { margin-bottom: 10px }

@@ -1,0 +1,211 @@
+import { createHash } from 'node:crypto'
+import { existsSync, watch } from 'node:fs'
+import { open, readFile, realpath } from 'node:fs/promises'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
+import { localSocketPath } from '@clef/wire'
+import type { TurnActivity } from '../ports'
+
+// The engine streams message text and terminal bytes separately. Only extract public activity
+// fields from this turn's archive. Never forward handshake, stderr or reasoning frames.
+type Step = TurnActivity['steps'][number]
+function textContent(parts: { type: string; text: string }[]) {
+  return parts.filter(part => part.type === 'text').map(part => part.text).join('\n')
+}
+
+type Plan = { step?: string; content?: string; status: string }
+const formats: Record<string, string> = { '.jpg': 'jpeg', '.jpeg': 'jpeg', '.png': 'png', '.webp': 'webp', '.gif': 'gif' }
+async function image(root: string, path: string, id: string) {
+  const format = formats[extname(path).toLowerCase()]
+  if (!format) return
+  const file = await realpath(resolve(root, path))
+  const ref = relative(await realpath(root), file)
+  if (ref.startsWith('../')) return
+  const data = await readFile(file, 'base64')
+  return { artifactId: id, ref, summary: basename(ref), src: 'data:image/' + format + ';base64,' + data }
+}
+
+const completed = new Map<string, TurnActivity>()
+// Only counts are exposed for offline performance checks. No paths or messages.
+export const archiveMetrics = { completed: 0, cancelled: 0, compressedBytes: 0, decodedBytes: 0 }
+const pendingReads = new Map<string, { listeners: Set<(value: TurnActivity) => void>; cancel(): void }>()
+let scans = 0
+const queue: Array<() => void> = []
+
+// A completed turn is immutable. Share one index build between visible panes.
+// Live sessions keep an independent watcher and never wait behind this queue.
+function schedule(run: () => Promise<void>) {
+  const start = () => {
+    scans++
+    void run().finally(() => { scans--; queue.shift()?.() })
+  }
+  if (scans < 2) start()
+  else queue.push(start)
+}
+export function activity(root: string, turnId: string, live: boolean, publish: (value: TurnActivity) => void) {
+  const name = createHash('sha256').update(turnId).digest('hex') + '.blocks'
+  const path = join(dirname(localSocketPath()), 'outputs', name)
+  if (live) return scan(root, path, true, publish)
+  const key = JSON.stringify([root, path])
+  const cached = completed.get(key)
+  if (cached) {
+    let active = true
+    queueMicrotask(() => { if (active) publish(cached) })
+    return () => { active = false }
+  }
+  let active = pendingReads.get(key)
+  if (!active) {
+    const job = { listeners: new Set([publish]), cancel: () => {} }
+    active = job
+    pendingReads.set(key, job)
+    schedule(() => new Promise<void>(resolve => {
+      if (!job.listeners.size) return resolve()
+      job.cancel = scan(root, path, false, value => {
+        for (const listener of job.listeners) listener(value)
+      }, () => {
+        if (pendingReads.get(key) === job) pendingReads.delete(key)
+        resolve()
+      })
+    }))
+  }
+  active.listeners.add(publish)
+  return () => {
+    active.listeners.delete(publish)
+    if (!active.listeners.size && pendingReads.get(key) === active) {
+      pendingReads.delete(key)
+      active.cancel()
+    }
+  }
+}
+
+function scan(root: string, path: string, live: boolean, publish: (value: TurnActivity) => void, done?: () => void) {
+  const steps = new Map<string, Step>()
+  const messages = new Map<string, TurnActivity['messages'][number]>()
+  const images = new Map<string, TurnActivity['images'][number]>()
+  function plan(items: Plan[]) {
+    const title = items.map(item => (item.status === 'completed' ? '- [x] ' :
+      item.status === 'pending' ? '- [ ] ' : '- **进行中** ') + (item.step ?? item.content)).join('\n')
+    steps.set('plan', { id: 'plan', kind: 'plan', title, status: 'success' })
+  }
+  async function accept(line: string) {
+    let frame
+    try { frame = JSON.parse(line) } catch { return }
+    const p = frame?.params
+    const child = steps.get(p?.threadId)
+    if (child?.kind === 'agent') {
+      const item = p.item
+      if (frame.method === 'thread/tokenUsage/updated') child.tokens = p.tokenUsage.total.totalTokens
+      else if (frame.method === 'item/completed' && item.type === 'agentMessage') child.output = item.text
+      else if (frame.method === 'item/completed' && item.type === 'userMessage') {
+        child.prompt = textContent(item.content)
+      } else if (frame.method === 'item/completed' && item.type === 'commandExecution' && item.aggregatedOutput) {
+        const action = item.commandActions?.find((a: { type: string }) => a.type === 'read')
+        if (!action) return
+        child.reads ??= []
+        child.reads.push({ path: action.path, text: item.aggregatedOutput })
+      } else return
+      return true
+    }
+    if (frame?.method === 'turn/plan/updated' && Array.isArray(p?.plan)) plan(p.plan)
+    else if (['item/started', 'item/completed'].includes(frame?.method) && p?.item) {
+      const item = p.item
+      const { type, id, startedAtMs, completedAtMs } = item
+      const done = frame.method === 'item/completed'
+      if (type === 'agentMessage' || type === 'reasoning') {
+        if (!messages.has(id)) messages.set(id, { id, index: steps.size, at: startedAtMs ?? frame.emittedAtMs })
+      } else if (type === 'subAgentActivity') {
+        if (!done || item.kind === 'interacted') return
+        const key = item.agentThreadId
+        const status = item.kind === 'started' ? 'running' : item.kind === 'interrupted' ? 'failed' : 'success'
+        const prior = steps.get(key)
+        steps.set(key, { ...prior, id: key, kind: 'agent', title: item.agentPath?.split('/').filter(Boolean).at(-1) ?? prior?.title ?? '原生代理', status,
+          model: typeof item.model === 'string' ? item.model : prior?.model,
+          effort: typeof item.reasoningEffort === 'string' ? item.reasoningEffort : prior?.effort,
+          startedAt: prior?.startedAt ?? startedAtMs, endedAt: status === 'running' ? undefined : completedAtMs })
+      } else if (type === 'imageView' && done && item.path) {
+        const value = await image(root, item.path, id).catch(() => undefined)
+        if (value) images.set(id, value)
+      } else if (type === 'imageGeneration' && done && item.result) {
+        images.set(id, { artifactId: id, ref: id, summary: '生成图片', src: 'data:image/png;base64,' + item.result })
+      } else if (type === 'plan' && done) {
+        steps.set(id, { id, kind: 'plan', title: item.text, status: 'success' })
+      } else if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'webSearch'].includes(type)) {
+        const agent = type === 'collabAgentToolCall'
+        const title = item.command ?? (type === 'fileChange' ? '修改文件' : [item.server, item.tool].filter(Boolean).join(' · ') || type)
+        const failed = item.status === 'failed' || item.status === 'declined'
+        const endedAt = completedAtMs ?? undefined
+        steps.set(id, { id, title: agent ? '协作工具 · ' + (item.tool ?? '调用') : title, command: type === 'commandExecution', kind: 'tool',
+          status: !done ? 'running' : failed ? 'failed' : 'success', endedAt,
+          startedAt: startedAtMs ?? steps.get(id)?.startedAt ?? (endedAt && item.durationMs != null ? endedAt - item.durationMs : undefined),
+          error: failed ? item.error?.message : undefined, exitCode: item.exitCode,
+          prompt: agent ? item.prompt : undefined,
+          output: type === 'mcpToolCall' && item.result?.content ? textContent(item.result.content) : undefined,
+          changes: type === 'fileChange' ? item.changes?.map(({ path, diff }: { path: string; diff?: string }) => ({ path, diff })) : undefined })
+      } else return
+    } else if (Array.isArray(frame?.message?.content)) {
+      let changed = false
+      for (const b of frame.message.content) {
+        if (b.type === 'text' && frame.type === 'assistant') {
+          const id = frame.message.id
+          if (!messages.has(id)) messages.set(id, { id, index: steps.size })
+        } else if (b.type === 'tool_use' && b.name === 'TodoWrite') plan(b.input.todos)
+        else if (b.type === 'tool_use') {
+          const agent = ['Task', 'Agent'].includes(b.name)
+          steps.set(b.id, { id: b.id, title: b.input?.description ?? b.input?.command ?? b.name,
+            kind: agent ? 'agent' : 'tool', model: agent && typeof b.input?.model === 'string' ? b.input.model : undefined, status: 'running', prompt: agent ? b.input?.prompt : undefined })
+        } else if (b.type === 'tool_result' && steps.has(b.tool_use_id)) {
+          const step = steps.get(b.tool_use_id)!
+          step.status = b.is_error ? 'failed' : 'success'
+          if (typeof b.content === 'string') step.output = b.content
+          else if (Array.isArray(b.content)) step.output = textContent(b.content)
+        } else continue
+        changed = true
+      }
+      if (!changed) return
+    } else return
+    return true
+  }
+
+  // OutputStore appends independent gzip members with two big-endian lengths.
+  let position = 0, tail = '', closed = false, decodedBytes = 0
+  const decoder = new TextDecoder()
+  async function drain() {
+    if (closed) return
+    await using file = await open(path, 'r')
+    const header = Buffer.alloc(8)
+    let changed = false
+    while (!closed && (await file.read(header, 0, 8, position)).bytesRead === 8) {
+      const size = header.readUInt32BE(4)
+      const bytes = new Uint8Array(size)
+      if ((await file.read(bytes, 0, size, position + 8)).bytesRead !== size) break
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+      const raw = await new Response(stream).arrayBuffer()
+      decodedBytes += raw.byteLength
+      const lines = (tail + decoder.decode(raw, { stream: true })).split('\n')
+      tail = lines.pop()!
+      position += 8 + size
+      for (const line of lines) if (await accept(line)) changed = true
+    }
+    if (changed && !closed) {
+      const value = { steps: [...steps.values()], messages: [...messages.values()], images: [...images.values()] }
+      if (!live && !images.size && decodedBytes < 2 * 1024 * 1024) {
+        completed.set(JSON.stringify([root, path]), value)
+        if (completed.size > 12) completed.delete(completed.keys().next().value!)
+      }
+      publish(value)
+    }
+  }
+  let pending = Promise.resolve()
+  function update() {
+    pending = pending.then(drain).catch(() => {}).finally(() => {
+      if (!live) {
+        archiveMetrics[closed ? 'cancelled' : 'completed']++
+        archiveMetrics.compressedBytes += position
+        archiveMetrics.decodedBytes += decodedBytes
+      }
+      done?.()
+    })
+  }
+  const watcher = live && existsSync(path) ? watch(path, update) : undefined
+  update()
+  return () => { closed = true; watcher?.close() }
+}

@@ -1,0 +1,4830 @@
+{
+  "provider": "opencode",
+  "version": "1.19.6",
+  "source": "ocgo / deepseek-v4.1-flash",
+  "userMessages": 8,
+  "frames": [
+    {
+      "scenario": "handshake",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-1",
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientInfo": {
+            "name": "clef",
+            "version": "1"
+          },
+          "clientCapabilities": {
+            "fs": {
+              "readTextFile": false,
+              "writeTextFile": false
+            },
+            "terminal": false,
+            "session": {
+              "compaction": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-1",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": {
+            "loadSession": true,
+            "mcpCapabilities": {
+              "http": true,
+              "sse": true
+            },
+            "promptCapabilities": {
+              "embeddedContext": true,
+              "image": true
+            },
+            "sessionCapabilities": {
+              "close": {},
+              "fork": {},
+              "list": {},
+              "resume": {}
+            }
+          },
+          "authMethods": [
+            {
+              "description": "Run `opencode auth login` in the terminal",
+              "name": "Login with opencode",
+              "id": "opencode-login"
+            }
+          ],
+          "agentInfo": {
+            "name": "OpenCode",
+            "version": "1.19.6"
+          }
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-2",
+        "method": "session/new",
+        "params": {
+          "cwd": "<ISOLATED>/work",
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-2",
+        "result": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "opencode/big-pickle",
+              "options": [
+                {
+                  "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                  "name": "proxy-ocgo/deepseek-v4.1-flash"
+                },
+                {
+                  "value": "opencode/beam-free",
+                  "name": "OpenCode/Beam Free"
+                },
+                {
+                  "value": "opencode/big-pickle",
+                  "name": "OpenCode/Big Pickle"
+                },
+                {
+                  "value": "opencode/deepseek-v4.1-flash-free",
+                  "name": "OpenCode/DeepSeek V4.1 Flash Free"
+                },
+                {
+                  "value": "opencode/flint-40b-free",
+                  "name": "OpenCode/Flint 40B Free"
+                },
+                {
+                  "value": "opencode/glm-5.3-flash-free",
+                  "name": "OpenCode/GLM-5.3-Flash Free"
+                },
+                {
+                  "value": "opencode/hy4-flash-free",
+                  "name": "OpenCode/Hy4 flash Free"
+                },
+                {
+                  "value": "opencode/iceman-free",
+                  "name": "OpenCode/Iceman Free"
+                },
+                {
+                  "value": "opencode/inkling-2-small-free",
+                  "name": "OpenCode/Inkling 2 Small Free"
+                },
+                {
+                  "value": "opencode/longcat-2.5-free",
+                  "name": "OpenCode/LongCat 2.5 Free"
+                },
+                {
+                  "value": "opencode/mimo-v2.6-flash-free",
+                  "name": "OpenCode/MiMo-V2.6-Flash Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-lightning-free",
+                  "name": "OpenCode/Nemotron 3.5 Lightning Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-super-vl-free",
+                  "name": "OpenCode/Nemotron 3.5 Super VL Free"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5@default",
+                  "name": "Vertex/Claude Fable 5"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-1@default",
+                  "name": "Vertex/Claude Fable 5.1"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-2@default",
+                  "name": "Vertex/Claude Fable 5.2"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-2@default-fast",
+                  "name": "Vertex/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "google-vertex/claude-haiku-4-5@20251001",
+                  "name": "Vertex/Claude Haiku 4.5"
+                },
+                {
+                  "value": "google-vertex/claude-haiku-5-5@default",
+                  "name": "Vertex/Claude Haiku 5.5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-5@20251101",
+                  "name": "Vertex/Claude Opus 4.5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-6@default",
+                  "name": "Vertex/Claude Opus 4.6"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-7@default",
+                  "name": "Vertex/Claude Opus 4.7"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-8@default",
+                  "name": "Vertex/Claude Opus 4.8"
+                },
+                {
+                  "value": "google-vertex/claude-opus-5@default",
+                  "name": "Vertex/Claude Opus 5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-5-5@default",
+                  "name": "Vertex/Claude Opus 5.5"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-4-6@default",
+                  "name": "Vertex/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-5@default",
+                  "name": "Vertex/Claude Sonnet 5"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-5-5@default",
+                  "name": "Vertex/Claude Sonnet 5.5"
+                },
+                {
+                  "value": "google-vertex/codestral-2",
+                  "name": "Vertex/Codestral 2"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-flash-tts",
+                  "name": "Vertex/Gemini 2.5 Flash TTS"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-pro-tts",
+                  "name": "Vertex/Gemini 2.5 Pro TTS"
+                },
+                {
+                  "value": "google-vertex/gemini-3-flash-preview",
+                  "name": "Vertex/Gemini 3 Flash Preview"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-lite",
+                  "name": "Vertex/Gemini 3.1 Flash Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-pro-preview",
+                  "name": "Vertex/Gemini 3.1 Pro Preview"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-pro-preview-customtools",
+                  "name": "Vertex/Gemini 3.1 Pro Preview Custom Tools"
+                },
+                {
+                  "value": "google-vertex/gemini-3.5-flash",
+                  "name": "Vertex/Gemini 3.5 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-3.5-flash-lite",
+                  "name": "Vertex/Gemini 3.5 Flash Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-3.7-flash",
+                  "name": "Vertex/Gemini 3.7 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-3.8-flash",
+                  "name": "Vertex/Gemini 3.8 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-4-argon",
+                  "name": "Vertex/Gemini 4 Argon"
+                },
+                {
+                  "value": "google-vertex/gemini-4-carbon",
+                  "name": "Vertex/Gemini 4 Carbon"
+                },
+                {
+                  "value": "google-vertex/gemini-4-hydrogen",
+                  "name": "Vertex/Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "google-vertex/gemini-embedding-001",
+                  "name": "Vertex/Gemini Embedding 001"
+                },
+                {
+                  "value": "google-vertex/zai-org/glm-5.2-maas",
+                  "name": "Vertex/GLM-5.2"
+                },
+                {
+                  "value": "google-vertex/openai/gpt-oss-120b-maas",
+                  "name": "Vertex/GPT OSS 120B"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.20-non-reasoning",
+                  "name": "Vertex/Grok 4.20 (Non-Reasoning)"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.20-reasoning",
+                  "name": "Vertex/Grok 4.20 (Reasoning)"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.3",
+                  "name": "Vertex/Grok 4.3"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.6",
+                  "name": "Vertex/Grok 4.6"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.7",
+                  "name": "Vertex/Grok 4.7"
+                },
+                {
+                  "value": "google-vertex/meta/llama-4-maverick-17b-128e-instruct-maas",
+                  "name": "Vertex/Llama 4 Maverick 17B 128E Instruct"
+                },
+                {
+                  "value": "google-vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+                  "name": "Vertex/Llama 4 Scout 17B Instruct"
+                },
+                {
+                  "value": "google-vertex/mistral-medium-3",
+                  "name": "Vertex/Mistral Medium 3"
+                },
+                {
+                  "value": "google-vertex/mistral-small-2503",
+                  "name": "Vertex/Mistral Small 3.1 24B"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-flash-image",
+                  "name": "Vertex/Nano Banana"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-image",
+                  "name": "Vertex/Nano Banana 2"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-lite-image",
+                  "name": "Vertex/Nano Banana 2 Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-nano-banana-2.1",
+                  "name": "Vertex/Nano Banana 2.1"
+                },
+                {
+                  "value": "google-vertex/gemini-3-pro-image",
+                  "name": "Vertex/Nano Banana Pro"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-1@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.1"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-2@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.2"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-2@default-fast",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-haiku-4-5@20251001",
+                  "name": "Vertex (Anthropic)/Claude Haiku 4.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-haiku-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Haiku 5.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-5@20251101",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-6@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.6"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-7@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.7"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-8@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.8"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-5@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 5.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-4-6@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-5@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 5.5"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Session Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "build",
+              "options": [
+                {
+                  "value": "build",
+                  "name": "build",
+                  "description": "The default agent. Executes tools based on configured permissions."
+                },
+                {
+                  "value": "plan",
+                  "name": "plan",
+                  "description": "Plan mode. Disallows all edit tools."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-3",
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "configId": "model",
+          "value": "clef-proxy-ocgo/deepseek-v4.1-flash"
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+              {
+                "name": "customize-opencode",
+                "description": "Use ONLY when the user is editing or creating opencode's own configuration: opencode.json, opencode.jsonc, files under .opencode/, or files under ~/.config/opencode/. Also use when creating or fixing opencode agents, subagents, skills, plugins, MCP servers, or permission rules. Do not use for the user's own application code, or for any project that is not configuring opencode itself."
+              },
+              {
+                "name": "init",
+                "description": "guided AGENTS.md setup"
+              },
+              {
+                "name": "review",
+                "description": "review changes [commit|branch|pr], defaults to uncommitted"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "config_option_update",
+            "configOptions": [
+              {
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "type": "select",
+                "currentValue": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                "options": [
+                  {
+                    "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                    "name": "proxy-ocgo/deepseek-v4.1-flash"
+                  },
+                  {
+                    "value": "opencode/beam-free",
+                    "name": "OpenCode/Beam Free"
+                  },
+                  {
+                    "value": "opencode/big-pickle",
+                    "name": "OpenCode/Big Pickle"
+                  },
+                  {
+                    "value": "opencode/deepseek-v4.1-flash-free",
+                    "name": "OpenCode/DeepSeek V4.1 Flash Free"
+                  },
+                  {
+                    "value": "opencode/flint-40b-free",
+                    "name": "OpenCode/Flint 40B Free"
+                  },
+                  {
+                    "value": "opencode/glm-5.3-flash-free",
+                    "name": "OpenCode/GLM-5.3-Flash Free"
+                  },
+                  {
+                    "value": "opencode/hy4-flash-free",
+                    "name": "OpenCode/Hy4 flash Free"
+                  },
+                  {
+                    "value": "opencode/iceman-free",
+                    "name": "OpenCode/Iceman Free"
+                  },
+                  {
+                    "value": "opencode/inkling-2-small-free",
+                    "name": "OpenCode/Inkling 2 Small Free"
+                  },
+                  {
+                    "value": "opencode/longcat-2.5-free",
+                    "name": "OpenCode/LongCat 2.5 Free"
+                  },
+                  {
+                    "value": "opencode/mimo-v2.6-flash-free",
+                    "name": "OpenCode/MiMo-V2.6-Flash Free"
+                  },
+                  {
+                    "value": "opencode/nemotron-3.5-lightning-free",
+                    "name": "OpenCode/Nemotron 3.5 Lightning Free"
+                  },
+                  {
+                    "value": "opencode/nemotron-3.5-super-vl-free",
+                    "name": "OpenCode/Nemotron 3.5 Super VL Free"
+                  },
+                  {
+                    "value": "google-vertex/claude-fable-5@default",
+                    "name": "Vertex/Claude Fable 5"
+                  },
+                  {
+                    "value": "google-vertex/claude-fable-5-1@default",
+                    "name": "Vertex/Claude Fable 5.1"
+                  },
+                  {
+                    "value": "google-vertex/claude-fable-5-2@default",
+                    "name": "Vertex/Claude Fable 5.2"
+                  },
+                  {
+                    "value": "google-vertex/claude-fable-5-2@default-fast",
+                    "name": "Vertex/Claude Fable 5.2 Fast"
+                  },
+                  {
+                    "value": "google-vertex/claude-haiku-4-5@20251001",
+                    "name": "Vertex/Claude Haiku 4.5"
+                  },
+                  {
+                    "value": "google-vertex/claude-haiku-5-5@default",
+                    "name": "Vertex/Claude Haiku 5.5"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-4-5@20251101",
+                    "name": "Vertex/Claude Opus 4.5"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-4-6@default",
+                    "name": "Vertex/Claude Opus 4.6"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-4-7@default",
+                    "name": "Vertex/Claude Opus 4.7"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-4-8@default",
+                    "name": "Vertex/Claude Opus 4.8"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-5@default",
+                    "name": "Vertex/Claude Opus 5"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-5-5@default",
+                    "name": "Vertex/Claude Opus 5.5"
+                  },
+                  {
+                    "value": "google-vertex/claude-sonnet-4-6@default",
+                    "name": "Vertex/Claude Sonnet 4.6"
+                  },
+                  {
+                    "value": "google-vertex/claude-sonnet-5@default",
+                    "name": "Vertex/Claude Sonnet 5"
+                  },
+                  {
+                    "value": "google-vertex/claude-sonnet-5-5@default",
+                    "name": "Vertex/Claude Sonnet 5.5"
+                  },
+                  {
+                    "value": "google-vertex/codestral-2",
+                    "name": "Vertex/Codestral 2"
+                  },
+                  {
+                    "value": "google-vertex/gemini-2.5-flash-tts",
+                    "name": "Vertex/Gemini 2.5 Flash TTS"
+                  },
+                  {
+                    "value": "google-vertex/gemini-2.5-pro-tts",
+                    "name": "Vertex/Gemini 2.5 Pro TTS"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3-flash-preview",
+                    "name": "Vertex/Gemini 3 Flash Preview"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-flash-lite",
+                    "name": "Vertex/Gemini 3.1 Flash Lite"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-pro-preview",
+                    "name": "Vertex/Gemini 3.1 Pro Preview"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-pro-preview-customtools",
+                    "name": "Vertex/Gemini 3.1 Pro Preview Custom Tools"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.5-flash",
+                    "name": "Vertex/Gemini 3.5 Flash"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.5-flash-lite",
+                    "name": "Vertex/Gemini 3.5 Flash Lite"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.7-flash",
+                    "name": "Vertex/Gemini 3.7 Flash"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.8-flash",
+                    "name": "Vertex/Gemini 3.8 Flash"
+                  },
+                  {
+                    "value": "google-vertex/gemini-4-argon",
+                    "name": "Vertex/Gemini 4 Argon"
+                  },
+                  {
+                    "value": "google-vertex/gemini-4-carbon",
+                    "name": "Vertex/Gemini 4 Carbon"
+                  },
+                  {
+                    "value": "google-vertex/gemini-4-hydrogen",
+                    "name": "Vertex/Gemini 4 Hydrogen"
+                  },
+                  {
+                    "value": "google-vertex/gemini-embedding-001",
+                    "name": "Vertex/Gemini Embedding 001"
+                  },
+                  {
+                    "value": "google-vertex/zai-org/glm-5.2-maas",
+                    "name": "Vertex/GLM-5.2"
+                  },
+                  {
+                    "value": "google-vertex/openai/gpt-oss-120b-maas",
+                    "name": "Vertex/GPT OSS 120B"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.20-non-reasoning",
+                    "name": "Vertex/Grok 4.20 (Non-Reasoning)"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.20-reasoning",
+                    "name": "Vertex/Grok 4.20 (Reasoning)"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.3",
+                    "name": "Vertex/Grok 4.3"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.6",
+                    "name": "Vertex/Grok 4.6"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.7",
+                    "name": "Vertex/Grok 4.7"
+                  },
+                  {
+                    "value": "google-vertex/meta/llama-4-maverick-17b-128e-instruct-maas",
+                    "name": "Vertex/Llama 4 Maverick 17B 128E Instruct"
+                  },
+                  {
+                    "value": "google-vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+                    "name": "Vertex/Llama 4 Scout 17B Instruct"
+                  },
+                  {
+                    "value": "google-vertex/mistral-medium-3",
+                    "name": "Vertex/Mistral Medium 3"
+                  },
+                  {
+                    "value": "google-vertex/mistral-small-2503",
+                    "name": "Vertex/Mistral Small 3.1 24B"
+                  },
+                  {
+                    "value": "google-vertex/gemini-2.5-flash-image",
+                    "name": "Vertex/Nano Banana"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-flash-image",
+                    "name": "Vertex/Nano Banana 2"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-flash-lite-image",
+                    "name": "Vertex/Nano Banana 2 Lite"
+                  },
+                  {
+                    "value": "google-vertex/gemini-nano-banana-2.1",
+                    "name": "Vertex/Nano Banana 2.1"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3-pro-image",
+                    "name": "Vertex/Nano Banana Pro"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-fable-5@default",
+                    "name": "Vertex (Anthropic)/Claude Fable 5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-fable-5-1@default",
+                    "name": "Vertex (Anthropic)/Claude Fable 5.1"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-fable-5-2@default",
+                    "name": "Vertex (Anthropic)/Claude Fable 5.2"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-fable-5-2@default-fast",
+                    "name": "Vertex (Anthropic)/Claude Fable 5.2 Fast"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-haiku-4-5@20251001",
+                    "name": "Vertex (Anthropic)/Claude Haiku 4.5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-haiku-5-5@default",
+                    "name": "Vertex (Anthropic)/Claude Haiku 5.5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-4-5@20251101",
+                    "name": "Vertex (Anthropic)/Claude Opus 4.5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-4-6@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 4.6"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-4-7@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 4.7"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-4-8@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 4.8"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-5@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-5-5@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 5.5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-sonnet-4-6@default",
+                    "name": "Vertex (Anthropic)/Claude Sonnet 4.6"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-sonnet-5@default",
+                    "name": "Vertex (Anthropic)/Claude Sonnet 5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-sonnet-5-5@default",
+                    "name": "Vertex (Anthropic)/Claude Sonnet 5.5"
+                  }
+                ]
+              },
+              {
+                "id": "mode",
+                "name": "Session Mode",
+                "category": "mode",
+                "type": "select",
+                "currentValue": "build",
+                "options": [
+                  {
+                    "value": "build",
+                    "name": "build",
+                    "description": "The default agent. Executes tools based on configured permissions."
+                  },
+                  {
+                    "value": "plan",
+                    "name": "plan",
+                    "description": "Plan mode. Disallows all edit tools."
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-3",
+        "result": {
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "clef-proxy-ocgo/deepseek-v4.1-flash",
+              "options": [
+                {
+                  "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                  "name": "proxy-ocgo/deepseek-v4.1-flash"
+                },
+                {
+                  "value": "opencode/beam-free",
+                  "name": "OpenCode/Beam Free"
+                },
+                {
+                  "value": "opencode/big-pickle",
+                  "name": "OpenCode/Big Pickle"
+                },
+                {
+                  "value": "opencode/deepseek-v4.1-flash-free",
+                  "name": "OpenCode/DeepSeek V4.1 Flash Free"
+                },
+                {
+                  "value": "opencode/flint-40b-free",
+                  "name": "OpenCode/Flint 40B Free"
+                },
+                {
+                  "value": "opencode/glm-5.3-flash-free",
+                  "name": "OpenCode/GLM-5.3-Flash Free"
+                },
+                {
+                  "value": "opencode/hy4-flash-free",
+                  "name": "OpenCode/Hy4 flash Free"
+                },
+                {
+                  "value": "opencode/iceman-free",
+                  "name": "OpenCode/Iceman Free"
+                },
+                {
+                  "value": "opencode/inkling-2-small-free",
+                  "name": "OpenCode/Inkling 2 Small Free"
+                },
+                {
+                  "value": "opencode/longcat-2.5-free",
+                  "name": "OpenCode/LongCat 2.5 Free"
+                },
+                {
+                  "value": "opencode/mimo-v2.6-flash-free",
+                  "name": "OpenCode/MiMo-V2.6-Flash Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-lightning-free",
+                  "name": "OpenCode/Nemotron 3.5 Lightning Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-super-vl-free",
+                  "name": "OpenCode/Nemotron 3.5 Super VL Free"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5@default",
+                  "name": "Vertex/Claude Fable 5"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-1@default",
+                  "name": "Vertex/Claude Fable 5.1"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-2@default",
+                  "name": "Vertex/Claude Fable 5.2"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-2@default-fast",
+                  "name": "Vertex/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "google-vertex/claude-haiku-4-5@20251001",
+                  "name": "Vertex/Claude Haiku 4.5"
+                },
+                {
+                  "value": "google-vertex/claude-haiku-5-5@default",
+                  "name": "Vertex/Claude Haiku 5.5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-5@20251101",
+                  "name": "Vertex/Claude Opus 4.5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-6@default",
+                  "name": "Vertex/Claude Opus 4.6"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-7@default",
+                  "name": "Vertex/Claude Opus 4.7"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-8@default",
+                  "name": "Vertex/Claude Opus 4.8"
+                },
+                {
+                  "value": "google-vertex/claude-opus-5@default",
+                  "name": "Vertex/Claude Opus 5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-5-5@default",
+                  "name": "Vertex/Claude Opus 5.5"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-4-6@default",
+                  "name": "Vertex/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-5@default",
+                  "name": "Vertex/Claude Sonnet 5"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-5-5@default",
+                  "name": "Vertex/Claude Sonnet 5.5"
+                },
+                {
+                  "value": "google-vertex/codestral-2",
+                  "name": "Vertex/Codestral 2"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-flash-tts",
+                  "name": "Vertex/Gemini 2.5 Flash TTS"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-pro-tts",
+                  "name": "Vertex/Gemini 2.5 Pro TTS"
+                },
+                {
+                  "value": "google-vertex/gemini-3-flash-preview",
+                  "name": "Vertex/Gemini 3 Flash Preview"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-lite",
+                  "name": "Vertex/Gemini 3.1 Flash Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-pro-preview",
+                  "name": "Vertex/Gemini 3.1 Pro Preview"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-pro-preview-customtools",
+                  "name": "Vertex/Gemini 3.1 Pro Preview Custom Tools"
+                },
+                {
+                  "value": "google-vertex/gemini-3.5-flash",
+                  "name": "Vertex/Gemini 3.5 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-3.5-flash-lite",
+                  "name": "Vertex/Gemini 3.5 Flash Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-3.7-flash",
+                  "name": "Vertex/Gemini 3.7 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-3.8-flash",
+                  "name": "Vertex/Gemini 3.8 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-4-argon",
+                  "name": "Vertex/Gemini 4 Argon"
+                },
+                {
+                  "value": "google-vertex/gemini-4-carbon",
+                  "name": "Vertex/Gemini 4 Carbon"
+                },
+                {
+                  "value": "google-vertex/gemini-4-hydrogen",
+                  "name": "Vertex/Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "google-vertex/gemini-embedding-001",
+                  "name": "Vertex/Gemini Embedding 001"
+                },
+                {
+                  "value": "google-vertex/zai-org/glm-5.2-maas",
+                  "name": "Vertex/GLM-5.2"
+                },
+                {
+                  "value": "google-vertex/openai/gpt-oss-120b-maas",
+                  "name": "Vertex/GPT OSS 120B"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.20-non-reasoning",
+                  "name": "Vertex/Grok 4.20 (Non-Reasoning)"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.20-reasoning",
+                  "name": "Vertex/Grok 4.20 (Reasoning)"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.3",
+                  "name": "Vertex/Grok 4.3"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.6",
+                  "name": "Vertex/Grok 4.6"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.7",
+                  "name": "Vertex/Grok 4.7"
+                },
+                {
+                  "value": "google-vertex/meta/llama-4-maverick-17b-128e-instruct-maas",
+                  "name": "Vertex/Llama 4 Maverick 17B 128E Instruct"
+                },
+                {
+                  "value": "google-vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+                  "name": "Vertex/Llama 4 Scout 17B Instruct"
+                },
+                {
+                  "value": "google-vertex/mistral-medium-3",
+                  "name": "Vertex/Mistral Medium 3"
+                },
+                {
+                  "value": "google-vertex/mistral-small-2503",
+                  "name": "Vertex/Mistral Small 3.1 24B"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-flash-image",
+                  "name": "Vertex/Nano Banana"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-image",
+                  "name": "Vertex/Nano Banana 2"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-lite-image",
+                  "name": "Vertex/Nano Banana 2 Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-nano-banana-2.1",
+                  "name": "Vertex/Nano Banana 2.1"
+                },
+                {
+                  "value": "google-vertex/gemini-3-pro-image",
+                  "name": "Vertex/Nano Banana Pro"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-1@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.1"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-2@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.2"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-2@default-fast",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-haiku-4-5@20251001",
+                  "name": "Vertex (Anthropic)/Claude Haiku 4.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-haiku-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Haiku 5.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-5@20251101",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-6@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.6"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-7@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.7"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-8@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.8"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-5@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 5.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-4-6@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-5@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 5.5"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Session Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "build",
+              "options": [
+                {
+                  "value": "build",
+                  "name": "build",
+                  "description": "The default agent. Executes tools based on configured permissions."
+                },
+                {
+                  "value": "plan",
+                  "name": "plan",
+                  "description": "Plan mode. Disallows all edit tools."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-4",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Reply FIRST only."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": "The"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": " user says \"Reply FIRST"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": " only.\" That's ambiguous"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": "—"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": "likely means"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": " reply"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": " with"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": " only the word \"FIRST"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76237001z5leGmD4J1R4hq",
+            "content": {
+              "type": "text",
+              "text": "\"."
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bc7558b001dhb7r5atMkSje2",
+            "content": {
+              "type": "text",
+              "text": "FIRST"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "first",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-4",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 5343,
+            "outputTokens": 4,
+            "totalTokens": 7162,
+            "thoughtTokens": 23,
+            "cachedReadTokens": 1792
+          },
+          "_meta": {}
+        }
+      }
+    },
+    {
+      "scenario": "next",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-5",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Reply SECOND only."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "next",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bc762b3001I3RIvh6tXcwq4L",
+            "content": {
+              "type": "text",
+              "text": "SECOND"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "next",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-5",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 106,
+            "outputTokens": 4,
+            "totalTokens": 7150,
+            "cachedReadTokens": 7040
+          },
+          "_meta": {}
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-6",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Run sleep 6 then reply DONE."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76fb90013USWGE5dpc4741",
+            "content": {
+              "type": "text",
+              "text": "The"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud"
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76fb90013USWGE5dpc4741",
+            "content": {
+              "type": "text",
+              "text": " user wants me to run `"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76fb90013USWGE5dpc4741",
+            "content": {
+              "type": "text",
+              "text": "sleep 6` then reply"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76fb90013USWGE5dpc4741",
+            "content": {
+              "type": "text",
+              "text": " DONE. Let me do"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bc76fb90013USWGE5dpc4741",
+            "content": {
+              "type": "text",
+              "text": " that."
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_7a415bc8bf56497e9e589a3a",
+            "title": "bash",
+            "kind": "execute",
+            "status": "pending",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "cwd": "<ISOLATED>/work"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_7a415bc8bf56497e9e589a3a",
+            "status": "failed",
+            "kind": "execute",
+            "title": "bash",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "cwd": "<ISOLATED>/work"
+            },
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Tool execution aborted"
+                }
+              }
+            ],
+            "rawOutput": {
+              "error": "Tool execution aborted",
+              "metadata": {
+                "interrupted": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-6",
+        "result": {
+          "stopReason": "cancelled",
+          "usage": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "totalTokens": 0
+          },
+          "_meta": {}
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-101",
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientInfo": {
+            "name": "clef",
+            "version": "1"
+          },
+          "clientCapabilities": {
+            "fs": {
+              "readTextFile": false,
+              "writeTextFile": false
+            },
+            "terminal": false,
+            "session": {
+              "compaction": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-101",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": {
+            "loadSession": true,
+            "mcpCapabilities": {
+              "http": true,
+              "sse": true
+            },
+            "promptCapabilities": {
+              "embeddedContext": true,
+              "image": true
+            },
+            "sessionCapabilities": {
+              "close": {},
+              "fork": {},
+              "list": {},
+              "resume": {}
+            }
+          },
+          "authMethods": [
+            {
+              "description": "Run `opencode auth login` in the terminal",
+              "name": "Login with opencode",
+              "id": "opencode-login"
+            }
+          ],
+          "agentInfo": {
+            "name": "OpenCode",
+            "version": "1.19.6"
+          }
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-102",
+        "method": "session/new",
+        "params": {
+          "cwd": "<ISOLATED>/work",
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-102",
+        "result": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "opencode/big-pickle",
+              "options": [
+                {
+                  "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                  "name": "proxy-ocgo/deepseek-v4.1-flash"
+                },
+                {
+                  "value": "opencode/beam-free",
+                  "name": "OpenCode/Beam Free"
+                },
+                {
+                  "value": "opencode/big-pickle",
+                  "name": "OpenCode/Big Pickle"
+                },
+                {
+                  "value": "opencode/deepseek-v4.1-flash-free",
+                  "name": "OpenCode/DeepSeek V4.1 Flash Free"
+                },
+                {
+                  "value": "opencode/flint-40b-free",
+                  "name": "OpenCode/Flint 40B Free"
+                },
+                {
+                  "value": "opencode/glm-5.3-flash-free",
+                  "name": "OpenCode/GLM-5.3-Flash Free"
+                },
+                {
+                  "value": "opencode/hy4-flash-free",
+                  "name": "OpenCode/Hy4 flash Free"
+                },
+                {
+                  "value": "opencode/iceman-free",
+                  "name": "OpenCode/Iceman Free"
+                },
+                {
+                  "value": "opencode/inkling-2-small-free",
+                  "name": "OpenCode/Inkling 2 Small Free"
+                },
+                {
+                  "value": "opencode/longcat-2.5-free",
+                  "name": "OpenCode/LongCat 2.5 Free"
+                },
+                {
+                  "value": "opencode/mimo-v2.6-flash-free",
+                  "name": "OpenCode/MiMo-V2.6-Flash Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-lightning-free",
+                  "name": "OpenCode/Nemotron 3.5 Lightning Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-super-vl-free",
+                  "name": "OpenCode/Nemotron 3.5 Super VL Free"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5@default",
+                  "name": "Vertex/Claude Fable 5"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-1@default",
+                  "name": "Vertex/Claude Fable 5.1"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-2@default",
+                  "name": "Vertex/Claude Fable 5.2"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-2@default-fast",
+                  "name": "Vertex/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "google-vertex/claude-haiku-4-5@20251001",
+                  "name": "Vertex/Claude Haiku 4.5"
+                },
+                {
+                  "value": "google-vertex/claude-haiku-5-5@default",
+                  "name": "Vertex/Claude Haiku 5.5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-5@20251101",
+                  "name": "Vertex/Claude Opus 4.5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-6@default",
+                  "name": "Vertex/Claude Opus 4.6"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-7@default",
+                  "name": "Vertex/Claude Opus 4.7"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-8@default",
+                  "name": "Vertex/Claude Opus 4.8"
+                },
+                {
+                  "value": "google-vertex/claude-opus-5@default",
+                  "name": "Vertex/Claude Opus 5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-5-5@default",
+                  "name": "Vertex/Claude Opus 5.5"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-4-6@default",
+                  "name": "Vertex/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-5@default",
+                  "name": "Vertex/Claude Sonnet 5"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-5-5@default",
+                  "name": "Vertex/Claude Sonnet 5.5"
+                },
+                {
+                  "value": "google-vertex/codestral-2",
+                  "name": "Vertex/Codestral 2"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-flash-tts",
+                  "name": "Vertex/Gemini 2.5 Flash TTS"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-pro-tts",
+                  "name": "Vertex/Gemini 2.5 Pro TTS"
+                },
+                {
+                  "value": "google-vertex/gemini-3-flash-preview",
+                  "name": "Vertex/Gemini 3 Flash Preview"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-lite",
+                  "name": "Vertex/Gemini 3.1 Flash Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-pro-preview",
+                  "name": "Vertex/Gemini 3.1 Pro Preview"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-pro-preview-customtools",
+                  "name": "Vertex/Gemini 3.1 Pro Preview Custom Tools"
+                },
+                {
+                  "value": "google-vertex/gemini-3.5-flash",
+                  "name": "Vertex/Gemini 3.5 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-3.5-flash-lite",
+                  "name": "Vertex/Gemini 3.5 Flash Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-3.7-flash",
+                  "name": "Vertex/Gemini 3.7 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-3.8-flash",
+                  "name": "Vertex/Gemini 3.8 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-4-argon",
+                  "name": "Vertex/Gemini 4 Argon"
+                },
+                {
+                  "value": "google-vertex/gemini-4-carbon",
+                  "name": "Vertex/Gemini 4 Carbon"
+                },
+                {
+                  "value": "google-vertex/gemini-4-hydrogen",
+                  "name": "Vertex/Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "google-vertex/gemini-embedding-001",
+                  "name": "Vertex/Gemini Embedding 001"
+                },
+                {
+                  "value": "google-vertex/zai-org/glm-5.2-maas",
+                  "name": "Vertex/GLM-5.2"
+                },
+                {
+                  "value": "google-vertex/openai/gpt-oss-120b-maas",
+                  "name": "Vertex/GPT OSS 120B"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.20-non-reasoning",
+                  "name": "Vertex/Grok 4.20 (Non-Reasoning)"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.20-reasoning",
+                  "name": "Vertex/Grok 4.20 (Reasoning)"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.3",
+                  "name": "Vertex/Grok 4.3"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.6",
+                  "name": "Vertex/Grok 4.6"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.7",
+                  "name": "Vertex/Grok 4.7"
+                },
+                {
+                  "value": "google-vertex/meta/llama-4-maverick-17b-128e-instruct-maas",
+                  "name": "Vertex/Llama 4 Maverick 17B 128E Instruct"
+                },
+                {
+                  "value": "google-vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+                  "name": "Vertex/Llama 4 Scout 17B Instruct"
+                },
+                {
+                  "value": "google-vertex/mistral-medium-3",
+                  "name": "Vertex/Mistral Medium 3"
+                },
+                {
+                  "value": "google-vertex/mistral-small-2503",
+                  "name": "Vertex/Mistral Small 3.1 24B"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-flash-image",
+                  "name": "Vertex/Nano Banana"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-image",
+                  "name": "Vertex/Nano Banana 2"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-lite-image",
+                  "name": "Vertex/Nano Banana 2 Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-nano-banana-2.1",
+                  "name": "Vertex/Nano Banana 2.1"
+                },
+                {
+                  "value": "google-vertex/gemini-3-pro-image",
+                  "name": "Vertex/Nano Banana Pro"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-1@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.1"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-2@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.2"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-2@default-fast",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-haiku-4-5@20251001",
+                  "name": "Vertex (Anthropic)/Claude Haiku 4.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-haiku-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Haiku 5.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-5@20251101",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-6@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.6"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-7@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.7"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-8@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.8"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-5@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 5.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-4-6@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-5@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 5.5"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Session Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "build",
+              "options": [
+                {
+                  "value": "build",
+                  "name": "build",
+                  "description": "The default agent. Executes tools based on configured permissions."
+                },
+                {
+                  "value": "plan",
+                  "name": "plan",
+                  "description": "Plan mode. Disallows all edit tools."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-103",
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "configId": "model",
+          "value": "clef-proxy-ocgo/deepseek-v4.1-flash"
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+              {
+                "name": "customize-opencode",
+                "description": "Use ONLY when the user is editing or creating opencode's own configuration: opencode.json, opencode.jsonc, files under .opencode/, or files under ~/.config/opencode/. Also use when creating or fixing opencode agents, subagents, skills, plugins, MCP servers, or permission rules. Do not use for the user's own application code, or for any project that is not configuring opencode itself."
+              },
+              {
+                "name": "init",
+                "description": "guided AGENTS.md setup"
+              },
+              {
+                "name": "review",
+                "description": "review changes [commit|branch|pr], defaults to uncommitted"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "config_option_update",
+            "configOptions": [
+              {
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "type": "select",
+                "currentValue": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                "options": [
+                  {
+                    "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                    "name": "proxy-ocgo/deepseek-v4.1-flash"
+                  },
+                  {
+                    "value": "opencode/beam-free",
+                    "name": "OpenCode/Beam Free"
+                  },
+                  {
+                    "value": "opencode/big-pickle",
+                    "name": "OpenCode/Big Pickle"
+                  },
+                  {
+                    "value": "opencode/deepseek-v4.1-flash-free",
+                    "name": "OpenCode/DeepSeek V4.1 Flash Free"
+                  },
+                  {
+                    "value": "opencode/flint-40b-free",
+                    "name": "OpenCode/Flint 40B Free"
+                  },
+                  {
+                    "value": "opencode/glm-5.3-flash-free",
+                    "name": "OpenCode/GLM-5.3-Flash Free"
+                  },
+                  {
+                    "value": "opencode/hy4-flash-free",
+                    "name": "OpenCode/Hy4 flash Free"
+                  },
+                  {
+                    "value": "opencode/iceman-free",
+                    "name": "OpenCode/Iceman Free"
+                  },
+                  {
+                    "value": "opencode/inkling-2-small-free",
+                    "name": "OpenCode/Inkling 2 Small Free"
+                  },
+                  {
+                    "value": "opencode/longcat-2.5-free",
+                    "name": "OpenCode/LongCat 2.5 Free"
+                  },
+                  {
+                    "value": "opencode/mimo-v2.6-flash-free",
+                    "name": "OpenCode/MiMo-V2.6-Flash Free"
+                  },
+                  {
+                    "value": "opencode/nemotron-3.5-lightning-free",
+                    "name": "OpenCode/Nemotron 3.5 Lightning Free"
+                  },
+                  {
+                    "value": "opencode/nemotron-3.5-super-vl-free",
+                    "name": "OpenCode/Nemotron 3.5 Super VL Free"
+                  },
+                  {
+                    "value": "google-vertex/claude-fable-5@default",
+                    "name": "Vertex/Claude Fable 5"
+                  },
+                  {
+                    "value": "google-vertex/claude-fable-5-1@default",
+                    "name": "Vertex/Claude Fable 5.1"
+                  },
+                  {
+                    "value": "google-vertex/claude-fable-5-2@default",
+                    "name": "Vertex/Claude Fable 5.2"
+                  },
+                  {
+                    "value": "google-vertex/claude-fable-5-2@default-fast",
+                    "name": "Vertex/Claude Fable 5.2 Fast"
+                  },
+                  {
+                    "value": "google-vertex/claude-haiku-4-5@20251001",
+                    "name": "Vertex/Claude Haiku 4.5"
+                  },
+                  {
+                    "value": "google-vertex/claude-haiku-5-5@default",
+                    "name": "Vertex/Claude Haiku 5.5"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-4-5@20251101",
+                    "name": "Vertex/Claude Opus 4.5"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-4-6@default",
+                    "name": "Vertex/Claude Opus 4.6"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-4-7@default",
+                    "name": "Vertex/Claude Opus 4.7"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-4-8@default",
+                    "name": "Vertex/Claude Opus 4.8"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-5@default",
+                    "name": "Vertex/Claude Opus 5"
+                  },
+                  {
+                    "value": "google-vertex/claude-opus-5-5@default",
+                    "name": "Vertex/Claude Opus 5.5"
+                  },
+                  {
+                    "value": "google-vertex/claude-sonnet-4-6@default",
+                    "name": "Vertex/Claude Sonnet 4.6"
+                  },
+                  {
+                    "value": "google-vertex/claude-sonnet-5@default",
+                    "name": "Vertex/Claude Sonnet 5"
+                  },
+                  {
+                    "value": "google-vertex/claude-sonnet-5-5@default",
+                    "name": "Vertex/Claude Sonnet 5.5"
+                  },
+                  {
+                    "value": "google-vertex/codestral-2",
+                    "name": "Vertex/Codestral 2"
+                  },
+                  {
+                    "value": "google-vertex/gemini-2.5-flash-tts",
+                    "name": "Vertex/Gemini 2.5 Flash TTS"
+                  },
+                  {
+                    "value": "google-vertex/gemini-2.5-pro-tts",
+                    "name": "Vertex/Gemini 2.5 Pro TTS"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3-flash-preview",
+                    "name": "Vertex/Gemini 3 Flash Preview"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-flash-lite",
+                    "name": "Vertex/Gemini 3.1 Flash Lite"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-pro-preview",
+                    "name": "Vertex/Gemini 3.1 Pro Preview"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-pro-preview-customtools",
+                    "name": "Vertex/Gemini 3.1 Pro Preview Custom Tools"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.5-flash",
+                    "name": "Vertex/Gemini 3.5 Flash"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.5-flash-lite",
+                    "name": "Vertex/Gemini 3.5 Flash Lite"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.7-flash",
+                    "name": "Vertex/Gemini 3.7 Flash"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.8-flash",
+                    "name": "Vertex/Gemini 3.8 Flash"
+                  },
+                  {
+                    "value": "google-vertex/gemini-4-argon",
+                    "name": "Vertex/Gemini 4 Argon"
+                  },
+                  {
+                    "value": "google-vertex/gemini-4-carbon",
+                    "name": "Vertex/Gemini 4 Carbon"
+                  },
+                  {
+                    "value": "google-vertex/gemini-4-hydrogen",
+                    "name": "Vertex/Gemini 4 Hydrogen"
+                  },
+                  {
+                    "value": "google-vertex/gemini-embedding-001",
+                    "name": "Vertex/Gemini Embedding 001"
+                  },
+                  {
+                    "value": "google-vertex/zai-org/glm-5.2-maas",
+                    "name": "Vertex/GLM-5.2"
+                  },
+                  {
+                    "value": "google-vertex/openai/gpt-oss-120b-maas",
+                    "name": "Vertex/GPT OSS 120B"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.20-non-reasoning",
+                    "name": "Vertex/Grok 4.20 (Non-Reasoning)"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.20-reasoning",
+                    "name": "Vertex/Grok 4.20 (Reasoning)"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.3",
+                    "name": "Vertex/Grok 4.3"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.6",
+                    "name": "Vertex/Grok 4.6"
+                  },
+                  {
+                    "value": "google-vertex/xai/grok-4.7",
+                    "name": "Vertex/Grok 4.7"
+                  },
+                  {
+                    "value": "google-vertex/meta/llama-4-maverick-17b-128e-instruct-maas",
+                    "name": "Vertex/Llama 4 Maverick 17B 128E Instruct"
+                  },
+                  {
+                    "value": "google-vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+                    "name": "Vertex/Llama 4 Scout 17B Instruct"
+                  },
+                  {
+                    "value": "google-vertex/mistral-medium-3",
+                    "name": "Vertex/Mistral Medium 3"
+                  },
+                  {
+                    "value": "google-vertex/mistral-small-2503",
+                    "name": "Vertex/Mistral Small 3.1 24B"
+                  },
+                  {
+                    "value": "google-vertex/gemini-2.5-flash-image",
+                    "name": "Vertex/Nano Banana"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-flash-image",
+                    "name": "Vertex/Nano Banana 2"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3.1-flash-lite-image",
+                    "name": "Vertex/Nano Banana 2 Lite"
+                  },
+                  {
+                    "value": "google-vertex/gemini-nano-banana-2.1",
+                    "name": "Vertex/Nano Banana 2.1"
+                  },
+                  {
+                    "value": "google-vertex/gemini-3-pro-image",
+                    "name": "Vertex/Nano Banana Pro"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-fable-5@default",
+                    "name": "Vertex (Anthropic)/Claude Fable 5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-fable-5-1@default",
+                    "name": "Vertex (Anthropic)/Claude Fable 5.1"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-fable-5-2@default",
+                    "name": "Vertex (Anthropic)/Claude Fable 5.2"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-fable-5-2@default-fast",
+                    "name": "Vertex (Anthropic)/Claude Fable 5.2 Fast"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-haiku-4-5@20251001",
+                    "name": "Vertex (Anthropic)/Claude Haiku 4.5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-haiku-5-5@default",
+                    "name": "Vertex (Anthropic)/Claude Haiku 5.5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-4-5@20251101",
+                    "name": "Vertex (Anthropic)/Claude Opus 4.5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-4-6@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 4.6"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-4-7@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 4.7"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-4-8@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 4.8"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-5@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-opus-5-5@default",
+                    "name": "Vertex (Anthropic)/Claude Opus 5.5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-sonnet-4-6@default",
+                    "name": "Vertex (Anthropic)/Claude Sonnet 4.6"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-sonnet-5@default",
+                    "name": "Vertex (Anthropic)/Claude Sonnet 5"
+                  },
+                  {
+                    "value": "google-vertex-anthropic/claude-sonnet-5-5@default",
+                    "name": "Vertex (Anthropic)/Claude Sonnet 5.5"
+                  }
+                ]
+              },
+              {
+                "id": "mode",
+                "name": "Session Mode",
+                "category": "mode",
+                "type": "select",
+                "currentValue": "build",
+                "options": [
+                  {
+                    "value": "build",
+                    "name": "build",
+                    "description": "The default agent. Executes tools based on configured permissions."
+                  },
+                  {
+                    "value": "plan",
+                    "name": "plan",
+                    "description": "Plan mode. Disallows all edit tools."
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "scenario": "handshake",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-103",
+        "result": {
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "clef-proxy-ocgo/deepseek-v4.1-flash",
+              "options": [
+                {
+                  "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                  "name": "proxy-ocgo/deepseek-v4.1-flash"
+                },
+                {
+                  "value": "opencode/beam-free",
+                  "name": "OpenCode/Beam Free"
+                },
+                {
+                  "value": "opencode/big-pickle",
+                  "name": "OpenCode/Big Pickle"
+                },
+                {
+                  "value": "opencode/deepseek-v4.1-flash-free",
+                  "name": "OpenCode/DeepSeek V4.1 Flash Free"
+                },
+                {
+                  "value": "opencode/flint-40b-free",
+                  "name": "OpenCode/Flint 40B Free"
+                },
+                {
+                  "value": "opencode/glm-5.3-flash-free",
+                  "name": "OpenCode/GLM-5.3-Flash Free"
+                },
+                {
+                  "value": "opencode/hy4-flash-free",
+                  "name": "OpenCode/Hy4 flash Free"
+                },
+                {
+                  "value": "opencode/iceman-free",
+                  "name": "OpenCode/Iceman Free"
+                },
+                {
+                  "value": "opencode/inkling-2-small-free",
+                  "name": "OpenCode/Inkling 2 Small Free"
+                },
+                {
+                  "value": "opencode/longcat-2.5-free",
+                  "name": "OpenCode/LongCat 2.5 Free"
+                },
+                {
+                  "value": "opencode/mimo-v2.6-flash-free",
+                  "name": "OpenCode/MiMo-V2.6-Flash Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-lightning-free",
+                  "name": "OpenCode/Nemotron 3.5 Lightning Free"
+                },
+                {
+                  "value": "opencode/nemotron-3.5-super-vl-free",
+                  "name": "OpenCode/Nemotron 3.5 Super VL Free"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5@default",
+                  "name": "Vertex/Claude Fable 5"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-1@default",
+                  "name": "Vertex/Claude Fable 5.1"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-2@default",
+                  "name": "Vertex/Claude Fable 5.2"
+                },
+                {
+                  "value": "google-vertex/claude-fable-5-2@default-fast",
+                  "name": "Vertex/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "google-vertex/claude-haiku-4-5@20251001",
+                  "name": "Vertex/Claude Haiku 4.5"
+                },
+                {
+                  "value": "google-vertex/claude-haiku-5-5@default",
+                  "name": "Vertex/Claude Haiku 5.5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-5@20251101",
+                  "name": "Vertex/Claude Opus 4.5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-6@default",
+                  "name": "Vertex/Claude Opus 4.6"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-7@default",
+                  "name": "Vertex/Claude Opus 4.7"
+                },
+                {
+                  "value": "google-vertex/claude-opus-4-8@default",
+                  "name": "Vertex/Claude Opus 4.8"
+                },
+                {
+                  "value": "google-vertex/claude-opus-5@default",
+                  "name": "Vertex/Claude Opus 5"
+                },
+                {
+                  "value": "google-vertex/claude-opus-5-5@default",
+                  "name": "Vertex/Claude Opus 5.5"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-4-6@default",
+                  "name": "Vertex/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-5@default",
+                  "name": "Vertex/Claude Sonnet 5"
+                },
+                {
+                  "value": "google-vertex/claude-sonnet-5-5@default",
+                  "name": "Vertex/Claude Sonnet 5.5"
+                },
+                {
+                  "value": "google-vertex/codestral-2",
+                  "name": "Vertex/Codestral 2"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-flash-tts",
+                  "name": "Vertex/Gemini 2.5 Flash TTS"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-pro-tts",
+                  "name": "Vertex/Gemini 2.5 Pro TTS"
+                },
+                {
+                  "value": "google-vertex/gemini-3-flash-preview",
+                  "name": "Vertex/Gemini 3 Flash Preview"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-lite",
+                  "name": "Vertex/Gemini 3.1 Flash Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-pro-preview",
+                  "name": "Vertex/Gemini 3.1 Pro Preview"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-pro-preview-customtools",
+                  "name": "Vertex/Gemini 3.1 Pro Preview Custom Tools"
+                },
+                {
+                  "value": "google-vertex/gemini-3.5-flash",
+                  "name": "Vertex/Gemini 3.5 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-3.5-flash-lite",
+                  "name": "Vertex/Gemini 3.5 Flash Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-3.7-flash",
+                  "name": "Vertex/Gemini 3.7 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-3.8-flash",
+                  "name": "Vertex/Gemini 3.8 Flash"
+                },
+                {
+                  "value": "google-vertex/gemini-4-argon",
+                  "name": "Vertex/Gemini 4 Argon"
+                },
+                {
+                  "value": "google-vertex/gemini-4-carbon",
+                  "name": "Vertex/Gemini 4 Carbon"
+                },
+                {
+                  "value": "google-vertex/gemini-4-hydrogen",
+                  "name": "Vertex/Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "google-vertex/gemini-embedding-001",
+                  "name": "Vertex/Gemini Embedding 001"
+                },
+                {
+                  "value": "google-vertex/zai-org/glm-5.2-maas",
+                  "name": "Vertex/GLM-5.2"
+                },
+                {
+                  "value": "google-vertex/openai/gpt-oss-120b-maas",
+                  "name": "Vertex/GPT OSS 120B"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.20-non-reasoning",
+                  "name": "Vertex/Grok 4.20 (Non-Reasoning)"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.20-reasoning",
+                  "name": "Vertex/Grok 4.20 (Reasoning)"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.3",
+                  "name": "Vertex/Grok 4.3"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.6",
+                  "name": "Vertex/Grok 4.6"
+                },
+                {
+                  "value": "google-vertex/xai/grok-4.7",
+                  "name": "Vertex/Grok 4.7"
+                },
+                {
+                  "value": "google-vertex/meta/llama-4-maverick-17b-128e-instruct-maas",
+                  "name": "Vertex/Llama 4 Maverick 17B 128E Instruct"
+                },
+                {
+                  "value": "google-vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+                  "name": "Vertex/Llama 4 Scout 17B Instruct"
+                },
+                {
+                  "value": "google-vertex/mistral-medium-3",
+                  "name": "Vertex/Mistral Medium 3"
+                },
+                {
+                  "value": "google-vertex/mistral-small-2503",
+                  "name": "Vertex/Mistral Small 3.1 24B"
+                },
+                {
+                  "value": "google-vertex/gemini-2.5-flash-image",
+                  "name": "Vertex/Nano Banana"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-image",
+                  "name": "Vertex/Nano Banana 2"
+                },
+                {
+                  "value": "google-vertex/gemini-3.1-flash-lite-image",
+                  "name": "Vertex/Nano Banana 2 Lite"
+                },
+                {
+                  "value": "google-vertex/gemini-nano-banana-2.1",
+                  "name": "Vertex/Nano Banana 2.1"
+                },
+                {
+                  "value": "google-vertex/gemini-3-pro-image",
+                  "name": "Vertex/Nano Banana Pro"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-1@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.1"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-2@default",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.2"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-fable-5-2@default-fast",
+                  "name": "Vertex (Anthropic)/Claude Fable 5.2 Fast"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-haiku-4-5@20251001",
+                  "name": "Vertex (Anthropic)/Claude Haiku 4.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-haiku-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Haiku 5.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-5@20251101",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-6@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.6"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-7@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.7"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-4-8@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 4.8"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-5@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-opus-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Opus 5.5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-4-6@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 4.6"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-5@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 5"
+                },
+                {
+                  "value": "google-vertex-anthropic/claude-sonnet-5-5@default",
+                  "name": "Vertex (Anthropic)/Claude Sonnet 5.5"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Session Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "build",
+              "options": [
+                {
+                  "value": "build",
+                  "name": "build",
+                  "description": "The default agent. Executes tools based on configured permissions."
+                },
+                {
+                  "value": "plan",
+                  "name": "plan",
+                  "description": "Plan mode. Disallows all edit tools."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-104",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Run git init in this directory, then reply DONE."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": "The"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " user wants me to run git"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " init in the current directory,"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " then reply DONE."
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": "\n\nBut wait — the environment"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " says \"Is directory"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " a git repo: no"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": "\" and workspace"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " root is \"/"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": "\". Working directory is a"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " temp folder"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": ". Let me just run git"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " init in"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " the working directory.\n\nLet me"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " check directory exists"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd600cf001cJgrRPXoN5nvQK",
+            "content": {
+              "type": "text",
+              "text": " first."
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_284ebd6eb9ed43159fb486be",
+            "title": "bash",
+            "kind": "execute",
+            "status": "pending",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "cwd": "<ISOLATED>/work"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_284ebd6eb9ed43159fb486be",
+            "status": "in_progress",
+            "kind": "execute",
+            "title": "git init",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "command": "git init",
+              "cwd": "<ISOLATED>/work"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "session/request_permission",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "toolCall": {
+            "toolCallId": "call_284ebd6eb9ed43159fb486be",
+            "title": "git init",
+            "kind": "execute",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {
+              "command": "git init"
+            }
+          },
+          "options": [
+            {
+              "optionId": "once",
+              "kind": "allow_once",
+              "name": "Allow once"
+            },
+            {
+              "optionId": "always",
+              "kind": "allow_always",
+              "name": "Always allow"
+            },
+            {
+              "optionId": "reject",
+              "kind": "reject_once",
+              "name": "Reject"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "result": {
+          "outcome": {
+            "outcome": "selected",
+            "optionId": "reject"
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_284ebd6eb9ed43159fb486be",
+            "status": "failed",
+            "kind": "execute",
+            "title": "git init",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "command": "git init",
+              "cwd": "<ISOLATED>/work"
+            },
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "The user rejected permission to use this specific tool call."
+                }
+              }
+            ],
+            "rawOutput": {
+              "error": "The user rejected permission to use this specific tool call."
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-deny",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-104",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 5350,
+            "outputTokens": 39,
+            "totalTokens": 7245,
+            "thoughtTokens": 64,
+            "cachedReadTokens": 1792
+          },
+          "_meta": {}
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-105",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Run git init in this directory, then reply DONE."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": "The"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " user rejected the tool call"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": ". They're"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " asking again. Let"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " me try again - maybe the"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " rejection was"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " accidental"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": ", or maybe"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " I should just"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " retry. The user explicitly"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " asks to run git init."
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " Let"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "prt_25bd60aa0001wDKuUigPQGzHl0",
+            "content": {
+              "type": "text",
+              "text": " me retry."
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_1afd4f7fb944490d86397885",
+            "title": "bash",
+            "kind": "execute",
+            "status": "pending",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "cwd": "<ISOLATED>/work"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "session/request_permission",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "toolCall": {
+            "toolCallId": "call_1afd4f7fb944490d86397885",
+            "title": "git init",
+            "kind": "execute",
+            "status": "pending",
+            "locations": [],
+            "rawInput": {
+              "command": "git init"
+            }
+          },
+          "options": [
+            {
+              "optionId": "once",
+              "kind": "allow_once",
+              "name": "Allow once"
+            },
+            {
+              "optionId": "always",
+              "kind": "allow_always",
+              "name": "Always allow"
+            },
+            {
+              "optionId": "reject",
+              "kind": "reject_once",
+              "name": "Reject"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "outcome": {
+            "outcome": "selected",
+            "optionId": "once"
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_1afd4f7fb944490d86397885",
+            "status": "in_progress",
+            "kind": "execute",
+            "title": "git init",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "command": "git init",
+              "cwd": "<ISOLATED>/work"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_1afd4f7fb944490d86397885",
+            "status": "in_progress",
+            "kind": "execute",
+            "title": "git init",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "command": "git init",
+              "cwd": "<ISOLATED>/work"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_1afd4f7fb944490d86397885",
+            "status": "in_progress",
+            "kind": "execute",
+            "title": "git init",
+            "locations": [
+              {
+                "path": "<ISOLATED>/work"
+              }
+            ],
+            "rawInput": {
+              "command": "git init",
+              "cwd": "<ISOLATED>/work"
+            },
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Initialized empty Git repository in /private<ISOLATED>/work/.git/\n"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_1afd4f7fb944490d86397885",
+            "status": "completed",
+            "title": "git init",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Initialized empty Git repository in /private<ISOLATED>/work/.git/\n"
+                }
+              }
+            ],
+            "rawOutput": {
+              "output": "Initialized empty Git repository in /private<ISOLATED>/work/.git/\n",
+              "metadata": {
+                "output": "Initialized empty Git repository in /private<ISOLATED>/work/.git/\n",
+                "exit": 0,
+                "truncated": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd60e4b001ujs5ZUXs0p9CrL",
+            "content": {
+              "type": "text",
+              "text": "DONE"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "approval-allow",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-105",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 143,
+            "outputTokens": 4,
+            "totalTokens": 7315,
+            "cachedReadTokens": 7168
+          },
+          "_meta": {}
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "in",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-106",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "/compact"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "## Objective"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "\n-"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " Run `git init`"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " in the current working"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " directory, then reply `"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "DONE`.\n\n## Important"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " Details\n- First"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " `git init"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "` attempt was rejected by the"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " user (\""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "The"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " user rejected permission to use this"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " specific tool call.\""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "); a"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " retry succeeded"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ".\n- Environment"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " reports directory was"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " not"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " previously"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " a git repo; workspace root"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " is `/` but"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " work"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " happens"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " in a temp folder"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ".\n\n## Work"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " State\n### Completed\n-"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " `git init` executed"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " successfully: \"Initialized empty"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " Git repository in <ISOLATED>"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "\"\n- Replied"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " `DONE` as requested"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ".\n\n### Active\n- ("
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "none)\n\n### Blocked\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "- (none)\n\n## Next"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " Move\n1. ("
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "none)\n2. (none"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ")\n\n## Relevant Files\n-"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " <ISOLATED>"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " repository created"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": " by `"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "msg_25bd61b88001DjowCYvrxdLSEG",
+            "content": {
+              "type": "text",
+              "text": "git init`"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "compact",
+      "direction": "out",
+      "frame": {
+        "jsonrpc": "2.0",
+        "id": "c-106",
+        "result": {
+          "stopReason": "end_turn",
+          "_meta": {}
+        }
+      }
+    }
+  ]
+}

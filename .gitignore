@@ -1,0 +1,13 @@
+# Clef .gitignore
+.DS_Store
+*.log
+*.tmp
+*.zip
+.env
+.env.*
+node_modules/
+docs/images/
+**/dist/
+apps/desktop/out/
+docs/design/*
+!docs/design/release/

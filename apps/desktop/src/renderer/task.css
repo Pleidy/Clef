@@ -1,0 +1,39 @@
+.task-controls, .task-controls label { display: flex; align-items: center; gap: 8px }
+.task-controls { margin-bottom: 14px; flex-wrap: wrap; gap: 12px 19px; font-size: var(--clef-font-small); color: var(--clef-muted) }
+.task-controls label { white-space: nowrap; min-width: 0 }
+.task-controls select, .task-controls input:not([type=checkbox]) { color: var(--clef-ink); background: var(--clef-panel); border: 1px solid var(--clef-line); border-radius: 7px; padding: 6px; min-width: 0; text-overflow: ellipsis }
+.task-controls select { max-width: 205px }
+.task-controls button { color: var(--clef-accent) }
+.task-editor [role=alert] { color: var(--clef-red) }
+.live .task-editor { padding-block: 10px 18px }
+.task-editor .du-queue { max-height: 19vh; overflow-y: auto }
+.task-editor .du-tags { max-height: 12vh; overflow-y: auto }
+.task-editor .du-entry textarea { max-height: 18vh }
+.task-editor .du-toolbar .task-info { flex:1; gap:3px; width:auto; min-width:0 }
+.task-info + .du-fill { display:none }
+.task-editor .task-info .usage-meter { position:relative; display:inline-flex; align-items:center; padding:4px; color:var(--clef-soft) }
+.task-editor .task-info .usage-meter svg { width:15px; height:15px }
+.usage-meter [role=tooltip] { display:none; position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%); width:max-content; max-width:260px; white-space:normal; text-align:center; font-size:12px; padding:9px 14px; line-height:1.55; color:white; background:#1b1e22; border-radius:12px; z-index:12 }
+.usage-meter:is(:hover,:focus-visible) [role=tooltip] { display:block }
+.task-editor { container-type:inline-size }
+@container (max-width:560px) {
+  .task-editor .task-info button:has(.lucide-git-branch) .clip, .task-editor .task-info button:has(.lucide-git-branch) .lucide-chevron-down { display:none }
+  .task-editor .du-toolbar .task-info > button:has(.clip) { min-width:0; flex-shrink:1 }
+  .task-editor .du-toolbar .task-info { max-width:calc(100% - 114px) }
+}
+.switch-preview:modal { width:min(482px,90vw); color:var(--clef-ink); background:var(--clef-surface); border:1px solid var(--clef-line); border-radius:18px; padding:20px; margin:auto; box-shadow:0 16px 64px #0002; font-size:13px }
+.switch-preview::backdrop { background:#16203033 }
+.switch-preview header,.switch-preview footer,.pending-summary { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.switch-preview header { font-size:16px }
+.switch-preview p { color:var(--clef-soft); line-height:1.6; margin:10px 0 18px }
+.switch-preview textarea { display:block; width:100%; margin:7px 0 18px; padding:10px; font:inherit; line-height:1.55; border-radius:10px; border:1px solid var(--clef-line); color:inherit; background:var(--clef-rail); resize:vertical; max-height:40vh }
+.switch-preview footer button,.pending-summary { padding:7px 12px; border-radius:9px; background:var(--clef-panel) }
+.switch-preview footer button:last-child { background:#2178da; color:white }
+.pending-summary { width:max-content; font-size:12px; margin-bottom:6px }
+.task-editor .du-toolbar .task-info { display:flex; align-items:center }
+.usage-meter [role=tooltip] b { font-weight:450 }
+@container (max-width:520px) {
+ .task-editor .du-toolbar .task-info > button { display:none }
+ .task-editor .du-toolbar { gap:1px }
+ .task-editor .du-toolbar .model-trigger { max-width:32% }
+}

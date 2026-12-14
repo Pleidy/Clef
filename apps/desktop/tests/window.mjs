@@ -1,0 +1,155 @@
+import { app, nativeTheme } from 'electron'
+import { setTimeout as delay } from 'node:timers/promises'
+import { appendFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+
+const home = process.env.HOME
+assert.ok(home.startsWith('/tmp/clef-ui-'))
+for (const key of ['home', 'appData', 'userData', 'sessionData', 'crashDumps']) app.setPath(key, home)
+const timeout = setTimeout(() => { console.error('Desktop did not become ready'); app.exit(1) }, 40000)
+app.once('browser-window-created', (_, win) => {
+  const page = win.webContents
+  const evaluate = fn => page.executeJavaScript('(' + fn + ')()')
+  const wait = fn => page.executeJavaScript(`new Promise((resolve, reject) => {
+    const test = ${fn}
+    const observer = new MutationObserver(check)
+    const timer = setTimeout(() => reject(Error('Missing ' + test + ' on ' + document.body.innerText)), 12000)
+    function check() {
+      if (!test()) return
+      observer.disconnect()
+      clearTimeout(timer)
+      resolve()
+    }
+    observer.observe(document.body, { attributes: true, childList: true, characterData: true, subtree: true })
+    check()
+  })`)
+  async function capture(name) {
+    if (!process.argv.includes('--screenshots')) return
+    for (const mode of ['light', 'dark']) {
+      nativeTheme.themeSource = mode
+      await page.executeJavaScript('document.fonts.ready.then(() => true)')
+      await delay(200)
+      const file = new URL('../../../docs/next/design/desktop/' + name + '-' + mode + '.png', import.meta.url)
+      writeFileSync(file, (await page.capturePage()).toPNG())
+    }
+  }
+  win.once('show', async () => {
+    try {
+      await wait(() => document.querySelector('.chat-start textarea') && !document.querySelector('.destination'))
+      await capture('01-empty')
+      await evaluate(() => {
+        const { setInterval, clearInterval } = window
+        window.clocks = new Set()
+        window.setInterval = (fn, ms, ...args) => {
+          const id = setInterval(fn, ms, ...args)
+          if (ms === 1000) window.clocks.add(id)
+          return id
+        }
+        window.clearInterval = id => { window.clocks.delete(id); clearInterval(id) }
+      })
+      writeFileSync(join(home, 'empty'), '')
+      await evaluate(() => document.querySelector('[aria-label="筛选会话"]').click())
+      await wait(() => document.querySelector('#overview-filters:popover-open select[aria-label="分组方式"]'))
+      await evaluate(() => {
+        const group = document.querySelector('#overview-filters select[aria-label="分组方式"]')
+        group.value = 'project'
+        group.dispatchEvent(new Event('change', { bubbles: true }))
+        document.querySelector('[aria-label="筛选会话"]').click()
+      })
+      await wait(() => document.querySelector('#overview-filters select[aria-label="分组方式"]')?.value === 'project' &&
+        !document.querySelector('#overview-filters:popover-open'))
+      await wait(() => document.querySelectorAll('.session-row').length === 5 &&
+        document.querySelectorAll('.session-row .running').length === 1 &&
+        document.querySelector('.session-row .waiting') && document.querySelector('.session-row .completed') &&
+        document.querySelector('.session-row .failed') && [...document.querySelectorAll('.session-row')].some(row => row.innerText.includes('待核对')) &&
+        document.querySelector('.rail-nav .cf-tag')?.textContent === '1')
+      await capture('02-overview')
+      await evaluate(() => document.querySelector('.list-trigger').click())
+      await wait(() => document.querySelector('#session-options:popover-open'))
+      assert.deepEqual(await evaluate(() => [...document.querySelectorAll('#session-options [role=menuitemradio]')].map(b => b.innerText)),
+        ['项目', '仓库', '环境', '状态', '时间', '不分组'])
+      assert.equal(await evaluate(() => document.querySelectorAll('#session-options [role=menuitem]').length), 2)
+      await evaluate(() => document.querySelectorAll('#session-options [role=menuitemradio]')[3].click())
+      await wait(() => document.querySelector('.rail-group .list-section')?.innerText === '待处理')
+      await evaluate(() => document.querySelector('.list-trigger').click())
+      await wait(() => document.querySelector('#session-options:popover-open [role=menuitem]:disabled'))
+      assert.equal(await evaluate(() => document.querySelector('#session-options [aria-checked=true]').innerText), '状态')
+      await evaluate(() => document.querySelectorAll('#session-options [role=menuitemradio]')[4].click())
+      await wait(() => document.querySelector('.rail-group .list-section')?.innerText === '今天')
+      await evaluate(() => document.querySelector('.list-trigger').click())
+      await wait(() => document.querySelector('#session-options:popover-open [aria-checked=true]')?.innerText === '时间')
+      if (process.env.CLEF_TEST_SHOTS) {
+        await delay(100)
+        writeFileSync(join(process.env.CLEF_TEST_SHOTS, 'session-time.png'), (await page.capturePage()).toPNG())
+      }
+      await evaluate(() => document.querySelector('#session-options [role=menuitemradio]').click())
+      await wait(() => document.querySelector('.rail-folder') && !document.querySelector('#session-options:popover-open'))
+      // macOS may occlude a background test window. Exercise the clock while visible.
+      win.moveTop()
+      win.focus()
+      await wait(() => /^\d+:\d\d$/.test(document.querySelector('.session-row:has(.running) time').textContent))
+      assert.equal(await evaluate(() => window.clocks.size), 1)
+      win.hide()
+      await evaluate(() => document.hidden || new Promise(resolve =>
+        document.addEventListener('visibilitychange', () => resolve(true), { once: true })))
+      assert.equal(await evaluate(() => window.clocks.size), 0)
+      win.show()
+      await wait(() => window.clocks.size === 1 && !document.hidden)
+      await evaluate(() => document.querySelector('.session-row .running').closest('button').click())
+      await wait(() => document.querySelector('.timeline')?.innerText.includes('正在执行'))
+      writeFileSync(join(home, 'subscribed'), '')
+      await wait(() => document.querySelector('.session[data-status=running]') &&
+        document.querySelector('.timeline')?.innerText.includes('你好，世界！'))
+      await capture('03-live')
+      writeFileSync(join(home, 'rendered'), '')
+      await wait(() => document.querySelector('.session[data-status=completed]'))
+      assert.equal(await evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.clocks.size))))), 0)
+      await evaluate(() => document.querySelector('.list-search').click())
+      await wait(() => document.querySelector('.tree-scroll input[type=search]'))
+      await evaluate(() => {
+        const search = document.querySelector('.tree-scroll input[type=search]')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, '检查流式回复')
+        search.dispatchEvent(new Event('input', { bubbles:true }))
+      })
+      await wait(() => document.querySelector('.rail-chat button'))
+      await evaluate(() => [...document.querySelectorAll('.rail-chat button:first-child')].find(b => b.innerText.includes('检查流式回复')).click())
+      await wait(() => document.querySelector('.child-line > button'))
+      await evaluate(() => [...document.querySelectorAll('.child-line > button')].find(b => b.innerText.includes('生成审批记录')).click())
+      await wait(() => document.querySelector('.rail-chat[aria-current=true]')?.innerText.includes('检查流式回复') &&
+        !document.querySelector('.chat-unread,.rail-running,.rail-wait,.panel-run,.child-preview'))
+      await wait(() => document.querySelector('.live .decision')?.innerText.includes('Recording approval'))
+      await capture('04-decision')
+      await evaluate(() => document.querySelector('.decision [data-tone=primary]').click())
+      await wait(() => document.querySelector('.session[data-status=completed]') &&
+        document.querySelector('.timeline')?.innerText.includes('OK') &&
+        document.querySelector('.handled')?.innerText.includes('本机桌面'))
+      await evaluate(() => document.querySelector('.right-panel .cf-tabs button:nth-child(2)').click())
+      await wait(() => document.querySelector('.ready button'))
+      await evaluate(() => document.querySelector('.ready button').click())
+      await wait(() => document.querySelector('.merge-review')?.innerText.includes('report.txt'))
+      await capture('05-merge')
+      await evaluate(() => document.querySelector('.merge-review .session-title button').click())
+      await wait(() => document.querySelector('.right-panel .cf-tabs button:nth-child(2)'))
+      await evaluate(() => document.querySelector('.right-panel .cf-tabs button:nth-child(2)').click())
+      await wait(() => document.querySelector('.inspector .link'))
+      await evaluate(() => document.querySelector('.inspector .link').click())
+      await wait(() => document.querySelector('.patch-code.add')?.textContent.includes('+APPROVAL'))
+      await evaluate(() => document.querySelector('.merge-review button[aria-label="关闭差异"]').click())
+      await evaluate(() => document.querySelector('.rail-nav button:nth-child(3)').click())
+      await wait(() => document.querySelectorAll('.session-row .completed').length === 3)
+      console.log('Desktop E2E passed: Codex live delta, three sessions, interrupt, error, approval, completion, merge preview and diff')
+      process.exitCode = 0
+    } catch (err) {
+      console.error(err)
+      process.exitCode = 1
+    } finally {
+      clearTimeout(timeout)
+      appendFileSync(join(home, 'pids'), app.getAppMetrics().map(p => p.pid).join(' ') + ' ')
+      if (process.exitCode) app.exit(1)
+      else app.quit()
+    }
+  })
+})
+await import('../out/main/index.js')

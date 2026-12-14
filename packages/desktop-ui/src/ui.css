@@ -1,0 +1,87 @@
+@import '@clef/design-tokens/css';
+
+.du {
+  --paper: var(--clef-surface);
+  --wash: var(--clef-panel);
+  --subtle: var(--clef-rail);
+  --ink: var(--clef-ink);
+  --muted: var(--clef-muted);
+  --line: var(--clef-line);
+  --hover: var(--clef-panel);
+  --accent: var(--clef-accent);
+  --tint: var(--clef-active);
+  --ok: var(--clef-green);
+  --add: var(--clef-add);
+  --error: var(--clef-red);
+  --remove: var(--clef-remove);
+  --warn: var(--clef-amber);
+  --warning: light-dark(#fff6e2, #392f20);
+  --mono: 'SFMono-Regular', Menlo, Consolas, monospace;
+  color: var(--ink);
+  background: var(--paper);
+  font: 14px/22px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  min-width: 0;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.du[data-theme=light] { color-scheme: light }
+.du[data-theme=dark] { color-scheme: dark }
+.du *, .du { box-sizing: border-box }
+.du :is(section,header,footer,p,h1,h2,h3,h4,h5,h6,span,form,output,label) {
+  display: revert;
+  font: inherit;
+  margin: 0;
+  border: 0;
+  color: inherit;
+  padding: 0;
+  width: auto;
+}
+.du :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-width: 0;
+}
+.du :is(button,select,summary) { cursor: pointer }
+.du :is(button, select) {
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.du button:enabled:hover, .du select:hover { background-color: var(--hover) }
+.du :disabled { opacity: .48; cursor: default }
+.du :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.du svg { flex: none; width: 16px; height: 16px; stroke-width: 1.75 }
+.du .du-row { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.du .du-fill { flex: 1; min-width: 0 }
+.du .du-cut { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.du .du-muted { font-size: 12px; color: var(--muted) }
+.du .du-icon { padding: 6px; flex: none }
+.du .du-primary { color: white; background: var(--clef-primary) }
+.du .du-primary:enabled:hover { filter: brightness(.93) }
+.du .du-danger { color: var(--error) }
+.du .du-alert {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 12px;
+  background: var(--remove);
+  color: var(--error);
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.du .du-choice { display: inline-flex; border-radius: 9px; background: var(--wash); padding: 3px; gap: 2px; color: var(--muted) }
+.du .du-choice button { font-size: 12px; padding: 3px 9px }
+.du .du-choice [aria-pressed=true] { color: var(--ink); background: var(--paper); box-shadow: 0 1px 3px #09163222 }
+.du .du-heading { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 600; flex-wrap: wrap }
+.du .du-scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent }

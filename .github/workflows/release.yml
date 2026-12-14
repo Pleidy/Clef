@@ -1,0 +1,30 @@
+name: Build Clef for macOS
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm version:check
+      - run: pnpm check:artifacts
+      - run: bash scripts/package.sh
+        env:
+          CLEF_UPDATE_PRIVATE_KEY: ${{ secrets.CLEF_UPDATE_PRIVATE_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clef-mac-arm64
+          path: |
+            /private/tmp/clef-release/Clef.zip
+            /private/tmp/clef-release/Clef.app.sig
+            /private/tmp/clef-release/SHA256SUMS

@@ -1,0 +1,423 @@
+import { launchOptions } from './provider-env/settings.ts'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { MissingKey } from '@clef/keychain'
+import type { Execution } from '@clef/contracts'
+import { mergeStream, type Effect, type State, type Stream } from '@clef/orchestrator'
+import { OutputStore } from '@clef/output'
+import {
+  agy, claude, codex, dsh, opencode, pi, buildDriverLaunch, startDriver, direct, exec, parseNdjson,
+  type Command, type HistoryMessage, type CodexOptions, type ProviderEvent,
+} from '@clef/providers'
+import { providerFetch, type ProviderRequest } from '@clef/provider-admin'
+import type { Clock } from '@clef/wire'
+import { idleSessions, type Resident } from './lifecycle/idle.ts'
+import { providerHistory, type SessionData } from './session-features/state.ts'
+import type { Workspace } from './commands/workspace.ts'
+import { evidence, type ProviderAction } from './commands/provider.ts'
+import { connectHost, IncompleteOutput } from './host.ts'
+import { applyWorktree, capture, prepare } from './checkpoints/index.ts'
+import { interactions } from './decisions/runtime.ts'
+import { reconcileWorktree, recover, type Reconnected } from './decisions/recovery.ts'
+import type { ProviderOutput } from './projections/provider.ts'
+import { forkLaunch, nativeRuntime } from './session-features/native.ts'
+import { hostLoss } from './lifecycle/recovery.ts'
+import type { ProviderAdmin } from './provider-admin/index.ts'
+
+const agyLogin = '请先在终端运行 agy 完成登录，再重试'
+const authentication = /authentication required|unauthenticated|not logged in|login required/i
+
+type Submit = (action: ProviderAction) => Promise<boolean>
+
+export function effects(directory: string, submit: Submit, read: () => State, workspace: Workspace, live: ProviderOutput,
+  admin: ProviderAdmin, clock: Clock | undefined, track: (job: Promise<unknown>,sessionId?:string) => void) {
+  const decisions = interactions(read, submit)
+  const output = new OutputStore(join(directory, 'outputs'), 4 * 1024 * 1024)
+  const interrupts = new Map<string, () => Promise<void>>()
+  let closing = false
+  let connection: ReturnType<typeof connectHost> | undefined
+
+  function bindHost(next: ReturnType<typeof connectHost>) {
+    connection = next
+    const clear = () => { if (connection === next) connection = undefined }
+    void next.then(host => host.closed).then(clear, clear)
+    return next
+  }
+
+  const idle = idleSessions(directory, read, clock, entry => {
+    const { sessionId } = read().turns[entry.turnId]
+    track(submit({ type: 'processDied', endedTurnId: entry.turnId, sessionId, reason: 'provider-exited' }))
+  })
+  const native = nativeRuntime(directory, () => connection ?? bindHost(connectHost(output, directory)), admin, idle.stop)
+
+  async function start(effect: Effect, execution: Execution, launched: PromiseWithResolvers<void>, resumeSessionId?: string, resumed?: Reconnected) {
+    if (effect.intent.kind !== 'start') return
+    const { sessionId, turnId, attemptId, effectId } = effect
+    const { provider, options, target } = launchOptions(directory, execution, effect.workspaceId, resumeSessionId,
+      admin.keyReference(execution.routeId))
+    if (effect.intent.access === 'read-only') options.profile!.permissionMode = 'read-only'
+    const rules = provider.profiles.find(p => p.id === execution.profile)?.guardrails
+    const input = rules?.enabled && rules.text ? rules.text + '\n\n' + effect.intent.input : effect.intent.input
+    const cli = provider.driver!
+    const sessionData: SessionData = read().sessions[sessionId]
+    // A continuation from the external master view borrows the native writer
+    // for one turn only. Never park its transport, even if the window closes.
+    const borrowed = sessionData.nativeHistory && read().tasks[read().attempts[attemptId].taskId].runId.startsWith('clef-external/')
+    let channelId = resumed?.channelId ?? turnId
+    let resident: Resident | undefined
+    let parked = false
+    // Set before handing any prompt bytes to the host, including failed writes.
+    let deliveryAttempted = !!resumed
+    const controller = new AbortController()
+    const { signal } = controller
+    let host: Awaited<ReturnType<typeof connectHost>> | undefined
+    let interrupt: (() => Promise<void>) | undefined
+    interrupts.set(turnId, async () => {
+      controller.abort()
+      await launched.promise
+      // The host's exit notice settles the stop even if the RPC pipe already closed.
+      await interrupt?.().catch(() => {})
+      await host?.stop(channelId)
+    })
+    await mkdir(options.stateDir, { recursive: true })
+    const snapshot = resumed ? undefined : await prepare(read(), effect, directory)
+    if (signal.aborted || closing) return
+    const prior = resumed?.requests[0].provider
+    let thread = prior?.sessionId ?? resumeSessionId ?? sessionId
+    let nativeTurn = prior?.turnId ?? turnId
+    let gap = false
+    let stream: Stream = {}
+    const report = evidence()
+    let started = !!resumed
+    let channel: ReturnType<typeof native.bind> | undefined
+    let requests: ReturnType<typeof decisions.bind> | undefined
+    let commands: string[] | undefined
+    async function* events(): AsyncGenerator<ProviderEvent> {
+      if (target?.kind === 'direct') {
+        await idle.stop(sessionId, false)
+        const env = await admin.network(execution.routeId)
+        const prior: HistoryMessage[] = providerHistory(read(), sessionData).flatMap(t =>
+          t.outcome?.work === 'succeeded' ? [{ role: 'user', content: t.input },
+            { role: 'assistant', content: t.outcome.summary }] : [])
+        launched.resolve()
+        yield* direct.run(target, { turn: { sessionId, turnId, attemptId }, history: prior, prompt: input,
+          signal, effort: execution.effort }, {
+          resolveSecret: admin.resolveSecret, fetch: (url, init) => providerFetch(url, init as ProviderRequest, env),
+        })
+        return
+      }
+      const executionKey = JSON.stringify([execution.routeId, execution.profile, execution.transport,
+        execution.model, execution.effort, execution.fast, execution.permissionMode])
+      const warm = idle.take(sessionId)
+      if (warm) {
+        if (warm.executionKey === executionKey && warm.thread === resumeSessionId && warm.cwd === effect.workspaceId &&
+          warm.attemptId === attemptId && warm.driver === cli && !sessionData.forkAt) {
+          resident = warm
+          channelId = warm.id
+          thread = warm.thread
+          commands = sessionData.commands
+        } else await warm.host.stop(warm.id)
+      }
+      host = resident?.host ?? resumed?.host ?? await (connection ?? bindHost(connectHost(output, directory)))
+      if (resident) await host.switchOutput(channelId, turnId)
+      if (signal.aborted || closing) return
+      const launch = async (command: Command) => host!.start(turnId, await admin.launch(command, sessionId))
+      // One-shot CLIs cannot carry approval replies. Keep the chat policy and
+      // use the driver's interactive channel even for an older exec session.
+      const needsApprovals = options.profile?.permissionMode === 'ask'
+      if (execution.transport !== 'exec' || needsApprovals) {
+        const reuse = !!resident
+        if (!resident) {
+          const spec = buildDriverLaunch(cli, options)
+          forkLaunch(spec, sessionData)
+          const port = resumed?.port ?? await startDriver(spec, { start: launch, resolveSecret: admin.resolveSecret })
+          resident = { host, executionKey, id: channelId, driver: cli, cwd: effect.workspaceId, attemptId, thread, turnId, port, children: new Set(),
+            frames: parseNdjson(port.stdout, (frame: object) => [frame]) }
+          const entry = resident
+          if ('exit' in port) void port.exit.then(() => idle.exited(sessionId, entry))
+        }
+        launched.resolve()
+        if (signal.aborted || closing) return
+        try {
+          yield* residentEvents(resident, reuse)
+          if (!deliveryAttempted) throw new Error('provider-init')
+          return
+        } catch (error) {
+          // From the first prompt write onwards even an unacknowledged delivery
+          // may have run. Never replay that write or downgrade an approval mode.
+          if (cli === 'agy' && authentication.test((error as Error).message)) throw new Error(agyLogin)
+          if (needsApprovals || error instanceof IncompleteOutput || deliveryAttempted || signal.aborted || closing || sessionData.forkAt ||
+            !exec.capabilities(execution.routeId, cli, options).permissionModes?.includes(options.profile?.permissionMode ?? 'full-access')) throw error
+          channel?.close()
+          requests?.close()
+          channel = undefined
+          requests = undefined
+          interrupt = undefined
+          resident = undefined
+          commands = undefined
+          await host.stop(channelId)
+          if (signal.aborted || closing) return
+          channelId = turnId
+        }
+      }
+      yield* exec.run(cli, { ...options, attemptId, turnId }, input, {
+        resolveSecret: admin.resolveSecret,
+        async start(command, stdin) {
+          const port = await launch(command)
+          launched.resolve()
+          if (signal.aborted || closing) await host!.stop(turnId)
+          else {
+            deliveryAttempted = true
+            await port.writeStdin(stdin)
+            await port.closeInput()
+          }
+          return port
+        },
+      }, signal)
+    }
+
+    async function* residentEvents(entry: Resident, reuse: boolean): AsyncGenerator<ProviderEvent> {
+      const { port, host, frames } = entry
+      const send = (value: object) => port.writeStdin(JSON.stringify(value) + '\n')
+      if (cli !== 'codex' && cli !== 'claude') {
+        const session = entry.session ??= { agy, opencode, pi, dsh }[cli].createSession(
+          { ...options, attemptId, routeId: execution.routeId }, send)
+        requests = decisions.bind(turnId, host, cli, send, (id, response) => {
+          const choice = response.kind === 'approve' ? response.scope ?? 'once' : 'deny'
+          return 'approve' in session ? session.approve(id, choice)
+            : session.answer(String(id), response.kind === 'answer' ? response.text : choice)
+        }, channelId)
+        interrupt = session.interrupt
+        if (resumed) {
+          const active = { attemptId, sessionId: thread, turnId: nativeTurn }
+          for (const request of resumed.requests) {
+            const { id, method } = request.provider!
+            if ('approve' in session) session.restore(active, id, JSON.parse(request.prompt).input.options)
+            else session.restore(active, String(id), request.kind === 'approval', method)
+          }
+        } else if (reuse) {
+          deliveryAttempted = true
+          await session.startTurn(turnId, input)
+        } else await session.initialize()
+        type Frame = Parameters<typeof session.receive>[0]
+        const receive = session.receive as (frame: Frame) => Promise<ProviderEvent[]>
+        for (;;) {
+          const next = await frames.next()
+          if (next.done) return
+          const frame = next.value as Frame
+          admin.observe(turnId, frame)
+          for (const event of await receive(frame)) {
+            yield event
+            if (!deliveryAttempted && (event.type === 'session.started' || event.type === 'session.resumed')) {
+              deliveryAttempted = true
+              await session.startTurn(turnId, input)
+            }
+          }
+          commands = session.capabilities().commands
+        }
+      }
+      const isCodex = cli === 'codex'
+      const parse = (isCodex ? codex : claude).createParser({
+        attemptId, turnId: nativeTurn, resumeSessionId: prior?.sessionId ?? resumeSessionId,
+      })
+      type Frame = Parameters<typeof parse>[0]
+      const parser = parse as (frame: Frame) => ProviderEvent[]
+      channel = native.bind(turnId, isCodex, send, () => ({ thread, turn: nativeTurn }))
+      requests = decisions.bind(turnId, host, cli, send, undefined, channelId)
+      interrupt = async () => {
+        if (started) await send(isCodex ? codex.interrupt(thread, nativeTurn) : claude.interrupt(turnId))
+      }
+      const messages = frames as AsyncGenerator<Frame>
+      if (reuse) {
+        deliveryAttempted = true
+        await send(isCodex ? codex.startTurn(options as CodexOptions, thread, turnId, input)
+          : claude.startTurn(thread, turnId, input))
+      } else if (!resumed) {
+        await send(isCodex ? codex.initialize() : claude.initialize())
+        const init = await messages.next()
+        if (init.done || 'error' in init.value || ('response' in init.value && init.value.response.subtype === 'error')) {
+          throw new Error('Provider initialization failed')
+        }
+        channel.initialize(init.value)
+        commands = channel.commands
+        if (isCodex) {
+          await send(codex.initialized())
+          const open = codex.openThread(options as CodexOptions)
+          const source = sessionData.nativeHistory
+          // Fork the archived rollout once. Confirmation journals the new native thread for later resumes.
+          await send(typeof source === 'object' && source.nativeId === resumeSessionId
+            ? { method: 'thread/fork', id: 'thread/fork', params: { ...open.params, path: source.path, excludeTurns: true } }
+            : open)
+        } else {
+          deliveryAttempted = true
+          await send(claude.startTurn(resumeSessionId ?? '', turnId, input))
+        }
+      }
+      // Do not close the NDJSON iterator when this turn returns.
+      for (;;) {
+        const next = await messages.next()
+        if (next.done) return
+        const frame = next.value
+        // Project public child events before isolating the main parser and terminal.
+        if (started && !signal.aborted) live.children(turnId).observe(frame as object, Date.now())
+        // Child output must not become parent report evidence, terminal bytes or usage.
+        if (isCodex && 'params' in frame) {
+          const id = frame.method === 'thread/started' ? frame.params.thread.id : frame.params?.threadId
+          if (id && (deliveryAttempted || resumeSessionId) && id !== thread) continue
+        }
+        if (channel.observe(frame)) continue
+        report.observe(frame)
+        if (started && !signal.aborted) await live.command(effect, frame)
+        admin.observe(turnId, frame)
+        for (const event of parser(frame)) {
+          if (event.type === 'request.unsupported') {
+            await send(event.response)
+            if (started) await submit({ type: 'escalate', turnId, attemptId, message: event.message })
+            continue
+          }
+          if (!deliveryAttempted && event.type === 'error' && !event.retryable) throw new Error('provider-init')
+          yield event
+          if (isCodex && !deliveryAttempted && (event.type === 'session.started' || event.type === 'session.resumed')) {
+            deliveryAttempted = true
+            await send(codex.startTurn(options as CodexOptions, thread, turnId, input))
+          }
+        }
+      }
+    }
+    try {
+      for await (const event of events()) {
+        if (signal.aborted) return
+        if (event.type === 'message.delta' || event.type === 'message.final') {
+          await live.message(effect, event)
+          if (event.kind === 'text') {
+            stream = mergeStream(stream, { ...event, kind: event.type === 'message.final' ? 'final' : 'delta' })
+          }
+        } else if (event.type === 'session.started' || event.type === 'session.resumed') {
+          thread = event.sessionId
+        } else if (event.type === 'turn.started') {
+          nativeTurn = event.turnId
+          started = await submit({ type: 'confirmed', effectId, ...snapshot, providerSessionId: thread, commands })
+          if (!started) return
+        } else if (event.type === 'usage' && event.scope === 'turn' && !channel) {
+          admin.observe(turnId, { usage: event })
+        } else if (event.type === 'subagent') {
+          await live.agent(turnId, event)
+          if (event.status === 'started') resident?.children.add(event.id)
+          else resident?.children.delete(event.id)
+        } else if (event.type === 'decision.requested' || event.type === 'decision.closed') {
+          await requests?.handle(event)
+        } else if (event.type === 'turn.completed' || (event.type === 'error' && !event.retryable)) {
+          if (cli === 'agy' && event.type === 'error' && authentication.test(event.message)) {
+            if (!started) throw new Error(agyLogin)
+            event.message = agyLogin
+          }
+          if (!started) throw new Error('Provider did not accept turn')
+          const completed = event.type === 'turn.completed' && event.status === 'completed'
+          if (completed) await requests?.completed()
+          if (completed && !borrowed && resident && !resumed && !closing && !signal.aborted && thread &&
+            resident.host.inputSeq(channelId) !== undefined) {
+            resident.thread = thread
+            resident.turnId = turnId
+            idle.park(sessionId, resident)
+            parked = true
+          }
+          const text = Object.values(stream).map(block => block.text).join('')
+          // Settle outstanding steers before the ledger advances the queue.
+          channel?.close()
+          const finished = await submit({ type: 'finish', nativeId: channel?.nativeId, turnId, attemptId, completed, checks: 'not-run',
+            ...report.result(completed, text, event.type === 'error' ? event.message : undefined) })
+          if (!finished && parked) await idle.stop(sessionId)
+          return
+        }
+      }
+      if (!started && !signal.aborted) throw new Error('provider-exited')
+    } catch (error) {
+      if (error instanceof IncompleteOutput) {
+        gap = true
+        return
+      }
+      if (!started && deliveryAttempted && !signal.aborted && (error as Error).message !== agyLogin) throw new Error('review')
+      throw error
+    } finally {
+      channel?.close()
+      requests?.close()
+      interrupts.delete(turnId)
+      if (!parked) await host?.stop(channelId)
+      await live.finish(effect)
+      const reason = gap ? 'incomplete-provider-output'
+        : host?.disconnected() ? hostLoss(thread !== sessionId ? thread : undefined) : 'provider-exited'
+      if (!parked && (started || gap) && !signal.aborted) await submit({ type: 'processDied', endedTurnId: turnId, sessionId, reason })
+    }
+  }
+
+  async function run(effect: Effect, execution: Execution, resumeSessionId?: string) {
+    const { effectId, intent, turnId } = effect
+    if (intent.kind === 'respond' && !('preview' in intent.response)) return decisions.respond(effect)
+    if (effect.status === 'unclaimed' && !await submit({ type: 'sent', effectId })) return
+    try {
+      switch (intent.kind) {
+        case 'start': {
+          const launched = Promise.withResolvers<void>()
+          try {
+            return await start(effect, execution, launched, resumeSessionId)
+          } finally {
+            launched.resolve()
+            interrupts.delete(turnId)
+          }
+        }
+        case 'stop':
+          await idle.stop(effect.sessionId, false)
+          await interrupts.get(turnId)?.()
+          break
+        case 'checkpoint':
+          // A completed resident can serve the next turn after this checkpoint.
+          if (!idle.has(effect.sessionId)) await (await connection)?.stop(turnId)
+          return await capture(read(), effect, submit)
+        case 'respond': {
+          if (!('preview' in intent.response)) return
+          if (effect.status === 'unclaimed') {
+            try {
+              return await applyWorktree(read(), effect, intent.response, submit, workspace)
+            } catch {
+              // Even an exception can follow a successful Git write. Inspect before settling.
+            }
+          }
+          const result = await reconcileWorktree(read(), effect, intent.response, workspace)
+          return await submit({ type: 'confirmed', effectId, ...result })
+        }
+      }
+      return await submit({ type: 'confirmed', effectId })
+    } catch (error) {
+      await submit({ type: 'unknown', effectId })
+      if (intent.kind === 'start') {
+        const message = (error as Error).message
+        const reason = error instanceof MissingKey ? 'missingKey' :
+          message === agyLogin || message === 'review' ? message : 'provider-unavailable'
+        await submit({ type: 'processDied', endedTurnId: turnId, sessionId: effect.sessionId, reason })
+      }
+    }
+  }
+
+  return {
+    run, native, idle,
+    async terminals(create: boolean) {
+      return (await (connection ?? (create ? bindHost(connectHost(output, directory)) : undefined)))?.terminals
+    },
+    async recover(track: (job: Promise<unknown>,sessionId?:string) => void) {
+      await recover(read(), directory, output, submit, host => bindHost(Promise.resolve(host)), async (effect, process) => {
+        const launched = Promise.withResolvers<void>()
+        track(start(effect, read().sessions[effect.sessionId].execution!, launched, undefined, process).catch(async () => {
+          await process.host.stop(process.channelId)
+          await submit({ type: 'processDied', sessionId: effect.sessionId, endedTurnId: effect.turnId, reason: 'review' })
+        }).finally(launched.resolve),effect.sessionId)
+        await launched.promise
+      }, effect => run(effect, read().sessions[effect.sessionId].execution!), track)
+    },
+    async close(handoff: boolean) {
+      closing = true
+      await idle.close()
+      await Promise.all([...interrupts.values()].map(stop => stop()))
+      await (await connection)?.close(handoff)
+    },
+  }
+}

@@ -1,0 +1,3906 @@
+{
+  "version": 3,
+  "schemas": {
+    "AgentAccepted": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "runId": {
+          "$ref": "__shared#/$defs/schema0"
+        },
+        "batchId": {
+          "$ref": "__shared#/$defs/schema2"
+        },
+        "started": {
+          "$ref": "__shared#/$defs/schema3"
+        },
+        "state": {
+          "$ref": "__shared#/$defs/schema4"
+        },
+        "cursor": {
+          "$ref": "__shared#/$defs/schema5"
+        },
+        "preview": {
+          "$ref": "__shared#/$defs/schema7"
+        },
+        "pending": {
+          "$ref": "__shared#/$defs/schema8"
+        },
+        "summary": {
+          "$ref": "__shared#/$defs/schema9"
+        },
+        "more": {
+          "$ref": "__shared#/$defs/schema10"
+        },
+        "ref": {
+          "$ref": "__shared#/$defs/schema11"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AgentDelivery": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "$ref": "__shared#/$defs/schema12"
+        },
+        "name": {
+          "$ref": "__shared#/$defs/schema13"
+        },
+        "risk": {
+          "$ref": "__shared#/$defs/schema14"
+        },
+        "impact": {
+          "$ref": "__shared#/$defs/schema15"
+        },
+        "options": {
+          "$ref": "__shared#/$defs/schema16"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AgentEscalation": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "escalation"
+        },
+        "attemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        }
+      },
+      "required": [
+        "kind",
+        "attemptId"
+      ],
+      "additionalProperties": false
+    },
+    "AgentPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "agent.page"
+        },
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "state": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "run": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "batch": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "started": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "session": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "state": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "title": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "provider": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "attempt": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "run": {
+                "$ref": "__shared#/$defs/schema1"
+              }
+            },
+            "required": [
+              "session",
+              "state",
+              "title",
+              "provider",
+              "attempt",
+              "run"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "cursor": {
+          "$ref": "Cursor"
+        },
+        "snapshot": {
+          "type": "boolean"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "AgentViewEvent"
+          }
+        },
+        "item": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "offset": {
+                  "$ref": "__shared#/$defs/schema6"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ref",
+                "offset",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "offset": {
+                  "$ref": "__shared#/$defs/schema6"
+                },
+                "data": {
+                  "type": "string",
+                  "format": "base64",
+                  "contentEncoding": "base64",
+                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                }
+              },
+              "required": [
+                "ref",
+                "offset",
+                "data"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "currentVersion": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "latestVersion": {
+          "$ref": "__shared#/$defs/schema1"
+        }
+      },
+      "required": [
+        "type",
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
+    "AgentQuery": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "agent.query"
+        },
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "query": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "sessions"
+                },
+                "runId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "provider": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "status": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "offset": {
+                  "$ref": "__shared#/$defs/schema18"
+                },
+                "limit": {
+                  "$ref": "__shared#/$defs/schema19"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "view"
+                },
+                "runId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "attemptId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "batchId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "offset": {
+                  "$ref": "__shared#/$defs/schema18"
+                },
+                "limit": {
+                  "$ref": "__shared#/$defs/schema19"
+                },
+                "cursor": {
+                  "$ref": "Cursor"
+                },
+                "detail": {
+                  "type": "string",
+                  "enum": [
+                    "summary",
+                    "changes"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "item"
+                },
+                "ref": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "offset": {
+                  "$ref": "__shared#/$defs/schema18"
+                },
+                "limit": {
+                  "$ref": "__shared#/$defs/schema19"
+                }
+              },
+              "required": [
+                "kind",
+                "ref"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "worktree"
+                },
+                "decision": {
+                  "$ref": "DecisionKey"
+                }
+              },
+              "required": [
+                "kind",
+                "decision"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "update"
+                },
+                "force": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "requestId",
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "AgentTask": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "$ref": "__shared#/$defs/schema20"
+        },
+        "execution": {
+          "$ref": "Execution"
+        },
+        "sessionId": {
+          "$ref": "__shared#/$defs/schema21"
+        },
+        "projectId": {
+          "$ref": "__shared#/$defs/schema22"
+        },
+        "parentAttemptId": {
+          "$ref": "__shared#/$defs/schema23"
+        },
+        "label": {
+          "$ref": "__shared#/$defs/schema24"
+        },
+        "taskIntent": {
+          "$ref": "__shared#/$defs/schema25"
+        },
+        "isolation": {
+          "$ref": "__shared#/$defs/schema26"
+        },
+        "dependsOn": {
+          "$ref": "__shared#/$defs/schema27"
+        }
+      },
+      "required": [
+        "prompt",
+        "execution"
+      ],
+      "additionalProperties": false
+    },
+    "AgentViewEvent": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "$ref": "Cursor"
+        },
+        "id": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "revision": {
+          "$ref": "__shared#/$defs/schema17"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "state",
+            "result",
+            "file",
+            "check",
+            "error"
+          ]
+        },
+        "state": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "ref": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "path": {
+          "$ref": "__shared#/$defs/schema1"
+        }
+      },
+      "required": [
+        "cursor",
+        "id",
+        "revision",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Answer": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "reply"
+            },
+            "text": {
+              "$ref": "__shared#/$defs/schema1"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "form"
+            },
+            "values": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "boolean"
+                ]
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "approve"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "once",
+                "session"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "scope"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "reject"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ApiProtocol": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "string",
+      "enum": [
+        "openai-responses",
+        "openai-chat",
+        "anthropic"
+      ]
+    },
+    "Artifact": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "artifactId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "attemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "turnId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "worktree",
+            "file",
+            "commit",
+            "pullRequest",
+            "verification",
+            "diff",
+            "output",
+            "image"
+          ]
+        },
+        "ref": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifactId",
+        "attemptId",
+        "kind",
+        "ref"
+      ],
+      "additionalProperties": false
+    },
+    "Attempt": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "attemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "sessionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "retryOf": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "parentAttemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "work": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "waiting",
+            "completed",
+            "failed",
+            "stopped",
+            "unknown"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "checks": {
+          "$ref": "Checks"
+        },
+        "process": {
+          "type": "string",
+          "enum": [
+            "notStarted",
+            "running",
+            "exited",
+            "unknown"
+          ]
+        },
+        "merge": {
+          "type": "string",
+          "enum": [
+            "none",
+            "pending",
+            "ready",
+            "conflict",
+            "merged",
+            "discarded"
+          ]
+        }
+      },
+      "required": [
+        "taskId",
+        "attemptId",
+        "sessionId",
+        "archived",
+        "work",
+        "checks",
+        "process",
+        "merge"
+      ],
+      "additionalProperties": false
+    },
+    "BlockUpdate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "block"
+        },
+        "subscriptionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "block": {
+          "$ref": "MessageBlock"
+        }
+      },
+      "required": [
+        "type",
+        "subscriptionId",
+        "block"
+      ],
+      "additionalProperties": false
+    },
+    "Capability": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "string",
+      "enum": [
+        "resume",
+        "steer",
+        "interrupt",
+        "fork",
+        "rewind",
+        "compact",
+        "approval",
+        "sessionApproval",
+        "question",
+        "form",
+        "mcp",
+        "subagents",
+        "plan",
+        "reasoningSummary",
+        "toolEvents",
+        "commandOutput",
+        "fileChanges",
+        "imageInput",
+        "fileInput",
+        "imageOutput",
+        "fast",
+        "contextUsage",
+        "usage",
+        "quota",
+        "nativeSessions",
+        "takeover",
+        "authStatus",
+        "login",
+        "install",
+        "update"
+      ]
+    },
+    "Checks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "string",
+      "enum": [
+        "unknown",
+        "notRun",
+        "running",
+        "passed",
+        "failed"
+      ]
+    },
+    "Command": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "command"
+        },
+        "operationId": {
+          "$ref": "OperationId"
+        },
+        "body": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "batch"
+                },
+                "runId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "tasks": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "$ref": "AgentTask"
+                  }
+                },
+                "maxParallel": {
+                  "$ref": "__shared#/$defs/schema17"
+                }
+              },
+              "required": [
+                "kind",
+                "runId",
+                "tasks"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "continue"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "runId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "prompt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "sessionId",
+                "prompt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "resolveWaiting"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "decision": {
+                  "$ref": "DecisionKey"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "sessionId",
+                "decision"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "finishRun"
+                },
+                "runId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "summary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "runId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "nameSession"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "title": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "kind",
+                "sessionId",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "worktree"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "merge",
+                    "discard"
+                  ]
+                },
+                "confirm": {
+                  "type": "boolean"
+                },
+                "preview": {
+                  "$ref": "MergePreview"
+                }
+              },
+              "required": [
+                "kind",
+                "sessionId",
+                "action",
+                "confirm"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "prompt": {
+                  "$ref": "__shared#/$defs/schema20"
+                },
+                "execution": {
+                  "$ref": "Execution"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema21"
+                },
+                "projectId": {
+                  "$ref": "__shared#/$defs/schema22"
+                },
+                "parentAttemptId": {
+                  "$ref": "__shared#/$defs/schema23"
+                },
+                "label": {
+                  "$ref": "__shared#/$defs/schema24"
+                },
+                "taskIntent": {
+                  "$ref": "__shared#/$defs/schema25"
+                },
+                "isolation": {
+                  "$ref": "__shared#/$defs/schema26"
+                },
+                "dependsOn": {
+                  "$ref": "__shared#/$defs/schema27"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "dispatch"
+                },
+                "runId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "taskId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "__shared#/$defs/schema1"
+                  }
+                }
+              },
+              "required": [
+                "prompt",
+                "execution",
+                "kind",
+                "runId",
+                "taskId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "retry"
+                },
+                "attemptId": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "kind",
+                "attemptId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "resume"
+                },
+                "attemptId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "prompt": {
+                  "type": "string"
+                },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "__shared#/$defs/schema1"
+                  }
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "queue",
+                    "steer"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "attemptId",
+                "sessionId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "answer"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "decision": {
+                  "$ref": "DecisionKey"
+                },
+                "answer": {
+                  "$ref": "Answer"
+                }
+              },
+              "required": [
+                "kind",
+                "decision",
+                "answer"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "$ref": "__shared#/$defs/schema30"
+                },
+                "preview": {
+                  "$ref": "MergePreview"
+                },
+                "decision": {
+                  "$ref": "DecisionKey"
+                }
+              },
+              "required": [
+                "kind",
+                "preview",
+                "decision"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "stop"
+                },
+                "target": {
+                  "anyOf": [
+                    {
+                      "$ref": "__shared#/$defs/schema31"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "sessionId": {
+                          "$ref": "__shared#/$defs/schema1"
+                        }
+                      },
+                      "required": [
+                        "sessionId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "target"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "subscriptionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "cursor": {
+                  "$ref": "Cursor"
+                },
+                "inbox": {
+                  "$ref": "__shared#/$defs/schema32"
+                },
+                "detail": {
+                  "$ref": "__shared#/$defs/schema33"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "subscribe"
+                }
+              },
+              "required": [
+                "subscriptionId",
+                "cursor",
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "unsubscribe"
+                },
+                "subscriptionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "kind",
+                "subscriptionId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "take",
+                    "peek"
+                  ]
+                },
+                "consumerId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "target": {
+                  "$ref": "__shared#/$defs/schema31"
+                }
+              },
+              "required": [
+                "kind",
+                "consumerId",
+                "target"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "acknowledge"
+                },
+                "consumerId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "resultId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "cursor": {
+                  "$ref": "Cursor"
+                }
+              },
+              "required": [
+                "kind",
+                "consumerId",
+                "resultId",
+                "cursor"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "markRead"
+                },
+                "resultId": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "kind",
+                "resultId"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "operationId",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "Counts": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "running": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "needsYou": {
+          "$ref": "__shared#/$defs/schema6"
+        }
+      },
+      "required": [
+        "running",
+        "needsYou"
+      ],
+      "additionalProperties": false
+    },
+    "Cursor": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "host": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "stream": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "generation": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "seq": {
+          "$ref": "__shared#/$defs/schema6"
+        }
+      },
+      "required": [
+        "host",
+        "stream",
+        "generation",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "Decision": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "attemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "revision": {
+          "$ref": "__shared#/$defs/schema17"
+        },
+        "turnId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "prompt": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "question"
+                },
+                "text": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "__shared#/$defs/schema1"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "form"
+                },
+                "text": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "fieldId": {
+                        "$ref": "__shared#/$defs/schema1"
+                      },
+                      "label": {
+                        "$ref": "__shared#/$defs/schema1"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "boolean",
+                          "choice"
+                        ]
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "__shared#/$defs/schema1"
+                        }
+                      }
+                    },
+                    "required": [
+                      "fieldId",
+                      "label",
+                      "type",
+                      "required"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "fields"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "approval"
+                },
+                "text": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "sessionApproval": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "sessionApproval"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "worktree"
+                },
+                "text": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "preview": {
+                  "$ref": "MergePreview"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "preview"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "risk": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "high"
+          ]
+        },
+        "impact": {
+          "type": "string"
+        },
+        "requestedAt": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "expiresAt": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "state": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "pending"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "decided"
+                },
+                "result": {
+                  "$ref": "DecisionResult"
+                }
+              },
+              "required": [
+                "status",
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "delivered"
+                },
+                "result": {
+                  "$ref": "DecisionResult"
+                },
+                "deliveredAt": {
+                  "$ref": "__shared#/$defs/schema6"
+                }
+              },
+              "required": [
+                "status",
+                "result",
+                "deliveredAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "void"
+                },
+                "reason": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "result": {
+                  "$ref": "DecisionResult"
+                }
+              },
+              "required": [
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "requestId",
+        "attemptId",
+        "revision",
+        "turnId",
+        "prompt",
+        "risk",
+        "impact",
+        "requestedAt",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "DecisionKey": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "attemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "revision": {
+          "$ref": "__shared#/$defs/schema17"
+        }
+      },
+      "required": [
+        "requestId",
+        "attemptId",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "DecisionResult": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "actorId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "decidedAt": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "choice": {
+          "anyOf": [
+            {
+              "$ref": "Answer"
+            },
+            {
+              "$ref": "WorktreeDecision"
+            }
+          ]
+        }
+      },
+      "required": [
+        "actorId",
+        "decidedAt",
+        "choice"
+      ],
+      "additionalProperties": false
+    },
+    "Delivery": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "$ref": "__shared#/$defs/schema12"
+        },
+        "name": {
+          "$ref": "__shared#/$defs/schema13"
+        },
+        "risk": {
+          "$ref": "__shared#/$defs/schema14"
+        },
+        "impact": {
+          "$ref": "__shared#/$defs/schema15"
+        },
+        "options": {
+          "$ref": "__shared#/$defs/schema16"
+        },
+        "runId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "resultId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "seq": {
+          "$ref": "__shared#/$defs/schema17"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "ref": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "readAt": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "payload": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "completed",
+                    "failed"
+                  ]
+                },
+                "attemptId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "checks": {
+                  "$ref": "Checks"
+                }
+              },
+              "required": [
+                "kind",
+                "attemptId",
+                "checks"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "question",
+                    "escalation"
+                  ]
+                },
+                "decision": {
+                  "$ref": "DecisionKey"
+                }
+              },
+              "required": [
+                "kind",
+                "decision"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "AgentEscalation"
+            }
+          ]
+        }
+      },
+      "required": [
+        "runId",
+        "resultId",
+        "seq",
+        "summary",
+        "ref",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    "Device": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "host": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "deviceId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "name": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "access": {
+          "$ref": "__shared#/$defs/schema34"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "revoked"
+          ]
+        },
+        "lastSeenAt": {
+          "$ref": "__shared#/$defs/schema6"
+        }
+      },
+      "required": [
+        "host",
+        "deviceId",
+        "name",
+        "access",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "Driver": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "string",
+      "enum": [
+        "codex",
+        "claude",
+        "agy",
+        "opencode",
+        "pi",
+        "dsh"
+      ]
+    },
+    "Effect": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "effectId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "operationId": {
+          "$ref": "OperationId"
+        },
+        "attemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "unclaimed",
+            "sent",
+            "confirmed",
+            "void"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "effectId",
+        "operationId",
+        "attemptId",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "Event": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "event"
+        },
+        "subscriptionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "cursor": {
+          "$ref": "Cursor"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "engine",
+            "provider",
+            "hook"
+          ]
+        },
+        "projection": {
+          "$ref": "Projection"
+        },
+        "pending": {
+          "$ref": "__shared#/$defs/schema6"
+        }
+      },
+      "required": [
+        "type",
+        "subscriptionId",
+        "cursor",
+        "source",
+        "projection"
+      ],
+      "additionalProperties": false
+    },
+    "Execution": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "routeId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "profile": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "model": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "effort": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "fast": {
+          "type": "boolean"
+        },
+        "permissionMode": {
+          "$ref": "__shared#/$defs/schema1"
+        }
+      },
+      "required": [
+        "routeId"
+      ],
+      "additionalProperties": false
+    },
+    "Hello": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "hello"
+        },
+        "versions": {
+          "$ref": "VersionRange"
+        },
+        "client": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "mobile",
+            "cli",
+            "mcp"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "versions",
+        "client"
+      ],
+      "additionalProperties": false
+    },
+    "Incompatible": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "incompatible"
+        },
+        "versions": {
+          "$ref": "VersionRange"
+        }
+      },
+      "required": [
+        "type",
+        "versions"
+      ],
+      "additionalProperties": false
+    },
+    "ItemPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "item.page"
+        },
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "ref": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "offset": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "data": {
+          "type": "string",
+          "format": "base64",
+          "contentEncoding": "base64",
+          "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "$ref": "__shared#/$defs/schema6"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "requestId",
+        "ref",
+        "offset",
+        "data",
+        "nextOffset"
+      ],
+      "additionalProperties": false
+    },
+    "ItemRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "item.get"
+        },
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "ref": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "offset": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "maxBytes": {
+          "$ref": "__shared#/$defs/schema17"
+        }
+      },
+      "required": [
+        "type",
+        "requestId",
+        "ref",
+        "offset",
+        "maxBytes"
+      ],
+      "additionalProperties": false
+    },
+    "LifecycleRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "service.watch"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "service.update"
+            },
+            "source": {
+              "$ref": "__shared#/$defs/schema1"
+            }
+          },
+          "required": [
+            "type",
+            "source"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "MergePreview": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "artifactId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "branch": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "head": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "targetBranch": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "targetHead": {
+          "$ref": "__shared#/$defs/schema1"
+        }
+      },
+      "required": [
+        "artifactId",
+        "branch",
+        "head",
+        "targetBranch",
+        "targetHead"
+      ],
+      "additionalProperties": false
+    },
+    "MessageBlock": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "turnId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "messageId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "blockId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "version": {
+          "$ref": "__shared#/$defs/schema17"
+        },
+        "kind": {
+          "$ref": "__shared#/$defs/schema28"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "delta",
+            "replace",
+            "final"
+          ]
+        },
+        "text": {
+          "$ref": "__shared#/$defs/schema29"
+        }
+      },
+      "required": [
+        "sessionId",
+        "turnId",
+        "messageId",
+        "blockId",
+        "version",
+        "kind",
+        "mode",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "OperationId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "string",
+      "minLength": 1
+    },
+    "OperationProgress": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "$ref": "OperationId"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "persisted",
+            "accepted",
+            "failed",
+            "unknown"
+          ]
+        }
+      },
+      "required": [
+        "operationId",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "Output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "offset": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "data": {
+          "$ref": "__shared#/$defs/schema36"
+        },
+        "type": {
+          "type": "string",
+          "const": "output"
+        },
+        "subscriptionId": {
+          "$ref": "__shared#/$defs/schema1"
+        }
+      },
+      "required": [
+        "commandId",
+        "offset",
+        "data",
+        "type",
+        "subscriptionId"
+      ],
+      "additionalProperties": false
+    },
+    "OutputChunk": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "offset": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "data": {
+          "$ref": "__shared#/$defs/schema36"
+        }
+      },
+      "required": [
+        "commandId",
+        "offset",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "OutputPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "offset": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "data": {
+          "$ref": "__shared#/$defs/schema36"
+        },
+        "type": {
+          "type": "string",
+          "const": "output.page"
+        },
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "$ref": "__shared#/$defs/schema6"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "offset",
+        "data",
+        "type",
+        "requestId",
+        "nextOffset"
+      ],
+      "additionalProperties": false
+    },
+    "OutputRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "output.get"
+        },
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "commandId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "offset": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "maxBytes": {
+          "$ref": "__shared#/$defs/schema17"
+        }
+      },
+      "required": [
+        "type",
+        "requestId",
+        "commandId",
+        "offset",
+        "maxBytes"
+      ],
+      "additionalProperties": false
+    },
+    "Pairing": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "pairing"
+        },
+        "inviteId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "connectionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "deviceId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "step": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "verify"
+                },
+                "deviceName": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "kind",
+                "deviceName"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "allow"
+                },
+                "access": {
+                  "$ref": "__shared#/$defs/schema34"
+                }
+              },
+              "required": [
+                "kind",
+                "access"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "saved"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "active"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "cancel"
+                },
+                "reason": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "inviteId",
+        "connectionId",
+        "deviceId",
+        "step"
+      ],
+      "additionalProperties": false
+    },
+    "PairingInvite": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "inviteId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "host": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "name": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "candidates": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema37"
+          }
+        },
+        "expiresAt": {
+          "$ref": "__shared#/$defs/schema6"
+        }
+      },
+      "required": [
+        "inviteId",
+        "host",
+        "name",
+        "candidates",
+        "expiresAt"
+      ],
+      "additionalProperties": false
+    },
+    "Projection": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "revision": {
+          "$ref": "__shared#/$defs/schema17"
+        },
+        "item": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "counts"
+                },
+                "value": {
+                  "$ref": "Counts"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "run"
+                },
+                "value": {
+                  "$ref": "Run"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "task"
+                },
+                "value": {
+                  "$ref": "Task"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "attempt"
+                },
+                "value": {
+                  "$ref": "Attempt"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "session"
+                },
+                "value": {
+                  "$ref": "Session"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "turn"
+                },
+                "value": {
+                  "$ref": "Turn"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "decision"
+                },
+                "value": {
+                  "$ref": "Decision"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "artifact"
+                },
+                "value": {
+                  "$ref": "Artifact"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "operation"
+                },
+                "value": {
+                  "$ref": "OperationProgress"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "effect"
+                },
+                "value": {
+                  "$ref": "Effect"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "delivery"
+                },
+                "value": {
+                  "$ref": "Delivery"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "device"
+                },
+                "value": {
+                  "$ref": "Device"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "capabilities"
+                },
+                "value": {
+                  "$ref": "ProviderCapabilities"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "block"
+                },
+                "value": {
+                  "type": "object",
+                  "properties": {
+                    "sessionId": {
+                      "$ref": "__shared#/$defs/schema1"
+                    },
+                    "turnId": {
+                      "$ref": "__shared#/$defs/schema1"
+                    },
+                    "messageId": {
+                      "$ref": "__shared#/$defs/schema1"
+                    },
+                    "blockId": {
+                      "$ref": "__shared#/$defs/schema1"
+                    },
+                    "version": {
+                      "$ref": "__shared#/$defs/schema17"
+                    },
+                    "kind": {
+                      "$ref": "__shared#/$defs/schema28"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "replace",
+                        "final"
+                      ]
+                    },
+                    "text": {
+                      "$ref": "__shared#/$defs/schema29"
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "turnId",
+                    "messageId",
+                    "blockId",
+                    "version",
+                    "kind",
+                    "mode",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "revision",
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "ProviderCapabilities": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "routeId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "route": {
+          "$ref": "ProviderRoute"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "Capability"
+          }
+        },
+        "streaming": {
+          "type": "string",
+          "enum": [
+            "token",
+            "block"
+          ]
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "efforts": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "permissionModes": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        }
+      },
+      "required": [
+        "routeId",
+        "route",
+        "features"
+      ],
+      "additionalProperties": false
+    },
+    "ProviderHealth": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "provider.health"
+        },
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "driver": {
+          "$ref": "__shared#/$defs/schema38"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "loggedIn": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "requestId",
+        "driver",
+        "installed",
+        "version",
+        "loggedIn"
+      ],
+      "additionalProperties": false
+    },
+    "ProviderHealthRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "provider.health.get"
+        },
+        "requestId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "driver": {
+          "$ref": "__shared#/$defs/schema38"
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "requestId",
+        "driver"
+      ],
+      "additionalProperties": false
+    },
+    "ProviderRoute": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "native"
+            },
+            "driver": {
+              "$ref": "Driver"
+            },
+            "transport": {
+              "$ref": "__shared#/$defs/schema35"
+            }
+          },
+          "required": [
+            "kind",
+            "driver",
+            "transport"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "proxy"
+            },
+            "driver": {
+              "$ref": "Driver"
+            },
+            "transport": {
+              "$ref": "__shared#/$defs/schema35"
+            },
+            "protocol": {
+              "$ref": "ApiProtocol"
+            }
+          },
+          "required": [
+            "kind",
+            "driver",
+            "transport",
+            "protocol"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "direct"
+            },
+            "protocol": {
+              "$ref": "ApiProtocol"
+            }
+          },
+          "required": [
+            "kind",
+            "protocol"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Receipt": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "receipt"
+        },
+        "operationId": {
+          "$ref": "OperationId"
+        },
+        "digest": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "recordedAt": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "$ref": "__shared#/$defs/schema0"
+                },
+                "batchId": {
+                  "$ref": "__shared#/$defs/schema2"
+                },
+                "started": {
+                  "$ref": "__shared#/$defs/schema3"
+                },
+                "state": {
+                  "$ref": "__shared#/$defs/schema4"
+                },
+                "cursor": {
+                  "$ref": "__shared#/$defs/schema5"
+                },
+                "preview": {
+                  "$ref": "__shared#/$defs/schema7"
+                },
+                "pending": {
+                  "$ref": "__shared#/$defs/schema8"
+                },
+                "summary": {
+                  "$ref": "__shared#/$defs/schema9"
+                },
+                "more": {
+                  "$ref": "__shared#/$defs/schema10"
+                },
+                "ref": {
+                  "$ref": "__shared#/$defs/schema11"
+                },
+                "status": {
+                  "type": "string",
+                  "const": "accepted"
+                },
+                "attemptId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "sessionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "turnId": {
+                  "$ref": "__shared#/$defs/schema1"
+                },
+                "subscriptionId": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "pending"
+                },
+                "decision": {
+                  "$ref": "DecisionKey"
+                }
+              },
+              "required": [
+                "status",
+                "decision"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "alreadyDecided"
+                },
+                "result": {
+                  "$ref": "DecisionResult"
+                }
+              },
+              "required": [
+                "status",
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "rejected"
+                },
+                "reason": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "inbox"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "take",
+                    "peek"
+                  ]
+                },
+                "delivery": {
+                  "anyOf": [
+                    {
+                      "$ref": "Delivery"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pending": {
+                  "$ref": "__shared#/$defs/schema6"
+                }
+              },
+              "required": [
+                "status",
+                "mode",
+                "delivery",
+                "pending"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "operationId",
+        "digest",
+        "recordedAt",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "ReceiptError": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "receipt.error"
+        },
+        "operationId": {
+          "$ref": "OperationId"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "conflict",
+            "unknown"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "operationId",
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "ReceiptLookup": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "receipt.get"
+        },
+        "operationId": {
+          "$ref": "OperationId"
+        }
+      },
+      "required": [
+        "type",
+        "operationId"
+      ],
+      "additionalProperties": false
+    },
+    "Run": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "runId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "title": {
+          "type": "string"
+        },
+        "ownerSessionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "waiting",
+            "completed",
+            "stopped",
+            "archived"
+          ]
+        }
+      },
+      "required": [
+        "runId",
+        "title",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "ServiceStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "service.status"
+        },
+        "version": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "crashes": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "waiting",
+            "trial",
+            "updated",
+            "rolledBack",
+            "rejected"
+          ]
+        },
+        "pending": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "tasks": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "oldHostDraining": {
+          "type": "boolean"
+        },
+        "attention": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "turnId": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "missingKey",
+                  "resumable",
+                  "history"
+                ]
+              },
+              "providerSessionId": {
+                "$ref": "__shared#/$defs/schema1"
+              }
+            },
+            "required": [
+              "sessionId",
+              "turnId",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "type",
+        "version",
+        "crashes",
+        "phase",
+        "tasks",
+        "oldHostDraining",
+        "attention"
+      ],
+      "additionalProperties": false
+    },
+    "Session": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "parentSessionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "providerSessionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "main",
+            "delegated",
+            "provider"
+          ]
+        },
+        "execution": {
+          "$ref": "Execution"
+        },
+        "projectId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "active",
+            "waiting",
+            "disconnected",
+            "archived"
+          ]
+        }
+      },
+      "required": [
+        "sessionId",
+        "origin",
+        "execution",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "Snapshot": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "snapshot"
+        },
+        "subscriptionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "watermark": {
+          "$ref": "Cursor"
+        },
+        "items": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "$ref": "Projection"
+          }
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "__shared#/$defs/schema1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "subscriptionId",
+        "watermark",
+        "items",
+        "next"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotNext": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "snapshot.next"
+        },
+        "subscriptionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "watermark": {
+          "$ref": "Cursor"
+        },
+        "after": {
+          "$ref": "__shared#/$defs/schema1"
+        }
+      },
+      "required": [
+        "type",
+        "subscriptionId",
+        "watermark",
+        "after"
+      ],
+      "additionalProperties": false
+    },
+    "Subscription": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "subscriptionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "cursor": {
+          "$ref": "Cursor"
+        },
+        "inbox": {
+          "$ref": "__shared#/$defs/schema32"
+        },
+        "detail": {
+          "$ref": "__shared#/$defs/schema33"
+        }
+      },
+      "required": [
+        "subscriptionId",
+        "cursor"
+      ],
+      "additionalProperties": false
+    },
+    "Task": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "runId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "taskId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "title": {
+          "type": "string"
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "currentAttemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "blocked",
+            "active",
+            "review",
+            "accepted",
+            "stopped"
+          ]
+        },
+        "blockedBy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId",
+        "taskId",
+        "title",
+        "dependsOn",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "Turn": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "turnId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "sessionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "attemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "operationId": {
+          "$ref": "OperationId"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "waiting",
+            "completed",
+            "failed",
+            "stopped",
+            "unknown"
+          ]
+        },
+        "startedAt": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "providerEndedAt": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "checkpoint": {
+          "type": "string",
+          "enum": [
+            "none",
+            "pending",
+            "committed",
+            "failed"
+          ]
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "$ref": "__shared#/$defs/schema1"
+            },
+            "updatedAt": {
+              "$ref": "__shared#/$defs/schema6"
+            },
+            "input": {
+              "$ref": "__shared#/$defs/schema6"
+            },
+            "output": {
+              "$ref": "__shared#/$defs/schema6"
+            },
+            "cacheRead": {
+              "$ref": "__shared#/$defs/schema6"
+            },
+            "cacheWrite": {
+              "$ref": "__shared#/$defs/schema6"
+            }
+          },
+          "required": [
+            "source",
+            "updatedAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "turnId",
+        "sessionId",
+        "attemptId",
+        "operationId",
+        "status",
+        "checkpoint"
+      ],
+      "additionalProperties": false
+    },
+    "TurnChanges": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "attemptId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "turnId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "base": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "commit": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "diffRef": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "from": {
+                "$ref": "__shared#/$defs/schema1"
+              },
+              "additions": {
+                "anyOf": [
+                  {
+                    "$ref": "__shared#/$defs/schema6"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deletions": {
+                "anyOf": [
+                  {
+                    "$ref": "__shared#/$defs/schema6"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "additions",
+              "deletions"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "attemptId",
+        "turnId",
+        "base",
+        "commit",
+        "diffRef",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "VersionRange": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "min": {
+          "$ref": "__shared#/$defs/schema17"
+        },
+        "max": {
+          "$ref": "__shared#/$defs/schema17"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "WaitTimeout": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "wait.timeout"
+        },
+        "subscriptionId": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "cursor": {
+          "$ref": "Cursor"
+        },
+        "pending": {
+          "$ref": "__shared#/$defs/schema6"
+        }
+      },
+      "required": [
+        "type",
+        "subscriptionId",
+        "cursor",
+        "pending"
+      ],
+      "additionalProperties": false
+    },
+    "Welcome": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "__shared#/$defs/schema39"
+        },
+        "versions": {
+          "$ref": "VersionRange"
+        },
+        "host": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "version": {
+          "$ref": "__shared#/$defs/schema17"
+        }
+      },
+      "required": [
+        "type",
+        "versions",
+        "host",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "WireFrame": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "$ref": "Hello"
+        },
+        {
+          "$ref": "Welcome"
+        },
+        {
+          "$ref": "Incompatible"
+        },
+        {
+          "$ref": "Pairing"
+        },
+        {
+          "$ref": "AgentQuery"
+        },
+        {
+          "$ref": "AgentPage"
+        },
+        {
+          "$ref": "ProviderHealthRequest"
+        },
+        {
+          "$ref": "ProviderHealth"
+        },
+        {
+          "$ref": "Command"
+        },
+        {
+          "$ref": "Receipt"
+        },
+        {
+          "$ref": "ReceiptError"
+        },
+        {
+          "$ref": "ReceiptLookup"
+        },
+        {
+          "$ref": "Event"
+        },
+        {
+          "$ref": "Snapshot"
+        },
+        {
+          "$ref": "SnapshotNext"
+        },
+        {
+          "$ref": "WaitTimeout"
+        },
+        {
+          "$ref": "Output"
+        },
+        {
+          "$ref": "OutputRequest"
+        },
+        {
+          "$ref": "OutputPage"
+        },
+        {
+          "$ref": "ItemRequest"
+        },
+        {
+          "$ref": "ItemPage"
+        },
+        {
+          "$ref": "BlockUpdate"
+        }
+      ]
+    },
+    "WorktreeDecision": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "__shared#/$defs/schema30"
+        },
+        "preview": {
+          "$ref": "MergePreview"
+        }
+      },
+      "required": [
+        "kind",
+        "preview"
+      ],
+      "additionalProperties": false
+    },
+    "__shared": {
+      "$defs": {
+        "schema0": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema1": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema2": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema3": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "schema4": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema5": {
+          "$ref": "Cursor"
+        },
+        "schema6": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "schema7": {
+          "$ref": "MergePreview"
+        },
+        "schema8": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "schema9": {
+          "type": "string"
+        },
+        "schema10": {
+          "type": "boolean"
+        },
+        "schema11": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema12": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema13": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema14": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "high"
+          ]
+        },
+        "schema15": {
+          "type": "string"
+        },
+        "schema16": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "schema17": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "schema18": {
+          "$ref": "__shared#/$defs/schema6"
+        },
+        "schema19": {
+          "$ref": "__shared#/$defs/schema17"
+        },
+        "schema20": {
+          "type": "string"
+        },
+        "schema21": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema22": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema23": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema24": {
+          "$ref": "__shared#/$defs/schema1"
+        },
+        "schema25": {
+          "type": "string",
+          "enum": [
+            "write",
+            "analysis",
+            "review"
+          ]
+        },
+        "schema26": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "shared",
+            "worktree"
+          ]
+        },
+        "schema27": {
+          "type": "array",
+          "items": {
+            "$ref": "__shared#/$defs/schema1"
+          }
+        },
+        "schema28": {
+          "type": "string",
+          "enum": [
+            "text",
+            "reasoningSummary",
+            "plan",
+            "tool"
+          ]
+        },
+        "schema29": {
+          "type": "string"
+        },
+        "schema30": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "discard"
+          ]
+        },
+        "schema31": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "runId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "attemptId": {
+                  "$ref": "__shared#/$defs/schema1"
+                }
+              },
+              "required": [
+                "attemptId"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "schema32": {
+          "type": "object",
+          "properties": {
+            "consumerId": {
+              "$ref": "__shared#/$defs/schema1"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "$ref": "__shared#/$defs/schema1"
+                    }
+                  },
+                  "required": [
+                    "runId"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "attemptId": {
+                      "$ref": "__shared#/$defs/schema1"
+                    }
+                  },
+                  "required": [
+                    "attemptId"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "sessionIds": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "$ref": "__shared#/$defs/schema1"
+                      }
+                    }
+                  },
+                  "required": [
+                    "sessionIds"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "batchId": {
+                      "$ref": "__shared#/$defs/schema1"
+                    }
+                  },
+                  "required": [
+                    "batchId"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "since": {
+              "$ref": "__shared#/$defs/schema6"
+            },
+            "timeoutMs": {
+              "$ref": "__shared#/$defs/schema6"
+            }
+          },
+          "required": [
+            "consumerId"
+          ],
+          "additionalProperties": false
+        },
+        "schema33": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "changes",
+            "item"
+          ]
+        },
+        "schema34": {
+          "type": "string",
+          "enum": [
+            "control",
+            "readOnly"
+          ]
+        },
+        "schema35": {
+          "type": "string",
+          "enum": [
+            "app-server",
+            "stream-json",
+            "acp",
+            "rpc",
+            "exec"
+          ]
+        },
+        "schema36": {
+          "type": "string",
+          "format": "base64",
+          "contentEncoding": "base64",
+          "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+        },
+        "schema37": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "lan",
+                "overlay"
+              ]
+            },
+            "address": {
+              "$ref": "__shared#/$defs/schema1"
+            }
+          },
+          "required": [
+            "kind",
+            "address"
+          ],
+          "additionalProperties": false
+        },
+        "schema38": {
+          "type": "string",
+          "enum": [
+            "codex",
+            "claude"
+          ]
+        },
+        "schema39": {
+          "type": "string",
+          "const": "welcome"
+        }
+      }
+    }
+  }
+}

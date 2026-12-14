@@ -1,0 +1,351 @@
+import { randomUUID } from 'node:crypto'
+import { LocalEngine } from '@clef/client-runtime/local'
+import type { ServiceStatus } from '@clef/contracts'
+import { macKeychain } from '@clef/keychain'
+import { watchService } from '@clef/updater/client'
+import { localSocketPath } from '@clef/wire'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { app, BrowserWindow, clipboard, Menu, nativeImage, powerMonitor, powerSaveBlocker, screen, Tray } from 'electron'
+import { relaySettings } from './relay'
+import { relayInstructions, type Counts, type Engine, type Route, type RelayStatus, type SessionRow, type SessionEvent } from '../ports'
+import { dataDirectory, dataVariable, productName } from '../resources'
+import { Sessions } from './sessions'
+import { desktopHandler } from './ipc'
+import { shellLink } from './link'
+import { notificationCenter } from './notifications'
+import { phonePairing } from './phone'
+import { parseRoute } from './routes'
+import { fileSettings } from './settings'
+import { shellActions } from './shell'
+
+const directory = process.env[dataVariable] ?? dataDirectory(app.getPath('home'))
+mkdirSync(directory, { recursive: true })
+app.setName(productName)
+app.setPath('userData', directory)
+app.setPath('sessionData', directory)
+
+const page = import.meta.env.DEV && process.env.ELECTRON_RENDERER_URL
+  ? new URL(process.env.ELECTRON_RENDERER_URL).href
+  : pathToFileURL(join(import.meta.dirname, '../renderer/index.html')).href
+
+const keychain = macKeychain()
+const local = new LocalEngine(localSocketPath(directory), 'desktop')
+const relay = relaySettings(directory)
+const engine: Engine = {
+  ...relay,
+  subscribeCounts: listener => local.subscribeCounts(listener)
+}
+let preventSleep = false
+let blocker: number | undefined
+function updatePower() {
+  const needed = preventSleep && counts.running > 0 && !powerMonitor.isOnBatteryPower()
+  if (needed && blocker === undefined) blocker = powerSaveBlocker.start('prevent-app-suspension')
+  if (!needed && blocker !== undefined) {
+    powerSaveBlocker.stop(blocker)
+    blocker = undefined
+  }
+}
+function setPreventSleep(enabled: boolean) {
+  preventSleep = enabled
+  updatePower()
+}
+const store = fileSettings(directory, setPreventSleep, async command => {
+  const result = await link.query({type:'provider.admin',requestId:randomUUID(),command})
+  if (result.kind !== 'ok') throw Error(result.kind === 'error' ? result.code : 'settings-failed')
+})
+const summaries = new Map<string, SessionRow>()
+const runs = new Map<string, Set<string>>()
+const center = notificationCenter(directory, store, local, navigate, items => publish('notices', items), t, delivery => {
+  const master = summaries.get(JSON.stringify([delivery.runId, delivery.sessionId]))?.masterSessionId
+  if (!master) return delivery.runId
+  const title = [...summaries.values()].find(row => row.session === master)?.title ?? master
+  const number = [...runs.get(master) ?? []].indexOf(delivery.runId) + 1
+  return title + ' › ' + (number ? 'Run ' + String(number).padStart(2, '0') : delivery.runId)
+})
+const phone = phonePairing(directory, event => publish('pair', event))
+const link = shellLink(directory, center.receive, event => publish('terminal', event), value=>{
+  center.setNoted(value.noted ?? [])
+  publish('preferences',value)
+},()=>publish('settingsChanged',true))
+const actions = shellActions(directory, store, local, link, center, phone, navigate, path => service.update(path), t, keychain)
+
+let sessions: Sessions | undefined
+let initial: SessionEvent[] | undefined
+let window: BrowserWindow | undefined
+let popup: BrowserWindow | undefined
+
+let tray: Tray
+let trayMenu: Menu
+let language = 'zh-CN'
+function t(zh: string, en: string) { return language === 'en' ? en : zh }
+let service: ReturnType<typeof watchService>
+let counts: Counts = { running: 0, needsYou: 0 }
+let status: ServiceStatus | undefined
+let relayStatus: RelayStatus | undefined
+let pending: Route | undefined
+let leftAt: number | undefined
+let away: { from: number; to: number } | undefined
+let locked = false
+function leave() { leftAt ??= Date.now() }
+function returned() {
+  if (locked || leftAt === undefined || !window?.isVisible() || window.isMinimized()) return
+  away = { from: leftAt, to: Date.now() }
+  leftAt = undefined
+  publish('returned', null)
+}
+const ready = new Set<BrowserWindow>()
+
+function send(win: BrowserWindow, channel: string, data: unknown) {
+  if (!ready.has(win)) return
+  const frame = win.webContents.mainFrame
+  if (!frame.isDestroyed() && frame.url === page) frame.send(channel, JSON.stringify(data))
+}
+
+function publish(channel: string, data: unknown) {
+  if (window) send(window, channel, data)
+  if (popup && (channel === 'counts' || channel === 'service')) send(popup, channel, data)
+}
+
+function publishCounts(next: Counts) {
+  counts = next
+  updatePower()
+  publish('counts', counts)
+}
+
+function menus() {
+  const tools: Electron.MenuItemConstructorOptions[] = [
+    { label: t('需要你', 'Needs you'), accelerator: 'CmdOrCtrl+Shift+I', click: () => navigate({ panel: 'inbox' }) },
+    { label: t('终端', 'Terminal'), accelerator: 'Ctrl+`', click: () => navigate({ panel: 'terminal' }) },
+    { label: t('设置…', 'Settings…'), accelerator: 'CmdOrCtrl+,', click: () => navigate({ panel: 'settings' }) },
+    { label: t('检查更新…', 'Check for Updates…'), click: () => navigate({ panel: 'updates' }) },
+  ]
+  const quit = { role: 'quit', label: t('退出 ', 'Quit ') + productName } as const
+  trayMenu = Menu.buildFromTemplate([{ label: t('打开工作区', 'Open workspace'), click: openWindow }, ...tools, quit])
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: productName, submenu: [...tools, { type: 'separator' }, { role: 'hide', label: t('隐藏 ', 'Hide ') + productName }, quit] },
+    { label: t('编辑', 'Edit'), submenu: [
+      { role: 'undo', label: t('撤销', 'Undo') }, { role: 'redo', label: t('重做', 'Redo') }, { type: 'separator' },
+      { role: 'cut', label: t('剪切', 'Cut') }, { role: 'copy', label: t('复制', 'Copy') },
+      { role: 'paste', label: t('粘贴', 'Paste') }, { role: 'pasteAndMatchStyle', label: t('粘贴并匹配样式', 'Paste and Match Style') },
+      { role: 'delete', label: t('删除', 'Delete') }, { role: 'selectAll', label: t('全选', 'Select All') },
+    ] },
+    { label: t('显示', 'View'), submenu: [
+      { role: 'reload', label: t('重新加载', 'Reload') }, { role: 'forceReload', label: t('强制重新加载', 'Force Reload') },
+      { role: 'toggleDevTools', label: t('开发者工具', 'Toggle Developer Tools') }, { type: 'separator' },
+      { role: 'resetZoom', label: t('实际大小', 'Actual Size') }, { role: 'zoomIn', label: t('放大', 'Zoom In') },
+      { role: 'zoomOut', label: t('缩小', 'Zoom Out') }, { role: 'togglefullscreen', label: t('切换全屏', 'Toggle Full Screen') },
+    ] },
+    { label: t('窗口', 'Window'), role: 'windowMenu', submenu: [
+      { role: 'minimize', label: t('最小化', 'Minimize') }, { role: 'zoom', label: t('缩放', 'Zoom') },
+      { role: 'front', label: t('前置全部窗口', 'Bring All to Front') }, { role: 'close', label: t('关闭窗口', 'Close Window') },
+    ] },
+  ]))
+}
+
+function navigate(route: Route) {
+  popup?.close()
+  if (window && ready.has(window)) send(window, 'panel', route)
+  else pending = route
+  if (app.isReady()) openWindow()
+}
+
+function openWindow() {
+  if (window) {
+    if (window.isMinimized()) window.restore()
+    window.focus()
+    return
+  }
+  window = createWindow(false)
+}
+
+function toggleTray() {
+  if (popup) return popup.close()
+  const bounds = tray.getBounds()
+  const { workArea } = screen.getDisplayMatching(bounds)
+  const x = Math.min(workArea.x + workArea.width - 344, Math.max(workArea.x, Math.round(bounds.x + bounds.width / 2 - 172)))
+  popup = createWindow(true)
+  popup.setPosition(x, workArea.y + 4)
+  popup.on('blur', () => popup?.close())
+}
+
+// The first overview can arrive before Electron has even created the window.
+function startOverview() {
+  initial = []
+  sessions = new Sessions(local, event => {
+    if (event.kind === 'projection' && !event.session && !event.agentTurn) {
+      if (event.reset) { summaries.clear(); runs.clear() }
+      for (const { item } of event.items) {
+        if (item.kind === 'sessionSummary') summaries.set(JSON.stringify([item.value.run, item.value.session]), item.value)
+        if (item.kind === 'orchestrationRun') {
+          const { masterSessionId, run } = item.value
+          if (!runs.has(masterSessionId)) runs.set(masterSessionId, new Set())
+          runs.get(masterSessionId)!.add(run)
+        }
+      }
+    }
+    if (initial) initial.push(event)
+    else if (window) send(window, 'sessions', event)
+  })
+  void sessions.connect()
+  return sessions
+}
+
+function createWindow(menu: boolean) {
+  const win = new BrowserWindow({
+    title: productName,
+    ...(menu ? { width: 344, height: 404, frame: false, alwaysOnTop: true, resizable: false, skipTaskbar: true }
+      : { width: 1440, height: 900, trafficLightPosition: { x: 17, y: 21 }, minWidth: 860, minHeight: 580, titleBarStyle: 'hiddenInset' }),
+    show: false,
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      contextIsolation: true, sandbox: true, nodeIntegration: false, v8CacheOptions: 'bypassHeatCheck',
+    },
+  })
+  const contents = win.webContents
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  contents.on('will-navigate', event => event.preventDefault())
+  contents.on('did-start-navigation', () => ready.delete(win))
+  const view = menu ? new Sessions(local, event => send(win, 'sessions', event)) : sessions ?? startOverview()
+  contents.ipc.handle('desktop', desktopHandler(contents, page, {
+    store, keychain, engine, sessions: view,
+    copyRelayInstructions: () => clipboard.writeText(relayInstructions),
+    subscribeCounts() {
+      send(win, 'counts', counts)
+      if (relayStatus) send(win, 'relay', relayStatus)
+      if (status) send(win, 'service', status)
+    },
+    async shell(call) {
+      if ((call.method === 'ready' || call.method === 'setLanguage') && language !== call.language) {
+        language = call.language
+        menus()
+      }
+      if (call.method === 'ready') {
+        ready.add(win)
+        if (!menu && initial) {
+          for (const event of initial) send(win, 'sessions', event)
+          initial = undefined
+        } else if (!menu) view.rendererReady()
+        // React has committed the shell. Show it without waiting for compositor feedback.
+        win.show()
+        if (menu) return send(win, 'panel', { panel: 'tray' })
+        const { onboarded } = await store.read()
+        const route = pending ?? (!onboarded ? { panel: 'welcome' } : undefined)
+        pending = undefined
+        if (route) send(win, 'panel', route)
+        return
+      }
+      if (call.method === 'terminal' && call.action.kind === 'open' && call.turnId) {
+        const row = [...summaries.values()].find(row => row.turnId === call.turnId)!
+        return link.terminal(call.action, row.projectId)
+      }
+      return actions.dispatch(call, away)
+    },
+  }))
+  if (!menu) {
+    win.on('hide', leave)
+    win.on('minimize', leave)
+    win.on('closed', leave)
+    win.on('blur', leave)
+    win.on('focus', returned)
+    win.on('show', returned)
+    win.on('restore', returned)
+  }
+  win.on('closed', () => {
+    ready.delete(win)
+    view.close()
+    if (menu) popup = undefined
+    else {
+      window = undefined
+      sessions = undefined
+      void phone.cancel()
+      link.unwatch()
+    }
+  })
+  void win.loadURL(page)
+  return win
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('open-url', (event, url) => {
+    const route = parseRoute(url)
+    if (!route) return
+    event.preventDefault()
+    navigate(route)
+  })
+  app.on('second-instance', (_, argv) => {
+    const route = argv.map(parseRoute).find(Boolean)
+    if (route) navigate(route)
+    else openWindow()
+  })
+  app.on('activate', openWindow)
+  app.on('window-all-closed', () => { /* The menu bar remains available. */ })
+  startOverview()
+  app.whenReady().then(() => {
+    openWindow()
+    const assets = app.isPackaged ? process.resourcesPath : join(import.meta.dirname, '../../assets')
+    if (!app.isPackaged) app.dock?.setIcon(join(import.meta.dirname, '../../src/renderer/clef.png'))
+    const trayIcon = nativeImage.createFromPath(join(assets, 'tray.png'))
+    trayIcon.setTemplateImage(true)
+    tray = new Tray(trayIcon)
+    tray.setToolTip(productName)
+    tray.on('click', toggleTray)
+    menus()
+    tray.on('right-click', () => tray.popUpContextMenu(trayMenu))
+    let unsubscribe: (() => void) | undefined
+    let relayLink: ReturnType<typeof relay.watchRelay> | undefined
+    service = watchService(directory, (next, connected) => {
+      const previous = status?.phase
+      status = next
+      publish('service', next)
+      if (next.phase === 'updated' && previous === 'trial') {
+        app.relaunch()
+        app.quit()
+      } else if (connected || previous === 'trial' || (next.phase === 'rolledBack' && previous === 'waiting')) {
+        unsubscribe?.()
+        unsubscribe = engine.subscribeCounts(publishCounts)
+        void sessions?.connect()
+        link.start()
+        if (connected && next.phase === 'updated' && next.version === app.getVersion()) navigate({ panel: 'updates' })
+        void relayLink?.then(link => link.close(), () => {})
+        const watch = relay.watchRelay(value => {
+          relayStatus = value
+          publish('relay', value)
+        })
+        relayLink = watch
+        const offline = () => {
+          if (relayLink !== watch) return
+          relayStatus = { type: 'relay.status', status: 'error', reason: 'network', devices: [] }
+          publish('relay', relayStatus)
+        }
+        void watch.then(link => link.closed.then(offline), offline)
+      }
+    }, (ms, action) => {
+      const timer = setTimeout(action, ms)
+      return () => clearTimeout(timer)
+    })
+    powerMonitor.on('lock-screen', () => { locked = true; leave() })
+    powerMonitor.on('unlock-screen', () => { locked = false; returned() })
+    powerMonitor.on('on-ac', updatePower)
+    powerMonitor.on('on-battery', updatePower)
+    publishCounts(counts)
+    void store.read().then(settings => {
+      setPreventSleep(settings.preventSleep)
+      if (settings.shortcut) actions.register(settings.shortcut)
+    }).catch(() => console.warn('无法恢复桌面设置'))
+    app.once('will-quit', () => {
+      setPreventSleep(false)
+      void relayLink?.then(link => link.close(), () => {})
+      service.close()
+      link.close()
+      center.close()
+      phone.close()
+      actions.register('')
+      unsubscribe?.()
+      tray.destroy()
+    })
+  })
+}

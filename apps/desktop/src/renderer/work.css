@@ -1,0 +1,26 @@
+.work-main {
+  width: 100%; max-width: calc(var(--clef-layout-reading) + 48px); padding: 30px 24px 0;
+  min-width: 0; display: flex; flex-direction: column; margin: 0 auto; overflow: auto;
+  font-size: 13px; line-height: 20px; scrollbar-width: none;
+}
+.work-main > * { flex: none }
+.work-main > header { display: flex; align-items: center; justify-content: space-between; height: 32px }
+.work-main > header .cf-button { gap: 8px; position: relative; max-width: 55% }
+.work-main > header svg { color: var(--clef-soft) }
+.work-main > .cf-tabs { margin-top: 12px; height: 46px }
+.work-main > footer { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 4px 7px; color: var(--clef-muted); font-size: 12px }
+.work-page svg { stroke-width: 1.75 }
+.work-page [role=alert] { color: var(--clef-red) }
+.work-page kbd {
+  font: 500 12px/19px -apple-system,sans-serif; text-align: center; min-width: 23px; padding-inline: 5px;
+  border-radius: 5px; border: 1px solid var(--clef-line); background: var(--clef-panel); color: var(--clef-soft);
+}
+.task-status { display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap }
+@media (max-width: 1080px), (max-height: 735px) {
+  .work-main { padding-top: 16px; font-size: 12px; line-height: 18px }
+  .work-main h1 { font-size: 20px }
+  .work-main > header, .work-main > header .cf-button { height: 30px }
+  .work-main > .cf-tabs { margin-top: 5px; height: 37px; gap: 20px }
+  .work-main .cf-input { height: 34px; padding: 0 10px; font-size: 12px }
+  .work-main > footer { height: 38px; padding-bottom: 5px }
+}

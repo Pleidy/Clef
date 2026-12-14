@@ -1,0 +1,349 @@
+import { Acknowledgement } from './Acknowledgement'
+import { attentionFor, reminderId } from '@clef/contracts'
+import './chat.css'
+import { createPortal } from 'react-dom'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import type { DecisionResult, DesktopNotice, MergePreview, TurnChanges } from '@clef/contracts'
+import { startupHint, type Route, type SessionRow, type TaskInfo, type WorkAction } from '../ports'
+import type { TurnAction } from './diff'
+import { t } from './language'
+import { activityLabel, checkLabel, mergeLabel, decisionId, type View } from './model'
+import { Elapsed, Icon, Provider, Virtual, type ListItem } from './ui'
+import { DecisionCard, Result } from './decision'
+import { Reply, type OpenTask } from './task'
+import { perform } from './actions'
+import { Handoff, tokens } from './turn-cards'
+import { TurnContent } from './turn-content'
+import { Ellipsis, StatusDot } from '@clef/desktop-ui'
+import { childrenOf } from './child-model'
+import { ChildrenButton, useSessionAgents } from './children'
+import { useInfo } from './master-run'
+import type { Overview } from './model'
+import { SessionPanel } from './panel'
+import { useCompact, type Selection } from './shell'
+import { Connection, Failure, LastSync, Loading, Unsent, useNetwork } from './states'
+import type { FileLocation } from './files'
+import './session.css'
+import { PaneHeading } from './home/pane'
+
+const TerminalPanel = lazy(() => import('./terminal-panel'))
+const FilePreview = lazy(() => import('./files').then(m => ({ default: m.FilePreview })))
+
+const Merge = lazy(() => import('./merge'))
+const Restore = lazy(() => import('./diff').then(m => ({ default: m.Restore })))
+
+function Timeline({ interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onExpand, onFiles }: {
+  interrupted: boolean; disconnected: boolean; browse?(file: FileLocation): void
+  selection?: Selection; target?: Route; onExpand(open: boolean): void; onFiles(files: TurnChanges['files']): void
+  view: View; row: SessionRow; visible: boolean; detail?: TaskInfo; open: OpenTask; inspect?(action: TurnAction): void
+}) {
+  const compact = useCompact()
+  const phases: Record<string, string> = {
+    queued: t('已排队', 'Queued'),
+    waiting: t('执行端正在等待回答', 'Waiting for your response'), responding: t('正在发送决定', 'Sending decision'),
+    interrupted: t('执行中断 · 待核对', 'Interrupted · Review needed'), stopped: t('已中断', 'Interrupted'), unknown: t('执行结果待核对', 'Execution result unknown')
+  }
+  const items: ListItem[] = []
+  const step = (key: string, title: string, text?: string) => {
+    items.push({ key, height: text ? 94 : 46, content: <div className="step">
+      <div className="flex"><Icon name={text ? 'chat' : 'check'}/><strong>{title}</strong></div>
+      {text && <p>{text}</p>}
+    </div> })
+  }
+  const from = view.earlier
+  const focus = target?.turnId ?? row.turnId
+  const outside = !!(target?.turnId || row.reused) && !view.turns.has(focus)
+  useEffect(() => {
+    if (from && visible && !disconnected && outside) void window.clef.moreHistory(row.session, focus)
+  }, [from, visible, disconnected, outside, row.session, focus])
+  if (from && !disconnected) items.push({ key: 'history/' + from, height: 38, content:
+    <button className="link" onClick={() => void window.clef.moreHistory(row.session, from)}>
+      {t('加载更早的对话', 'Load earlier messages')}</button> })
+  const blocks = Map.groupBy([...view.blocks], ([, block]) => block.turnId)
+  const commands = Map.groupBy([...view.commands], ([, turn]) => turn)
+  const history = detail && new Set(detail.info.turns.map(turn => turn.turnId))
+  let first = true
+  for (const turn of view.turns.values()) {
+    if (history && !history.has(turn.turnId)) continue
+    if (turn.turnId !== target?.turnId && turn.attemptId !== row.attempt) continue
+    const id = turn.turnId
+    const phase = turn.progress.at(-1)!
+    const hint = turn.result && (phase === 'unknown' || phase === 'failed') ? startupHint(turn.result, t) : undefined
+    const paused = interrupted && id === row.turnId && !hint
+    const inHeading = phase === 'running' && (selection?.master || !inspect) || phase === 'waiting' && (!inspect || row.pending)
+    if (!paused && !hint && phases[phase] && !inHeading) step(id + '/phase', phases[phase])
+    const messages = (blocks.get(id) ?? []).map(([, block]) => block)
+      .filter(b => b.kind !== 'reasoningSummary' || !b.blockId.startsWith('content:'))
+    const outputs = new Map((commands.get(id) ?? []).map(([commandId]) => [commandId, view.outputs.get(commandId)] as const))
+    const handoff = selection?.master && selection.master.id !== row.session && selection.run && phase === 'completed' && turn.checks !== 'failed' &&
+      <Handoff master={selection.master} run={selection.run} navigate={selection.navigate} turn={turn} row={row}/>
+    items.push({ key: id, height: 185, content: <TurnContent master={inspect && first && selection?.master?.id !== row.session ? selection?.master?.title : undefined}
+      handoff={handoff} compact={compact} open={open} inspect={inspect} row={row}
+      turn={turn} agentId={target?.turnId === id ? target.agentId : undefined} messages={messages} outputs={outputs}
+      detail={detail} visible={visible && !disconnected} onExpand={onExpand} onFiles={id === row.turnId ? onFiles : undefined}/> })
+    first = false
+    const failed = phase === 'failed' || !!hint && turn.result !== 'review'
+    if (failed || turn.checks === 'failed') {
+      items.push({ key: id + '/failure', height: 110, content: <Failure checks={turn.checks === 'failed'}
+        text={hint ?? turn.result ?? (id === row.turnId ? row.failure : undefined) ?? ''} turnId={id} browse={browse}/> })
+    } else if (paused) {
+      items.push({ key: id + '/interrupt', height: 34, content: <div className="flex turn-activity">
+        <StatusDot state="stopped"/>{t('执行端连接已中断。联网后可继续此会话。', 'Provider connection interrupted. Resume when you’re online.')}
+      </div> })
+    } else if (!handoff && turn.result && !messages.some(block => block.kind === 'text')) {
+      step(id + '/summary', t('执行结果', 'Result'), hint ?? turn.result)
+    }
+    if (phase === 'running' && (selection?.master || !inspect) && !disconnected) items.push({ key: id + '/activity', height: 34,
+      content: <div className="flex turn-activity"><StatusDot state="running"/>{activityLabel(row)}</div> })
+    if (turn.checks === 'passed' && !handoff) step(id + '/checks', checkLabel(turn.checks))
+  }
+  return <Virtual className="timeline"  items={items} target={target} position={inspect ? view : view.pane} follow/>
+}
+
+function FileStats({ files, edit }: { files: NonNullable<MergePreview['files']>; edit?(path: string): void }) {
+  const totals = files.reduce((acc, f) => [acc[0] + (f.additions ?? 0), acc[1] + (f.deletions ?? 0)], [0, 0])
+  return <>
+    <div className="flex stats">{files.length} {t('个文件', 'files')}<span className="stretch"/>
+      <b className="completed">+{totals[0]}</b><b className="failed">−{totals[1]}</b></div>
+    {files.map(f => <div className="flex file" key={f.path}><Icon name="file" size={14}/>
+      {edit ? <button title={f.path} onClick={() => edit(f.path)}>{f.from && f.from + ' → '}{f.path}</button> :
+        <span title={f.path}>{f.from && f.from + ' → '}{f.path}</span>}<span className="stretch"/>
+      {f.additions === null ? t('二进制', 'Binary') : <><small className="completed">+{f.additions}</small><small className="failed">−{f.deletions}</small></>}
+    </div>)}
+  </>
+}
+
+function Workspace({ row, view, detail, inspect, children }: {
+  children: ReactNode
+  row: SessionRow; view: View; detail?: TaskInfo; inspect(action: TurnAction): void
+}) {
+  const info = view.turns.get(row.turnId)
+  const entry = detail?.info.turns.find(turn => turn.turnId === row.turnId)
+  const [scope, setScope] = useState<'all'|'last'>('all')
+  const changes = info?.changes
+  const history = new Map<string, { path: string; turns: NonNullable<typeof info>[] }>()
+  const ordered = detail?.info.turns.map(t => view.turns.get(t.turnId)).filter(t => !!t) ?? [...view.turns.values()]
+  for (const turn of ordered) for (const f of turn.changes?.files ?? []) {
+    const key = JSON.stringify([row.projectId, f.path])
+    if (!history.has(key)) history.set(key, { path:f.path, turns:[] })
+    history.get(key)!.turns.push(turn)
+  }
+  const [cleaning, setCleaning] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const edit = localStorage.editor ? (path?: string) => {
+    void perform({ kind: 'editor.open', sessionId: row.session, turnId: row.turnId, path, editor: localStorage.editor })
+      .catch(() => setMessage(t('无法用默认编辑器打开', 'Cannot open in the default editor')))
+  } : undefined
+  async function cleanup() {
+    setBusy(true)
+    try {
+      const result = await window.clef.sessionAction({ kind: 'cleanupWorktree', sessionId: row.session })
+      if (result.state === 'completed') view.cleaned = true
+      setMessage(result.state === 'completed' ? t('工作树已移除，分支已保留。', 'Worktree removed. Branch retained.') :
+        result.reason === 'worktree-changed' ? t('工作树有变更，无法清理。', 'Worktree has changes and cannot be removed.') :
+        result.reason ?? t('结果待核对', 'Result unknown'))
+    } catch { setMessage(t('尚未收到引擎回执', 'No receipt from engine')) }
+    finally { setBusy(false); setCleaning(false) }
+  }
+  return <aside className="inspector">
+    <section className="session-changes">
+      <div className="change-scope">
+        <button aria-pressed={scope === 'all'} onClick={() => setScope('all')}>{t('本会话','Session')}</button>
+        <button aria-pressed={scope === 'last'} onClick={() => setScope('last')}>{t('最新一轮','Latest turn')}</button>
+      </div>
+      {scope === 'all' ? <>
+        <h3>{view.earlier ? t('已加载轮次涉及的文件','Files in loaded turns') : t('本会话涉及的文件','Files in this session')} · {history.size}</h3>
+        {Array.from(history, ([key,{ path, turns }]) => <div className="past-change" key={key}>
+          <b title={path} className="clip">{path}</b>
+          {turns.map(turn => {
+            const index = detail?.info.turns.findIndex(entry => entry.turnId === turn.turnId) ?? -1
+            const restored = detail?.info.turns[index]?.restored
+            return <button key={turn.turnId} className="link" onClick={() => inspect({ kind:'diff', turn, restored })}>
+              {index >= 0 ? t('第 ' + (index+1) + ' 轮','Turn ' + (index+1)) : t('查看差异','View diff')}
+              {restored && t(' · 已撤销',' · Undone')}<Icon name="right" size={13}/></button>
+          })}
+        </div>)}
+        {view.earlier && <p>{t('加载更早的对话可查看其他文件。','Load earlier messages to include older changes.')}</p>}
+      </> : <>
+        <h3>{t('最新一轮的变更','Changes in latest turn')}</h3>
+        {changes && entry ? <FileStats files={changes.files} edit={edit}/> : <p>{t('暂无变更记录','No changes recorded')}</p>}
+      </>}
+    </section>
+    <section><h3>{t('会话信息', 'Session info')}</h3>
+      <dl>
+        <dt>{t('执行端', 'Provider')}</dt><dd><Provider id={row.provider}/></dd>
+        <dt>{t('模型', 'Model')}</dt><dd>{row.model ?? '—'}</dd>
+        {detail?.usage?.totals?.input != null && detail.usage.totals.output != null && <><dt>{t('累计用量','Total usage')}</dt><dd>{tokens(detail.usage.totals.input + detail.usage.totals.output)}</dd></>}
+        <dt>{t('最新一轮用时', 'Latest turn')}</dt><dd><Elapsed row={{ ...row, providerEndedAt: info?.providerEndedAt ?? row.providerEndedAt }}/></dd>
+        <dt>{t('运行', 'Run')}</dt><dd>{row.run}</dd>
+      </dl>
+    </section>
+    <section>
+      <h3 className="flex"><Icon name="folder"/>{t('工作区', 'Workspace')}
+        {edit && <button className="link" onClick={() => edit()}>{t('用编辑器打开', 'Open in editor')}</button>}
+      </h3>
+      {row.projectRoot && <p>{row.projectRoot}</p>}
+      <p>{row.projectId}</p>
+      <dl><dt>{t('检查点', 'Checkpoint')}</dt>
+        <dd>{info ? { pending: t('正在整理变更', 'Saving'), committed: t('已提交', 'Committed'), failed: t('提交失败', 'Failed'), none: t('无', 'None') }[info.checkpoint] : '—'}</dd>
+        {changes && <><dt>{t('提交', 'Commit')}</dt><dd><code title={changes.commit}>{changes.commit.slice(0, 9)}</code></dd></>}
+        {info && mergeLabel(info.merge) && <><dt>{t('状态', 'Status')}</dt><dd>{mergeLabel(info.merge)}</dd></>}
+      </dl>
+      {changes && entry && <>
+        <small>{t('最新一轮', 'Latest turn')}</small>
+        {entry.restored && <small>{t('已撤销', 'Undone')}</small>}
+        {changes.files.length > 0 && <button className="link" onClick={() => inspect({ kind: 'diff', turn: info!, restored: entry.restored })}>
+          {t('查看差异', 'View diff')} <Icon name="right" size={13}/></button>}
+      </>}
+      {children}
+      {!view.cleaned && (info?.merge === 'discarded' || info?.merge === 'merged') && (cleaning ? <>
+        <p>{t('移除工作树目录，保留分支和提交。', 'Remove the working directory and keep the branch and commits.')}</p>
+        <div className="flex actions">
+          <button disabled={busy} onClick={() => setCleaning(false)}>{t('取消', 'Cancel')}</button>
+          <button disabled={busy} className="danger" onClick={cleanup}>{t('确认清理', 'Confirm removal')}</button>
+        </div>
+      </> : <button className="link" onClick={() => setCleaning(true)}>{t('清理工作树', 'Remove worktree')}</button>)}
+      {message && <p role="status">{message}</p>}
+    </section>
+  </aside>
+}
+
+function ChildRequests({ rows, items, open }: { rows: SessionRow[]; items: DesktopNotice[]; open: OpenTask }) {
+  return items.map(({ decision, delivery, title }) => {
+    const child = rows.find(r => r.session === delivery.sessionId)
+    if (!child || !decision) return null
+    return <div key={delivery.resultId}>
+      <button className="link" onClick={() => open(child.run, child.session)}>{t('子任务', 'Child task')} · {title} →</button>
+      {decision.prompt.kind !== 'worktree' ? <DecisionCard decision={decision} row={child}/> :
+        <Acknowledgement id={reminderId(decision)}/>}
+    </div>
+  })
+}
+
+export type SessionProps = {
+  panel?(shown: boolean): void; indexes?: Overview['agents']
+  disconnected?: boolean; terminal?(): void; file?: FileLocation; browse?(file?: FileLocation): void
+  target?: Route; archived?: boolean; right?: boolean; selection?: Selection
+  tool?(page: 'manage' | 'files' | 'git' | 'export'): void
+  notices?: DesktopNotice[]; pendingChildren?: SessionRow[]; sessions?: SessionRow[]
+  view: View; row: SessionRow; visible: boolean; open: OpenTask; pane?: boolean
+}
+
+export function SessionPage({ panel, indexes, right, disconnected = false, terminal, file, browse, selection, tool, view, row, visible, open, pane, target, archived, pendingChildren, sessions, notices = [], detail, error, reload }: SessionProps & {
+  detail?: TaskInfo; error: string; reload(): void
+}) {
+  const master = selection?.master
+  const parent = master?.row ?? row
+  const parentInfo = useInfo(parent, !pane && visible && parent !== row)
+  const agents = useSessionAgents(parent, parent === row ? detail : parentInfo.detail, indexes, visible && !pane)
+  const count = childrenOf(master).length + agents.length
+  const [focusChildren, focus] = useState(0)
+  const [activeTab, tab] = useState('run')
+  function showChildren() {
+    browse?.()
+    focus(value => value + 1)
+    panel?.(true)
+  }
+  const selected = !!right && activeTab === 'run' && !file
+  const [inAgent, expand] = useState(false)
+  const [liveFiles, setFiles] = useState<TurnChanges['files']>()
+  useEffect(() => { setFiles(undefined) }, [row.turnId])
+  const online = useNetwork()
+  const interrupted = !online && !disconnected && row.state === 'unknown' &&
+    detail?.info.turns.find(turn => turn.turnId === row.turnId)?.status === 'interrupted'
+  const synced = disconnected ? view.syncedAt : undefined
+  const [action, inspect] = useState<TurnAction | { kind: WorkAction | 'conflict'; preview: MergePreview }>()
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [winner, setWinner] = useState<DecisionResult>()
+  const items = view.decisions(row.attempt)
+  const request = items.findLast(d => d.prompt.kind === 'worktree' && d.turnId === row.turnId)
+  const ready = row.merge === 'ready' && request?.state.status === 'pending'
+  const preview = request?.prompt.kind === 'worktree' ? request.prompt.preview : undefined
+  const result = items.findLast(d => d.prompt.kind === 'worktree' && d.state.status !== 'pending')?.state
+  const resolved = winner ?? (result && 'result' in result ? result.result : undefined)
+  async function act(action: WorkAction, preview?: MergePreview) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const reply = await window.clef.worktree(row.session, action, preview)
+      if (reply.preview) inspect({ kind: action, preview: reply.preview })
+      else if (reply.state === 'conflict' && preview) inspect({ kind: 'conflict', preview })
+      else inspect(undefined)
+      setWinner(reply.decided)
+      if (reply.summary === 'stale-preview') setMessage(t('预览已失效，请重新预览。', 'Preview expired. Reopen to review.'))
+      else if (!reply.preview) setMessage(mergeLabel(reply.state) ?? reply.summary ?? t('待核对', 'Review'))
+    } catch { setMessage(t('待核对 · 尚未收到引擎回执', 'No receipt from engine')) }
+    finally { setBusy(false) }
+  }
+  useEffect(() => {
+    if (target?.preview && ready && request.turnId === target.turnId) void act('merge')
+  }, [target, ready, request?.turnId])
+  if (action && ('preview' in action || action.kind === 'diff')) {
+    return <section className="session"><Suspense><Merge key={action.kind} {...{ row, view, selection, notices, right, visible, action, act, busy, message }}
+      close={() => inspect(undefined)} undo={() => 'turn' in action && inspect({ ...action, kind: 'undo' })}/></Suspense></section>
+  }
+  const decisions = items.filter(d => d.prompt.kind !== 'worktree')
+  decisions.sort((a, b) => Number(b.state.status === 'pending') - Number(a.state.status === 'pending'))
+  const totals = detail?.usage?.totals
+  const usage = detail?.usage?.turns.find(u => u.turnId === row.turnId)
+  return <section data-status={row.state} className={'session' + (pane ? ' pane' : '')}>
+    {pane && <PaneHeading {...{ row, selection, open, tool }} tokens={totals?.input != null && totals.output != null ? totals.input + totals.output : undefined}/>}
+    <div className="split">
+      <div className="session-column">
+      <section className="live">
+        {!pane && !file?.path && document.getElementById('chat-actions') && createPortal(
+          <div className="flex">
+            <ChildrenButton count={count} selected={selected} show={() => selected ? panel?.(false) : showChildren()}/>
+            {synced && <LastSync at={synced}/>}{archived && <small>{t('已归档', 'Archived')}</small>}
+            <details><summary aria-label={t('会话操作', 'Session actions')}><Ellipsis size={17}/></summary>
+              <div className="shell-pop">
+                {master && <button onClick={() => selection?.navigate({ panel:'master', masterSessionId:master.id, runId:selection.run?.run, summary:true })}>{t('任务管理', 'Manage tasks')}</button>}
+                {([['manage', t('会话管理', 'Manage')], ['files', t('项目文件', 'Files')],
+                ['git', t('提交与 PR', 'Commit & PR')], ['export', t('导出', 'Export')]] as const).map(([page, label]) =>
+                <button key={page} onClick={e => { e.currentTarget.closest('details')!.open = false; tool!(page) }}>{label}</button>)}</div>
+            </details>
+          </div>, document.getElementById('chat-actions')!)}
+        {!pane && (disconnected || !online) && <Connection disconnected={disconnected} phone={() => selection!.navigate({ panel: 'phone' })}/>}
+        {file?.path ? <Suspense><FilePreview file={file} row={row} view={view} browse={browse!}/></Suspense> : <>
+        {!pane && !view.turns.size && !disconnected && !error ? <Loading selection={selection}/> :
+        <Timeline interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onExpand={expand} onFiles={setFiles} target={target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
+        {row.origin !== 'provider' && (!!pendingChildren?.length || decisions.length > 0) && <div className="requests">
+          {!!pendingChildren?.length && <ChildRequests rows={pendingChildren} items={notices} open={open}/>}
+          {decisions.map(d => <DecisionCard key={decisionId(d)} decision={d} row={row} pane={pane}/>)}
+        </div>}
+        {message && <p role="status">{message}</p>}
+        {error && !disconnected && <p role="alert">{error}</p>}
+        </>}
+        {(!pane || !decisions.some(d => d.state.status === 'pending')) && (row.origin === 'provider' ? <p className="handled">{t('原生代理 · 仅可查看', 'Native agent · Read only')}</p> :
+          <Reply usage={usage} disconnected={disconnected} row={row} info={detail?.info} open={open} inAgent={inAgent} sessions={sessions}/>)}
+        {!row.pending && (row.state === 'waiting' || row.state === 'unknown' || row.merge === 'conflict') &&
+          <Acknowledgement id={attentionFor(row).key}/>}
+        {!pane && disconnected && <Unsent session={row.session}/>}
+      </section>
+      {terminal && <Suspense><TerminalPanel key={row.projectId} row={row} dismiss={terminal} disconnected={disconnected}/></Suspense>}
+      </div>
+      {right && selection && <SessionPanel agents={agents} agentId={target?.agentId} focusChildren={focusChildren} tabChanged={tab}
+        close={() => panel?.(false)} file={file} browse={browse} synced={synced} liveFiles={liveFiles} notices={notices} key={row.turnId} row={row} view={view} selection={selection} preview={target?.preview}>
+        <Workspace row={row} view={view} detail={detail} inspect={inspect}>
+          {row.origin !== 'provider' && ready && preview && !winner && <div className="ready">
+            <div className="flex"><Icon name="branch"/>{preview.branch}</div>
+            <div className="flex actions">
+              <button className="primary" disabled={busy} onClick={() => act('merge')}>{t('预览合并', 'Preview merge')}</button>
+              <button disabled={busy} onClick={() => act('discard')}>{t('放弃', 'Discard')}</button>
+            </div>
+          </div>}
+          {request?.state.status === 'pending' && !winner && <Acknowledgement id={reminderId(request)}/>}
+          {resolved && <Result result={resolved}/>}
+          {row.merge === 'conflict' && preview &&
+            <button className="link failed" onClick={() => inspect({ kind: 'conflict', preview })}>
+              {t('处理合并冲突', 'Resolve merge conflict')}
+            </button>}
+        </Workspace>
+      </SessionPanel>}
+    </div>
+    {action && <Suspense><Restore key={action.kind} action={action} close={() => inspect(undefined)}
+      restoredTurn={() => { inspect(undefined); reload() }}/></Suspense>}
+  </section>
+}

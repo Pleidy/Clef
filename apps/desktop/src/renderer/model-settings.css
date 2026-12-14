@@ -1,0 +1,45 @@
+.prefs-dialog .providers-page .cf-table th:nth-child(1) { width:25% }
+.prefs-dialog .providers-page .cf-table th:nth-child(2) { width:24% }
+.prefs-dialog .providers-page .cf-table th:nth-child(3) { width:19% }
+.prefs-dialog .providers-page .cf-table th:nth-child(4) { width:19% }
+.prefs-dialog .providers-page .cf-table th:nth-child(5) { width:9% }
+.prefs-dialog .providers-page .cf-table th:last-child { width:4% }
+.providers-page .quick-link,.runner-tabs,.svc-summary,.svc-grid b,.svc-custom button,.svc-search,.svc-templates,.svc-bind,.svc-bind label,.svc-line,.svc-field,.svc-warning { display:flex; gap:10px; align-items:center; min-width:0 }
+.providers-page .quick-link { font-size:12px; gap:5px; color:var(--clef-accent); white-space:nowrap }
+.providers-page>.pref-title h1 { flex:none }
+.runner-tabs { gap:24px; margin:9px 0 18px; border-bottom:1px solid var(--clef-line) }
+.runner-tabs button { padding:11px 0; color:var(--clef-muted); border-bottom:2px solid transparent }
+.runner-tabs button[aria-pressed=true] { color:var(--clef-ink); border-color:var(--clef-accent); font-weight:600 }
+.svc-grid,.quick-entry,.svc-custom { display:grid; width:100%; align-items:center; text-align:left; gap:10px; min-height:62px; padding:6px 10px; border-bottom:1px solid var(--clef-line); font-size:13px }
+.svc-grid { grid-template-columns:minmax(120px,2fr) 80px minmax(76px,1fr) 76px 18px }
+.svc-grid > *,.quick-entry > *,.svc-custom > * { min-width:0 }
+.svc-custom { grid-template-columns:1fr 1.4fr 124px 48px 18px }
+.quick-entry { grid-template-columns:minmax(90px,1fr) minmax(110px,1.45fr) 76px 84px 40px 24px 24px }
+.quick-entry button,.svc-custom button { text-align:left }
+.quick-entry button:hover,.svc-custom button:hover { color:var(--clef-accent) }
+.quick-entry button>:is(span,b),.svc-grid small,.quick-entry small,.svc-custom small,.svc-summary small,.svc-bind small { display:block; margin-top:2px }
+.svc-grid.columns,.quick-entry.columns { margin-top:14px; min-height:34px; font-size:12px; font-weight:500; color:var(--clef-muted) }
+.svc-grid:not(.columns):hover,.quick-entry:not(.columns):hover,.svc-custom:hover,.svc-items label:hover { background:var(--clef-rail) }
+.svc-field,.svc-bind,.svc-line { border-bottom:1px solid var(--clef-line); min-height:54px; justify-content:space-between }
+.svc-field :is(.cf-input,select) { width:min(63%,418px) }
+.svc-field select { height:33px; border:1px solid transparent; border-radius:8px; padding-inline:10px; color:inherit; background:var(--clef-rail) }
+.svc-templates { flex-wrap:wrap; margin:14px 0 10px }
+.svc-search { margin:8px 0; justify-content:space-between }
+.svc-search .cf-input,.svc-form>.pref-row>.cf-input,.svc-bind label { flex:1 }
+.svc-search>div:last-child { background:var(--clef-panel); border-radius:9px; padding:3px; display:flex }
+.svc-search button { padding:4px 14px; font-size:12px; border-radius:7px; color:var(--clef-soft) }
+.svc-search button[aria-pressed=true] { color:var(--clef-ink); background:var(--clef-surface); box-shadow:0 1px 3px #0002 }
+.svc-summary { padding:14px 0; margin:8px 0 }
+.svc-summary.inset { background:var(--clef-rail); border-radius:11px; padding:12px 16px; margin-top:22px }
+.svc-help { font-size:13px; line-height:1.65; margin:18px 0; color:var(--clef-muted) }
+.svc-bind { min-height:63px }
+.svc-line { min-height:42px; justify-content:flex-start; padding-inline:6px }
+.svc-items { max-height:min(42vh,360px); overflow:auto; scrollbar-gutter:stable }
+.svc-warning { margin:10px 0; border-radius:9px; justify-content:space-between; color:var(--clef-warning, #9a5101); background:color-mix(in srgb,currentColor 7%,transparent); padding:6px 12px }
+:is(.svc-line,.svc-bind) input[type=checkbox] { width:16px; height:16px; accent-color:var(--clef-accent) }
+.providers-page:has(.svc-scope)>:is(.runner-tabs,.pref-title),.providers-page:has(.svc-scope)>.svc-scope~:not(output),.prefs-dialog .chat-rules-text[hidden] { display:none }
+@media (max-width:950px) {
+  .quick-entry { gap:5px; grid-template-columns:1fr 1.2fr 62px 66px 32px 20px 20px }
+  .providers-page .cf-table small,.quick-link svg,.svc-grid b svg { display:none }
+  .svc-custom { grid-template-columns:1fr 1fr 100px 42px 18px }
+}

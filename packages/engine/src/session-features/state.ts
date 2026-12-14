@@ -1,0 +1,140 @@
+import { randomUUID } from 'node:crypto'
+import type { Execution, FeatureProgress } from '@clef/contracts'
+import { decisionId, project, transition, type Change, type Event, type State, type Transition, type Turn } from '@clef/orchestrator'
+import type { Commit } from '@clef/store'
+import type { NativeSession, ProviderAction } from '../commands/provider.ts'
+
+export type Message = { messageId: string; prompt: string; execution?: Execution }
+export type SessionData = NativeSession & {
+  messages?: Message[]
+  contextStart?: string
+  commands?: string[]
+  nativeHistory?: true | { nativeId: string; path: string }
+  forkAt?: string
+  forkedFrom?: { sessionId: string; turnId: string }
+  projectId?: string
+}
+// Apply a queued choice only when its turn actually owns the session. Provider
+// thread ids, history cursors and slash commands belong to a single route.
+export function forTurn(session: SessionData, { execution, messageId }: Message): SessionData {
+  if (!execution) return session
+  if (execution.routeId === session.execution?.routeId) return { ...session, execution }
+  const next = { ...session, execution, contextStart: messageId }
+  delete next.providerSessionId
+  delete next.commands
+  delete next.nativeHistory
+  delete next.forkAt
+  return next
+}
+
+export function providerHistory(state: State, session: SessionData) {
+  const turns = history(state, session.sessionId)
+  if (!session.contextStart) return turns
+  const index = turns.findIndex(turn => turn.turnId === session.contextStart)
+  return index < 0 ? [] : turns.slice(index)
+}
+
+export type Published = Pick<FeatureProgress, 'pushed' | 'prUrl'> & {
+  hash: string; branch: string; push: boolean; pr: boolean
+}
+export type TurnData = Turn & {
+  shadow?: string
+  nativeId?: string
+  hidden?: boolean
+  restored?: boolean
+  published?: Published
+  steers?: Message[]
+}
+
+export const sessionChange = (session: SessionData): Change => ({ type: 'sessionChanged', session })
+export const turnChange = (turn: TurnData): Change => ({ type: 'turnChanged', turn })
+
+export function context(state: State, id: string) {
+  const session: SessionData = state.sessions[id]
+  const attempt = state.attempts[session.attemptId]
+  const turn: TurnData = state.turns[attempt.currentTurnId]
+  return { session, attempt, turn, task: state.tasks[attempt.taskId] }
+}
+
+export const history = (state: State, id: string): TurnData[] =>
+  Object.values(state.turns).filter((t: TurnData) => t.sessionId === id && !t.hidden)
+
+// A workspace move changes an existing task. Keep its original run position,
+// just as a queued message edit keeps its original scheduling position.
+export function replay(state: State, event: Event): State {
+  if (event.type === 'taskAdded' && state.tasks[event.task.taskId]) {
+    return { ...state, tasks: { ...state.tasks, [event.task.taskId]: event.task } }
+  }
+  if (event.type === 'turnChanged' && event.turn.status === 'queued' && state.turns[event.turn.turnId]?.status === 'queued') {
+    return { ...state, turns: { ...state.turns, [event.turn.turnId]: event.turn } }
+  }
+  return project(state, event)
+}
+
+export function projectionKey(event: Event) {
+  switch (event.type) {
+    case 'taskAdded': return 'task/' + event.task.taskId
+    case 'sessionChanged': return 'session/' + event.session.sessionId
+    case 'attemptChanged': return 'attempt/' + event.attempt.attemptId
+    case 'turnChanged': return 'turn/' + event.turn.turnId
+    case 'effectChanged': return 'effect/' + event.effect.effectId
+    case 'decisionChanged': return 'decision/' + decisionId(event.decision.request)
+    case 'delivered': return 'delivery/' + event.delivery.deliveryId
+    case 'operationRecorded': return 'operation/' + event.operationId
+  }
+}
+
+export function journal(state: State, operationId: string, at: number, sessionId: string, changes: Change[]) {
+  const events: Event[] = changes.map(change => ({ ...change, operationId, at }))
+  const next: Transition = { state: events.reduce(replay, state), events,
+    effects: events.flatMap(e => e.type === 'effectChanged' && e.effect.status === 'unclaimed' ? [e.effect] : []),
+    receipt: { operationId, at, status: 'accepted' } }
+  const session = next.state.sessions[sessionId]
+  const runId = session ? context(next.state, sessionId).task.runId : ''
+  const commit: Commit = {
+    operationId, target: sessionId, content: changes,
+    events: events.map(event => ({ sessionId, runId, parentId: session?.parentSessionId ?? null,
+      type: event.type, payload: event })),
+    projections: events.map(event => ({ key: projectionKey(event), state: event })),
+    outbox: next.effects.map(effect => ({ id: effect.effectId, payload: effect })),
+  }
+  return { next, commit }
+}
+
+export type NativeEvidence = { nativeId?: string; commands?: string[]; shadow?: string }
+
+// Fold the first queued message into the same commit that releases the previous turn.
+// Never release a queue for a stopped session, an approval or an interrupted turn.
+export function afterProvider(next: Transition, action: ProviderAction & NativeEvidence, at: number) {
+  if (next.receipt.status !== 'accepted') return
+  const { state, events } = next
+  if (action.type === 'confirmed' && action.providerSessionId) {
+    for (const e of events) {
+      if (e.type === 'sessionChanged') {
+        const session: SessionData = e.session
+        session.commands = action.commands
+        delete session.forkAt
+      }
+      if (e.type === 'turnChanged' && action.shadow) (e.turn as TurnData).shadow = action.shadow
+    }
+  }
+  if (action.type === 'finish' && action.nativeId) {
+    for (const e of events) {
+      if (e.type === 'turnChanged' && e.turn.turnId === action.turnId) (e.turn as TurnData).nativeId = action.nativeId
+    }
+  }
+  const completed = events.find(e => e.type === 'turnChanged' && e.turn.status === 'ended' &&
+    e.turn.checkpoint !== 'pending')
+  if (completed?.type !== 'turnChanged') return
+  const { sessionId, attemptId, turnId } = completed.turn
+  const { session, attempt } = context(state, sessionId)
+  if (session.status !== 'open' || attempt.currentTurnId !== turnId || !session.messages?.length) return
+  const [message, ...messages] = session.messages
+  const edit: Event = { type: 'sessionChanged', session: { ...forTurn(session, message), messages } as SessionData,
+    at, operationId: next.receipt.operationId }
+  const more = transition(project(state, edit), { type: 'nextTurn', operationId: randomUUID(), attemptId,
+    previousTurnId: turnId, turnId: message.messageId, input: message.prompt }, at)
+  next.state = more.state
+  events.push(edit, ...more.events)
+  next.effects.push(...more.effects)
+}

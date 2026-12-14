@@ -1,0 +1,24 @@
+{
+  "name": "@clef/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "clef": "src/main.ts"
+  },
+  "dependencies": {
+    "@clef/client-runtime": "workspace:*",
+    "@clef/contracts": "workspace:*",
+    "@clef/wire": "workspace:*",
+    "@clef/product": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    ".": "./src/cli.ts",
+    "./main": "./src/main.ts"
+  }
+}

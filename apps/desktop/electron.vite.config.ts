@@ -1,0 +1,32 @@
+import { defineConfig } from 'electron-vite'
+import root from '../../package.json' with { type: 'json' }
+import { productName } from './src/resources'
+
+export default defineConfig({
+  main: { build: { externalizeDeps: false, minify: true } },
+  // Sandboxed preloads run as a single CommonJS script even in an ESM app.
+  preload: {
+    build: { minify: true, rolldownOptions: { output: { format: 'cjs', entryFileNames: 'index.cjs' } } }
+  },
+  renderer: {
+    build: {
+      minify: true,
+      manifest: true,
+      // Electron Builder ships these production dependencies. Use their prebuilt
+      // browser ESM directly when the terminal opens, without a second bundled copy.
+      rolldownOptions: {
+        external: ['@xterm/xterm', '@xterm/addon-webgl'],
+        output: {
+          paths: {
+            '@xterm/xterm': '../../../node_modules/@xterm/xterm/lib/xterm.mjs',
+            '@xterm/addon-webgl': '../../../node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs'
+          }
+        }
+      }
+    },
+    define: {
+      __PRODUCT_NAME__: JSON.stringify(productName),
+      __PRODUCT_VERSION__: JSON.stringify(root.version)
+    }
+  }
+})

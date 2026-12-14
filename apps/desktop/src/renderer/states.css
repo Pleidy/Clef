@@ -1,0 +1,47 @@
+.no-sessions, .session-loading { display: grid; justify-items: center; align-content: center; text-align: center; flex: 1 }
+.no-sessions { padding-bottom: 44px }
+.dispatch-example { display: grid; grid-template-columns: repeat(3, 96px); gap: 0 26px; justify-items: center; position: relative; font-size: 13px; font-weight: 500 }
+.dispatch-example span { width: 96px; height: 36px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 10px; border: 1px solid var(--clef-line); box-shadow: var(--clef-shadow-composer) }
+.dispatch-example span:first-child { grid-column: 1/-1; background: var(--clef-active); color: var(--clef-accent); width: 148px; height: 40px; border: 0 }
+.dispatch-example span:not(:first-child) svg { color: var(--clef-muted) }
+.dispatch-example > svg { grid-column: 1/-1 }
+.dispatch-example small { position: absolute; top: 52px; background: var(--clef-surface); font: 500 11px/16px -apple-system,sans-serif }
+.no-sessions h2 { font-size: var(--clef-font-title); margin: 30px 0 10px; line-height: 32px }
+.no-sessions p { color: var(--clef-soft); line-height: 24px }
+.no-sessions .cf-button { margin-top: 22px; padding-inline: 16px; height: 36px }
+.no-sessions kbd { font: inherit; opacity: .8; margin-left: 8px }
+.tree-empty { padding: 0 14px 6px }
+.rail footer:has(.cf-dot[data-state=waiting]) { color: var(--clef-amber) }
+.session-loading { min-height: 0; padding-bottom: 5%; font-size: 13px; color: var(--clef-soft); overflow: auto }
+.session-loading > svg { padding: 14px; border-radius: 16px; color: var(--clef-accent); background: color-mix(in srgb, currentColor 9%, transparent) }
+.session-loading h2 { margin: 19px 0 9px; color: var(--clef-ink) }
+.session-loading i { margin-top: 18px; background: var(--clef-panel); width: 156px; height: 3px; border-radius: 2px }
+.session-loading i::after { content: ''; display: block; background: var(--clef-accent); width: 38%; height: 100%; margin-left: 26%; border-radius: inherit }
+.connection-notice, .execution-failure { display: flex; align-items: center; gap: 13px; padding: 14px 16px; margin: 14px 0 0; border-radius: 12px; background: color-mix(in srgb,var(--clef-amber) 7%,transparent); color: var(--clef-ink); text-align: left }
+.connection-notice > svg { color: var(--clef-amber) }
+.connection-notice b, .execution-failure b { font-weight: 600 }
+.connection-notice p { color: var(--clef-soft); margin-top: 3px; font-size: 13px; line-height: 20px }
+.connection-notice .cf-button { background: var(--clef-surface); height: 28px; padding: 0 10px; font-size: 12px; border-color: color-mix(in srgb,var(--clef-amber) 22%,transparent); flex: none }
+small.sync-time { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
+.execution-failure { align-items: start; background: color-mix(in srgb,var(--clef-red) 6%,transparent); color: var(--clef-red); gap: 8px; margin-block: 10px; padding-block: 16px; overflow-wrap: anywhere }
+.execution-failure > svg { margin-top: 3px }
+.execution-failure p { margin-top: 8px; font-size: 13px; color: var(--clef-ink); white-space: pre-wrap }
+.execution-failure button { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; color: var(--clef-soft) }
+.execution-failure button:hover { color: var(--clef-accent) }
+.session .live .du-toolbar .du-send:disabled { background: var(--clef-panel); color: var(--clef-muted); opacity: 1 }
+.session-column { flex: 1; min-width: 0; display: flex; flex-direction: column }
+.session-column > .live { width: 100% }
+.session-column .timeline { scrollbar-width: none }
+.session-column .du-usage:not(:has(details[open])) { display: inline-block; vertical-align: middle; margin-top: 0; border: 0; color: var(--clef-soft); font-size: 12px }
+.session-column .du-usage summary { padding-block: 3px }
+.session-column .du-usage:not(:has(details[open])) + .turn-menu { display: inline-flex; vertical-align: middle; margin: 0 0 0 10px }
+.session-column .turn-menu summary { padding-block: 0 }
+.session-column .turn-activity { padding-top: 0 }
+@media (max-width: 1080px) {
+  .session-column > .live { padding-inline: 24px }
+  .session-column .session-title > small { margin-top: 2px }
+  .session-column .live .session-footer { padding-bottom: 8px }
+  .session-column .live .du-composer textarea { min-height: 36px }
+  .connection-notice { padding: 10px 12px; margin-top: 5px; gap: 11px }
+  .connection-notice p { font-size: 12px; margin-top: 0 }
+}

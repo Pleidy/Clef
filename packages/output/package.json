@@ -1,0 +1,14 @@
+{
+  "name": "@clef/output",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./render": "./src/render.ts" },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@clef/contracts": "workspace:*"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "clef",
+  "version": "1.0.0",
+  "series": "r2",
+  "buildNumber": 10024,
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": "24.23.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p scripts && pnpm -r --workspace-concurrency=1 exec tsc --noEmit",
+    "lint": "oxlint --threads=1 scripts vitest.config.ts && pnpm -r --workspace-concurrency=1 exec oxlint --threads=1 .",
+    "test": "vitest run",
+    "version:generate": "node scripts/product-version.ts generate",
+    "version:check": "node scripts/product-version.ts check",
+    "check:boundaries": "node scripts/check-boundaries.ts",
+    "check:protocol": "node scripts/check-protocol.ts",
+    "check:artifacts": "node scripts/check-artifacts.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "oxlint": "1.97.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

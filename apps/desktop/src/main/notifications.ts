@@ -1,0 +1,118 @@
+import { notedTurn, reminderId } from '@clef/contracts'
+import { randomUUID } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { app, Notification } from 'electron'
+import type { LocalEngine } from '@clef/client-runtime/local'
+import type { Answer, DesktopNotice } from '@clef/contracts'
+import { localHost } from '@clef/wire'
+import { noticeRoute, startupHint, type Route, type SettingsStore } from '../ports'
+import { consumerId } from './link'
+
+export function notificationCenter(directory: string, store: SettingsStore, engine: LocalEngine,
+  navigate: (route: Route) => void, publish: (items: DesktopNotice[]) => void, t: (zh: string, en: string) => string,
+  subtitle: (delivery: DesktopNotice['delivery']) => string) {
+  const file = join(directory, 'notification-cursor')
+  const visible = new Map<string, Notification>()
+  const sending = new Set<string>()
+  let items: DesktopNotice[] = []
+  let noted: string[] = []
+  const active = (item: DesktopNotice) => item.decision ? !noted.includes(reminderId(item.decision))
+    : item.delivery.payload.kind !== 'failed' || !notedTurn(item.turnId, noted)
+  let closed = false
+  let tail = Promise.resolve()
+  const find = (id: string) => items.find(item => active(item) && item.delivery.resultId === id)
+
+  async function answer(resultId: string, answer: Answer) {
+    const item = find(resultId)
+    if (!item || !('decision' in item.delivery.payload) || sending.has(resultId)) return t('已处理或已失效', 'Already handled or expired')
+    sending.add(resultId)
+    try {
+      const { result } = await engine.request({ type: 'command', operationId: randomUUID(),
+        body: { kind: 'answer', decision: item.delivery.payload.decision, sessionId: item.delivery.sessionId, answer } })
+      if (result.status === 'alreadyDecided') return t('已由 ' + result.result.actorId + ' 处理', 'Handled by ' + result.result.actorId)
+      if (result.status !== 'accepted') throw new Error('答复未送达')
+      return t('引擎已接收答复', 'Response received')
+    } finally { sending.delete(resultId) }
+  }
+
+  async function markRead(resultId: string) {
+    const item = find(resultId)
+    if (!item || item.decision) return
+    await engine.acknowledge(consumerId, resultId, { stream: 'inbox', host: localHost, generation: 1, seq: item.delivery.seq },
+      new AbortController().signal)
+    display(items.filter(row => row.delivery.resultId !== resultId))
+  }
+
+  function display(next: DesktopNotice[]) {
+    items = next
+    next = items.filter(active)
+    for (const [id, notification] of visible) {
+      if (find(id)) continue
+      notification.close()
+      visible.delete(id)
+    }
+    app.dock?.setBadge(next.length ? String(next.length) : '')
+    publish(next)
+  }
+
+  function show(item: DesktopNotice) {
+    const { delivery, decision, title } = item
+    const { resultId, payload } = delivery
+    const approval = decision?.prompt.kind === 'approval' && JSON.parse(decision.prompt.text) as {
+      tool: string; input: { command?: string }
+    }
+    const question = decision?.prompt.kind === 'question'
+    const merge = decision?.prompt.kind === 'worktree' && decision.prompt.preview
+    const heading = merge ? t('待合并', 'Pending merge') : decision ? t('需要你', 'Needs you') :
+      payload.kind === 'failed' ? t('执行失败', 'Failed') : payload.kind === 'completed' ? t('已完成', 'Done') : t('需要关注', 'Needs attention')
+    const notification = new Notification({
+      id: resultId, groupId: heading, title: heading + ' · ' + title, subtitle: subtitle(delivery),
+      body: merge ? merge.branch + ' → ' + merge.targetBranch : approval ? approval.input.command || approval.tool :
+        payload.kind === 'failed' ? startupHint(delivery.summary, t) ?? delivery.summary : decision?.prompt.text ?? delivery.summary,
+      hasReply: question, replyPlaceholder: t('输入回答', 'Enter a reply'),
+      actions: approval ? [{ type: 'button', text: t('拒绝', 'Deny') }, { type: 'button', text: t('允许一次', 'Allow once') }] : [],
+    })
+    const open = () => navigate(noticeRoute(item))
+    notification.on('click', () => { open(); void markRead(resultId).catch(() => {}) })
+    const submit = (value: Answer) => { void answer(resultId, value).catch(open) }
+    if (approval) notification.on('action', event => {
+      if (event.actionIndex === 0) submit({ kind: 'reject' })
+      if (event.actionIndex === 1) submit({ kind: 'approve', scope: 'once' })
+    })
+    if (question) notification.on('reply', event => {
+      if (event.reply.trim()) submit({ kind: 'reply', text: event.reply })
+    })
+    visible.set(resultId, notification)
+    notification.show()
+  }
+
+  return {
+    setNoted(keys: string[]) { noted = keys; display(items) },
+    answer, markRead, list: () => items.filter(active),
+    receive(next: DesktopNotice[]) {
+      display(next)
+      tail = tail.then(async () => {
+        const watermark = Number(await readFile(file, 'utf8').catch(error => {
+          if (error.code !== 'ENOENT') throw error
+          return 0
+        }))
+        const { muted = [] } = await store.read()
+        let end = watermark
+        for (const item of next) {
+          const { resultId, seq } = item.delivery
+          if (seq <= watermark || closed) continue
+          end = Math.max(end, seq)
+          if (find(resultId) && !muted.includes(item.project) && Notification.isSupported()) show(item)
+        }
+        if (end > watermark) await writeFile(file, String(end), { mode: 0o600 })
+      }).catch(() => console.warn('无法更新系统通知'))
+    },
+    close() {
+      closed = true
+      for (const notification of visible.values()) notification.close()
+      visible.clear()
+      app.dock?.setBadge('')
+    },
+  }
+}

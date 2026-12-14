@@ -1,0 +1,24 @@
+{
+  "name": "@clef/host",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "clef-host": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./ownership": "./src/ownership.ts",
+    "./cli": "./src/cli.ts"
+  },
+  "scripts": {
+    "postinstall": "node scripts/prepare-pty.ts",
+    "build": "tsc",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@clef/product": "workspace:*",
+    "@clef/wire": "workspace:*",
+    "node-pty": "1.1.0"
+  }
+}

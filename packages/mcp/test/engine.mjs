@@ -1,0 +1,21 @@
+// Runs in a separate Node process with an empty HOME and synthetic providers first on PATH.
+import { join } from "node:path";
+import { startEngine } from "../../engine/src/server.ts";
+
+const clock = {
+  now: () => 1000,
+  schedule(ms, callback) {
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) callback(); });
+    return () => { cancelled = true; };
+  },
+};
+const engine = await startEngine(join(process.cwd(), "data"), undefined, undefined, {
+  clock: process.env.CLEF_TEST_TIMEOUTS === "real" ? undefined : clock,
+  checkUpdate: async () => "3.0.0",
+});
+process.send(engine.path);
+process.once("message", async () => {
+  await engine.close();
+  process.disconnect();
+});

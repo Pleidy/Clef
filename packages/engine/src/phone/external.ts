@@ -1,0 +1,84 @@
+import { randomUUID } from 'node:crypto'
+import type { NativeHistorySession, PhoneExternal, PhoneFrame, ProviderAdminCommand } from '@clef/contracts'
+import type { openLedger } from '../ledger.ts'
+
+type Request = Extract<PhoneFrame, { type: 'phone.history' }>
+type Ledger = Awaited<ReturnType<typeof openLedger>>
+
+// Never accept a driver, path or run identifier from the phone. A ticket only covers
+// the exact external master and history revision just displayed on this connection.
+export function externalReader(ledger: Ledger, allowed: (id: string) => string | undefined,
+  control: () => boolean, send: (frame: PhoneExternal) => void) {
+  const tickets = new Map<string, { id: string; expires: number; expected: NativeHistorySession }>()
+  const query = async (command: ProviderAdminCommand, verify?: (target: NativeHistorySession) => boolean) =>
+    (await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command }, verify)).result
+  async function resolve(id: string) {
+    const source = allowed(id)
+    if (!source) throw Error()
+    const hits = await Promise.all((['codex', 'claude', 'agy'] as const).map(async driver => {
+      const result = await query({ kind: 'detail', driver, nativeId: id, limit: 0 })
+      if (result.kind === 'error' && result.code === 'unknown-native-session') return
+      if (result.kind !== 'detail' || result.session.nativeId !== id) throw Error()
+      return result.session
+    }))
+    const list = hits.filter((s): s is NativeHistorySession => !!s)
+    const current = list[0]
+    if (list.length !== 1 || !current || (source === 'Antigravity' && current.driver !== 'agy') || (source === 'Codex' && current.driver !== 'codex') ||
+      (source === 'Claude Code' && current.driver !== 'claude')) throw Error()
+    return current
+  }
+  return async ({ session, request, submit, offset = 0, recent, revision }: Request) => {
+    const result: PhoneExternal = { type: 'phone.external', request, session, messages: [], next: null, state: 'error' }
+    try {
+      const ticket = tickets.get(session)
+      if (submit) {
+        tickets.delete(session)
+        if (!control() || !ticket || ticket.id !== submit.ticket || ticket.expires < Date.now()) throw Error()
+      }
+      const source = allowed(session)
+      const current = await resolve(session)
+      const { driver, writer } = current
+      if (submit) {
+        const expected = ticket!.expected
+        if (driver === 'agy' || writer || expected.driver !== driver || expected.cwd !== current.cwd || expected.updatedAt !== current.updatedAt ||
+          !control() || !allowed(session)) throw Error()
+        const response = await query({ kind: 'takeover', driver, nativeId: session, prompt: submit.prompt,
+          runId: 'clef-external/' + encodeURIComponent(session) + '/' + randomUUID() }, target =>
+            control() && !!source && allowed(session) === source && ticket!.expires > Date.now() && target.driver === expected.driver &&
+            target.nativeId === session && target.cwd === expected.cwd && target.updatedAt === expected.updatedAt)
+        if (response.kind !== 'takeover' || response.receipt.type !== 'receipt' || response.receipt.result.status !== 'accepted') throw Error()
+        result.state = 'running'
+        result.sent = true
+      } else {
+        const version = String(current.updatedAt)
+        const same = recent && revision === version && !offset
+        const page = same ? {kind:'detail',session:current,messages:[],next:null} as const :
+          recent ? await ledger.admin.recentHistory(current,offset) :
+            await query({ kind: 'detail', driver, nativeId: session, offset, limit: 64 })
+        if (recent && page.kind === 'detail') {
+          result.revision = String(page.session.updatedAt)
+          result.unchanged = !!same
+        }
+        if (page.kind !== 'detail' || page.session.nativeId !== session || !allowed(session)) throw Error()
+        result.driver = driver
+        result.state = driver === 'agy' ? 'readonly' : writer || page.session.writer ? 'busy' : !control() ? 'readonly' : 'available'
+        if (result.state === 'available') {
+          result.ticket = ticket && ticket.expires > Date.now() + 30000 &&
+            ticket.expected.updatedAt === page.session.updatedAt && ticket.expected.cwd === page.session.cwd &&
+            ticket.expected.driver === driver ? ticket.id : randomUUID()
+          tickets.set(session, { id: result.ticket, expires: Date.now() + 120000, expected: page.session })
+        } else tickets.delete(session)
+        result.next = page.next
+        for (const { role, text } of page.messages) {
+          if (role === 'tool' || !text.trim() || (role === 'user' &&
+            /^(?:<environment_context>|# AGENTS\.md instructions|<permissions instructions>|<system-reminder>)/.test(text.trimStart()))) continue
+          result.messages.push({ role, text })
+        }
+      }
+    } catch {
+      result.state = 'error'
+      result.error = submit ? '未确认发送，已保留草稿。请刷新并检查占用状态。' : '无法确认原会话来源或占用状态，可查看所属子会话。'
+    }
+    send(result)
+  }
+}

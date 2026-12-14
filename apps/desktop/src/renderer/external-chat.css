@@ -1,0 +1,14 @@
+.external-origin, .external-status, .external-entry { color:var(--clef-soft); font-size:12px }
+.external-origin { display:flex; align-items:center; gap:4px; padding:1px 7px; border-radius:6px; white-space:nowrap; background:var(--clef-panel) }
+.external-empty { padding:22px 0; color:var(--clef-muted); font-size:13px }
+.external-chat .turn-response { padding-block:6px 14px; overflow-wrap:anywhere }
+.external-status { padding:7px 5px; color:var(--clef-muted); line-height:18px }
+.external-status button { display:flex; align-items:center; gap:5px; color:var(--clef-accent) }
+.external-entry { border:1px solid var(--clef-dim); border-radius:20px; padding:12px 14px 10px; margin-bottom:15px }
+.external-entry[data-blocked=true] { color:var(--clef-muted); background:var(--clef-rail); border-color:var(--clef-line) }
+.external-entry textarea { width:100%; resize:none; outline:none; border:0; background:transparent; font-size:14px; line-height:21px; color:var(--clef-ink) }
+.external-entry button { display:grid; place-items:center; width:30px; height:30px; background:var(--clef-accent); color:white; border-radius:50% }
+.external-entry button:disabled { background:var(--clef-line); color:var(--clef-soft) }
+.external-confirm { width:min(400px,90vw); border:1px solid var(--clef-line); padding:22px; border-radius:16px; color:var(--clef-ink); background:var(--clef-surface); box-shadow:var(--clef-shadow-overlay) }
+.external-confirm::backdrop { background:#15182740 }
+.external-confirm p { margin:12px 0 20px; font-size:14px; line-height:1.7; color:var(--clef-soft) }

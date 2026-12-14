@@ -1,0 +1,98 @@
+import { Acknowledgement } from './Acknowledgement'
+import { failureId } from '@clef/contracts'
+import { useSyncExternalStore } from 'react'
+import {
+  ArrowUpRight, Button, ChevronRight, CircleAlert, CloudOff, draftFor, FileCode, History,
+  Layers, MessagesSquare, Plus, RefreshCw, SquareTerminal, Unplug, WifiOff,
+} from '@clef/desktop-ui'
+import type { FileLocation } from './files'
+import type { Selection } from './shell'
+import { t } from './language'
+import './states.css'
+
+export function Empty({ online, create }: { online?: boolean; create(): void }) {
+  if (!online) return <main className="loading">
+    {online === false ? <Connection disconnected/> : t('正在同步会话…', 'Syncing sessions…')}
+  </main>
+  return <main className="empty no-sessions">
+    <div className="dispatch-example" aria-hidden>
+      <span><Layers size={17}/>{t('主会话', 'Master session')}</span>
+      <svg width="260" height="60" fill="none">
+        <path d="M130 0v60M8 60V47q0-8 8-8h228q8 0 8 8v13" stroke="var(--clef-dim)" strokeWidth="1.25"/>
+        <circle cx="130" cy="39" r="3.5" fill="var(--clef-accent)"/>
+      </svg>
+      <small>Run 01</small>
+      {['codex', 'claude', 'agy'].map(id => <span key={id}><SquareTerminal size={15}/>{id}</span>)}
+    </div>
+    <h2>{t('还没有会话', 'No sessions yet')}</h2>
+    <p>{t('新聊天，选择项目和执行端。', 'Create a task and choose a project and provider.')}<br/>
+      {t('主会话会按 Run 管理你派发的子会话。', 'Your master session groups child sessions by Run.')}</p>
+    <Button tone="primary" onClick={create}><Plus size={16}/>{t('新聊天', 'New chat')}<kbd>⌘ N</kbd></Button>
+  </main>
+}
+
+export function Loading({ selection }: { selection?: Selection }) {
+  return <div className="session-loading" role="status">
+    <MessagesSquare size={54}/>
+    <h2>{t('正在加载会话记录…', 'Loading conversation…')}</h2>
+    {selection?.master && <div className="flex"><Layers size={15}/>{selection.master.title}
+      {selection.run && <><ChevronRight size={13}/> Run {selection.run.number}</>}</div>}
+    <i/>
+  </div>
+}
+
+function subscribeNetwork(change: () => void) {
+  window.addEventListener('online', change)
+  window.addEventListener('offline', change)
+  return () => {
+    window.removeEventListener('online', change)
+    window.removeEventListener('offline', change)
+  }
+}
+
+export function useNetwork() {
+  return useSyncExternalStore(subscribeNetwork, () => navigator.onLine)
+}
+
+export function Connection({ disconnected, phone }: { disconnected: boolean; phone?(): void }) {
+  return <div role="status" className="connection-notice">
+    {disconnected ? <Unplug size={18}/> : <WifiOff size={18}/>}
+    <div className="stretch">
+      <b>{disconnected ? t('本机引擎已断开', 'Local engine disconnected') : t('网络已离线', 'Network offline')}</b>
+      <p>{!phone ? t('连接恢复后，会话将自动同步。', 'Sessions sync on reconnect.') :
+        disconnected ? t('当前显示上次同步的记录。重新连接后可发送消息。', 'Showing the last sync. Reconnect to send messages.') :
+        t('本机引擎仍在运行。网络恢复后，手机会继续同步。', 'The local engine is running. Mobile sync will resume when you’re online.')}</p>
+    </div>
+    {disconnected ? <Button onClick={window.clef.reconnect}><RefreshCw size={13}/>{t('重新连接', 'Reconnect')}</Button> :
+      <Button onClick={phone}>{t('手机与中继', 'Mobile & relay')}<ArrowUpRight size={13}/></Button>}
+  </div>
+}
+
+export function LastSync({ at, panel }: { at: number; panel?: boolean }) {
+  const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  return <small className="sync-time"><History size={13}/>
+    {panel ? t('上次同步于 ', 'Last sync at ') + time : t(time + ' 的记录', 'As of ' + time)}</small>
+}
+
+export function Unsent({ session }: { session: string }) {
+  const store = draftFor(session)
+  const { draft } = useSyncExternalStore(store.subscribe, store.read)
+  return (draft.prompt || draft.references.length || draft.attachments.length) ?
+    <><CloudOff size={14}/>{t('草稿未发送', 'Draft not sent')}</> : null
+}
+
+export function Failure({ text, checks, turnId, browse }: {
+  text: string; checks: boolean; turnId: string; browse?(file: FileLocation): void
+}) {
+  const source = /(?:^|[\s(])([\w./-]+\.\w+):(\d+)/m.exec(text)
+  return <div className="execution-failure" role="alert">
+    <CircleAlert size={17}/>
+    <div><b>{checks ? t('检查未通过', 'Checks failed') : t('执行失败', 'Execution failed')}</b>
+      <p>{source && browse && text.endsWith(source[0]) ? text.slice(0, source.index) : text}</p>
+      {source && browse && <button onClick={() => browse({ turnId, path: source[1], line: Number(source[2]) })}>
+        <FileCode size={14}/>{source[1]}:{source[2]}<ArrowUpRight size={13}/>
+      </button>}
+      <Acknowledgement id={failureId(turnId)}/>
+    </div>
+  </div>
+}

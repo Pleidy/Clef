@@ -1,0 +1,27 @@
+import { expect, it } from 'vitest'
+import type { PhoneSummary } from '@clef/contracts'
+import { dispatches, elapsed, filterTasks, openList } from '../src/dispatch'
+import { Timeline } from '../src/timeline'
+
+it('scopes children to a parent, separates pending and history, filters by route or model and freezes timers', () => {
+  const parent = { session: 'main', title: 'Main', attempt: 'a', state: 'running', provider: 'custom', run: 'r' }
+  const summary: PhoneSummary = { type: 'phone.summary', more: false, decisions: [], sessions: [parent,
+    { ...parent, parentSessionId: 'main', session: 'pending', title:'pending', state: 'waiting' },
+    { ...parent, parentSessionId: 'other', session: 'other-child' },
+    { ...parent, parentSessionId: 'main', session: 'past', state: 'succeeded', startedAt: 0, endedAt: 66000 },
+  ] }
+  const timeline = new Timeline('host', 'main')
+  const first = { type: 'phone.child', subscriptionId: 'sub', turnId: 'one', childId: 'child', title: 'Weather',
+    model: 'deepseek', state: 'running', startedAt: 1000 } as const
+  timeline.child(first)
+  timeline.child({ ...first, line: { id: 'prompt', text: 'query', kind: 'prompt' } })
+  const tasks = dispatches(parent, summary, { projects: [], profiles: [], routes: [{ id: 'custom', name: 'ocgo' }] }, timeline)
+  expect(tasks.map(x => x.state)).toEqual(['待处理', '进行中', '已完成'])
+  const list = openList('main', tasks)
+  expect(filterTasks(tasks, list)).toHaveLength(3)
+  expect(filterTasks(tasks, { ...list, query: 'DEEP' })[0].route).toBe('ocgo')
+  expect(filterTasks(tasks, { ...list, query: 'pending' })).toHaveLength(1)
+  expect(elapsed(tasks[1], 3662000)).toBe('01:01:01')
+  expect(elapsed(tasks[2], 3662000)).toBe('01:06')
+  expect(openList('main', [tasks[2]]).expanded).toBe(false)
+})

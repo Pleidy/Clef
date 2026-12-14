@@ -1,0 +1,95 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdtemp, readFile, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import { backup, DatabaseSync } from 'node:sqlite'
+import { promisify } from 'node:util'
+import { manifest, verifyPackage } from './sign.ts'
+
+const run = promisify(execFile)
+const pending = (data: string) => join(data, 'pending-update.json')
+const database = (data: string) => join(data, 'clef.sqlite')
+const snapshot = (data: string, stage: string) => join(data, 'snapshots', basename(stage) + '.sqlite')
+
+async function checkSpace(app: string, data: string, source: string) {
+  const { stdout } = await run('/usr/bin/du', ['-sk', source])
+  const appBytes = parseInt(stdout, 10) * 1024
+  const db = database(data)
+  const dbBytes = (await stat(db)).size + (existsSync(db + '-wal') ? (await stat(db + '-wal')).size : 0)
+  const [apps, store] = await Promise.all([statfs(dirname(app)), statfs(data)])
+  const sameVolume = (await stat(app)).dev === (await stat(data)).dev
+  if (apps.bavail * apps.bsize < appBytes || store.bavail * store.bsize < 2 * dbBytes + (sameVolume ? appBytes : 0)) {
+    throw new Error('更新空间不足')
+  }
+}
+
+// Only called with the writer stopped. The snapshot includes committed WAL pages.
+export async function takeSnapshot(data: string, stage: string) {
+  const file = snapshot(data, stage)
+  const db = new DatabaseSync(database(data), { readOnly: true })
+  try {
+    await backup(db, file + '.part')
+    for (const name of ['settings.json', 'phones.json', 'phone-https.json']) {
+      if (existsSync(join(data, name))) await copyFile(join(data, name), file + '.' + name)
+    }
+    await rename(file + '.part', file)
+    return file
+  } finally {
+    db.close()
+  }
+}
+
+export async function stageUpdate(app: string, data: string, source: string) {
+  await checkSpace(app, data, source)
+  const directory = await mkdtemp(join(dirname(app), '.com.clef.app-'))
+  const candidate = join(directory, 'candidate.app')
+  try {
+    await run('/usr/bin/ditto', [source, candidate])
+    const version = await verifyPackage(app, candidate, await readFile(source + '.sig'))
+    const { series, buildNumber } = await manifest(candidate)
+    const record = JSON.stringify({ version, series, buildNumber, stage: basename(directory) })
+    await writeFile(pending(data) + '.part', record, { mode: 0o600 })
+    await rename(pending(data) + '.part', pending(data))
+    return {
+      version, series, buildNumber, directory, candidate,
+      async promote() {
+        await rename(app, join(directory, 'previous.app'))
+        await rename(candidate, app)
+      },
+      commit: () => unlink(pending(data)),
+      async dispose() {
+        for (const suffix of ['', '.settings.json', '.phones.json', '.phone-https.json']) {
+          await rm(snapshot(data, directory) + suffix, { force: true })
+        }
+        await rm(directory, { recursive: true })
+      },
+    }
+  } catch (error) {
+    await rm(directory, { recursive: true })
+    throw error
+  }
+}
+
+// A launchd restart before commit takes the same rollback path as a failed trial.
+export async function rollback(app: string, data: string) {
+  if (!existsSync(pending(data))) return false
+  const { stage } = JSON.parse(await readFile(pending(data), 'utf8'))
+  if (!/^\.com\.clef\.app-[A-Za-z0-9]{6}$/.test(stage)) throw new Error('无效的更新记录')
+  const directory = join(dirname(app), stage)
+  const previous = join(directory, 'previous.app')
+  if (existsSync(previous)) {
+    if (existsSync(app)) await rename(app, join(directory, 'candidate.app'))
+    await rename(previous, app)
+  }
+  const file = snapshot(data, stage)
+  if (existsSync(file)) {
+    const db = database(data)
+    for (const suffix of ['-shm', '-wal']) await rm(db + suffix, { force: true })
+    for (const name of ['settings.json', 'phones.json', 'phone-https.json']) {
+      if (existsSync(file + '.' + name)) await copyFile(file + '.' + name, join(data, name))
+    }
+    await rename(file, db)
+  }
+  await unlink(pending(data))
+  return true
+}

@@ -1,0 +1,10 @@
+.du-usage { border-top: 1px solid var(--line); font-size: 13px }
+.du-usage summary { list-style: none; padding: 11px 0; font-weight: 500 }
+.du-usage summary::-webkit-details-marker { display: none }
+.du-usage summary svg:first-child { color: var(--accent) }
+.du-usage summary .du-fill { color: var(--muted); font-weight: 400 }
+.du-usage details[open] summary svg:last-child { transform: rotate(180deg) }
+.du-usage .du-metrics { background: var(--wash); display: grid; gap: 14px; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 16px; border-radius: 9px; overflow-wrap: anywhere }
+.du-usage strong { display: block; font-size: 14px; font-weight: 600 }
+.du-usage footer { margin-top: 10px; flex-wrap: wrap }
+@media (max-width: 620px) { .du-usage .du-metrics { grid-template-columns: 1fr 1fr } }

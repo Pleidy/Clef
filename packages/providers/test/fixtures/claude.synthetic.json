@@ -1,0 +1,31 @@
+{
+  "stream": [
+    {"type": "stream_event", "session_id": "s1", "event": {"type": "message_start", "message": {"id": "m1"}}},
+    {"type": "stream_event", "session_id": "s1", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "思"}}},
+    {"type": "assistant", "session_id": "s1", "message": {"id": "m1", "content": [{"type": "thinking", "thinking": "思考"}]}},
+    {"type": "stream_event", "session_id": "s1", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}},
+    {"type": "stream_event", "session_id": "s1", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "哈"}}},
+    {"type": "stream_event", "session_id": "s1", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "哈"}}},
+    {"type": "assistant", "session_id": "s1", "message": {"id": "m1", "content": [{"type": "text", "text": "哈哈！"}]}},
+    {"type": "stream_event", "session_id": "s1", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "晚到"}}},
+    {"type": "result", "session_id": "s1", "subtype": "success", "is_error": false, "result": "哈哈！"}
+  ],
+  "question": [
+    {"type": "system", "subtype": "init", "session_id": "s1"},
+    {"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [{"header": "颜色", "question": "选择颜色", "multiSelect": false, "options": [{"label": "蓝"}, {"label": "绿"}]}]}}}
+  ],
+  "subagent": [
+    {"type": "assistant", "session_id": "s1", "message": {"id": "m1", "content": [{"type": "tool_use", "name": "Agent", "id": "agent1"}]}},
+    {"type": "assistant", "session_id": "s1", "parent_tool_use_id": "agent1", "message": {"id": "child", "content": [{"type": "text", "text": "子代理回复"}]}},
+    {"type": "user", "session_id": "s1", "message": {"content": [{"type": "tool_result", "tool_use_id": "agent1"}]}}
+  ],
+  "resultOnly": [
+    {"type": "system", "subtype": "init", "session_id": "s1"},
+    {"type": "stream_event", "session_id": "s1", "event": {"type": "message_start", "message": {"id": "m2"}}},
+    {"type": "stream_event", "session_id": "s1", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "继"}}},
+    {"type": "result", "session_id": "s1", "subtype": "success", "is_error": false, "result": "继续"}
+  ],
+  "usage": [
+    {"type": "result", "session_id": "s1", "subtype": "success", "is_error": false, "result": "你好", "usage": {"input_tokens": 6, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 4, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 2}}}
+  ]
+}

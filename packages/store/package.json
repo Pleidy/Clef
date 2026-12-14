@@ -1,0 +1,19 @@
+{
+  "name": "@clef/store",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "scripts": {
+    "probe": "node probe.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism"
+  },
+  "dependencies": {
+    "@clef/contracts": "workspace:*",
+    "@clef/search": "workspace:*",
+    "@clef/wire": "workspace:*"
+  }
+}

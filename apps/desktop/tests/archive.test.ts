@@ -1,0 +1,33 @@
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { dataVariable } from '@clef/product'
+import { expect, it, vi } from 'vitest'
+import { activity, archiveMetrics } from '../src/main/task-activity'
+
+it('indexes one completed archive once for simultaneous readers and reads zero bytes on reopen', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-index-')
+  vi.stubEnv(dataVariable, home.path)
+  try {
+    mkdirSync(join(home.path, 'outputs'))
+    const frames = Array.from({ length: 152 }, (_, i) => JSON.stringify({ method: 'item/completed', params: {
+      item: { type: 'commandExecution', id: String(i), status: 'completed', command: 'test ' + i, aggregatedOutput: 'a'.repeat(1024) }
+    } })).join('\n') + '\n'
+    const content = gzipSync(frames)
+    const header = Buffer.alloc(8)
+    header.writeUInt32BE(Buffer.byteLength(frames), 0)
+    header.writeUInt32BE(content.length, 4)
+    const file = join(home.path, 'outputs', createHash('sha256').update('test-turn').digest('hex') + '.blocks')
+    writeFileSync(file, Buffer.concat([header, content]))
+    const count = () => new Promise<number>(resolve => activity(home.path, 'test-turn', false, v => resolve(v.steps.length)))
+    const before = { ...archiveMetrics }
+    expect(await Promise.all([count(), count()])).toEqual([152, 152])
+    await vi.waitFor(() => expect(archiveMetrics.completed).toBe(before.completed + 1))
+    expect(archiveMetrics.compressedBytes - before.compressedBytes).toBe(content.length + 8)
+    expect(archiveMetrics.decodedBytes - before.decodedBytes).toBe(Buffer.byteLength(frames))
+    const indexed = { ...archiveMetrics }
+    expect(await count()).toBe(152)
+    expect(archiveMetrics).toEqual(indexed)
+  } finally { vi.unstubAllEnvs() }
+})

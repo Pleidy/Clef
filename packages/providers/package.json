@@ -1,0 +1,19 @@
+{
+  "name": "@clef/providers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixtures/*": "./test/fixtures/*.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism"
+  },
+  "dependencies": {
+    "@clef/contracts": "workspace:*",
+    "@clef/wire": "workspace:*",
+    "@clef/product": "workspace:*"
+  }
+}

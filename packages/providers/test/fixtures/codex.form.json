@@ -1,0 +1,36 @@
+{
+  "method": "mcpServer/elicitation/request",
+  "id": 1,
+  "params": {
+    "threadId": "s1",
+    "turnId": "t1",
+    "mode": "form",
+    "message": "Choose a color",
+    "requestedSchema": {
+      "type": "object",
+      "required": [
+        "color",
+        "flag",
+        "label"
+      ],
+      "properties": {
+        "color": {
+          "type": "string",
+          "title": "Color",
+          "enum": [
+            "green",
+            "blue"
+          ]
+        },
+        "flag": {
+          "type": "boolean",
+          "title": "Flag"
+        },
+        "label": {
+          "type": "string",
+          "title": "Label"
+        }
+      }
+    }
+  }
+}

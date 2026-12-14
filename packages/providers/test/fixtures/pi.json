@@ -1,0 +1,174 @@
+{
+  "init": [
+    {
+      "type": "response",
+      "id": "get_state",
+      "command": "get_state",
+      "success": true,
+      "data": {
+        "sessionId": "s1",
+        "sessionFile": "<session>",
+        "isStreaming": false,
+        "steeringMode": "one-at-a-time",
+        "autoCompactionEnabled": true,
+        "model": {
+          "id": "m1",
+          "provider": "clef-ocgo",
+          "input": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      }
+    }
+  ],
+  "reply": [
+    {
+      "type": "response",
+      "id": "prompt",
+      "command": "prompt",
+      "success": true,
+      "data": {
+        "disposition": "started"
+      }
+    },
+    {
+      "type": "agent_start"
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "assistant"
+      }
+    },
+    {
+      "type": "message_update",
+      "assistantMessageEvent": {
+        "type": "text_delta",
+        "contentIndex": 0,
+        "delta": "OK"
+      }
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "assistant",
+        "stopReason": "stop",
+        "usage": {
+          "input": 1300,
+          "output": 3,
+          "cacheRead": 256,
+          "cacheWrite": 0,
+          "totalTokens": 1559
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "OK"
+          }
+        ]
+      }
+    },
+    {
+      "type": "agent_end"
+    },
+    {
+      "type": "agent_settled"
+    },
+    {
+      "type": "response",
+      "id": "get_session_stats",
+      "command": "get_session_stats",
+      "success": true,
+      "data": {
+        "contextUsage": {
+          "tokens": 1559,
+          "contextWindow": 128000
+        }
+      }
+    }
+  ],
+  "cancel": [
+    {
+      "type": "response",
+      "id": "prompt",
+      "command": "prompt",
+      "success": true,
+      "data": {
+        "disposition": "started"
+      }
+    },
+    {
+      "type": "agent_start"
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "assistant",
+        "stopReason": "aborted",
+        "content": []
+      }
+    },
+    {
+      "type": "agent_end"
+    },
+    {
+      "type": "agent_settled"
+    }
+  ],
+  "clone": [
+    {
+      "type": "response",
+      "id": "clone",
+      "command": "clone",
+      "success": true,
+      "data": {
+        "cancelled": false
+      }
+    },
+    {
+      "type": "response",
+      "id": "get_state",
+      "command": "get_state",
+      "success": true,
+      "data": {
+        "sessionId": "s2",
+        "sessionFile": "<session>",
+        "isStreaming": false,
+        "steeringMode": "one-at-a-time",
+        "autoCompactionEnabled": true,
+        "model": {
+          "id": "m1",
+          "provider": "clef-ocgo",
+          "input": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      }
+    }
+  ],
+  "resume": [
+    {
+      "type": "response",
+      "id": "get_state",
+      "command": "get_state",
+      "success": true,
+      "data": {
+        "sessionId": "s1",
+        "sessionFile": "<session>",
+        "isStreaming": false,
+        "steeringMode": "one-at-a-time",
+        "autoCompactionEnabled": true,
+        "model": {
+          "id": "m1",
+          "provider": "clef-ocgo",
+          "input": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "name": "@clef/engine",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "clefd": "src/index.ts"
+  },
+  "scripts": {
+    "build": "node build.ts",
+    "start": "node dist/index.js",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@clef/cli": "workspace:*",
+    "@clef/client-runtime": "workspace:*",
+    "@clef/mcp": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
+    "esbuild": "0.27.4"
+  },
+  "dependencies": {
+    "@clef/contracts": "workspace:*",
+    "@clef/export": "workspace:*",
+    "@clef/host": "workspace:*",
+    "@clef/integrations": "workspace:*",
+    "@clef/keychain": "workspace:*",
+    "@clef/orchestrator": "workspace:*",
+    "@clef/output": "workspace:*",
+    "@clef/product": "workspace:*",
+    "@clef/provider-admin": "workspace:*",
+    "@clef/providers": "workspace:*",
+    "@clef/relay": "workspace:*",
+    "@clef/search": "workspace:*",
+    "@clef/store": "workspace:*",
+    "@clef/updater": "workspace:*",
+    "@clef/usage": "workspace:*",
+    "@clef/wire": "workspace:*",
+    "@clef/workspace": "workspace:*",
+    "ignore": "7.0.5"
+  }
+}

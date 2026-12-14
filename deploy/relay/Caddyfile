@@ -1,0 +1,10 @@
+relay.example.com {
+    handle /clef {
+        reverse_proxy unix//run/clef-relay/relay.sock {
+            header_up X-Clef-Source {remote_host}
+        }
+    }
+    handle {
+        respond 404
+    }
+}

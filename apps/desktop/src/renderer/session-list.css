@@ -1,0 +1,69 @@
+.session-list {
+  --hover: color-mix(in srgb, var(--clef-ink) 5%, transparent);
+  --selected: color-mix(in srgb, var(--clef-ink) 9%, transparent);
+  padding: 0 10px 14px;
+  overflow-anchor: none;
+}
+.rail .list-heading, .list-section {
+  display: flex; align-items: center; height: 29px; margin-top: 11px; padding: 0 3px 0 10px;
+  color: var(--clef-muted); font-size: 12.5px; font-weight: 500; border-radius: 7px;
+}
+.rail .list-heading { margin: 16px 0 0; position: sticky; top: 0; z-index: 1; background: var(--clef-rail); border-radius: 0 }
+.list-heading button { width: 27px; height: 26px; color: var(--clef-soft) }
+.list-heading .list-search[aria-expanded=false]:not(:focus-visible) { opacity: 0 }
+.list-heading:hover .list-search[aria-expanded=false], .list-heading:focus-within .list-search[aria-expanded=false] { opacity: 1 }
+.list-heading:has(:popover-open) .list-trigger { background: var(--selected) }
+.list-section button, .rail-line > button:first-child {
+  display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; height: 100%; border-radius: 6px;
+}
+.list-section button { gap: 5px }
+.rail-line { gap: 4px; height: 30px; margin-top: 1px; padding: 0 5px 0 10px; border-radius: 7px }
+.rail-folder { height: 31px; margin-top: 3px; font-size: 14px; font-weight: 500; color: var(--clef-soft) }
+.rail-folder > button:first-child > svg:last-child { color: var(--clef-muted) }
+.rail-line > button:nth-child(2) { width: 25px; height: 23px; justify-content: center; opacity: 0; border-radius: 5px }
+.rail-line:is(:hover,:focus-within,[data-menu=true]) > button:nth-child(2) { opacity: 1 }
+.rail-line > button:nth-child(2):hover { background: var(--selected) }
+.rail-line:hover, .list-section:has(button):hover, .list-heading button:hover { background: var(--hover) }
+.rail-chat { color: var(--clef-ink); position: relative; font-size: 14px; font-weight: 400 }
+.rail-group[data-nested=true] .rail-chat { margin-left: 18px }
+.rail-chat[aria-current=true] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--hover) }
+.rail-chat .clip { flex: 1 }
+.rail-chat > button:nth-child(2) { position: absolute; right: 4px; pointer-events: none }
+.rail-chat:is(:hover,:focus-within,[data-menu=true]) > button:nth-child(2) { pointer-events: auto }
+.rail-chat:is(:hover,:focus-within,[data-menu=true]) .rail-stamp { visibility: hidden; min-width: 21px }
+.rail-chat[data-drop]::after { content: ''; position: absolute; inset: -1px 4px auto; height: 2px; background: var(--clef-accent); pointer-events: none }
+.rail-chat[data-drop=after]::after { top: auto; bottom: -1px }
+.rail-stamp {
+  color: var(--clef-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; margin-right: 4px;
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.rail-chat[data-external=true]::before {
+  content: ''; position: absolute; left: 5px; width: 2.5px; height: 13px; border-radius: 2px;
+  top: 50%; transform: translateY(-50%); background: #668ad8; pointer-events: none;
+}
+.rail-chat { padding-left: 14px; font-size: 13px }
+.rail-stamp[data-state=waiting] { color: var(--clef-amber); font-weight: 400 }
+.rail-spinner { display:block; width:12px; height:12px; border:1.5px solid currentColor; border-right-color:transparent; border-radius:50%; animation:rail-rotate .9s linear infinite }
+@keyframes rail-rotate { to { transform:rotate(1turn) } }
+@media (prefers-reduced-motion:reduce) { .rail-spinner { animation:none } }
+#session-options, .row-menu { position: fixed; inset: auto; margin: 0; color: var(--clef-ink) }
+#session-options { border: 0; padding: 0; background: transparent; overflow: visible }
+#session-options:popover-open { display: flex; gap: 1px; align-items: flex-start }
+.list-menu {
+  width: 234px; border: 1px solid var(--clef-line); padding: 5px; border-radius: 12px;
+  background: var(--clef-surface); box-shadow: 0 9px 28px #11172914, 0 1px 5px #1117290a;
+  max-height: calc(100dvh - 16px); overflow: auto; color: var(--clef-ink); font-size: 13.5px; font-weight: 400;
+}
+.list-menu[data-sort] { width: 172px }
+.list-menu[data-sort=true] { margin-top: 30px }
+.list-menu.row-menu { width: 168px }
+.list-menu hr { margin: 4px 5px }
+.session-list .list-menu button {
+  width: 100%; height: 30px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 9px; gap: 5px; border-radius: 8px; white-space: nowrap; color: var(--clef-ink);
+}
+.session-list .list-menu button:is(:enabled:hover,[aria-expanded=true]) { background: var(--clef-panel) }
+.list-menu button span { margin-left: auto; color: var(--clef-soft) }
+.list-menu button[aria-expanded] svg { color: var(--clef-muted) }
+
+.rail-rename { flex:1; min-width:0; padding:4px; color:inherit; background:var(--clef-surface); border:1px solid var(--clef-accent); border-radius:5px }

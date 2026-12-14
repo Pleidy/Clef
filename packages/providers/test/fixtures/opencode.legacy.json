@@ -1,0 +1,21 @@
+{
+  "usage": {
+    "id": "prompt:t3",
+    "result": {
+      "stopReason": "end_turn",
+      "usage": {
+        "inputTokens": 5343,
+        "outputTokens": 4,
+        "totalTokens": 7162,
+        "cachedReadTokens": 1792,
+        "thoughtTokens": 23
+      }
+    }
+  },
+  "compact": {
+    "id": "prompt:t4",
+    "result": {
+      "stopReason": "end_turn"
+    }
+  }
+}

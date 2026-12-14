@@ -1,0 +1,51 @@
+.global-search header select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
+.global-search > .cf-input { margin-top: 22px; color: var(--clef-soft); font-size: 14px; caret-color: var(--clef-accent) }
+.global-search > .cf-input button { display: flex }
+.global-search > .cf-tabs { gap: 26px; margin-top: 10px; overflow-x: auto; scrollbar-width: none }
+.global-search > .cf-tabs button { flex: none }
+.global-search > .search-groups { flex: 1; margin: 0 -12px; padding: 12px 0; overflow: auto; scrollbar-width: thin }
+.search-groups :where(h3,button,button span:first-child), .search-preview :is(.preview-path, h2, section > div, div > b, .preview-file, section:last-child p) {
+  display: flex; align-items: center; gap: 8px;
+}
+.search-groups > p { color: var(--clef-muted); padding: 12px }
+.search-groups h3 { height: 36px; padding: 0 12px; font-size: 13px; font-weight: 400; color: var(--clef-soft) }
+.search-groups b { font-weight: 600; color: var(--clef-ink) }
+.search-groups h3 small, .search-groups time, .search-preview time { margin-left: auto; white-space: nowrap }
+.search-groups > div:not(:first-child) h3 { margin-top: 12px }
+.search-groups button { width: 100%; border-radius: 10px; height: 70px; padding: 12px; align-items: start; gap: 12px; color: var(--clef-soft) }
+.search-groups button:hover { background: var(--clef-rail) }
+.search-groups button[aria-current=true] { background: var(--clef-active) }
+.search-groups button[aria-current=true] :is(b,svg) { color: var(--clef-accent) }
+.search-groups button > svg { margin-top: 2px }
+.search-groups button > div { flex: 1; min-width: 0 }
+.search-groups button > div > span:first-child { height: 20px; font-size: 14px }
+.search-groups button > div > span:first-child small { white-space: nowrap }
+.search-groups button > div > span + span { display: block; margin-top: 6px }
+.search-groups code { font: 12px/20px var(--mono) }
+.work-page mark { background: var(--clef-active); color: var(--clef-accent); border-radius: 3px; padding: 0 2px; font-weight: 600 }
+.search-groups button[aria-current=true] mark { background: color-mix(in srgb,var(--clef-accent) 15%,transparent) }
+.global-search > footer { padding-inline: 0; height: 52px }
+.global-search footer i { height: 16px; width: 1px; margin-inline: 4px; background: var(--clef-line) }
+.global-search footer button { color: var(--clef-accent) }
+.search-preview .preview-path { color: var(--clef-soft); white-space: nowrap; max-width: 100% }
+.search-preview h2 { line-height: 24px; justify-content: space-between; margin: 12px 0 6px }
+.search-preview h2 .task-status { font-weight: 400 }
+.search-preview section > div { font-size: 12px; color: var(--clef-muted) }
+.search-preview div > b { color: var(--clef-ink); font-size: 13px }
+.search-preview section:nth-child(2) :is(p,.preview-prompt,.preview-match) {
+  padding: 0; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 24px; user-select: text;
+}
+.search-preview section:nth-child(2) button.preview-prompt { border-radius: 16px 16px 4px 16px; background: var(--clef-panel); padding: 12px 14px; margin-bottom: 20px }
+.search-preview .preview-file { height: 24px; margin-top: 14px; font-size: 12px; color: var(--clef-soft); width: 100% }
+.search-preview .cf-button { width: 100%; margin-top: 20px }
+.search-preview section:last-child p { margin-top: 12px; padding: 0 }
+@media (max-width: 1080px), (max-height: 735px) {
+  .global-search > .cf-input { margin-top: 12px }
+  .global-search > .cf-tabs { gap: 18px; margin-top: 10px; height: 38px }
+  .global-search > .search-groups { padding: 8px 0; margin: 0 -10px }
+  .search-groups h3 { height: 28px; padding-inline: 10px; font-size: 12px }
+  .search-groups button { height: 56px; padding: 8px 10px }
+  .search-groups button > div > span:first-child { font-size: 13px }
+  .search-groups button > div > span + span { margin-top: 2px }
+  .global-search > footer { height: 42px }
+}

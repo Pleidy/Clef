@@ -1,0 +1,73 @@
+.requests { --card-height: min(54vh, 480px); overflow: auto; max-height: var(--card-height); flex: none; margin: 10px 0 auto; scroll-snap-type: y proximity }
+.live:has(.requests) .timeline { flex: 0 1 auto; padding-bottom: 0; min-height: 20px; scrollbar-width: none }
+.live:has(.requests) .task-editor { flex: none }
+.decision { scroll-snap-align: start; overflow-wrap: anywhere; color: var(--clef-ink) }
+.decision fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+.decision .cf-diff [data-edit] span:first-child { text-align: right; width: 3ch; margin-right: 12px }
+.decision .cf-approval { display: flex; flex-direction: column; padding: 18px 18px 16px; max-height: calc(var(--card-height) - 2px) }
+.decision .cf-approval header { gap: 9px; min-height: 22px; flex: none }
+.decision .cf-approval header strong { font-weight: 600; overflow: auto; max-height: 10vh }
+.decision .cf-approval .amber { display: flex; align-items: center; gap: 9px; font-size: 12px; flex: none }
+.decision .cf-approval header + div { margin: 4px 0 15px 26px; overflow: auto; max-height: 17vh; min-height: 20px }
+.decision time { float: right; color: inherit; margin-left: 8px }
+.decision .cf-approval footer { margin-top: 20px; flex-wrap: wrap }
+.decision .cf-approval footer small { font-weight: 400 }
+.decision .cf-approval footer > button[data-tone=danger] { padding-inline: 2px }
+.decision [data-tone=primary], .merge-review [data-tone=primary] { background: var(--clef-accent); color: light-dark(white, #202025) }
+.decision header + div summary, .sh-group summary { color: var(--clef-soft); cursor: pointer; width: fit-content }
+.decision header + div summary { list-style: none }
+.decision header + div summary svg { margin-left: 4px; vertical-align: middle }
+.decision :is(pre,p) { margin-block: 8px; white-space: pre-wrap }
+.decision pre { padding: 9px 12px; background: var(--clef-rail); font: 12px/20px var(--mono); border-radius: 8px }
+.decision p { color: var(--clef-soft); font-size: 13px }
+.decision-deny { position-area: top span-right; position-try-fallbacks: flip-block; width: min(390px, 95vw); margin: 6px 0; padding: 12px; background: var(--clef-surface); color: inherit; border: 1px solid var(--clef-line); border-radius: 12px; box-shadow: var(--clef-shadow-overlay) }
+.decision-deny:popover-open { display: flex; gap: 8px; align-items: center }
+.decision-deny .cf-input { flex: 1 }
+.request-detail { overflow: auto; overscroll-behavior: contain }
+.request-detail :is(code,pre) { font: 12px/20px var(--mono) }
+.request-code { display: flex; align-items: center; gap: 9px; min-height: 44px; background: var(--clef-rail); border-radius: 8px; padding: 12px; color: var(--clef-soft) }
+.request-code code { color: var(--clef-ink); flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/20px var(--mono) }
+.request-code button { display: flex; color: var(--clef-muted) }
+.request-code button:hover { color: var(--clef-accent) }
+.request-edit pre { margin: 0; border-radius: 0; background: var(--clef-remove) }
+.request-edit pre + pre { background: var(--clef-add) }
+:is(.decision,.sh-group) dl, :is(.decision,.sh-group) dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap }
+:is(.decision,.sh-group) dl > div { display: grid; grid-template-columns: 98px 1fr; font-size: 13px; line-height: 20px; gap: 9px; margin-top: 14px }
+:lang(en) :is(.decision,.sh-group) dl > div { grid-template-columns: 142px 1fr }
+:is(.decision,.sh-group) dd dl > div { grid-template-columns: auto 1fr }
+:is(.decision,.sh-group) dd dl > div:first-child { margin-top: 0 }
+:is(.decision,.sh-group) dt { display: flex; gap: 10px; align-items: center; color: var(--clef-muted); align-self: start }
+:is(.decision,.sh-group) dd pre { margin: 0; padding: 6px 10px }
+.sh-group details { margin-block: 13px; font-size: 12px }
+.request-detail form { display: grid; gap: 16px; padding: 4px 3px 3px; font-weight: 500 }
+.decision.form .request-detail { margin: 2px -3px -3px }
+.decision legend { padding: 0 }
+.decision-options { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0,1fr)); margin-top: 8px }
+.decision-options label, .decision-options button { display: flex; gap: 10px; align-items: center; border: 1px solid var(--clef-dim); border-radius: 8px; min-height: 62px; height: auto; padding: 9px 12px; cursor: pointer; white-space: pre-wrap; font-weight: 600 }
+.decision-options label:has(:checked), .decision-options button[aria-pressed=true] { border-color: var(--clef-accent); background: color-mix(in srgb,var(--clef-accent) 5%,transparent) }
+.decision-options small { display: block; color: var(--clef-soft); font-weight: 400 }
+.decision .request-detail form > label { display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: -2px }
+.decision :is([type=radio],[type=checkbox]) { accent-color: var(--clef-accent); width: 15px; height: 15px; margin: 0; flex: none }
+.decision [type=radio] { appearance: none; border: 1px solid var(--clef-muted); border-radius: 50% }
+.decision [type=radio]:checked { border: 4px solid var(--clef-accent) }
+.decision .request-detail .cf-input { margin-top: 8px; font-weight: 400 }
+.decision textarea { border-radius: 8px; padding: 10px; background: var(--clef-surface); border: 1px solid var(--clef-dim); resize: vertical }
+@media (max-width: 1080px), (max-height: 680px) {
+  .live:has(.requests) { padding-inline: 24px }
+  .live:has(.requests) .session-title { padding-bottom: 0 }
+  .live:has(.requests) .session-title > small { margin-top: 3px }
+  .requests { --card-height: min(51vh, 360px); margin-top: 4px }
+  .live:has(.requests) .task-editor { padding-top: 8px }
+  .live:has(.requests) .du-entry textarea { min-height: 32px }
+  .decision .cf-approval { padding: 10px 14px }
+  .decision .cf-approval header + div { margin-bottom: 9px }
+  .decision .cf-approval footer { margin-top: 10px }
+  .decision .cf-review summary { height: 33px }
+  .decision dl > div { margin-top: 8px }
+  .decision.form .request-detail { margin-top: -3px }
+  .request-detail form { gap: 8px }
+  .decision-options, .decision .request-detail .cf-input { margin-top: 4px }
+  .decision .request-detail .cf-input { height: 34px }
+  .decision-options label, .decision-options button { min-height: 54px; padding: 6px 10px }
+  .decision .request-detail form > label { margin-top: 0 }
+}

@@ -1,0 +1,292 @@
+import { attentionFor, reminderId } from '@clef/contracts'
+import { useEffect, useReducer, useState, useMemo } from 'react'
+import { Alert, AppState, Image, KeyboardAvoidingView, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native'
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
+import { Drawer } from './Motion'
+import { ChatTools, type ToolsPage } from './ChatTools'
+import { Projects } from './Projects'
+import { DrawerFooter } from './DrawerMenu'
+import { CameraView, useCameraPermissions } from 'expo-camera'
+import Constants from 'expo-constants'
+import { addNetworkStateListener, NetworkStateType } from 'expo-network'
+import { DirectAddress } from '@clef/contracts'
+import { Client } from './client'
+import { Option } from './Sheet'
+import { routeName } from './tasks'
+import { colors } from './theme'
+import { storage } from './storage'
+import { ExternalChat } from './ExternalChat'
+import { Composer } from './Composer'
+import { DispatchButton, DispatchPanel } from './DispatchPanel'
+import { dispatches, openList, type TaskList } from './dispatch'
+import { Task, Decisions } from './Session'
+import { Button, Icon, ink, muted, s } from './ui'
+import { computerName, type Computer } from './transport'
+
+type Page = '首页' | '等你决定' | '设置' | '配对'
+function Pair({ client }: { client: Client }) {
+  const [link, setLink] = useState('')
+  const [paste, setPaste] = useState(false)
+  const [camera, setCamera] = useState(false)
+  const [permission, request] = useCameraPermissions()
+  const check = client.check
+  if (client.connecting) return <>
+    <View style={{ alignItems: 'center', paddingTop: 60, gap: 15 }}>
+      <View style={s.circle}><Icon name="lock.shield" size={25}/></View>
+      <Text style={s.heading}>{check ? '核对配对码' : '正在连接'}</Text>
+      <Text style={s.text}>{client.current?.name}</Text>
+    </View>
+    {check && <View style={[s.panel, { gap: 20, marginTop: 18 }]}>
+      <Text style={[s.caption, { textAlign: 'center' }]}>请确认电脑上也显示以下六位数字</Text>
+      <Text style={{ fontSize: 44, fontWeight: '600', fontVariant: ['tabular-nums'], textAlign: 'center', letterSpacing: 4, color: ink }}>
+        {check.code.slice(0, 3)} {check.code.slice(3)}
+      </Text>
+      <Button title={check.waiting ? '等待电脑允许…' : '数字一致，确认配对'} disabled={check.waiting} onPress={check.confirm}/>
+    </View>}
+    <Button title={check ? '数字不一致，取消' : '取消'} quiet onPress={() => client.disconnect()}/>
+    <Text style={[s.caption, { textAlign: 'center' }]}>只有两端都确认后，电脑才会允许此设备访问。</Text>
+  </>
+  return <>
+    <View style={{ alignItems: 'center', paddingTop: camera ? 0 : 45, paddingBottom: 18, gap: 18 }}>
+      {!camera && <View style={{ width: 244, height: 163, justifyContent: 'center', alignItems: 'center' }}>
+        <View style={{ width: 192, height: 122, borderRadius: 12, borderWidth: 6, borderColor: '#222638',
+          backgroundColor: '#314c76', alignItems: 'center', justifyContent: 'center' }}>
+          <Image source={require('../icon.png')} style={{ width: 52, height: 52, borderRadius: 13 }}/>
+        </View>
+        <View style={{ width: 224, height: 8, backgroundColor: '#adb6c9', borderRadius: 6, marginTop: -4 }}/>
+        <View style={{ position: 'absolute', bottom: 0, right: 6, width: 55, height: 108, borderRadius: 13,
+          borderWidth: 4, borderColor: '#222638', backgroundColor: '#e7efff', alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="qrcode.viewfinder" color="#304875" size={26}/>
+        </View>
+      </View>}
+      <Text style={s.heading}>连接你的电脑</Text>
+      <Text style={[s.text, { textAlign: 'center', color: muted }]}>在电脑端 Clef 选择「添加手机」，{'\n'}通过同一局域网或 Tailscale 扫码配对。</Text>
+    </View>
+    {camera && permission?.granted && <CameraView style={{ height: 240 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+      onBarcodeScanned={({ data }) => { setCamera(false); client.pair(data) }}/>}
+    <View style={{ gap: 12 }}>
+      <Button title={camera ? '关闭相机' : '扫描配对二维码'} icon="qrcode.viewfinder" onPress={async () => {
+        if (camera) setCamera(false)
+        else if (permission?.granted || (await request()).granted) { setPaste(false); setCamera(true) }
+        else client.issue('相机权限被拒绝。请前往系统设置，或粘贴邀请链接。')
+      }}/>
+      {permission && !permission.granted && !permission.canAskAgain && <Button title="去系统设置" onPress={() => void Linking.openSettings()}/>}
+      <Pressable style={[s.row, s.tap]} onPress={() => { setCamera(false); setPaste(!paste) }}>
+        <Icon name="link" size={17}/><Text style={s.text}>使用邀请链接</Text>
+      </Pressable>
+      {paste && <>
+      <TextInput style={s.input} autoCorrect={false} autoCapitalize="none" placeholder="配对链接" secureTextEntry value={link} onChangeText={setLink}/>
+      <Button title="使用链接配对" quiet disabled={!link} onPress={() => { client.pair(link); setLink('') }}/></>}
+    </View>
+    <View style={[s.row, { alignSelf: 'center' }]}><Icon name="lock.shield" size={17}/>
+      <Text style={s.caption}>端到端加密 · 两端确认</Text></View>
+  </>
+}
+
+function ComputerCard({ client, computer }: { client: Client, computer: Computer }) {
+  const [address, setAddress] = useState(computer.address)
+  const [alternate, setAlternate] = useState(computer.alternate ?? '')
+  const [expanded, expand] = useState(false)
+  const selected = client.current?.deviceId === computer.deviceId
+  const active = selected && client.online
+  const [status, hint] = client.connectionInfo
+  const editing = address !== computer.address || alternate !== (computer.alternate ?? '')
+  const retry = selected && !editing && !!client.cause
+  return <View style={s.panel}>
+    <View style={s.row}><View style={s.circle}><Icon name="laptopcomputer" size={25}/></View>
+      <View style={s.col}><Text style={s.title}>{computerName(computer, client.computers)}</Text>
+        <Text style={s.caption}>{active ? client.device?.access === 'control' ? '可控制' : '只读' : selected
+          ? status + (client.cause && client.reconnecting ? ' · 自动重连中' : '') : '未连接'}</Text>
+      </View></View>
+    {selected && !active && !!hint && <View style={{ gap: 5 }}>
+      <Text style={s.muted}>{hint}</Text>
+      {!!client.updated && <Text style={s.caption}>上次同步 {new Date(client.updated).toLocaleString()}</Text>}
+    </View>}
+    <Option icon="network" title="连接地址" detail={expanded ? '收起' : '编辑'} onPress={() => expand(!expanded)}/>
+    {expanded && <><TextInput accessibilityLabel="直连地址" style={s.input} autoCapitalize="none" autoCorrect={false} value={address} onChangeText={setAddress}/>
+    <TextInput accessibilityLabel="另一条直连地址" placeholder={address.startsWith('ws://100.') ? '局域网地址（可选）' : '组网地址（可选）'}
+      style={s.input} autoCapitalize="none" autoCorrect={false} value={alternate} onChangeText={setAlternate}/></>}
+    {active && !editing ? <Button title="断开连接" quiet onPress={() => client.disconnect()}/>
+      : <View style={[s.row, { gap: 8 }]}>
+        {selected && !editing && (client.reconnecting || client.cause === 'offline') &&
+          <View style={{ flex: 1 }}><Button title="停止重连" quiet onPress={() => client.disconnect()}/></View>}
+        {retry && client.cause === 'permission'
+          ? <View style={{ flex: 1 }}><Button title="前往设置" onPress={() => void Linking.openSettings()}/></View>
+          : !(retry && client.cause === 'offline') && <View style={{ flex: 1 }}>
+            <Button title={editing ? '连接新地址' : retry ? '立即重试' : selected && client.connecting ? '连接中…' : '连接'}
+              disabled={selected && client.connecting && !editing && !retry || !DirectAddress.safeParse(address).success ||
+                !!alternate && !DirectAddress.safeParse(alternate).success}
+              onPress={() => selected && !editing ? client.retryNow() : client.select({ ...computer, address, alternate: alternate || undefined })}/>
+          </View>}
+      </View>}
+    {expanded && <Button title={active ? '撤销配对' : '从本机移除'} danger onPress={() => Alert.alert(active ? '撤销配对？' : '从本机移除？',
+      active ? '电脑会立即拒绝此手机的连接。离线设备的缓存无法远程清除。' : '此操作仅移除本机凭据。请在电脑上撤销授权。', [
+        { text: '取消', style: 'cancel' },
+        { text: '确认', style: 'destructive', onPress: () => active ? client.revoke() : void client.forget(computer) },
+      ])}/>}
+  </View>
+}
+
+function Screens() {
+  const [, changed] = useReducer(x => x + 1, 0)
+  const [client] = useState(() => new Client(changed, storage, Constants.deviceName))
+  const [page, setPage] = useState<Page>('首页')
+  useEffect(() => {
+    const open = ({ url }: { url: string }) => { setPage('配对'); client.pair(url) }
+    const app = AppState.addEventListener('change', state => {
+      if (state === 'background') client.pause()
+      else if (state === 'active') client.resume()
+    })
+    const network = addNetworkStateListener(state => {
+      if (state.isConnected != null) void client.networkChanged(state.isConnected, state.type === NetworkStateType.CELLULAR)
+    })
+    const links = Linking.addEventListener('url', open)
+    void client.load().then(async () => {
+      const url = await Linking.getInitialURL()
+      if (url) open({ url })
+    })
+    return () => { app.remove(); network.remove(); links.remove(); client.disconnect() }
+  }, [client])
+  useEffect(() => { if (client.online && page === '配对') setPage('首页') }, [client.online, page])
+  const pairing = client.pairing || page === '配对' || (!client.current && page !== '设置')
+  const selected = client.summary.sessions.find(x => x.session === client.selected)
+  const [panel, setPanel] = useState<TaskList>()
+  const [trail, setTrail] = useState<TaskList[]>([])
+  const tasks = useMemo(()=>selected ? dispatches(selected,client.summary,client.local.catalog,client.timeline,client.local.noted) : [],
+    [selected,client.summary,client.local.catalog,client.timeline,client.timeline?.childRevision,client.listRevision])
+  const parent = selected && client.summary.sessions.find(row => row.session === selected.parentSessionId)
+  const back = () => {
+    if (!parent) return
+    const prior = trail.at(-1)
+    setTrail(stack => stack.slice(0, -1))
+    setPanel(prior?.parent === parent.session ? prior : undefined)
+    client.view(parent.session)
+  }
+  const [displayRequest, displayOptions] = useReducer(x => x + 1, 0)
+  const [focusRequest, focusComposer] = useReducer(x => x + 1, 0)
+  const [notice, notify] = useState('')
+  useEffect(()=>{
+    if(!notice)return
+    const timer=setTimeout(()=>notify(''),1800)
+    return ()=>clearTimeout(timer)
+  },[notice])
+  const [drawer, show] = useState(false)
+  const edge=useMemo(()=>PanResponder.create({
+    onMoveShouldSetPanResponderCapture:(_,g)=>(g.moveX-g.dx)<24 && g.dx>12 && g.dx>Math.abs(g.dy)*1.7,
+    onPanResponderRelease:(_,g)=>{if(g.dx>54||g.vx>.48){if(parent)back();else show(true)}}
+  }),[parent,trail])
+  const [search, setSearch] = useState('')
+  const path = client.route.kind === 'relay' ? '中继' : (client.route.address ?? client.current?.address)?.startsWith('ws://100.') ? 'Tailscale' : '局域网'
+  const [tools,openTools]=useState<ToolsPage>()
+  const pending = new Set([
+    ...client.summary.decisions.filter(d => !client.local.noted?.includes(reminderId(d.decision))).map(d => d.sessionId),
+    ...client.summary.sessions.filter(r => attentionFor(r, client.local.noted).phase === 'waiting').map(r => r.session)
+  ]).size
+  const navigate = (next: Page, session?: string, turn?:string) => {
+    openTools(undefined)
+    show(false)
+    setTrail([])
+    setPanel(undefined)
+    setSearch('')
+    setPage(next)
+    client.view(session,turn)
+  }
+  const home = !pairing && !selected && page === '首页' && !!client.current
+  const review = selected && client.summary.decisions.some(r => r.sessionId === selected.session && r.decision.prompt.kind === 'worktree')
+  return <SafeAreaView {...(!pairing?edge.panHandlers:{})} style={s.root}>
+    <StatusBar barStyle={useColorScheme() === 'dark' ? 'light-content' : 'dark-content'}/>
+    {pairing ? <View style={s.top}>
+      {client.computers.length ? <Pressable style={[s.tap, s.row]} onPress={() => { client.disconnect(); navigate('设置') }}>
+        <Icon name="chevron.left"/><Text style={s.text}>设置</Text></Pressable> :
+        <View style={s.row}><Image source={require('../icon.png')} style={{ width: 29, height: 29, borderRadius: 7 }}/><Text style={s.title}>Clef</Text></View>}
+    </View> : <View style={[s.top, { paddingHorizontal: 10 }]}>
+      {parent ? <Pressable style={s.tap} accessibilityLabel="返回子会话列表" onPress={back}><Icon name="chevron.left" size={21}/></Pressable> :
+      <Pressable style={s.navButton} accessibilityLabel="会话抽屉" onPress={() => show(true)}>
+        <View style={{gap:5}}>{[18,12].map(width => <View key={width} style={{width,height:2,borderRadius:1,backgroundColor:ink}}/>)}</View>
+        {pending > 0 && <View style={{ position: 'absolute', top: 7, right: 4, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.amber }}/>}
+      </Pressable>}
+      <Pressable disabled={!selected} accessibilityLabel="会话详情" onPress={()=>openTools({kind:'details',session:selected})} style={{ flex: 1, alignItems:'center' }}>
+        <Text numberOfLines={1} style={s.title}>{(selected && (client.local.chats?.[selected.session]?.name || selected.title)) ?? (home ? '' : page === '等你决定' ? '待办' : page)}</Text>
+        {parent ? <Text style={s.caption} numberOfLines={1}>{client.local.chats?.[parent.session]?.name || parent.title} · 子会话</Text> : selected?.external ? <Text style={s.caption}>外部主会话 · {selected.provider}</Text> : selected && <Text style={s.caption} numberOfLines={1}>{routeName(client.local.catalog, selected.execution?.routeId ?? selected.provider)} · {client.local.catalog.projects.find(p => p.id === selected.projectId)?.name ?? client.current?.name}</Text>}
+      </Pressable>
+      {selected && <DispatchButton tasks={tasks} open={() => setPanel(openList(selected.session, tasks))}/>}
+      {parent ? <Pressable accessibilityLabel="回到主会话" style={s.tap} onPress={() => navigate('首页', parent.session)}><Icon name="bubble.left" size={20}/></Pressable> :
+      <Pressable accessibilityLabel="新聊天" style={s.navButton} onPress={() => navigate('首页')}><Icon name="square.and.pencil" size={22}/></Pressable>}
+    </View>}
+    {!!notice && <Text accessibilityLiveRegion="polite" style={[s.caption,{alignSelf:'center',padding:9,borderRadius:12,overflow:'hidden',backgroundColor:colors.rail}]}>{notice}</Text>}
+    {!!client.error && <Pressable style={s.notice} onPress={() => client.issue('')}><Text style={s.caption}>{client.error}</Text></Pressable>}
+    {!pairing && page !== '设置' && !client.online && client.current &&
+      <View style={[s.row, { marginHorizontal: 16, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.rail }]}>
+        <Pressable accessibilityRole="button" accessibilityHint="打开设备与连接" onPress={() => navigate('设置')}
+          style={[s.row, { flex: 1, minHeight: 44, gap: 6 }]}>
+          <Icon name={client.cause === 'offline' ? 'wifi.slash' : 'laptopcomputer'} size={15} color={colors.muted}/>
+          <Text style={[s.caption, { flexShrink: 1 }]}>{client.connectionInfo[0]}{client.cause && client.reconnecting ? ' · 自动重连中' : ''}</Text>
+          <Icon name="chevron.right" size={10} color={colors.muted}/>
+        </Pressable>
+        {client.reconnecting && !!client.cause && <Pressable style={s.tap} accessibilityRole="button" onPress={() => client.retryNow()}>
+          <Text style={s.kicker}>重试</Text></Pressable>}
+      </View>}
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      {!home && (selected?.external && !pairing ? <ExternalChat key={selected.session} client={client} session={selected}/> :
+        selected && !pairing && client.timeline ? <Task key={selected.session} client={client} session={selected} tools={openTools}/> :
+        <ScrollView key={page} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
+          {pairing ? <Pair client={client}/> : page === '设置' ? <>
+            <Text style={s.heading}>设备与连接</Text>
+            {client.online && <Text style={s.muted}>{path} · 已加密</Text>}
+            {client.computers.map(c => <ComputerCard key={c.deviceId} client={client} computer={c}/>)}
+            <Button title="配对其他电脑" icon="plus" quiet onPress={() => { client.disconnect(); navigate('配对') }}/>
+            <Text style={s.muted}>手机进入后台后会暂停连接，回到前台时自动同步最新进展。</Text>
+          </> : <Decisions client={client}/>}
+        </ScrollView>)}
+      {selected?.closed && parent && !pairing ? <Button title="回到主会话" quiet onPress={() => navigate('首页', parent.session)}/> :
+        (home || selected && !selected.external && !pairing && !review) && <Composer focusRequest={focusRequest} tools={openTools} key={selected?.session ?? client.current?.deviceId} client={client} session={selected}/>}
+    </KeyboardAvoidingView>
+    {tools && !pairing && <ChatTools key={tools.kind+(tools.session?.session||'')} client={client} page={tools} notify={notify} onInsert={focusComposer}
+      childrenList={selected && tasks.length ? ()=>{
+        openTools(undefined)
+        if(client.selected===selected.session)setPanel(openList(selected.session,tasks))
+      }:undefined}
+      close={()=>openTools(undefined)} go={(id,turn)=>navigate('首页',id,turn)}/>}
+    {!pairing && selected && panel?.parent === selected.session && <DispatchPanel client={client} tasks={tasks} title={client.local.chats?.[selected.session]?.name||selected.title} initial={panel}
+      delegate={client.canDecide && client.enhanced && !selected.external && !selected.closed && !selected.continuation ? ()=>{
+        setPanel(undefined)
+        if(client.selected===selected.session)openTools({kind:'delegate',session:selected})
+      }:undefined}
+      more={!!client.timeline?.more} load={() => client.read()} close={() => setPanel(undefined)}
+      enter={(id, list) => {
+        setTrail(stack => [...stack, list])
+        setPanel(undefined)
+        client.view(id)
+      }}/>}
+    <Drawer open={drawer} close={()=>show(false)}>
+        <SafeAreaView style={{ flex:1, backgroundColor: colors.surface, borderTopRightRadius: 28, borderBottomRightRadius: 28, paddingHorizontal: 16 }}>
+          <View style={[s.row, { height: 58, gap: 8 }]}>
+            <Image source={require('../icon.png')} style={{ width: 26, height: 26, borderRadius: 6 }}/>
+            <Text style={[s.title, { flex: 1, fontSize: 20 }]}>Clef</Text>
+            <Pressable accessibilityLabel="分组、排序与管理" style={s.tap} onPress={displayOptions}><Icon name="slider.horizontal.3" size={19}/></Pressable>
+            <Pressable accessibilityLabel="收起抽屉" hitSlop={6} onPress={() => show(false)} style={[s.circle,{width:32,height:32,backgroundColor:colors.rail}]}><Icon name="xmark" size={17}/></Pressable>
+          </View>
+          <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+            <View style={[s.row, { gap: 7, paddingHorizontal: 10, backgroundColor: colors.rail, borderRadius: 12, marginBottom: 4 }]}>
+              <Icon name="magnifyingglass" size={15} color={colors.muted}/>
+              <TextInput style={[s.text, { flex: 1, fontSize: 15, paddingVertical: 8 }]} placeholder="搜索会话、消息、项目或执行端"
+                accessibilityLabel="搜索会话和消息" clearButtonMode="while-editing" autoCorrect={false} autoCapitalize="none"
+                returnKeyType="search" maxLength={512} value={search} onChangeText={setSearch}/>
+            </View>
+            {!search.trim() && <View style={[s.row,{borderBottomColor:colors.line,borderBottomWidth:0.5,paddingBottom:4,marginBottom:6}]}>
+              <Pressable style={[s.row,s.tap,{flex:1}]} onPress={() => navigate('首页')}>
+                <Icon name="square.and.pencil" size={17}/><Text style={s.drawerLabel}>新聊天</Text></Pressable>
+              <View style={{height:18,width:1,backgroundColor:colors.line}}/>
+              <Pressable style={[s.row,s.tap,{flex:1}]} onPress={() => navigate('等你决定')}>
+                <Icon name="tray" size={17}/><Text style={s.drawerLabel}>待办</Text>
+                {pending > 0 && <Text style={[s.kicker,{color:colors.blue,backgroundColor:colors.selection,paddingHorizontal:7,borderRadius:9,overflow:'hidden'}]}>{pending}</Text>}
+              </Pressable>
+            </View>}
+            <Projects displayRequest={displayRequest} key={client.current?.deviceId} client={client} search={search.trim()} go={(id, turn) => navigate('首页', id, turn)}/>
+          </KeyboardAvoidingView>
+          <DrawerFooter client={client} path={path} settings={() => navigate('设置')}/>
+        </SafeAreaView>
+    </Drawer>
+  </SafeAreaView>
+}
+export function App() { return <SafeAreaProvider><Screens/></SafeAreaProvider> }

@@ -1,0 +1,39 @@
+{
+  "main": {
+    "roots": ["apps/desktop/src/main"],
+    "allow": [
+      "@clef/contracts", "@clef/wire", "@clef/client-runtime",
+      "@clef/keychain", "@clef/updater/client",
+      "apps/desktop/src/ports", "apps/desktop/src/resources", "apps/desktop/src/resources.ts", "node:fs", "node:fs/promises", "plist", "qrcode-generator",
+      "electron", "electron-updater", "zod",
+      "node:buffer", "node:crypto", "node:events", "node:net", "node:os", "node:path", "node:url"
+    ]
+  },
+  "renderer": {
+    "roots": ["apps/desktop/src/renderer"],
+    "allow": [
+      "@clef/contracts", "@clef/client-runtime", "react", "react-dom", "zod",
+      "apps/desktop/src/ports", "@clef/desktop-ui", "@clef/design-tokens", "@tanstack/react-virtual", "@xterm/xterm", "@xterm/addon-fit", "@xterm/addon-webgl"
+    ]
+  },
+  "engine": {
+    "roots": [
+      "packages/engine/src", "packages/search/src", "packages/export/src", "packages/workspace/src", "packages/orchestrator/src", "packages/store/src", "packages/output/src", "packages/providers/src",
+      "packages/provider-admin/src", "packages/usage/src", "packages/integrations/src"
+    ],
+    "allow": [
+      "@clef/contracts", "@clef/wire", "@clef/store", "@clef/output", "@clef/providers",
+      "@clef/keychain", "@clef/updater", "@clef/provider-admin", "@clef/usage", "@clef/integrations", "smol-toml", "jsonc-parser",
+      "@clef/product", "@clef/relay/auth", "@clef/search", "@clef/export", "ignore", "@clef/orchestrator", "@clef/workspace", "@clef/host", "node:*", "zod"
+    ]
+  },
+  "host": {
+    "roots": ["packages/host/src"],
+    "allow": [
+      "@clef/contracts", "@clef/wire", "@clef/product", "node-pty", "zod",
+      "node:assert", "node:buffer", "node:child_process", "node:crypto", "node:events", "node:fs",
+      "node:net", "node:os", "node:path", "node:process", "node:stream", "node:string_decoder",
+      "node:timers", "node:tty", "node:url", "node:util"
+    ]
+  }
+}

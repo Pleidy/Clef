@@ -1,0 +1,283 @@
+import { parentOf, nativeParents } from '../delete.ts'
+import { readLabel } from '@clef/wire'
+import { randomUUID } from 'node:crypto'
+import type { NativeAgent, OrchestrationRun, SessionSummary, SessionTurn, Subscription, WireFrame } from '@clef/contracts'
+import { blockKey, decisionId, type Event, type State, type Turn } from '@clef/orchestrator'
+import type { Store } from '@clef/store'
+import { decisionItem, isPending } from '../decisions/wire.ts'
+import { ProviderOutput, type StoredItem } from './provider.ts'
+import { ProjectionStream } from './stream.ts'
+
+function phase(turn: Turn): SessionSummary['state'] {
+  if (turn.outcome) return turn.outcome.work === 'succeeded' ? 'completed' : 'failed'
+  switch (turn.status) {
+    case 'interrupted': case 'ended': return 'unknown'
+    case 'archived': return 'stopped'
+    default: return turn.status
+  }
+}
+
+export function displayTopic(input: string) {
+  const line = input.split('\n').map(v => v.trim()).find(v => v &&
+    !/^(?:附件 · |用户已在 Clef 中指定|Clef handles this delegation|\/|~\/|@\/|[A-Za-z]:\\|https?:|data:|[#>{[]|\x60{3}|(?:debug|info|error|warn)\b|[a-z\d+/=]{80,}|call_|[0-9a-f]{8}-)/i.test(v))
+  return line && Array.from(line.replace(/\s+/g,' ')).slice(0,48).join('')
+}
+
+export function projections(store: Store, directory: string, read: () => State) {
+  let overview = new ProjectionStream()
+  const overviewWatchers = new Set<()=>void>()
+  const sessions = new Map<string, ProjectionStream>()
+  const pending = new Map<string, Set<string>>()
+  const agents = new Map<string, ProjectionStream>()
+  const latest = new Map<string, string>()
+  const topics = new Map<string, string>()
+  function remember(turn: Turn) {
+    if (topics.has(turn.sessionId)) return
+    const topic = displayTopic(turn.input)
+    if (topic) topics.set(turn.sessionId, topic)
+  }
+  const firstRun = new Map<string, string>()
+  const tasks = new Map<string, boolean>()
+  let parentSource:State['sessions'] | undefined
+  let parents = new Map<string,string>()
+
+  function agentStream(turn: string) {
+    if (!agents.has(turn)) agents.set(turn, new ProjectionStream())
+    return agents.get(turn)!
+  }
+
+  function publishAgent(value: NativeAgent) {
+    if (value.agentId.startsWith('call_') && value.title === value.agentId) return
+    const stream = agentStream(value.turnId)
+    stream.publish(value.agentId, { kind: 'nativeAgent', value })
+  }
+
+  function publish(stream: ProjectionStream, item: StoredItem) {
+    const key = item.kind === 'block' ? blockKey(item.value) : item.value.artifactId
+    stream.publish(item.kind + '/' + key, item)
+  }
+
+  const output = new ProviderOutput(directory, store, id => sessions.get(id), async (sessionId, item) => {
+    const state = read()
+    const { attemptId } = state.turns[item.value.turnId!]
+    const { runId } = state.tasks[state.attempts[attemptId].taskId]
+    await store.commit({
+      operationId: 'projection/' + randomUUID(), target: sessionId, content: item,
+      events: [{ runId, parentId: state.sessions[sessionId].parentSessionId ?? null,
+        sessionId, type: 'desktopOutput', payload: item }],
+    })
+    const stream = sessions.get(sessionId)
+    if (stream) publish(stream, item)
+  }, (turnId, step, failure) => {
+    const state = read()
+    const turn = state.turns[turnId]
+    summarize(state, turn, Date.now(), { step, failure })
+  }, async (turnId, { id: agentId, title, status }) => {
+    const prior = agents.get(turnId)?.current.get(agentId)?.item
+    const value: NativeAgent = { turnId, agentId, title: title || (prior?.kind === 'nativeAgent' ? prior.value.title : agentId),
+      state: status === 'started' ? 'running' : status }
+    await store.commit({ operationId: 'agent/' + randomUUID(), target: turnId, events: [], content: value,
+      projections: [{ key: 'nativeAgent/' + JSON.stringify([turnId, agentId]), state: value }] })
+    publishAgent(value)
+    if (!prior) {
+      const state = read()
+      summarize(state, state.turns[turnId], Date.now())
+    }
+  })
+
+  // Resolving a request can void its decision without changing the checkpoint's merge field.
+  function mergeState(turn: Turn) {
+    if (turn.merge !== 'ready') return turn.merge
+    for (const key of pending.get(turn.attemptId) ?? []) {
+      const decision = read().decisions[key]
+      if (decision.turnId === turn.turnId && decision.request.kind === 'worktree') return 'ready'
+    }
+    return 'unavailable'
+  }
+
+  const created = new Map<string, number>()
+  function summarize(state: State, turn: Turn, updatedAt: number | undefined, tool?: { step?: string; failure?: string }) {
+    const { sessionId, attemptId, turnId, startedAt, endedAt, workspaceId, checkpoint } = turn
+    if (startedAt) created.set(sessionId,Math.min(startedAt,created.get(sessionId) ?? Infinity))
+    const { name, parentSessionId, execution, access } = state.sessions[sessionId]
+    const attempt = state.attempts[attemptId]
+    if (!execution || attempt.currentTurnId !== turnId) return
+    const { worktree, taskId, dependsOn, runId: run, runTitle, currentAttemptId } = state.tasks[attempt.taskId]
+    const label = readLabel(name)
+    remember(turn)
+    const automatic = !label.named && (!label.title || label.title === execution.routeId)
+    const project = workspaceId.includes('/scratch/') ? '临时会话' : workspaceId.split('/').at(-1)
+    const date = () => new Date(turn.startedAt ?? updatedAt ?? 0).toLocaleString('zh-CN', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' })
+    const title = automatic ? (topics.get(sessionId) || project + ' · ' + date()) + ' · ' + execution.routeId : label.title!
+    if (label.master_session_id && parentSource!==state.sessions) {
+      parents = nativeParents(state)
+      parentSource = state.sessions
+    }
+    const masterSessionId = parentOf(state.sessions[sessionId],run,parents)
+    const current = state.sessions[sessionId].attemptId === attemptId
+    const key = JSON.stringify([run, sessionId])
+    if (!firstRun.has(sessionId)) firstRun.set(sessionId, run)
+    if (current && latest.get(sessionId) !== key) {
+      const oldKey = latest.get(sessionId)
+      const old = oldKey ? overview.current.get(oldKey)?.item : undefined
+      if (oldKey && old?.kind === 'sessionSummary') {
+        const { merge } = old.value
+        overview.publish(oldKey, { kind: 'sessionSummary', value: { ...old.value, reused: true,
+          pending: 0, pendingKeys: undefined, merge: merge === 'ready' ? 'unavailable' : merge } })
+      }
+      latest.set(sessionId, key)
+    }
+    const prior = overview.current.get(key)?.item
+    const last = prior?.kind === 'sessionSummary' && prior.value.turnId === turnId ? prior.value : undefined
+    const activity = tool ? tool.step : last?.activity
+    const failure = turn.interruptionReason || (turn.outcome?.work === 'failed' ? turn.outcome.summary :
+      tool?.failure ?? last?.failure)
+    const value: SessionSummary = {
+      createdAt:created.get(sessionId),
+      permissionMode: access === 'read-only' ? 'read-only' : execution.permissionMode,
+      masterSessionId, taskId, dependsOn: dependsOn.filter(dep => !turn.skippedDependencies?.includes(dep)), reused: current ? undefined : true, agentCount: agents.get(turnId)?.current.size,
+      run, session: sessionId, attempt: attemptId, turnId, title,
+      provider: execution.routeId, model: execution.model, parentSessionId,
+      origin: masterSessionId ? 'delegated' : 'main', projectId: workspaceId,
+      projectRoot: worktree?.project, branch: worktree?.branch, checks: turn.outcome?.checks, updatedAt,
+      activity: turn.status === 'running' ? activity ?? label.workflow_stage : undefined,
+      failure: failure?.slice(0, 240),
+      state: phase(turn), startedAt, providerEndedAt: endedAt, checkpoint, merge: mergeState(turn),
+      pending: pending.get(attemptId)?.size ?? 0,
+      pendingKeys: pending.get(attemptId)?.size ? [...pending.get(attemptId)!] : undefined,
+    }
+    if (masterSessionId && currentAttemptId === attemptId) {
+      const group = JSON.stringify(['run', masterSessionId, run])
+      const item = overview.current.get(group)?.item
+      const priorRun = item?.kind === 'orchestrationRun' ? item.value : undefined
+      const done = value.state === 'completed'
+      const previous = tasks.get(taskId)
+      if (previous !== done) {
+        tasks.set(taskId, done)
+        const summary: OrchestrationRun = {
+          masterSessionId, masterTitle: priorRun?.masterTitle ?? label.master_title, run, title: priorRun?.title ?? runTitle ?? (firstRun.get(sessionId) === run ? label.run_title : undefined),
+          source: priorRun?.source ?? (state.sessions[masterSessionId] ? 'Clef' : label.master_source),
+          total: (priorRun?.total ?? 0) + Number(previous === undefined),
+          completed: (priorRun?.completed ?? 0) + Number(done) - Number(!!previous),
+        }
+        overview.publish(group, { kind: 'orchestrationRun', value: summary })
+      }
+    }
+    overview.publish(key, { kind: 'sessionSummary', value })
+  }
+
+  function restore(state: State, nativeAgents: NativeAgent[] = []) {
+    for (const turn of Object.values(state.turns)) remember(turn)
+    for (const value of nativeAgents) publishAgent(value)
+    for (const [key, decision] of Object.entries(state.decisions)) {
+      if (!isPending(state, decision)) continue
+      const { attemptId } = decision.request
+      const open = pending.get(attemptId) ?? new Set<string>()
+      open.add(key)
+      pending.set(attemptId, open)
+    }
+    for (const attempt of Object.values(state.attempts)) {
+      const turn = state.turns[attempt.currentTurnId]
+      summarize(state, turn, turn.endedAt ?? turn.startedAt)
+    }
+  }
+
+  function publishTurn(stream: ProjectionStream, turn: Turn) {
+    const { sessionId, turnId, attemptId, outcome, changes, checkpoint } = turn
+    const key = 'turn/' + turnId
+    const old = stream.current.get(key)?.item
+    const steps = old?.kind === 'sessionTurn' ? old.value.progress : []
+    const status = phase(turn)
+    const value: SessionTurn = {
+      sessionId, turnId, attemptId, checkpoint, merge: mergeState(turn), changes, providerEndedAt: turn.endedAt,
+      progress: steps.at(-1) === status ? steps : [...steps, status],
+      checks: outcome?.checks, result: outcome?.summary ?? turn.interruptionReason,
+    }
+    stream.publish(key, { kind: 'sessionTurn', value })
+  }
+
+  function append(event: Event, state: State) {
+    if (event.type === 'sessionChanged') {
+      const attempt = state.attempts[event.session.attemptId]
+      const turn = attempt && state.turns[attempt.currentTurnId]
+      if (turn) summarize(state, turn, event.at)
+    } else if (event.type === 'decisionChanged') {
+      const { decision } = event
+      const turn = state.turns[decision.turnId]
+      const key = decisionId(decision.request)
+      const open = pending.get(turn.attemptId) ?? new Set<string>()
+      if (isPending(state, decision)) open.add(key)
+      else open.delete(key)
+      pending.set(turn.attemptId, open)
+      const stream = sessions.get(turn.sessionId)
+      stream?.publish('decision/' + key, { kind: 'decision', value: decisionItem(decision) })
+      if (stream && decision.request.kind === 'worktree') publishTurn(stream, turn)
+      summarize(state, turn, event.at)
+    } else if (event.type === 'turnChanged') {
+      const stream = sessions.get(event.turn.sessionId)
+      if (stream) publishTurn(stream, event.turn)
+      summarize(state, event.turn, event.at)
+    }
+  }
+
+  async function watch(request: Subscription, send: (frame: WireFrame) => void) {
+    const stream = request.cursor.stream
+    if (stream === 'overview') {
+      let channel = overview.watch(request,send)
+      const restart = () => {
+        channel.close()
+        channel = overview.watch(request,send)
+      }
+      overviewWatchers.add(restart)
+      return {
+        live: (frame:Parameters<typeof channel.live>[0])=>channel.live(frame),
+        next: (page:import('@clef/contracts').SnapshotNext)=>channel.next(page),
+        close: ()=>{ overviewWatchers.delete(restart); channel.close() },
+      }
+    }
+    if (stream.startsWith('agents/')) {
+      const turn = stream.slice('agents/'.length)
+      return agentStream(turn).watch(request, send)
+    }
+    const id = stream.slice('session/'.length)
+    let detail = sessions.get(id)
+    if (!detail) {
+      const state = read()
+      // The restored state already holds the final revision of each turn.
+      detail = new ProjectionStream()
+      for (const turn of Object.values(state.turns)) {
+        if (turn.sessionId === id) publishTurn(detail, turn)
+      }
+      for (const [key, decision] of Object.entries(state.decisions)) {
+        if (state.turns[decision.turnId].sessionId !== id) continue
+        detail.publish('decision/' + key, { kind: 'decision', value: decisionItem(decision) })
+      }
+      for (const row of await store.events({ sessionId: id, type: 'desktopOutput' })) publish(detail, row.payload as StoredItem)
+      sessions.set(id, detail)
+    }
+    const subscription = detail.watch(request, send)
+    for (const block of output.partial(id)) subscription.live({ type: 'block', block })
+    return subscription
+  }
+
+  function owns(sessionId: string, commandId: string) {
+    return sessions.get(sessionId)?.current.has('artifact/' + commandId)
+  }
+  function sessionSummary(session: string) {
+    const key = latest.get(session)
+    const item = key && overview.current.get(key)?.item
+    return item && item.kind === 'sessionSummary' ? item.value : undefined
+  }
+  function reset(state:State, p:import('@clef/store').Purge) {
+    overview = new ProjectionStream()
+    parentSource = undefined
+    parents.clear()
+    for (const map of [pending,latest,topics,firstRun,tasks,created]) map.clear()
+    for (const id of p.sessions) sessions.delete(id)
+    for (const id of p.turns) agents.delete(id)
+    output.forget(p.sessions,p.turns)
+    restore(state)
+    for (const restart of overviewWatchers) restart()
+  }
+  return { reset, output, append, restore, watch, owns, sessionSummary }
+}

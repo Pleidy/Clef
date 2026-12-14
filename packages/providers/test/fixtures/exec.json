@@ -1,0 +1,219 @@
+{
+  "codex": {
+    "frames": [
+      {
+        "type": "thread.started",
+        "thread_id": "s1"
+      },
+      {
+        "type": "item.completed"
+      },
+      {
+        "type": "turn.started"
+      },
+      {
+        "type": "item.completed",
+        "item": {
+          "type": "agent_message",
+          "id": "m1",
+          "text": "OK"
+        }
+      },
+      {
+        "type": "turn.completed",
+        "usage": {
+          "input_tokens": 12,
+          "cached_input_tokens": 0,
+          "output_tokens": 4
+        }
+      }
+    ],
+    "exit": 0
+  },
+  "claude": {
+    "frames": [
+      {
+        "type": "system",
+        "session_id": "s1",
+        "subtype": "init"
+      },
+      {
+        "type": "assistant",
+        "session_id": "s1",
+        "message": {
+          "id": "m1",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "OK"
+            }
+          ]
+        }
+      },
+      {
+        "type": "result",
+        "session_id": "s1",
+        "subtype": "success",
+        "result": "OK",
+        "is_error": false,
+        "usage": {
+          "input_tokens": 12,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 4
+        }
+      }
+    ],
+    "exit": 0
+  },
+  "agy": {
+    "frames": [
+      {
+        "event": "result",
+        "result": {
+          "status": "ERROR",
+          "error": "<error>"
+        }
+      }
+    ],
+    "exit": 1
+  },
+  "opencode": {
+    "frames": [
+      {
+        "type": "step_start",
+        "sessionID": "s1",
+        "part": {}
+      },
+      {
+        "type": "text",
+        "sessionID": "s1",
+        "part": {
+          "text": "OK"
+        }
+      },
+      {
+        "type": "step_finish",
+        "sessionID": "s1",
+        "part": {
+          "reason": "stop",
+          "tokens": {
+            "total": 16,
+            "input": 12,
+            "output": 4,
+            "reasoning": 0
+          }
+        }
+      }
+    ],
+    "exit": 0
+  },
+  "pi": {
+    "frames": [
+      {
+        "type": "session",
+        "id": "s1"
+      },
+      {
+        "type": "agent_start"
+      },
+      {
+        "type": "message_start",
+        "message": {
+          "role": "assistant",
+          "stopReason": "pending",
+          "content": [],
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0
+          }
+        }
+      },
+      {
+        "type": "message_update",
+        "assistantMessageEvent": {
+          "type": "text_delta",
+          "contentIndex": 0,
+          "delta": "OK"
+        }
+      },
+      {
+        "type": "message_end",
+        "message": {
+          "role": "assistant",
+          "stopReason": "stop",
+          "content": [
+            {
+              "type": "text",
+              "text": "OK"
+            }
+          ],
+          "usage": {
+            "input": 12,
+            "output": 4,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "reasoning": 0,
+            "totalTokens": 16
+          }
+        }
+      },
+      {
+        "type": "agent_end"
+      },
+      {
+        "type": "agent_settled"
+      }
+    ],
+    "exit": 0
+  },
+  "dsh": {
+    "frames": [
+      {
+        "type": "session",
+        "sessionId": "s1"
+      },
+      {
+        "type": "status",
+        "phase": "turn_start"
+      },
+      {
+        "type": "status",
+        "phase": "step_start"
+      },
+      {
+        "type": "text",
+        "text": "OK"
+      },
+      {
+        "type": "status",
+        "phase": "step_end",
+        "usage": {
+          "inputTokens": 12,
+          "outputTokens": 4,
+          "totalTokens": 16
+        }
+      },
+      {
+        "type": "status",
+        "phase": "turn_end",
+        "reason": {
+          "kind": "completed"
+        }
+      },
+      {
+        "type": "final",
+        "sessionId": "s1",
+        "text": "OK",
+        "reason": {
+          "kind": "completed"
+        }
+      }
+    ],
+    "exit": 0
+  }
+}

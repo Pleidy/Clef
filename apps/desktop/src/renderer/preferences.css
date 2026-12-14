@@ -1,0 +1,74 @@
+.prefs-dialog:modal {
+  --clef-primary:#2178da;
+  width:min(1040px,calc(100vw - 48px)); height:min(746px,calc(100vh - 48px));
+  margin:auto; padding:0; overflow:hidden; border:1px solid var(--clef-line); border-radius:20px;
+  display:grid; grid-template-rows:50px minmax(0,1fr); color:var(--clef-ink); background:var(--clef-surface);
+  box-shadow:0 18px 70px #0003,0 2px 8px #0001;
+}
+.prefs-dialog::backdrop { background:rgba(15,20,34,.26) }
+.prefs-dialog > header { display:flex; align-items:center; justify-content:space-between; padding:0 14px 0 22px; font-size:15px; border-bottom:1px solid var(--clef-line) }
+.prefs-dialog > header button { display:grid; place-items:center; width:30px; height:30px; border-radius:8px }
+.prefs-dialog .prefs { grid-template-columns:215px minmax(0,1fr); --clef-primary:#2178da; --clef-on-primary:white; min-height:0 }
+.prefs-sidebar { display:flex; flex-direction:column; gap:8px; padding:16px 12px 11px; border-right:1px solid var(--clef-line); min-height:0 }
+.prefs-sidebar .rail-search { margin:0 0 6px; flex:none; height:32px; background:var(--clef-rail) }
+.prefs-sidebar .rail-search input { font-size:13px }
+.prefs-sidebar nav { overflow:auto; scrollbar-width:thin; flex:1; overscroll-behavior:contain }
+.prefs-sidebar nav > div + div { margin-top:10px; padding-top:10px; border-top:1px solid var(--clef-line) }
+.prefs-sidebar button { display:flex; gap:12px; align-items:center; height:34px; padding:0 11px; font-size:13px; width:100%; border-radius:8px }
+.prefs-sidebar button:hover,.prefs-dialog > header button:hover { background:var(--clef-rail) }
+.prefs-sidebar button[aria-current=true] { background:color-mix(in srgb,var(--clef-ink) 10%,transparent); font-weight:550 }
+.prefs-sidebar .setup-again { color:var(--clef-soft); flex:none }
+.setup-again svg:last-child { margin-left:auto }
+.prefs-dialog .pref-scroll { padding:22px 28px; overscroll-behavior:contain }
+.prefs-dialog .pref-page { max-width:none }
+.prefs-dialog .prefs h1 { font-size:18px; line-height:28px; letter-spacing:-.2px }
+.prefs-dialog .prefs h2 { font-size:14px; line-height:22px }
+.prefs-dialog .pref-summary { font-size:13px; color:var(--clef-muted); padding-top:4px }
+.prefs-dialog .cf-card { border:0; border-radius:0; box-shadow:none; background:transparent; padding-inline:0 }
+.prefs-dialog .prefs :is(.pref-item,.pref-action) { min-height:60px; padding:12px 0 }
+.prefs-dialog .pref-head { margin-top:22px; margin-bottom:8px }
+.prefs-dialog .pref-page .cf-button { min-height:29px; height:auto; font-size:13px; border:none; border-radius:8px; box-shadow:none; padding:6px 11px }
+.prefs-dialog .pref-page .cf-button:not([data-tone=primary]) { background:var(--clef-rail); color:var(--clef-ink) }
+.prefs-dialog .pref-page .cf-button[data-tone=primary] { background:var(--clef-primary); color:white }
+.prefs-dialog .pref-page :is(.cf-input,.pref-select) { height:34px; background:var(--clef-rail); border-color:transparent; border-radius:8px; box-shadow:none }
+.prefs-dialog .pref-page :is(.cf-input,.pref-select):focus-within { border-color:var(--clef-primary) }
+.prefs-dialog .profile-item { height:58px; border-radius:0; border-bottom:1px solid var(--clef-line); padding:0 6px }
+.prefs-dialog .profile-item button.stretch { grid-template-columns:30px minmax(80px,1fr) minmax(90px,1.35fr) minmax(80px,1fr); gap:8px; text-align:left }
+.prefs-dialog .model-profiles .pref-card { padding:0 }
+.prefs-dialog .model-profiles .pref-fields { display:flex; flex-direction:column; align-items:stretch; gap:0 }
+.prefs-dialog .model-profiles .pref-fields > *, .prefs-dialog .chat-rules {
+  display:flex; align-items:center; justify-content:space-between; min-height:52px; gap:12px; padding:8px 0; border-bottom:1px solid var(--clef-line)
+}
+.prefs-dialog .pref-fields .pref-label { margin:0; font-weight:450 }
+.prefs-dialog .model-profiles .cf-input { width:min(60%,320px) }
+.prefs-dialog .chat-rules { flex-direction:row-reverse; border:0 }
+.prefs-dialog .chat-rules-text { display:block; width:100%; resize:vertical; min-height:108px; font:inherit; border:1px solid var(--clef-line); border-radius:10px; padding:10px 12px; color:inherit; background:var(--clef-rail) }
+.prefs-dialog .profile-actions { position:sticky; bottom:-22px; margin-top:14px; padding:12px 0; background:var(--clef-surface); gap:8px; z-index:2 }
+@media (max-width:860px) {
+  .prefs-dialog:modal { width:calc(100vw - 20px); height:calc(100vh - 20px) }
+  .prefs-dialog .prefs { grid-template-columns:166px minmax(0,1fr) }
+  .prefs-dialog .pref-scroll { padding-inline:16px }
+  .prefs-dialog .prefs-sidebar { padding-inline:8px }
+  .prefs-dialog .profile-item button.stretch { grid-template-columns:22px 1fr 1.45fr minmax(50px,1fr) }
+}
+
+.prefs-dialog .management section,.prefs-dialog .clef-shell .sh-group { border:0; border-radius:0; padding:0; margin:18px 0 24px }
+.prefs-dialog .management section + section,.prefs-dialog .clef-shell .sh-group { border-top:1px solid var(--clef-line); padding-top:18px }
+.prefs-dialog .management { font-size:13px; line-height:1.55 }
+.prefs-dialog .management .fields { grid-template-columns:1fr; gap:0 }
+.prefs-dialog .management .fields label:not(.check) { display:flex; justify-content:space-between; align-items:center; min-height:52px; color:inherit }
+.prefs-dialog .management .fields label + label { border-top:1px solid var(--clef-line) }
+.prefs-dialog .management .fields select { width:min(60%,300px) }
+.prefs-dialog .management :is(select,input:not([type=checkbox]),button:not(.accent,.cf-button)),.prefs-dialog .pref-select select {
+  background:var(--clef-rail); border:1px solid transparent; min-height:32px; border-radius:8px; font:inherit
+}
+.prefs-dialog .management button:hover:enabled { background:var(--clef-panel) }
+.prefs-dialog .management .sh-line { color:var(--clef-ink) }
+.prefs-dialog .management .sh-line strong { font-size:13px; font-weight:500 }
+.prefs-dialog .management input.switch { width:36px; height:21px; border:none; padding:2px; border-radius:15px }
+.prefs-dialog .management input.switch::before { width:17px; height:17px }
+.prefs-dialog .model-profiles .pref-fields .cf-choice { display:flex; align-items:center; justify-content:space-between; width:min(60%,320px); height:33px; padding:0 11px; background:var(--clef-rail); border-radius:8px }
+.prefs-dialog .model-profiles .pref-fields .cf-choice span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.prefs-dialog .pref-select select { height:34px; font-family:inherit }
+.prefs-dialog .profile-fast { font-weight:400 }
+.prefs-dialog .prefs .pref-page button.accent { color:white; background:var(--clef-primary) }

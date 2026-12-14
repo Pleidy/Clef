@@ -1,0 +1,201 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser'
+import { parse as toml } from 'smol-toml'
+import { Driver, type AdminResult, type Counts } from '@clef/contracts'
+
+import { productName, mcpName as integrationId } from '@clef/product'
+export { productName, integrationId }
+const skillName = integrationId + '-orchestration'
+export function statusText(counts: Counts, parentAttempt?: string) {
+  return [productName, parentAttempt ? '子会话' : '主会话', '运行 ' + counts.running, '待处理 ' + counts.needsYou].join(' · ')
+}
+
+type Options = { home: string, directory: string, node: string, mcp: string, status: string, skill: string,
+  env?: NodeJS.ProcessEnv, openCodeV2?: boolean }
+type Change = Extract<AdminResult, { kind: 'preview' }>['changes'][number]
+type FileEdit = { path: string, before: string | null, after: string | null, mode: number, entry: string }
+const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+const read = (path: string) => existsSync(path) ? readFileSync(path, 'utf8') : null
+
+export class IntegrationError extends Error {}
+
+function jsonConfig(text: string) {
+  const errors: ParseError[] = []
+  const value = parse(text, errors, { allowTrailingComma: true })
+  if (errors.length || !value || typeof value !== 'object' || Array.isArray(value)) throw new IntegrationError('invalid-config')
+  return value
+}
+
+function prepare(options: Options, driver: Driver, enabled: boolean) {
+  const { home, directory, node, mcp, status, skill, env = {} } = options
+  const changes: Change[] = []
+  const edits: FileEdit[] = []
+  const inputs: (string | null)[] = []
+  const state = { driver, mcp: false, skill: false, statusLine: false, extension: false }
+  const launcher = { command: node, args: [mcp], env: { CLEF_DATA_DIR: directory, CLEF_CALLER: driver } }
+  const pi = { ...launcher, exposure: 'direct', timeout: 43200 }
+  const id = integrationId
+
+  function edit(file: string, entry: 'mcp' | 'skill' | 'statusLine' | 'extension',
+    change: (text: string | null) => { owned: boolean, conflict?: boolean, after: string | null }) {
+    const path = existsSync(file) ? realpathSync(file) : file
+    const before = read(path)
+    const { owned, conflict, after } = change(before)
+    state[entry] = owned
+    const action = conflict ? 'conflict' : before === after ? 'unchanged' : enabled ? 'add' : 'remove'
+    changes.push({ path, entry, action })
+    inputs.push(before, after)
+    if (!conflict && before !== after) edits.push({ path, before, after, entry,
+      mode: before === null ? 0o600 : statSync(path).mode & 0o777 })
+  }
+  function standalone(file: string, entry: 'skill' | 'extension', value: string) {
+    edit(file, entry, before => {
+      const owned = before === value
+      const conflict = before !== null && !owned
+      return { owned, conflict, after: conflict ? before : enabled ? value : null }
+    })
+  }
+  function json(file: string, keys: string[], value: object, entry: 'mcp' | 'statusLine' = 'mcp') {
+    edit(file, entry, before => {
+      const source = before ?? '{}\n'
+      let previous = jsonConfig(source)
+      for (const key of keys) {
+        if (previous === undefined) break
+        if (!previous || Array.isArray(previous) || typeof previous !== 'object') throw new IntegrationError('invalid-config')
+        previous = previous[key]
+      }
+      const owned = isDeepStrictEqual(previous, value)
+      if (previous !== undefined && !owned) return { owned, conflict: true, after: before }
+      if (enabled === owned) return { owned, after: before }
+      const after = applyEdits(source, modify(source, keys, enabled ? value : undefined, {
+        formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
+      }))
+      return { owned, after }
+    })
+  }
+  function block(file: string, content: string, occupied: (text: string) => boolean) {
+    edit(file, 'mcp', before => {
+      const text = before ?? ''
+      const chunk = '# ' + id + ':begin\n' + content + '\n# ' + id + ':end\n'
+      const owned = text.includes(chunk)
+      if (!owned && (occupied(text) || text.includes('# ' + id + ':begin'))) return { owned, conflict: true, after: before }
+      if (enabled === owned) return { owned, after: before }
+      const after = enabled ? text + (text && !text.endsWith('\n') ? '\n' : '') + chunk : text.replace(chunk, '')
+      if (driver === 'codex') toml(after)
+      return { owned, after }
+    })
+  }
+  switch (driver) {
+    case 'codex': {
+      const root = env.CODEX_HOME || join(home, '.codex')
+      const content = ['[mcp_servers.' + id + ']', 'command = ' + JSON.stringify(node),
+        'args = ' + JSON.stringify([mcp]), 'tool_timeout_sec = 43200', '[mcp_servers.' + id + '.env]',
+        ...Object.entries(launcher.env).map(([key, value]) => key + ' = ' + JSON.stringify(value))].join('\n')
+      block(join(root, 'config.toml'), content, text => Object.hasOwn(Object(toml(text).mcp_servers), id))
+      standalone(join(root, 'skills', skillName, 'SKILL.md'), 'skill', skill)
+      break
+    }
+    case 'claude': {
+      const root = env.CLAUDE_CONFIG_DIR || join(home, '.claude')
+      json(env.CLAUDE_CONFIG_DIR ? join(root, '.claude.json') : join(home, '.claude.json'), ['mcpServers', id], { type: 'stdio', ...launcher })
+      json(join(root, 'settings.json'), ['statusLine'], { type: 'command', command: [node, status, directory].map(quote).join(' ') }, 'statusLine')
+      standalone(join(root, 'skills', skillName, 'SKILL.md'), 'skill', skill)
+      break
+    }
+    case 'opencode': {
+      const root = env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode')
+      const file = env.OPENCODE_CONFIG || join(root, existsSync(join(root, 'opencode.jsonc')) ? 'opencode.jsonc' : 'opencode.json')
+      const v2 = options.openCodeV2 || Boolean(jsonConfig(read(file) ?? '{}').mcp?.servers)
+      json(file, v2 ? ['mcp', 'servers', id] : ['mcp', id], {
+        type: 'local', command: [node, mcp], environment: launcher.env,
+        ...(v2 ? { timeout: { execution: 43200000 }, protocol: 'legacy' } : { timeout: 43200000 }),
+      })
+      standalone(join(root, 'skills', skillName, 'SKILL.md'), 'skill', skill)
+      break
+    }
+    case 'pi': {
+      const root = env.PI_CODING_AGENT_DIR || join(home, '.pi/agent')
+      json(join(root, 'mcp.json'), ['mcpServers', id], pi)
+      standalone(join(root, 'skills', skillName, 'SKILL.md'), 'skill', skill)
+      standalone(join(root, 'extensions', id + '.ts'), 'extension',
+        'export default function (pi) {\n  pi.registerMcpServer(' + JSON.stringify(id) + ', ' + JSON.stringify(pi) + ')\n}\n')
+      break
+    }
+    case 'agy':
+      json(join(env.GEMINI_HOME || join(home, '.gemini'), 'config/mcp_config.json'), ['mcpServers', id], launcher)
+      break
+    case 'dsh': {
+      const row = { insert: [{ id: id + '-mcp', name: '@deepseek-ai/dsh-mcp-client',
+        config: { transport: 'stdio', serverName: id, ...launcher, toolCallTimeoutMs: 43200000 } }] }
+      const file = join(env.DSH_HOME || join(home, '.dsh'), 'cordis.patch.yml')
+      if (read(file)?.trimStart().startsWith('[')) {
+        edit(file, 'mcp', before => {
+          const rows = JSON.parse(before!)
+          const index = rows.findIndex((item: object) => isDeepStrictEqual(item, row))
+          const owned = index >= 0
+          if (!owned && before!.includes(id + '-mcp')) return { owned, conflict: true, after: before }
+          if (owned === enabled) return { owned, after: before }
+          if (enabled) rows.push(row)
+          else rows.splice(index, 1)
+          return { owned, after: JSON.stringify(rows, null, 2) + '\n' }
+        })
+      } else block(file, '- ' + JSON.stringify(row), text => text.includes(id + '-mcp'))
+    }
+  }
+  const revision = createHash('sha256').update(JSON.stringify([driver, enabled, changes, inputs])).digest('hex')
+  return { changes, revision, edits, state }
+}
+
+function write(edit: FileEdit, value: string | null) {
+  if (value === null) return unlinkSync(edit.path)
+  mkdirSync(dirname(edit.path), { recursive: true })
+  const temp = edit.path + '.' + randomUUID() + '.tmp'
+  writeFileSync(temp, value, { flag: 'wx', mode: edit.mode })
+  renameSync(temp, edit.path)
+}
+
+export function integrations(options: Options) {
+  const directory = join(options.directory, 'integration-transactions')
+  function commit(edits: FileEdit[], changes: Change[]): Extract<AdminResult, { kind: 'applied' }> {
+    const transactionId = edits.length ? randomUUID() : null
+    if (transactionId) {
+      mkdirSync(directory, { recursive: true, mode: 0o700 })
+      writeFileSync(join(directory, transactionId), JSON.stringify(edits), { mode: 0o600, flag: 'wx', flush: true })
+      const written: FileEdit[] = []
+      try {
+        for (const edit of edits) {
+          if (read(edit.path) !== edit.before) throw new IntegrationError('stale-preview')
+          write(edit, edit.after)
+          written.push(edit)
+        }
+      } catch (error) {
+        for (const edit of written.reverse()) write(edit, edit.before)
+        throw error
+      }
+    }
+    return { kind: 'applied', changes, transactionId }
+  }
+  return {
+    list: () => Driver.options.map(driver => prepare(options, driver, true).state),
+    preview(driver: Driver, enabled: boolean) {
+      const { changes, revision } = prepare(options, driver, enabled)
+      return { kind: 'preview' as const, changes, revision }
+    },
+    apply(driver: Driver, enabled: boolean, revision: string) {
+      const next = prepare(options, driver, enabled)
+      if (next.revision !== revision) throw new IntegrationError('stale-preview')
+      if (enabled && next.changes.some(c => c.entry === 'mcp' && c.action === 'conflict')) throw new IntegrationError('mcp-name-taken')
+      return commit(next.edits, next.changes)
+    },
+    undo(transactionId: string) {
+      const saved: FileEdit[] = JSON.parse(readFileSync(join(directory, transactionId), 'utf8'))
+      const edits = saved.map(edit => ({ ...edit, before: edit.after, after: edit.before }))
+      if (edits.some(e => read(e.path) !== e.before)) throw new IntegrationError('integration-changed')
+      return commit(edits, edits.map(({ path, entry, after, before }) =>
+        ({ path, entry, action: (after?.length ?? 0) > (before?.length ?? 0) ? 'add' : 'remove' })))
+    },
+  }
+}
