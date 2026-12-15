@@ -1,4 +1,5 @@
 import type { NativeAgent, OrchestrationRun, Decision, MessageBlock, SessionTurn } from '@clef/contracts'
+import { continuation } from './child-model'
 import { stateLabel, t } from './language'
 import { CommandOutput, blockId, mergeBlock, type SessionEvent, type SessionRow } from '../ports'
 
@@ -142,6 +143,7 @@ export class Overview {
     const masters = new Map<string, Master>()
     const numbers = new Map<string, number>()
     for (const [key, run] of this.runs) {
+      if (groups.get(key)?.some(continuation)) continue
       const number = (numbers.get(run.masterSessionId) ?? 0) + 1
       numbers.set(run.masterSessionId, number)
       const members = groups.get(key)
@@ -154,7 +156,7 @@ export class Overview {
       masters.set(id, master)
     }
     for (const master of masters.values()) master.runs.reverse()
-    const standalone = rows.filter(row => !row.masterSessionId && !masters.has(row.session) && !row.reused)
+    const standalone = rows.filter(row => (continuation(row) || !row.masterSessionId && !masters.has(row.session)) && !row.reused)
     // Overview snapshots retain insertion order. A continuation replaces the
     // current turn (including startedAt), but doesn't move its original key.
     const creation = new Map<string, number>()

@@ -28,6 +28,7 @@ export function tokens(value: string) {
 
 function open(path: string) {
   const db = new DatabaseSync(path)
+  db.exec('PRAGMA busy_timeout = 5000')
   db.exec(`
     PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS documents (
@@ -97,6 +98,7 @@ type Location = { sessionId: string; turnId: string }
 
 export function indexReader(path: string) {
   const db = new DatabaseSync(path, { readOnly: true })
+  db.exec('PRAGMA busy_timeout = 5000')
   return {
     close: () => db.close(),
     seq: () => Number(db.prepare('SELECT seq FROM watermark').get()?.seq ?? 0),

@@ -17,7 +17,8 @@ function environment(request: Launch) {
     'AGY_LLM_GATEWAY_MODELS', 'AGY_LLM_GATEWAY_URL', 'AGY_LLM_GATEWAY_WIRE_PROTOCOL',
     'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME',
     'OPENCODE_API_KEY', 'OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG_CONTENT', 'OPENCODE_DISABLE_AUTOUPDATE',
-    'PI_CODING_AGENT_DIR', 'PI_API_KEY', 'DSH_HOME', 'DSH_PERMISSION_MODE', 'DEEPSEEK_API_KEY']) {
+    'PI_CODING_AGENT_DIR', 'PI_API_KEY', 'DSH_HOME', 'DSH_PERMISSION_MODE', 'DEEPSEEK_API_KEY',
+    ...(request.secretEnvKey ? [request.secretEnvKey] : [])]) {
     const value = request.env[key]
     if (value !== undefined) env[key] = value
   }
@@ -74,16 +75,17 @@ export class Child {
       child.on('error', () => this.inputClosed())
       if (!child.pid) throw new Error('Spawn failed')
       this.pid = child.pid
-      const secrets = Object.entries(env).filter(([key, value]) => value && /_(API_KEY|TOKEN)$/.test(key))
-        .map(([, value]) => Buffer.from(value))
+      const secrets = Object.entries(env).filter(([key, value]) => value && (key === request.secretEnvKey || /_(API_KEY|TOKEN)$/.test(key)))
+        .flatMap(([, value]) => [...new Set([value, JSON.stringify(value).slice(1, -1)])].map(s => Buffer.from(s)))
+        .sort((a, b) => b.length - a.length)
+      const drains: (() => void)[] = []
       for (const channel of ['stdout', 'stderr'] as const) {
         const pipe = child[channel]
         if (!secrets.length) {
           pipe.on('data', (bytes: Buffer) => this.output(channel, bytes))
           continue
         }
-        // Prefixes belong to one pipe. A replay must retain the marks without
-        // giving the replacement writer the original credentials.
+        // Keep partial matches private to this pipe until the next chunk.
         let prefix = Buffer.alloc(0)
         pipe.on('data', (chunk: Buffer) => {
           const bytes = prefix.length ? Buffer.concat([prefix, chunk]) : chunk
@@ -101,7 +103,7 @@ export class Child {
             if (!length) break
             if (offset < next) this.backlog.data(channel, bytes.subarray(offset, next))
             offset = next + length
-            this.backlog.data(channel, bytes.subarray(next, offset), true)
+            this.backlog.data(channel, Buffer.alloc(length, 42), true)
           }
           let end = bytes.length
           for (const secret of secrets) {
@@ -113,11 +115,29 @@ export class Child {
           prefix = Buffer.from(bytes.subarray(end))
           this.flush()
         })
-        pipe.on('end', () => { if (prefix.length) this.output(channel, prefix) })
+        const drain = () => {
+          if (prefix.length) this.output(channel, prefix)
+          prefix = Buffer.alloc(0)
+        }
+        drains.push(drain)
+        pipe.once('end', drain)
       }
       child.stdin.on('error', () => this.inputClosed())
       child.stdin.on('close', () => this.inputClosed())
-      child.on('close', (code, signal) => this.exit({ type: 'exit', code, signal }))
+      child.once('exit', (code, signal) => {
+        signalGroup(this.pid, 'SIGKILL')
+        const timer = setTimeout(() => {
+          for (const drain of drains) drain()
+          child.stdout.destroy()
+          child.stderr.destroy()
+          child.stdin.destroy()
+          this.exit({ type: 'exit', code, signal })
+        }, 500)
+        child.once('close', () => {
+          clearTimeout(timer)
+          if (!this.exited) this.exit({ type: 'exit', code, signal })
+        })
+      })
       this.write = data => new Promise<void>((resolve, reject) => {
         const done = (error?: Error | null) => error ? reject(error) : resolve()
         if (data) child.stdin.write(data, done)
@@ -127,9 +147,9 @@ export class Child {
   }
 
   watermark(id: string): Watermark {
-    const { sent, acknowledged } = this.backlog
+    const { sent, acknowledged, outputId, stdoutOffset } = this.backlog
     const terminal = this.terminal && { cwd: this.cwd, shell: this.shell, cols: this.terminal.cols, rows: this.terminal.rows }
-    return { id, pid: this.pid, sent, acknowledged, inputSeq: this.inputSeq, terminal }
+    return { id, pid: this.pid, sent, acknowledged, outputId, stdoutOffset, inputSeq: this.inputSeq, terminal }
   }
 
   async input(seq: number, data?: string) {

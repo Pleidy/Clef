@@ -43,7 +43,7 @@ export class OutputStore {
   }
 
   // One writer per command. Rebuild the index without decompressing history.
-  async open(commandId: string) {
+  async open(commandId: string, readOnly = false) {
     await mkdir(this.directory, { recursive: true })
     const name = createHash('sha256').update(commandId).digest('hex')
     const file = await open(join(this.directory, name + '.blocks'), 'a+', 0o600)
@@ -56,7 +56,10 @@ export class OutputStore {
         const { bytesRead } = await file.read(header, 0, headerBytes, position)
         const length = header.readUInt32BE(4)
         position += headerBytes
-        if (bytesRead !== headerBytes || position + length > size) throw new Error('Incomplete output block')
+        if (bytesRead !== headerBytes || position + length > size) {
+          if (!readOnly) await file.truncate(position - headerBytes)
+          break
+        }
         blocks.push({ offset, position, length })
         offset += header.readUInt32BE(0)
         position += length

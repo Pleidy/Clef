@@ -67,6 +67,7 @@ for (const protocol of ApiProtocol.options) {
         expect(data).not.toContain(key);
         await unlink(path);
       }
+      if (id === "pi") await rmdir(command.env.PI_CODING_AGENT_DIR);
       await rmdir(stateDir);
       const caps = ProviderCapabilities.parse(exec.capabilities("r1", id, opts));
       expect(caps.route).toEqual({ kind: "proxy", driver: id, protocol, transport: "exec" });
@@ -103,11 +104,10 @@ for (const id of Driver.options) {
     if (id === "dsh") {
       context.stateDir = await mkdtemp(join(tmpdir(), "provider-dsh-"));
       onTestFinished(async () => {
-        await unlink(join(context.stateDir, "exec.patch.json"));
         await rmdir(context.stateDir);
       });
     }
-    const events = await run(rows, 0);
+    const events = await run(id === "codex" ? [{ type: "error", message: "retrying" }, ...rows] : rows, 0);
     expect(events.filter(e => e.type === "message.final")).toMatchObject([
       id === "agy" ? { text: "OK\n", sessionId: "s" } : { text: "OK", sessionId: "s1" },
     ]);

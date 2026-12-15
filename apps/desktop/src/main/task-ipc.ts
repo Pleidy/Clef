@@ -5,7 +5,7 @@ import { readdir, access, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { Command, Driver, Execution, FeatureProgress, ProjectList, SessionInfo, WireFrame, type ApiProtocol, type ItemPage, type ProviderRoute } from '@clef/contracts'
-import { connectUnix, localHost, localSocketPath, taskLabel, versions } from '@clef/wire'
+import { connectUnix, localHost, desktopSocketPath, taskLabel, versions } from '@clef/wire'
 import { z } from 'zod'
 import { normalizeAgyExecution } from '../resources'
 import { withEfforts } from './model-efforts'
@@ -82,7 +82,7 @@ async function query<T extends 'item.page' | 'provider.admin.result'>(message: E
   type: 'item.get' | 'provider.admin'
 }>, type: T) {
   const result = Promise.withResolvers<Extract<WireFrame, { type: T }>>()
-  const link = await connectUnix(localSocketPath(), {
+  const link = await connectUnix(desktopSocketPath(), {
     onMessage(raw, source) {
       const frame = WireFrame.parse(raw)
       if (frame.type === 'welcome' && frame.host === localHost && frame.version === versions.max) {
@@ -102,7 +102,7 @@ async function admin(command: { kind: 'catalog'; routeId: string } | { kind: 'us
   return (await query({ type: 'provider.admin', requestId: crypto.randomUUID(), command }, 'provider.admin.result')).result
 }
 
-const local = new LocalEngine(localSocketPath(), 'desktop')
+const local = new LocalEngine(desktopSocketPath(), 'desktop')
 async function request(body: Command['body'], operationId: string = crypto.randomUUID()) {
   const receipt = await local.request({ type: 'command', operationId, body })
     .catch(() => local.request({ type: 'receipt.get', operationId }))
@@ -146,7 +146,7 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
   const turns = new Map<string, string>()
   const watchers = new Map<string, () => void>()
   const roots = new Set<string>()
-  const attachmentRoot = join(dirname(localSocketPath()), 'attachments')
+  const attachmentRoot = join(dirname(desktopSocketPath()), 'attachments')
   const sent = new Map<string, Set<string>>()
   async function directory(path: string) {
     try {
@@ -167,6 +167,8 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         watchers.delete(call.token)
         return
       case 'turnActivity': {
+        watchers.get(call.token)?.()
+        watchers.delete(call.token)
         const root = turns.get(call.turn)
         if (root) watchers.set(call.token, activity(root, call.turn, call.live, value => emit(call.token, value)))
         return
@@ -245,7 +247,7 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         const { context } = call
         function attach(prompt: string, refs?: string[]) {
           if (refs?.some(ref => !attachmentRef.test(ref))) throw Error('invalid-attachment')
-          const paths = refs?.map(ref => '附件 · ' + join(dirname(localSocketPath()), 'attachments', ref)) ?? []
+          const paths = refs?.map(ref => '附件 · ' + join(dirname(desktopSocketPath()), 'attachments', ref)) ?? []
           return [prompt, ...paths].filter(Boolean).join('\n')
         }
         if (action.kind === 'batch' || action.kind === 'dispatch') {

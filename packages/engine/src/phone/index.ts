@@ -5,7 +5,7 @@ import { scheme } from '@clef/product'
 import { join } from 'node:path'
 import { type ShellMessage, ShellRequest, WireFrame } from '@clef/contracts'
 import { keychainServices, macKeychain } from '@clef/keychain'
-import { listenWebSocket, Pairing, type Check, type Clock, type Json, type WireSession } from '@clef/wire'
+import { listenWebSocket, Pairing, versions, type Check, type Clock, type Json, type WireSession } from '@clef/wire'
 import { PhoneAdmin, nearby, type LocalCatalog, type PairedDevice, type PhoneNotice } from '@clef/contracts'
 import { issuePhoneCredential } from '@clef/relay/auth'
 import type { openLedger } from '../ledger.ts'
@@ -84,6 +84,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
     if (d?.status !== 'active') return
     d.status = 'revoked'
     d.generation++
+    const browser = state.browsers?.[id]
     if (state.browsers) delete state.browsers[id]
     persist()
     changed('revoked', id)
@@ -92,6 +93,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
     requester?.send({ type: 'phone.revoked', deviceId: id })
     disconnect(id)
     relay?.revoke(id)
+    if (!browser) return keys.delete?.(ref(id)).catch(() => {})
   }
   const listener = {
     onSession(link: WireSession, remote = false) {
@@ -194,6 +196,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
       case 'listen':
         cancel()
         await listen(action.address, listenError?.code === 'EADDRINUSE' ? 0 : state.port)
+        if (!listenError) await prepareWeb()
         return list()
       case 'catalog': {
         const catalog = { projects: action.projects, profiles: action.profiles }
@@ -204,7 +207,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
         }
         return list()
       }
-      case 'revoke': revoke(action.deviceId); return list()
+      case 'revoke': await revoke(action.deviceId); return list()
       case 'readOnly': {
         const d = device(action.deviceId)
         if (d?.status === 'active') {
@@ -303,11 +306,12 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
 
 // Keep local management off the phone WebSocket and the ordinary Wire command path.
 export function desktopPeer(phones: Awaited<ReturnType<typeof phoneServer>>, link: WireSession,
-  handle: (frame: WireFrame | ShellRequest) => Promise<void>) {
+  handle: (frame: WireFrame | ShellRequest) => Promise<void>, manage: ReturnType<typeof relayClient>['manage']) {
   let desktop = false, closed = false
   const notify: Notify = notice => { if (!closed) link.send(notice) }
   void link.closed.then(() => { closed = true; phones.detach(notify) })
   return async (raw: Json) => {
+    if (desktop && manage(raw, link)) return
     if (desktop && raw && typeof raw === 'object' && 'type' in raw && raw.type === 'phone.manage') {
       return phones.manage(PhoneAdmin.parse(raw), notify)
     }
@@ -316,6 +320,7 @@ export function desktopPeer(phones: Awaited<ReturnType<typeof phoneServer>>, lin
     }
     const frame = WireFrame.parse(raw)
     await handle(frame)
-    if (frame.type === 'hello') desktop = !link.phoneId && frame.client === 'desktop'
+    if (frame.type === 'hello') desktop = frame.client === 'desktop' &&
+      frame.versions.min <= versions.max && frame.versions.max >= versions.min
   }
 }

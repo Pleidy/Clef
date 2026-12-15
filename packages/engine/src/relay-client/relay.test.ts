@@ -8,8 +8,8 @@ import { SNAPSHOT_PAGE_SIZE, WireFrame } from '@clef/contracts'
 import { keychainServices, type KeyRef } from '@clef/keychain'
 import { openStore } from '@clef/store'
 import {
-  connectUnix, connectWebSocket, decodeFrame, encodeFrame, FrameReader, listenWebSocket,
-  localHost, MAX_BYTES, Pairing, PROTOCOL, VERSION, versions, type Check, type Json,
+  connectUnix, connectWebSocket, decodeFrame, encodeFrame, listenWebSocket,
+  localHost, Pairing, PROTOCOL, VERSION, versions, type Check, type Json,
 } from '@clef/wire'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RelayGrant, RelayStatus } from '../../../contracts/src/relay.ts'
@@ -91,23 +91,22 @@ async function phone(url: string, grant: RelayGrant, key: Buffer) {
   const keys = derive(agree(pair.privateKey, answer[3]), key, offer, answer)
   verifyProof(keys.proof, reply[4])
   const cipher = new Cipher('phone', keys)
-  const reader = new FrameReader()
-  reader.limit = MAX_BYTES
-  async function receive() {
-    while (true) {
-      for (const sealed of reader.read(await read())) return cipher.open(sealed, MAX_BYTES) as Json[]
-    }
-  }
   write(encodeFrame(cipher.seal(['hello', null], 1024)))
-  expect(await receive()).toEqual(['hello'])
-  const send = (data: Json) => write(encodeFrame(cipher.seal(['data', data], MAX_BYTES)))
-  const frame = async () => WireFrame.parse((await receive())[1])
-  send({ type: 'hello', client: 'mobile', versions })
-  expect((await frame()).type).toBe('welcome')
-  return { send, frame, closed }
+  // This device holds a relay grant but is absent from the engine's phone registry.
+  await closed
 }
 
-it('registers only configured engines, pairs directly, resumes encrypted Wire and drains offline revocation after restart', async () => {
+async function localClient(path: string) {
+  const stream = new PassThrough({ objectMode: true })
+  const messages = stream[Symbol.asyncIterator]()
+  const link = await connectUnix(path, { onMessage(data) { stream.write(WireFrame.parse(data)) } })
+  const frame = async () => (await messages.next()).value as WireFrame
+  link.send({ type: 'hello', client: 'cli', versions })
+  expect((await frame()).type).toBe('welcome')
+  return { send: link.send, frame, close: link.close }
+}
+
+it('registers only configured engines, pairs directly, closes unregistered relay phones, replays local pages and drains offline revocation after restart', async () => {
   using dir = mkdtempDisposableSync('/tmp/cn-relay-')
   const data = dir.path
   const log: object[] = []
@@ -150,16 +149,21 @@ it('registers only configured engines, pairs directly, resumes encrypted Wire an
     await vi.waitFor(() => expect(engine.relay.status()).toMatchObject({ reason: 'auth' }))
     secrets.set(passwordRef.account, secret)
     const watch = Promise.withResolvers<void>()
-    const control = await connectUnix(engine.path, {
+    const control = await connectUnix(engine.desktopPath, {
       onMessage(data) {
+        if (WireFrame.safeParse(data).data?.type === 'welcome') return
         if (RelayStatus.parse(data).status === 'connected') watch.resolve()
       },
     })
+    control.send({ type: 'hello', versions, client: 'desktop' })
     control.send({ type: 'relay.watch' })
     control.send({ type: 'relay.reload' })
     await watch.promise
     const probe = Promise.withResolvers<RelayStatus>()
-    const test = await connectUnix(engine.path, { onMessage: data => probe.resolve(RelayStatus.parse(data)) })
+    const test = await connectUnix(engine.desktopPath, { onMessage(data) {
+      if (WireFrame.safeParse(data).data?.type !== 'welcome') probe.resolve(RelayStatus.parse(data))
+    } })
+    test.send({ type: 'hello', versions, client: 'desktop' })
     test.send({ type: 'relay.test' })
     expect(await probe.promise).toMatchObject({ status: 'connected', latencyMs: expect.any(Number) })
     test.close()
@@ -189,7 +193,8 @@ it('registers only configured engines, pairs directly, resumes encrypted Wire an
     const grant = await paired.promise
     direct.close()
     expect(grant.address === sample + '/clef').toBe(true)
-    const first = await phone(relay.url, grant, key)
+    await phone(relay.url, grant, key)
+    const first = await localClient(engine.path)
     const subscribe = (seq: number) => ({
       type: 'command', operationId: 'op' + seq,
       body: { kind: 'subscribe', subscriptionId: 'sub', cursor: { host: localHost, stream: 'run/run', generation: 1, seq } },
@@ -199,12 +204,14 @@ it('registers only configured engines, pairs directly, resumes encrypted Wire an
     const page = await first.frame()
     if (page.type !== 'snapshot') throw new Error('Missing page')
     expect(page.watermark.seq).toBe(SNAPSHOT_PAGE_SIZE)
+    await vi.waitFor(() => expect(engine.relay.status().status).toBe('connected'), { timeout: 3000 })
     await relay.close()
-    await first.closed
+    first.close()
     await vi.waitFor(() => expect(engine.relay.status().status).toBe('error'))
     relay = await local()
     await vi.waitFor(() => expect(engine.relay.status().status).toBe('connected'), { timeout: 3000 })
-    const second = await phone(relay.url, grant, key)
+    await phone(relay.url, grant, key)
+    const second = await localClient(engine.path)
     second.send({ type: 'receipt.get', operationId: 'op0' })
     expect(await second.frame()).toEqual({ type: 'receipt.error', operationId: 'op0', code: 'unknown' })
     second.send(subscribe(page.watermark.seq))
@@ -216,7 +223,7 @@ it('registers only configured engines, pairs directly, resumes encrypted Wire an
     expect(tail.next).toBeNull()
 
     await relay.close()
-    await second.closed
+    second.close()
     engine.relay.revoke(phoneId)
     expect(engine.relay.status().devices).toEqual([{ deviceId: phoneId, pending: true }])
     control.close()
@@ -230,7 +237,7 @@ it('registers only configured engines, pairs directly, resumes encrypted Wire an
     await rejected.closed
 
     const frames = traffic.mock.calls.map(([value]) => value).filter(value => value.type === 'frame')
-    expect(frames.length).toBeGreaterThan(10)
+    expect(frames.length).toBeGreaterThanOrEqual(6)
     const opaque = frames.every(frame => {
       const bytes = Buffer.from(frame.ciphertext, 'base64url')
       return !bytes.includes(marker) && !bytes.includes('subscribe') && !bytes.includes('connect')

@@ -9,8 +9,26 @@ import { initialState, transition, type Action } from '@clef/orchestrator'
 import { openStore } from '@clef/store'
 import { preview, type Worktree } from '@clef/workspace'
 import { expect, it, vi } from 'vitest'
+import { reconcile } from '../lifecycle/recovery.ts'
 import { openLedger } from '../ledger.ts'
 import { providerRequest } from './provider.ts'
+
+it('settles queued dead sessions without starting them while reconciling', async () => {
+  let state = initialState()
+  for (const id of ['active', 'queued', 'next']) {
+    state = transition(state, { type:'dispatch', operationId:id, sessionId:id, attemptId:id, turnId:id, taskId:id,
+      runId:'run', name:id, input:id, workspaceId:'same' }, 1).state
+  }
+  state.sessions.queued.process = 'dead'
+  await reconcile(state, async action => {
+    const next = transition(state, { ...action, operationId:crypto.randomUUID() }, 2)
+    expect(next.effects.filter(e => e.intent.kind === 'start')).toEqual([])
+    state = next.state
+    return true
+  }, new Map(), new Map())
+  expect(Object.values(state.turns).map(t => t.status)).toEqual(['interrupted', 'interrupted', 'interrupted'])
+  expect(state.queue).toEqual([])
+})
 
 const ref = { attemptId: 'a', turnId: 'turn' }
 const key: DecisionKey = { requestId: 'turn/0', attemptId: 'a', revision: 1 }

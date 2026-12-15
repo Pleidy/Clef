@@ -18,7 +18,7 @@ type WaitCursor = Cursor & { resultId?: string; ack?: [number, string][]; more?:
 export class Orchestrator {
   private clock: Pick<Clock, "after">;
   private engine: Engine;
-  private consumed = new Map<string, Map<string, "received" | "confirmed">>();
+  private consumed = new Map<string, Set<string>>();
 
   constructor(engine: Engine, clock: Pick<Clock, "after"> = systemClock) {
     this.clock = clock;
@@ -30,7 +30,7 @@ export class Orchestrator {
     if (name === "agent_wait") return this.wait(args, !!json, signal);
     if (name === "agent_view" || name === "agent_list_sessions" || name === "agent_check_update") {
       if (name === "agent_view" && args.full) {
-        const ref = args.ref ?? ("session/" + args.session_id);
+        const ref = args.ref ?? (args.batch_id ? "batch/" + args.batch_id : "session/" + args.session_id);
         let offset = 0, text = "";
         for (;;) {
           const page = await this.engine.call(name, { detail: "item", ref, offset }, signal);
@@ -50,13 +50,13 @@ export class Orchestrator {
     args.operationId ??= crypto.randomUUID();
     if (name === "agent_reply") args.background = true;
     const r = await this.engine.call(name === "agent_run" ? "agent_start" : name, args, signal);
-    if (name === "agent_reply" && (r.state === "accepted" || r.state === "started" || r.state === "queued")) {
+    if (name === "agent_reply" && (r.state === "accepted" || r.state === "started")) {
       return receipt(name, args, { ...r, state: "pending" }, !!json);
     }
     if ((name === "agent_run" || (name === "agent_review" && !args.background)) && r.attempt && (r.state === "started" || r.state === "queued")) {
       try {
         return await this.wait({ attempt_id: r.attempt, turn_id: r.state === "queued" ? r.turn : undefined, cursor: r.cursor, timeout_sec: args.timeout_sec,
-          consumer: args.consumer }, !!json, signal, r.operationId);
+          consumer: args.consumer, master_session_id: args.master_session_id }, !!json, signal, r.operationId);
       } catch {
         signal.throwIfAborted();
         return receipt(name, args, { ...r, operationId: String(args.operationId), summary: "等待断开，请续等" }, !!json);
@@ -67,7 +67,7 @@ export class Orchestrator {
 
   private async wait(args: Args, json: boolean, signal: AbortSignal, operationId?: string) {
     const consumer = String(args.consumer ?? args.master_session_id ?? "current");
-    const seen = this.consumed.get(consumer) ?? new Map<string, "received" | "confirmed">();
+    const seen = this.consumed.get(consumer) ?? new Set<string>();
     this.consumed.set(consumer, seen);
     const next = args.cursor as WaitCursor | undefined;
     if (next) {
@@ -75,9 +75,9 @@ export class Orchestrator {
       // Confirm only the IDs in the applied page. The stream may interleave unrelated targets.
       if (!args.peek) {
         for (const [seq, id] of ack ?? (resultId ? [[cursor.seq, resultId] as const] : [])) {
-          if (seen.get(id) === "confirmed") continue;
+          if (seen.has(id)) continue;
           await this.engine.acknowledge(consumer, id, { ...cursor, seq }, signal);
-          seen.set(id, "confirmed");
+          seen.add(id);
         }
       }
       args.cursor = cursor;
@@ -98,7 +98,7 @@ export class Orchestrator {
         }
         const d = frame.delivery;
         if (!d || d.kind === "progress" || (d.kind === "failure" && !d.blocking) ||
-            seen.has(d.resultId) || ready.has(d.resultId)) continue;
+            (!args.peek && seen.has(d.resultId)) || ready.has(d.resultId)) continue;
         if (args.all || args.after !== undefined) {
           // A post-completion worktree preview is separate from a running worker asking for input.
           if (d.kind === "question" && completed.has(d.attemptId)) continue;
@@ -126,9 +126,6 @@ export class Orchestrator {
     if (!ready.size) throw new Error("等待订阅已断开");
     const frames = [...ready.values()];
     const page = deliveries(frames, !!args.peek, json, operationId);
-    if (!args.peek) {
-      for (const frame of frames.slice(0, page.count)) seen.set(frame.delivery!.resultId, "received");
-    }
     return page.text;
   }
 }

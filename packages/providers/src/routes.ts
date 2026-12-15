@@ -15,7 +15,4 @@ export interface ProxyRoute extends ApiEndpoint {
   driver: { id: "codex"; protocol: "openai-responses" } | { id: "claude"; protocol: "anthropic" };
 }
 
-export const routeCapabilities = {
-  direct: { available: false, protocols: ["openai-responses", "openai-chat", "anthropic"] },
-  proxy: { available: true, drivers: { codex: "openai-responses", claude: "anthropic" } },
-} as const;
+export { routeCapabilities } from "./direct/routes.ts";

@@ -15,9 +15,17 @@ import { connectUnix, versions } from '@clef/wire'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterEach, expect, it, vi } from 'vitest'
+import { launchAuth } from '@clef/provider-admin'
 import { startEngine } from '../server.ts'
 
 afterEach(() => vi.unstubAllEnvs())
+
+it('declares the active Codex native credential for host launch', async () => {
+  using home = mkdtempDisposableSync('/tmp/cf-native-env-')
+  writeFileSync(join(home.path, 'config.toml'), 'model_provider = "test"\n[model_providers.test]\nenv_key = "CUSTOM_AUTH"\n')
+  const auth = await launchAuth('codex', 'native_env', home.path, home.path, { CUSTOM_AUTH:'test-value', OTHER:'excluded' })
+  expect(auth).toEqual({ secretEnvKey:'CUSTOM_AUTH', env:{ CODEX_HOME:home.path, CUSTOM_AUTH:'test-value' } })
+})
 
 async function desktop(path: string) {
   const hello = Promise.withResolvers<void>()
@@ -80,10 +88,10 @@ it('uses desktop Wire to inspect, disable and verify a saved service by route ID
   const engine = await startEngine(directory, undefined, { reference: () => undefined,
     resolveSecret: async id => id === 'endpoint' ? key : '' })
   try {
-    const request = await desktop(engine.path)
+    const request = await desktop(engine.desktopPath)
     expect(await request({ kind: 'list' })).toMatchObject({ kind: 'list', templates: expect.arrayContaining([expect.objectContaining({ id: 'deepseek' })]) })
     await request({ kind: 'configure', driver: 'codex', enabled: false, authMode: 'oauth' })
-    const client = new LocalEngine(engine.path, 'desktop')
+    const client = new LocalEngine(engine.desktopPath, 'desktop')
     const receipt = await client.request({ type: 'command', operationId: 'disabled',
       body: { kind: 'dispatch', taskId: 't', runId: 'r', execution: { routeId: 'codex' }, prompt: 'blocked' } })
     expect(receipt.result).toEqual({ status: 'rejected', reason: 'provider-disabled' })
@@ -165,7 +173,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     providerPaths: { codex: mock }, providers: { codex: { network: { mode: 'direct' } } } }))
   const engine = await startEngine(directory)
   try {
-    const request = await desktop(engine.path)
+    const request = await desktop(engine.desktopPath)
     expect(await request({ kind: 'history', driver: 'codex' })).toMatchObject({
       sessions: [{ ...native, origin: 'tui', writer: null }],
     })
@@ -191,7 +199,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   }
   const restored = await startEngine(directory)
   try {
-    const request = await desktop(restored.path)
+    const request = await desktop(restored.desktopPath)
     expect(await request({ kind: 'usage', runId })).toMatchObject({
       turns: [{ routeId: 'codex', source: 'codex.tokenUsage', input: 8085, output: 3, cacheWrite: null }],
     })

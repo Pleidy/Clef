@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { appendFile, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
@@ -70,4 +70,18 @@ it('streams archived lines across compressed blocks and split UTF-8 without load
     for await (const value of store.lines('lines')) lines.push(value)
     expect(lines).toEqual([line, 'last'])
   } finally { await store.close('lines') }
+})
+
+it('removes an incomplete final block before appending after recovery', async () => {
+  const { store, dir } = await fixture()
+  await store.open('turn')
+  await store.append('turn', Buffer.from('first'))
+  await store.close('turn')
+  await appendFile(join(dir, (await readdir(dir))[0]!), Buffer.from([0, 0, 0, 8, 0, 0, 0, 25, 31]))
+  expect(await store.open('turn')).toBe(5)
+  await store.append('turn', Buffer.from('second'))
+  await store.close('turn')
+  expect(await store.open('turn')).toBe(11)
+  expect(bytes(await store.read('turn', 0, 11)).toString()).toBe('firstsecond')
+  await store.close('turn')
 })

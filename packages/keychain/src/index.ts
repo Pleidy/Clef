@@ -28,7 +28,11 @@ function security(args: string[], input?: string) {
   })
 }
 
-export function macKeychain(file?: string) {
+export function macKeychain(file?: string): {
+  set(ref: KeyRef, value: string): Promise<void>
+  get(ref: KeyRef): Promise<string>
+  delete?(ref: KeyRef): Promise<void>
+} {
   const target = file ? [file] : []
   function identity({ service, account }: KeyRef) {
     if (!Object.values(keychainServices).includes(service)) throw new MissingKey()
@@ -42,6 +46,9 @@ export function macKeychain(file?: string) {
       // A split command could omit its explicit keychain argument.
       if (Buffer.byteLength(line) >= 4096) throw new Error('超出系统钥匙串工具的单行长度')
       await security(['-i'], line)
+    },
+    async delete(ref: KeyRef) {
+      await security(['delete-generic-password', ...identity(ref), ...target])
     },
     async get(ref: KeyRef) {
       const reply = await security(['find-generic-password', ...identity(ref), '-w', ...target])

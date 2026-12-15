@@ -12,7 +12,7 @@ const modes = {
     sandbox: "workspace-write", sandboxPolicy: { type: "workspaceWrite" }, approvalPolicy: "on-request",
   },
   "read-only": {
-    sandbox: "read-only", sandboxPolicy: { type: "readOnly" }, approvalPolicy: "on-request",
+    sandbox: "read-only", sandboxPolicy: { type: "readOnly" }, approvalPolicy: "never",
   },
 } as const;
 
@@ -48,6 +48,7 @@ function listModels(cache: CachedModel[] | { models: CachedModel[] }): Model[] {
 const env = ({ home, stateDir }: Environment) => ({ HOME: home, CODEX_HOME: stateDir });
 
 function buildLaunch(options: CodexOptions): LaunchSpec {
+  permission(options);
   const { cwd, apiKeyRef } = options;
   const args = ["app-server", "--stdio"];
   // The Responses driver reads the key by environment variable name.

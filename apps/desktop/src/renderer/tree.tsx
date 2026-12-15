@@ -38,6 +38,18 @@ export function Source({ source }: Pick<Master, 'source'>) {
 
 export type Root = { creation: number; waiting: boolean; id: string; title: string; row: SessionRow; route: Route; running: boolean; master?: Master; at: number }
 
+export function descendants(tree: ReturnType<Overview['tree']>, id: string) {
+  const rows = new Map<string, SessionRow>()
+  const parents = new Set([id])
+  for (const parent of parents) for (const child of childrenOf(tree.masters.get(parent))) {
+    if (!child.reused && !parents.has(child.session)) {
+      rows.set(child.session, child)
+      parents.add(child.session)
+    }
+  }
+  return [...rows.values()]
+}
+
 export function navigationRoots(tree: ReturnType<Overview['tree']>, noted: readonly string[] = []) {
   const items: Root[] = []
   const running = (r: SessionRow) => !r.reused && ['running', 'queued'].includes(status(r.state))
@@ -45,13 +57,16 @@ export function navigationRoots(tree: ReturnType<Overview['tree']>, noted: reado
   const borrowed = Map.groupBy(tree.standalone.filter(continuation), r => r.run.slice(0, r.run.lastIndexOf('/') + 1))
   for (const master of tree.masters.values()) {
     if (master.row?.masterSessionId || master.row?.origin === 'provider') continue
+    const children = descendants(tree, master.id)
     const replies = borrowed.get(chatRun(master.id)) ?? []
+    const provider = replies.at(-1)?.provider
+    if (!master.row && (provider === 'codex' || provider === 'claude')) master.source = provider === 'codex' ? 'Codex' : 'Claude Code'
     const active = master.runs.find(run => run.rows.some(running))
     const run = active ?? master.runs[0]
     const row = master.row ?? run.rows.find(running) ?? run.rows[0]
     items.push({ id: master.id, creation: tree.creation.get(master.id) ?? 0,
-      waiting: waiting(row) || replies.some(waiting) || childrenOf(master).some(waiting), title: master.title, row, master,
-      running: !!active || running(row) || replies.some(running),
+      waiting: waiting(row) || replies.some(waiting) || children.some(waiting), title: master.title, row, master,
+      running: children.some(running) || running(row) || replies.some(running),
       at: master.runs.reduce((last,r) => r.rows.reduce((v,s) => Math.max(v,s.updatedAt ?? s.startedAt ?? 0),last),
         replies.reduce((v,r) => Math.max(v,r.updatedAt ?? r.startedAt ?? 0),row.updatedAt ?? row.startedAt ?? 0)),
       route: master.row ? mainRoute(master) : { ...mainRoute(master), runId: run.run } })

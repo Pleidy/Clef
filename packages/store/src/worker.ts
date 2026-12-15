@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { on } from 'node:events'
-import { mkdirSync } from 'node:fs'
+import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { parentPort, workerData } from 'node:worker_threads'
@@ -15,11 +15,14 @@ import { categories } from './storage.ts'
 
 function open(directory: string, now: number) {
   const path = join(directory, 'clef.sqlite')
-  for (const name of categories) mkdirSync(join(directory, name), { recursive: true })
+  for (const name of categories) mkdirSync(join(directory, name), { recursive: true, mode: 0o700 })
   const writer = new DatabaseSync(path)
+  writer.exec('PRAGMA busy_timeout = 5000')
+  chmodSync(path, 0o600)
   writer.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
   migrate(writer)
   const reader = new DatabaseSync(path, { readOnly: true })
+  reader.exec('PRAGMA busy_timeout = 5000')
   const files = retention(directory, path, writer, reader)
   const index = indexWriter(directory, path)
   files.collect(now)

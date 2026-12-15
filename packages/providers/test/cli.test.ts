@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { claude, codex, resolveProfile, startProvider, type Command } from "../src/index.js";
+import { claude, codex, buildDriverLaunch, exec, resolveProfile, startProvider, type Command } from "../src/index.js";
 
 const options = { home: "test-home", stateDir: "test-state", cwd: "test-work" };
 
@@ -39,8 +39,21 @@ it("maps caller-defined profiles to native permission, resume and model options"
     "--settings", '{"fastMode":true}',
   ]);
   expect(() => resolveProfile([profile], "absent")).toThrow();
-  expect(claude.capabilities.permissionModes).not.toContain("read-only");
+  expect(claude.capabilities.permissionModes).toContain("read-only");
   expect(codex.capabilities.permissionModes).not.toContain("auto-review");
+});
+
+it("keeps read-only launch restrictions and rejects unsupported transports", () => {
+  const profile = { id: "r", alias: "r", permissionMode: "read-only" } as const;
+  const read = { ...options, profile };
+  for (const launch of [claude.buildLaunch(read), exec.buildLaunch("claude", read, "review")]) {
+    expect(launch.args.slice(-4)).toEqual(["--permission-mode", "plan", "--tools", "Read,Grep,Glob"]);
+  }
+  expect(codex.openThread(read).params).toMatchObject({ sandbox: "read-only", approvalPolicy: "never" });
+  const plan = { ...options, profile: { ...profile, permissionMode: "plan" as const } };
+  for (const driver of ["codex", "agy", "pi", "dsh"] as const) expect(() => buildDriverLaunch(driver, plan)).toThrow();
+  expect(exec.buildLaunch("agy", plan, "hi").args).toContain("plan");
+  expect(() => exec.buildLaunch("agy", read, "hi")).toThrow();
 });
 
 it("lists only visible local models and Claude aliases without starting a CLI", () => {

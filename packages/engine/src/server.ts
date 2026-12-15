@@ -1,9 +1,10 @@
 import { SNAPSHOT_PAGE_SIZE, type ShellRequest, WireFrame, type Counts, type Receipt, type Subscription } from '@clef/contracts'
 import { digest } from '@clef/orchestrator'
 import type { ProviderKeys } from '@clef/providers'
-import { listenUnix, localHost, localSocketPath, versions, type Listener, type WireSession } from '@clef/wire'
+import { listenUnix, inboxStream, desktopSocketPath, localHost, localSocketPath, versions, type Listener, type WireSession } from '@clef/wire'
+import { queuedMessages } from './commands/queries.ts'
 import type { CommandServices } from './commands/workspace.ts'
-import { openLedger } from './ledger.ts'
+import { openLedger, preflightStatus } from './ledger.ts'
 import { desktopPeer } from './projections/peer.ts'
 import { desktopPeer as shellPeer } from './terminals/desktop.ts'
 import { actor } from './decisions/wire.ts'
@@ -28,8 +29,10 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
 
   const desktop = desktopPeer(ledger.desktop, send, () => session.close())
   async function subscribe({ subscriptionId, cursor, inbox }: Subscription) {
-    const { stream } = cursor
-    let seq = cursor.host === localHost && cursor.generation === 1 ? cursor.seq : 0
+    const stream = inbox ? inboxStream(inbox.target) : cursor.stream
+    // A resume receipt marks the start of new work. Delivery cursors belong to one target.
+    const sameScope = cursor.stream === stream || cursor.stream === 'inbox'
+    let seq = sameScope && cursor.host === localHost && cursor.generation === 1 ? cursor.seq : 0
     const current = () => ({ host: localHost, stream, generation: 1, seq })
     let cancelTimer: (() => void) | undefined
     let previous: Counts | undefined
@@ -48,7 +51,7 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
             (t: import('./session-features/state.ts').TurnData) => t.steers?.some(m => m.messageId === turn))
           if (owner) inbox.target = {turnId:owner.turnId}
           else if (!Object.hasOwn(state.turns, turn) && !Object.values(state.sessions).some(s =>
-            (s as { messages?: { messageId: string }[] }).messages?.some(m => m.messageId === turn))) {
+            queuedMessages(state, s).some(m => m.messageId === turn))) {
             cancel()
             send({ type: 'wait.timeout', subscriptionId, cursor: current(), pending: 0, reason: 'withdrawn' })
             return
@@ -104,6 +107,7 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
         send({ type: 'incompatible', versions })
         return session.close()
       }
+      if (phones ? frame.client !== 'desktop' : frame.client !== 'cli' && frame.client !== 'mcp') return session.close()
       by = actor(frame.client, session.phoneId)
       if (frame.client === 'desktop' && !session.phoneId) shell = shellPeer(ledger, session, phones)
       return send({ type: 'welcome', host: localHost, versions, version: versions.max })
@@ -170,53 +174,70 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
 }
 
 export async function startEngine(directory: string, path = localSocketPath(directory), keys?: ProviderKeys, services: CommandServices = {}, paused = false) {
-  const ledger = await openLedger(directory, keys, services)
-  ledger.prefs.listeners.add(() => { for (const update of ledger.listeners) update() })
+  let ledger!: Ledger
+  let relay!: ReturnType<typeof relayClient>
   const peers = new WeakMap<WireSession, ReturnType<typeof managementPeer>>()
-  let phones: Awaited<ReturnType<typeof phoneServer>> | undefined
+  let socket: Awaited<ReturnType<typeof listenUnix>> | undefined
+  const desktopPath = desktopSocketPath(directory)
+  let mobile!: Awaited<ReturnType<typeof phoneServer>>
+  async function activate() {
+    ledger = await openLedger(directory, keys, services)
+    ledger.prefs.listeners.add(() => { for (const update of ledger.listeners) update() })
+    mobile = await phoneServer(directory, ledger, () => paused, services.clock)
+    relay = relayClient(directory, {
+      onSession(session) {
+        if (mobile.device(session.phoneId!)) return mobile.listener.onSession(session, true)
+        session.close()
+      },
+      onMessage(data, session) {
+        if (mobile.device(session.phoneId!)) return mobile.listener.onMessage(data, session)
+        session.close()
+      },
+    }, undefined, mobile.revoke)
+    mobile.useRelay(relay)
+    if (paused) await mobile.activate()
+    paused = false
+    void relay.reload()
+  }
   try {
-    const mobile = phones = await phoneServer(directory, ledger, () => paused, services.clock)
+    if (!paused) await activate()
     const listener: Listener = {
       onSession(session) {
         if (paused) return session.close()
-        peers.set(session, managementPeer(mobile, session, peer(ledger, session, services.clock, mobile)))
+        const handle = peer(ledger, session, services.clock)
+        peers.set(session, raw => handle(WireFrame.parse(raw)))
       },
       onMessage(data, session) {
         void ledger.serial(() => peers.get(session)!(data)).catch(() => session.close())
       },
     }
-    const relay = relayClient(directory, {
+    socket = await listenUnix(path, listener)
+    const desktop = await listenUnix(desktopPath, {
       onSession(session) {
-        if (mobile.device(session.phoneId!)) return mobile.listener.onSession(session, true)
-        listener.onSession(session)
+        if (paused) return session.close()
+        peers.set(session, managementPeer(mobile, session, peer(ledger, session, services.clock, mobile), relay.manage))
       },
-      onMessage(data, session) {
-        if (mobile.device(session.phoneId!)) return mobile.listener.onMessage(data, session)
-        listener.onMessage(data, session)
-      },
-    }, undefined, mobile.revoke)
-    mobile.useRelay(relay)
-    const socket = await listenUnix(path, {
-      onSession: listener.onSession,
-      onMessage(data, session) {
-        if (!relay.manage(data, session)) listener.onMessage(data, session)
-      },
+      onMessage: listener.onMessage,
     })
-    if (!paused) void relay.reload()
     return {
-      path, relay,
-      async activate() { paused = false; await mobile.activate(); void relay.reload() },
-      drain: ledger.drain, status: ledger.status, listeners: ledger.listeners,
+      path, desktopPath, activate,
+      get relay() { return relay },
+      drain: () => ledger.drain(),
+      status: () => ledger?.status() ?? preflightStatus(directory),
+      get listeners() { return ledger?.listeners },
       async close() {
-        await relay.close()
-        await socket.close()
-        await mobile.close()
-        await ledger.close()
+        await relay?.close()
+        await desktop.close()
+        await socket!.close()
+        await mobile?.close()
+        await ledger?.close()
       },
     }
   } catch (error) {
-    await phones?.close()
-    await ledger.close()
+    await socket?.close()
+    await relay?.close()
+    await mobile?.close()
+    await ledger?.close()
     throw error
   }
 }

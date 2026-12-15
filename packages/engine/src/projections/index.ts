@@ -1,4 +1,4 @@
-import { parentOf, nativeParents } from '../delete.ts'
+import { continuation, parentOf, nativeParents } from '../delete.ts'
 import { readLabel } from '@clef/wire'
 import { randomUUID } from 'node:crypto'
 import type { NativeAgent, OrchestrationRun, SessionSummary, SessionTurn, Subscription, WireFrame } from '@clef/contracts'
@@ -46,7 +46,10 @@ export function projections(store: Store, directory: string, read: () => State) 
     return agents.get(turn)!
   }
 
-  function publishAgent(value: NativeAgent) {
+  function publishAgent(value: NativeAgent, turn = read().turns[value.turnId]) {
+    if (value.state === 'running' && turn?.endedAt !== undefined) {
+      value = { ...value, state: turn.outcome ? turn.outcome.work === 'succeeded' ? 'completed' : 'failed' : 'stopped' }
+    }
     if (value.agentId.startsWith('call_') && value.title === value.agentId) return
     const stream = agentStream(value.turnId)
     stream.publish(value.agentId, { kind: 'nativeAgent', value })
@@ -101,7 +104,7 @@ export function projections(store: Store, directory: string, read: () => State) 
     if (startedAt) created.set(sessionId,Math.min(startedAt,created.get(sessionId) ?? Infinity))
     const { name, parentSessionId, execution, access } = state.sessions[sessionId]
     const attempt = state.attempts[attemptId]
-    if (!execution || attempt.currentTurnId !== turnId) return
+    if (!execution || attempt.archived || attempt.currentTurnId !== turnId) return
     const { worktree, taskId, dependsOn, runId: run, runTitle, currentAttemptId } = state.tasks[attempt.taskId]
     const label = readLabel(name)
     remember(turn)
@@ -113,7 +116,7 @@ export function projections(store: Store, directory: string, read: () => State) 
       parents = nativeParents(state)
       parentSource = state.sessions
     }
-    const masterSessionId = parentOf(state.sessions[sessionId],run,parents)
+    const masterSessionId = continuation(run) ? undefined : parentOf(state.sessions[sessionId],run,parents) || undefined
     const current = state.sessions[sessionId].attemptId === attemptId
     const key = JSON.stringify([run, sessionId])
     if (!firstRun.has(sessionId)) firstRun.set(sessionId, run)
@@ -137,11 +140,11 @@ export function projections(store: Store, directory: string, read: () => State) 
       permissionMode: access === 'read-only' ? 'read-only' : execution.permissionMode,
       masterSessionId, taskId, dependsOn: dependsOn.filter(dep => !turn.skippedDependencies?.includes(dep)), reused: current ? undefined : true, agentCount: agents.get(turnId)?.current.size,
       run, session: sessionId, attempt: attemptId, turnId, title,
-      provider: execution.routeId, model: execution.model, parentSessionId,
+      provider: execution.routeId, model: execution.model || undefined, parentSessionId,
       origin: masterSessionId ? 'delegated' : 'main', projectId: workspaceId,
       projectRoot: worktree?.project, branch: worktree?.branch, checks: turn.outcome?.checks, updatedAt,
-      activity: turn.status === 'running' ? activity ?? label.workflow_stage : undefined,
-      failure: failure?.slice(0, 240),
+      activity: turn.status === 'running' ? activity || label.workflow_stage : undefined,
+      failure: failure?.slice(0, 240) || undefined,
       state: phase(turn), startedAt, providerEndedAt: endedAt, checkpoint, merge: mergeState(turn),
       pending: pending.get(attemptId)?.size ?? 0,
       pendingKeys: pending.get(attemptId)?.size ? [...pending.get(attemptId)!] : undefined,
@@ -155,7 +158,7 @@ export function projections(store: Store, directory: string, read: () => State) 
       if (previous !== done) {
         tasks.set(taskId, done)
         const summary: OrchestrationRun = {
-          masterSessionId, masterTitle: priorRun?.masterTitle ?? label.master_title, run, title: priorRun?.title ?? runTitle ?? (firstRun.get(sessionId) === run ? label.run_title : undefined),
+          masterSessionId, masterTitle: priorRun?.masterTitle ?? label.master_title, run, title: priorRun?.title ?? (runTitle?.trim() || undefined) ?? (firstRun.get(sessionId) === run ? label.run_title : undefined),
           source: priorRun?.source ?? (state.sessions[masterSessionId] ? 'Clef' : label.master_source),
           total: (priorRun?.total ?? 0) + Number(previous === undefined),
           completed: (priorRun?.completed ?? 0) + Number(done) - Number(!!previous),
@@ -168,7 +171,7 @@ export function projections(store: Store, directory: string, read: () => State) 
 
   function restore(state: State, nativeAgents: NativeAgent[] = []) {
     for (const turn of Object.values(state.turns)) remember(turn)
-    for (const value of nativeAgents) publishAgent(value)
+    for (const value of nativeAgents) publishAgent(value, state.turns[value.turnId])
     for (const [key, decision] of Object.entries(state.decisions)) {
       if (!isPending(state, decision)) continue
       const { attemptId } = decision.request
@@ -197,7 +200,9 @@ export function projections(store: Store, directory: string, read: () => State) 
   }
 
   function append(event: Event, state: State) {
-    if (event.type === 'sessionChanged') {
+    if (event.type === 'attemptChanged' && event.attempt.archived) {
+      reset(state)
+    } else if (event.type === 'sessionChanged') {
       const attempt = state.attempts[event.session.attemptId]
       const turn = attempt && state.turns[attempt.currentTurnId]
       if (turn) summarize(state, turn, event.at)
@@ -214,6 +219,11 @@ export function projections(store: Store, directory: string, read: () => State) 
       if (stream && decision.request.kind === 'worktree') publishTurn(stream, turn)
       summarize(state, turn, event.at)
     } else if (event.type === 'turnChanged') {
+      if (event.turn.endedAt !== undefined) {
+        for (const { item } of agents.get(event.turn.turnId)?.current.values() ?? []) {
+          if (item.kind === 'nativeAgent' && item.value.state === 'running') publishAgent(item.value, event.turn)
+        }
+      }
       const stream = sessions.get(event.turn.sessionId)
       if (stream) publishTurn(stream, event.turn)
       summarize(state, event.turn, event.at)
@@ -268,14 +278,16 @@ export function projections(store: Store, directory: string, read: () => State) 
     const item = key && overview.current.get(key)?.item
     return item && item.kind === 'sessionSummary' ? item.value : undefined
   }
-  function reset(state:State, p:import('@clef/store').Purge) {
+  function reset(state:State, p?:import('@clef/store').Purge) {
     overview = new ProjectionStream()
     parentSource = undefined
     parents.clear()
     for (const map of [pending,latest,topics,firstRun,tasks,created]) map.clear()
-    for (const id of p.sessions) sessions.delete(id)
-    for (const id of p.turns) agents.delete(id)
-    output.forget(p.sessions,p.turns)
+    if (p) {
+      for (const id of p.sessions) sessions.delete(id)
+      for (const id of p.turns) agents.delete(id)
+      output.forget(p.sessions,p.turns)
+    }
     restore(state)
     for (const restart of overviewWatchers) restart()
   }

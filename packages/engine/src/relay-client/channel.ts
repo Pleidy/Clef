@@ -60,7 +60,11 @@ export function openChannel(
   const readers = { control: new FrameReader(), bulk: new FrameReader() }
   const ordered = relayOrder<Json>(packet => {
     const data = encodeFrame(packet) as Buffer<ArrayBuffer>
-    for (let i = 0; i < data.length; i += 1028) local!.send(data.subarray(i, i + 1028))
+    for (let i = 0; i < data.length; i += 1028) {
+      const chunk = data.subarray(i, i + 1028)
+      if (local?.readyState === WebSocket.OPEN) local.send(chunk)
+      else pending.push(chunk)
+    }
   })
   const server = listenWebSocket({
     host, port: 0, macId, keyFor: id => !stopped && id === phoneId ? key : undefined,

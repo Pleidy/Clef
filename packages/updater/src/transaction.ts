@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdtemp, readFile, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readdir, readFile, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
@@ -39,6 +39,13 @@ export async function takeSnapshot(data: string, stage: string) {
   }
 }
 
+async function dispose(data: string, directory: string) {
+  await rm(directory, { recursive: true, force: true })
+  for (const suffix of ['.part', '-shm', '-wal', '.settings.json', '.phones.json', '.phone-https.json', '']) {
+    await rm(snapshot(data, directory) + suffix, { force: true })
+  }
+}
+
 export async function stageUpdate(app: string, data: string, source: string) {
   await checkSpace(app, data, source)
   const directory = await mkdtemp(join(dirname(app), '.com.clef.app-'))
@@ -57,12 +64,7 @@ export async function stageUpdate(app: string, data: string, source: string) {
         await rename(candidate, app)
       },
       commit: () => unlink(pending(data)),
-      async dispose() {
-        for (const suffix of ['', '.settings.json', '.phones.json', '.phone-https.json']) {
-          await rm(snapshot(data, directory) + suffix, { force: true })
-        }
-        await rm(directory, { recursive: true })
-      },
+      dispose: () => dispose(data, directory),
     }
   } catch (error) {
     await rm(directory, { recursive: true })
@@ -72,7 +74,17 @@ export async function stageUpdate(app: string, data: string, source: string) {
 
 // A launchd restart before commit takes the same rollback path as a failed trial.
 export async function rollback(app: string, data: string) {
-  if (!existsSync(pending(data))) return false
+  if (!existsSync(pending(data))) {
+    // A committed update can crash before disposal. Never restore its snapshot.
+    const snapshots = join(data, 'snapshots')
+    if (existsSync(snapshots)) {
+      for (const file of await readdir(snapshots)) {
+        const stage = /^(\.com\.clef\.app-[A-Za-z0-9]{6})\.sqlite$/.exec(file)?.[1]
+        if (stage) await dispose(data, join(dirname(app), stage))
+      }
+    }
+    return false
+  }
   const { stage } = JSON.parse(await readFile(pending(data), 'utf8'))
   if (!/^\.com\.clef\.app-[A-Za-z0-9]{6}$/.test(stage)) throw new Error('无效的更新记录')
   const directory = join(dirname(app), stage)
@@ -90,6 +102,7 @@ export async function rollback(app: string, data: string) {
     }
     await rename(file, db)
   }
+  await dispose(data, directory)
   await unlink(pending(data))
   return true
 }

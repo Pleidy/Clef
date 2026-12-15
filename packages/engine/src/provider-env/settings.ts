@@ -76,6 +76,17 @@ function claudePermission() {
   }
 }
 
+export function supportsPermission(config: Settings, execution: Execution) {
+  const driver = route(config, execution.routeId)?.driver
+  const mode = execution.permissionMode === 'assisted' ? 'ask' : execution.permissionMode ?? 'full-access'
+  if (!driver) return true
+  const exec = execution.transport === 'exec' && mode !== 'ask'
+  if (driver === 'agy') return mode === 'full-access' || mode === (exec ? 'plan' : 'ask')
+  if (driver === 'opencode' && !exec && mode === 'plan') return true
+  if (driver === 'claude') return claude.capabilities.permissionModes.includes(mode)
+  return ['read-only', 'ask', 'full-access'].includes(mode)
+}
+
 // Resolve once, before computing access and workspace ownership. Resumes reuse this execution.
 export function executionFor(config: Settings, input: Execution, implicitProfile = true) {
   input = normalizeAgyExecution(input)

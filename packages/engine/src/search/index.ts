@@ -18,6 +18,7 @@ export function searchService(store: Store) {
     const replies = new Set<PromiseWithResolvers<Result>>()
     let failure: Error | undefined
     const stopped = once(worker, 'exit').catch(error => { failure = error }).then(() => {
+      running = undefined
       failure ??= new Error('search-closed')
       for (const reply of replies) reply.reject(failure)
     })
@@ -46,7 +47,7 @@ export function searchService(store: Store) {
   let running: ReturnType<typeof start> | undefined
   return {
     async request(request: Request) {
-      return (await (running ??= start())).request(request)
+      return (await (running ??= start().catch(error => { running = undefined; throw error }))).request(request)
     },
     async close() {
       await (await running)?.close()

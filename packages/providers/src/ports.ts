@@ -2,12 +2,15 @@ import type { Driver } from "@clef/contracts";
 
 export interface Command {
   bin: Driver;
+  secretEnvKey?: string;
   cwd: string;
   args: string[];
   env: Record<string, string>;
 }
 
 export interface ProcessPort {
+  readonly stderr?: string;
+  readonly exit?: Promise<number | null>;
   writeStdin(jsonLine: string): Promise<void>;
   readonly stdout: AsyncIterable<string>;
 }

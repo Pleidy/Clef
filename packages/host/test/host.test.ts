@@ -94,6 +94,30 @@ function output(messages: HostMessage[], channel: 'stdout' | 'stderr' | 'pty') {
     event.type === 'data' && event.channel === channel ? [Buffer.from(event.data, 'base64')] : []))
 }
 
+it('masks declared credentials before replay and drains inherited pipes after direct exit', async () => {
+  host = await startHost(dir)
+  const peer = await claim(host.path)
+  await peer.confirm()
+  const secret = 'custom"credential'
+  peer.send({ type: 'spawn', id: 'pipes', generation: peer.generation, mode: 'pipe', file: process.execPath,
+    cwd: dir, secretEnvKey: 'CUSTOM_AUTH', env: { ...env(), CUSTOM_AUTH: secret },
+    args: ['-e', `
+      const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'],
+        { detached: true, stdio: ['ignore', 'inherit', 'inherit'] })
+      child.unref()
+      console.log(JSON.stringify({ pid: child.pid, secret: process.env.CUSTOM_AUTH }))
+      process.exitCode = 7
+    `] })
+  await peer.wait('data')
+  await vi.waitFor(() => expect(output(peer.messages, 'stdout').toString()).toContain('}'))
+  const row = JSON.parse(output(peer.messages, 'stdout').toString())
+  registry.registerDetached(row.pid)
+  expect(row.secret).toBe('*'.repeat(secret.length + 1))
+  const exit = await peer.wait('exit')
+  expect(exit).toMatchObject({ code: 7, signal: null })
+  peer.send({ type: 'ack', id: 'pipes', generation: peer.generation, seq: exit.seq, offset: exit.offset })
+})
+
 it('runs clef-host separately and relays a real PTY and its final status', async () => {
   const child = launch(process.execPath, [fileURLToPath(new URL('../src/cli.ts', import.meta.url)), dir])
   const [ready] = await once(child.stdout, 'data')

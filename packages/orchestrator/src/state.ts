@@ -138,7 +138,9 @@ export function project(state: State, event: Event): State {
     case 'turnChanged': {
       const { turn } = event
       let queue = state.queue
-      if (turn.status === 'queued') queue = [...queue, turn.turnId]
+      if (turn.status === 'queued') {
+        if (!queue.includes(turn.turnId)) queue = [...queue, turn.turnId]
+      }
       else if (state.turns[turn.turnId]?.status === 'queued') queue = queue.filter(id => id !== turn.turnId)
       return { ...state, queue, turns: { ...state.turns, [turn.turnId]: turn } }
     }

@@ -13,6 +13,7 @@ import type { Request, Result } from './index.ts'
 
 const port = parentPort!
 const journal = new DatabaseSync(workerData.journal, { readOnly: true })
+journal.exec('PRAGMA busy_timeout = 5000')
 const index = indexReader(workerData.index)
 const directory = dirname(workerData.journal)
 
@@ -137,14 +138,17 @@ async function files(root: string) {
   const previous = index.stamps(scope)
   for await (const { path } of projectFiles(root)) {
     const file = join(root, path)
-    const info = await lstat(file, { bigint: true })
+    const info = await lstat(file, { bigint: true }).catch(() => undefined)
+    if (!info) continue
     const stamp = [info.ino, info.ctimeNs, info.size].join('/')
     const old = previous.get(path)
     previous.delete(path)
     if (old === stamp) continue
     const rows: Document[] = [{ source: 'path', path, body: path }]
-    const content = await readFile(file, { flag: constants.O_RDONLY | constants.O_NOFOLLOW })
-    if (content.length && !content.includes(0)) rows.push({ source: 'file', path, body: content.toString() })
+    if (info.isFile() && info.size <= 2 * 1024 * 1024) {
+      const content = await readFile(file, { flag: constants.O_RDONLY | constants.O_NOFOLLOW }).catch(() => undefined)
+      if (content?.length && !content.includes(0)) rows.push({ source: 'file', path, body: content.toString() })
+    }
     await updates.replace(path, stamp, rows)
   }
   for (const path of previous.keys()) await updates.replace(path, '', [])

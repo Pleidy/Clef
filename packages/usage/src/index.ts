@@ -37,6 +37,7 @@ interface Tokens {
 }
 
 interface Frame {
+  command?: string; data?: { contextUsage?: { tokens: number | null; contextWindow: number } }
   type?: string; method?: string; subtype?: string; status?: number
   params?: {
     turnId?: string; turn?: { id: string; error?: Failure }; error?: Failure
@@ -148,6 +149,9 @@ export function turnUsage(now = Date.now) {
         const part = tokens(message.usage, true)
         messages.set(message.id ?? String(messages.size), part)
         save('pi.message', { ...sum([...messages.values()]), contextUsed: part.input })
+      } else if (frame.command === 'get_session_stats' && frame.data?.contextUsage) {
+        const { tokens, contextWindow } = frame.data.contextUsage
+        save('pi.stats', { contextUsed: tokens ?? undefined, contextLimit: contextWindow })
       } else if (params?.update?.sessionUpdate === 'usage_update') {
         save('acp.usage', { contextUsed: params.update.used, contextLimit: params.update.size })
       } else if (usage || frame.response?.usage) {

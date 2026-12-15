@@ -60,7 +60,8 @@ export function buildLaunch(driver: Driver, options: DriverOptions, prompt: stri
   const mode = profile?.permissionMode ?? "full-access";
   if (!modes[driver].includes(mode)) throw new Error("该单轮执行端未提供所选权限模式");
   const launch = driver === "pi" ? piLaunch(options, "exec")
-    : driver === "dsh" ? dshLaunch(options, "exec") : buildDriverLaunch(driver, options);
+    : driver === "dsh" ? dshLaunch(options, "exec")
+    : driver === "agy" ? agy.buildLaunch(options, "exec") : buildDriverLaunch(driver, options);
   let stdinText = prompt;
   switch (driver) {
     case "codex": {

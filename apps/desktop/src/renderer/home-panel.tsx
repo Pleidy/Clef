@@ -71,6 +71,7 @@ export default function HomePanel(props: HomeData & { live?: LivePanes; away?: A
   const noted = useNoted()
   const pending = decisions(notices, noted).sort((a, b) => b.decision!.requestedAt - a.decision!.requestedAt)
   const merges = notices.filter(n => n.decision?.prompt.kind === 'worktree' && !noted.includes(reminderId(n.decision)))
+  const needs = pending.length + merges.length
   const activity = page === 'activity'
   const rows = [...tree.masters.values()].flatMap(m => [...(m.row ? [m.row] : []), ...m.runs.flatMap(r => r.rows)]).concat(tree.standalone)
   const byTurn = new Map(rows.map(r => [r.turnId, r]))
@@ -80,7 +81,7 @@ export default function HomePanel(props: HomeData & { live?: LivePanes; away?: A
     .sort((a, b) => b.updatedAt! - a.updatedAt!)
   return <aside className="right-panel home-side">
     <Tabs value={page} onChange={set} items={[
-      { id: 'pending', label: live ? t('实时会话', 'Live sessions') : t('需要你', 'Needs you'), count: live ? live.rows.length : pending.length },
+      { id: 'pending', label: live ? t('实时会话', 'Live sessions') : t('需要你', 'Needs you'), count: live ? live.rows.length : needs },
       { id: 'activity', label: t('动态', 'Activity') }
     ]}/>
     <div className="panel-body">
@@ -89,7 +90,7 @@ export default function HomePanel(props: HomeData & { live?: LivePanes; away?: A
           <div className="panel-row"><b>{t('等你决定', 'Decisions')}</b>
             <button className="home-link" onClick={() => navigate({ panel: 'inbox' })}>{t('收件箱', 'Inbox')}<ChevronRight size={14}/></button>
           </div>
-          {!pending.length && <small>{t('暂无待处理事项', 'No pending decisions')}</small>}
+          {!needs && <small>{t('暂无待处理事项', 'No pending decisions')}</small>}
           {pending.map(({ delivery, decision, title, turnId }) => {
             const approval = decision!.prompt.kind === 'approval'
             return <div key={delivery.resultId}><button className="home-notice" onClick={() => navigate({ panel: 'inbox', resultId: delivery.resultId })}>
@@ -138,7 +139,7 @@ export default function HomePanel(props: HomeData & { live?: LivePanes; away?: A
         <button className="panel-row" onClick={() => navigate({ panel: 'live' })}>
           <PanelsTopLeft size={15}/><b>{t('全局实时', 'Live view')}</b><span className="home-link">{t('查看窗格', 'View panes')}<ChevronRight size={13}/></span>
         </button>
-        <small>{rows.filter(r => status(r.state) === 'running').length}{t(' 个运行中 · ', ' running · ')}{pending.length}{t(' 个等待你', ' need you')}</small>
+        <small>{rows.filter(r => status(r.state) === 'running').length}{t(' 个运行中 · ', ' running · ')}{needs}{t(' 个等待你', ' need you')}</small>
       </section>}
     </div>
   </aside>

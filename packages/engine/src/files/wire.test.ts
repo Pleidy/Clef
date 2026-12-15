@@ -58,7 +58,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 async function client(data: string) {
   const engine = await startEngine(data)
   const incoming = new PassThrough({ objectMode: true })
-  const wire = await connectUnix(engine.path, { onMessage: item => { incoming.write(WireFrame.or(ShellMessage).parse(item)) } })
+  const wire = await connectUnix(engine.desktopPath, { onMessage: item => { incoming.write(WireFrame.or(ShellMessage).parse(item)) } })
   const stream = incoming[Symbol.asyncIterator]()
   async function send(request: WireFrame | ShellRequest): Promise<WireFrame | ShellMessage> {
     wire.send(request)

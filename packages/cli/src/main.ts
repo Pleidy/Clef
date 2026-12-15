@@ -11,7 +11,7 @@ try {
   const system = (error as NodeJS.ErrnoException)?.code ?? "";
   const usage = system.startsWith("ERR_PARSE_ARGS") || ["未知命令", "参数格式无效", "unknown-queue-action"].includes(message);
   const [code, hint] = usage ? ["invalid-arguments", "请用 clef --help 核对命令和参数格式"]
-    : message.includes("协议版本") ? ["incompatible", "请重启 Clef 并使用同一版本的命令行"]
+    : message.includes("协议版本") || message === "Incompatible Clef Wire version" ? ["incompatible", "请重启 Clef 并使用同一版本的命令行"]
     : ["ENOENT", "ECONNREFUSED", "EPIPE", "ECONNRESET"].includes(system) || message.includes("连接已断开")
       ? ["engine-offline", "请启动 Clef，等待本机引擎连接后重试"]
       : message.includes("明确发送派发指令") ? ["delegation-required", "请在原会话中明确发送派发指令"]

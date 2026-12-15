@@ -44,7 +44,7 @@ async function writer(data: string, version: string) {
   async function close(drain: boolean) {
     process.off('disconnect', disconnected)
     if (drain) await engine.drain()
-    engine.listeners.delete(report)
+    engine.listeners?.delete(report)
     await engine.close()
     if (process.connected) process.disconnect()
   }
@@ -52,10 +52,13 @@ async function writer(data: string, version: string) {
   process.once('disconnect', disconnected)
   process.on('message', command => {
     if (command === 'activate') {
-      void engine.activate().then(() => process.send!('active'))
+      void engine.activate().then(() => {
+        engine.listeners.add(report)
+        report()
+        process.send!('active')
+      })
     } else void close(command === 'drain')
   })
-  engine.listeners.add(report)
   report()
 }
 

@@ -75,7 +75,12 @@ const allowed: Record<Driver, string[]> = {
 }
 
 export async function authEnvironment(driver: Driver, mode: AuthMode, root: string, home: string, parent = process.env) {
+  return (await launchAuth(driver, mode, root, home, parent)).env
+}
+
+export async function launchAuth(driver: Driver, mode: AuthMode, root: string, home: string, parent = process.env) {
   const env: Record<string, string> = {}
+  let secretEnvKey: string | undefined
   if (driver === 'codex') env.CODEX_HOME = root
   // Even an explicit ~/.claude selects a different Claude Code Keychain service.
   if (driver === 'claude' && (parent.CLAUDE_CONFIG_DIR || root !== join(home, '.claude'))) env.CLAUDE_CONFIG_DIR = root
@@ -85,7 +90,10 @@ export async function authEnvironment(driver: Driver, mode: AuthMode, root: stri
       const config = await readConfig(join(root, 'config.toml'))
       const active = config.profiles?.[config.profile]?.model_provider ?? config.model_provider
       const key = config.model_providers?.[active]?.env_key
-      if (key) fields.push(key)
+      if (key && parent[key]) {
+        fields.push(key)
+        secretEnvKey = key
+      }
     }
     for (const name of fields) if (parent[name]) env[name] = parent[name]
   }
@@ -96,7 +104,7 @@ export async function authEnvironment(driver: Driver, mode: AuthMode, root: stri
     env.ANTHROPIC_AUTH_TOKEN = grant.token
     env.NO_PROXY = env.no_proxy = new URL(grant.baseUrl).hostname
   }
-  return env
+  return { env, secretEnvKey }
 }
 
 export function environmentConfigured(driver: Driver, env: Record<string, string>) {

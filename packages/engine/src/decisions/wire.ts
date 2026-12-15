@@ -26,7 +26,7 @@ export function resultOf({ by, at, response }: Resolution): DecisionResult {
 }
 
 export function isPending(state: State, decision: Decision) {
-  if (decision.status !== 'pending') return false
+  if (decision.status !== 'pending' || (state.turns[decision.turnId] as import('../session-features/state.ts').TurnData)?.hidden) return false
   if (decision.request.kind !== 'worktree') return true
   const attempt = state.attempts[decision.request.attemptId]
   const session = state.sessions[attempt.sessionId]

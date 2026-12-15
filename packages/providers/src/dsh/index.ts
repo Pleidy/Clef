@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { acp } from "../antigravity/acp.ts";
 import { cliRoute } from "../direct/routes.ts";
 import { configFile, keyEnv, piEndpoint, proxyName, type DriverLaunch, type DriverOptions } from "../exec/launch.ts";
@@ -23,8 +24,9 @@ export function dshLaunch(options: DriverOptions, transport: "acp" | "exec"): Dr
     if (transport === "acp") patch.push({ id: "acp", config: selection });
     patch.push({ id: "agent-default-model", config: { ...selection, reasoningEffort: profile?.effort } });
   }
-  const file = configFile(options, transport + ".patch.json", patch);
-  const mode = profile?.permissionMode;
+  const file = configFile(options, randomUUID() + ".patch.json", patch);
+  const mode = profile?.permissionMode ?? "full-access";
+  if (!["read-only", "ask", "full-access"].includes(mode)) throw new Error("permission-unsupported");
   const permission = mode === "read-only" ? mode : mode === "ask" ? "workspace-write" : "danger-full-access";
   const args = ["--profile", transport === "acp" ? "acp" : "headless", "--patch", file.path];
   if (transport === "exec") {
@@ -35,7 +37,7 @@ export function dshLaunch(options: DriverOptions, transport: "acp" | "exec"): Dr
   const secret = proxy ? { ref: proxy.apiKeyRef, envKey: keyEnv }
     : apiKeyRef ? { ref: apiKeyRef, envKey: "DEEPSEEK_API_KEY" } : undefined;
   return { bin: "dsh", args, cwd, files: [file], secret,
-    env: { HOME: home, DSH_HOME: stateDir, DSH_PERMISSION_MODE: permission } };
+    env: { HOME: home, ...(proxy && { DSH_HOME: stateDir }), DSH_PERMISSION_MODE: permission } };
 }
 
 export const dsh = {

@@ -65,9 +65,10 @@ function createSession(options: DriverOptions & SessionOptions, send: Send) {
           contextUsage = undefined;
           features.delete("contextUsage");
         }
-        return [];
+        return turn ? finish(messages.error) : [];
       }
       if (!frame.success) {
+        if (command === "clear_queue") return [];
         if (turn && command === "prompt") return finish(frame.error ?? "pi 请求失败");
         throw new Error(frame.error ?? "pi RPC 请求失败");
       }
@@ -107,8 +108,9 @@ function createSession(options: DriverOptions & SessionOptions, send: Send) {
     if (!turn) return [];
     if (type === "agent_start") return begin();
     if (type === "agent_settled") {
+      if (messages.aborted) return finish();
       await rpc("get_session_stats");
-      return finish(messages.error);
+      return [];
     }
     if (type === "extension_ui_request" && id && method && ["select", "confirm", "input", "editor"].includes(method)) {
       const title = frame.title ?? "";
@@ -130,9 +132,9 @@ function createSession(options: DriverOptions & SessionOptions, send: Send) {
     return messages.receive(turn, frame);
   }
 
-  async function submit(type: "steer" | "prompt", message: string, images: ImageInput[] = []) {
+  async function submit(type: "steer" | "prompt", message: string, images: ImageInput[] = [], id: string = type) {
     checkImages(features.has("imageInput"), images);
-    await rpc(type, { message, ...(images.length && { images }) });
+    await rpc(type, { id, message, ...(images.length && { images }) });
   }
 
   return {
@@ -150,16 +152,16 @@ function createSession(options: DriverOptions & SessionOptions, send: Send) {
       messages = piMessages();
       return submit("prompt", prompt, images);
     },
-    steer: (text: string, images?: ImageInput[]) => submit("steer", text, images),
-    interrupt: async () => { await rpc("abort"); await rpc("clear_queue"); },
+    steer: (text: string, images?: ImageInput[], id?: string) => submit("steer", text, images, id),
+    interrupt: async () => { await rpc("abort"); await rpc("clear_queue").catch(() => {}); },
     compact: () => rpc("compact"),
     fork: () => rpc("clone"),
-    async answer(id: string, value: string) {
+    async answer(id: string, value?: string) {
       const request = requests.get(id);
       if (!request || !turn) throw new Error("pi 请求已关闭");
-      if (request.approval && value !== "once" && value !== "deny") throw new Error("pi 未提供该权限选项");
+      if (request.approval && value !== "once" && value !== undefined && value !== "deny") throw new Error("pi 未提供该权限选项");
       const response = request.approval ? { value: value === "once" ? "允许一次" : "拒绝" }
-        : request.method === "confirm" ? { confirmed: value === "是" } : { value };
+        : value === undefined ? { cancelled: true } : request.method === "confirm" ? { confirmed: value === "是" } : { value };
       await send({ type: "extension_ui_response", id, ...response });
       requests.delete(id);
       return { ...turn, type: "decision.closed", requestId: id, revision: 1 } as const;

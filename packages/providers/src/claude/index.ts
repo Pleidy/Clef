@@ -7,6 +7,7 @@ const modes = {
   "full-access": "bypassPermissions",
   ask: "default",
   plan: "plan",
+  "read-only": "plan",
   acceptEdits: "acceptEdits",
   dontAsk: "dontAsk",
   auto: "auto",
@@ -57,6 +58,7 @@ function buildLaunch(options: ClaudeOptions): LaunchSpec {
     "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio",
     "--permission-mode", modes[mode],
   ];
+  if (mode === "read-only") args.push("--tools", "Read,Grep,Glob");
   if (resumeSessionId) args.push("--resume", resumeSessionId);
   if (profile?.model) args.push("--model", profile.model);
   if (profile?.effort) args.push("--effort", profile.effort);

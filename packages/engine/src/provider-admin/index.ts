@@ -1,3 +1,4 @@
+import { taskLabel } from '@clef/wire'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -180,6 +181,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
         if (verify && !verify(target)) throw new AdminError('stale-session')
         const receipt = await dispatch({ type: 'command', operationId: requestId, body: {
           kind: 'dispatch', runId: c.runId, taskId: JSON.stringify([c.driver, c.nativeId, requestId]),
+          label: c.runId.startsWith('clef-external/') ? taskLabel({ master_source: target.driver === 'codex' ? 'Codex' : 'Claude Code' }) : undefined,
           projectId: target.cwd, prompt: c.prompt, isolation: 'shared', execution: { routeId: c.driver },
         } }, target)
         return { kind: 'takeover' as const, receipt }
@@ -239,6 +241,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       }
       return true
     },
+    openCodeVersion: cli.openCodeVersion,
     keyReference(routeId: string) {
       if (!settings.profile(routeId).authMode) return keys.reference(settings.keyId(routeId))
     },
@@ -252,10 +255,14 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       if (session.nativeHistory && session.providerSessionId && (driver === 'codex' || driver === 'claude')) {
         await history(driver, sessionId).available(session.providerSessionId)
       }
-      const env = routeId === driver ? (await cli.launch(driver, !!session.nativeHistory)).env :
-        await providerNetwork(settings.profile(routeId).network ?? { mode: 'system' })
-      const args = driver === 'codex' && env.OPENAI_API_KEY ? [...command.args, '--disable', 'shell_snapshot'] : command.args
-      return { ...command, args, env: { ...command.env, ...env, CLEF_PARENT_ATTEMPT: session.attemptId, CLEF_DATA_DIR: directory } }
+      const native = routeId === driver ? await cli.launch(driver, !!session.nativeHistory) : undefined
+      const env = native?.env ?? await providerNetwork(settings.profile(routeId).network ?? { mode: 'system' })
+      const secretEnvKey = native?.secretEnvKey ?? command.secretEnvKey
+      const args = [...command.args]
+      if (driver === 'codex' && (env.OPENAI_API_KEY || secretEnvKey) && !args.includes('shell_snapshot')) {
+        args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, '--disable', 'shell_snapshot')
+      }
+      return { ...command, args, secretEnvKey, env: { ...command.env, ...env, CLEF_PARENT_ATTEMPT: session.attemptId, CLEF_DATA_DIR: directory } }
     },
     observe(turnId: string, frame: object) {
       if (!meters.has(turnId)) meters.set(turnId, turnUsage(now))

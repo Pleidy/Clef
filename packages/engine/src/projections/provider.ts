@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { normalizeQuestions, type QuickQuestion, type MessageBlock, type OutputPage, type OutputRequest, type Projection } from '@clef/contracts'
 import { blockKey, type Effect } from '@clef/orchestrator'
 import { OutputStore } from '@clef/output'
+import { toolUpdates } from '@clef/product'
 import type { MessageBlock as ProviderBlock, ProviderEvent } from '@clef/providers'
 import { cachePath, type Store } from '@clef/store'
 import { archivedCommands } from '../files/tools.ts'
@@ -45,6 +46,7 @@ export class ProviderOutput {
     this.persist = persist
   }
 
+  private tools = new Map<string, ReturnType<typeof toolUpdates>>()
   private childTurns = new Map<string, ChildThreads>()
   children(turnId: string) {
     let result = this.childTurns.get(turnId)
@@ -109,7 +111,15 @@ export class ProviderOutput {
 
   // Only typed command bytes belong in the terminal. The host's raw JSON-RPC
   // archive also contains private protocol traffic and is never exposed here.
-  async command({ sessionId, turnId, attemptId }: Effect, frame: object) {
+  async command(effect: Effect, frame: object) {
+    if (!this.tools.has(effect.turnId)) this.tools.set(effect.turnId, toolUpdates())
+    for (const item of this.tools.get(effect.turnId)!(frame)) {
+      await this.operation(effect, { method: item.status === 'running' ? 'item/started' : 'item/completed', params: { item } })
+    }
+    await this.operation(effect, frame)
+  }
+
+  private async operation({ sessionId, turnId, attemptId }: Effect, frame: object) {
     if (!('method' in frame && 'params' in frame)) return
     let id: string, text: string
     const final = frame.method === 'item/completed'
@@ -171,7 +181,7 @@ export class ProviderOutput {
       throw new Error('missing-command-output')
     }
     const store = active ? this.bytes : new OutputStore(join(this.directory, 'commands'), 1)
-    const end = active?.length ?? await store.open(commandId)
+    const end = active?.length ?? await store.open(commandId, true)
     const pending = store.read(commandId, offset, maxBytes)
     active?.reads.add(pending)
     try {
@@ -184,6 +194,7 @@ export class ProviderOutput {
   }
 
   async finish({ turnId, sessionId }: Effect) {
+    this.tools.delete(turnId)
     this.completedBlocks.delete(turnId)
     this.liveOps.delete(turnId)
     this.childTurns.delete(turnId)

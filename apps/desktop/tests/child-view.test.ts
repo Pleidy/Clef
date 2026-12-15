@@ -33,6 +33,18 @@ it('shows a single main chat, newest assignment per child, and only nonempty gro
   expect(navigationRoots(model.tree([{ ...main, parentSessionId:'hidden' }, { ...main, origin:'provider' }]))).toEqual([])
 })
 
+it('keeps external continuations out of numbered runs and child totals', () => {
+  const model = new Overview()
+  const run = 'clef-external/main/' + crypto.randomUUID()
+  model.runs.set(JSON.stringify(['main',base.run]), { masterSessionId:'main', run:base.run, total:1, completed:1, source:'Codex' })
+  model.runs.set(JSON.stringify(['main',run]), { masterSessionId:'main', run, total:1, completed:0, source:'Clef' })
+  const [root] = navigationRoots(model.tree([base, { ...base, run, session:'reply', state:'running' }]))
+  expect(root.master?.source).toBe('Codex')
+  expect(root.master?.runs).toHaveLength(1)
+  expect(childrenOf(root.master)).toEqual([base])
+  expect(root.running).toBe(true)
+})
+
 it('keeps missing usage distinct from zero and rounds across unit boundaries', () => {
   expect([null, 0, 936, 1000, 8426, 999949, 999950, 1200000, 2770000000].map(compactTokens))
     .toEqual(['—','0','936','1k','8.4k','999.9k','1m','1.2m','2.8b'])

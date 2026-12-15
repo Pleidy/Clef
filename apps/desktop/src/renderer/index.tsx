@@ -12,7 +12,7 @@ import type { SessionProps } from './session'
 import type { Flags, Tool } from './workspace'
 import { t, stateLabel } from './language'
 import './style.css'
-import { sessionRoute } from './tree'
+import { descendants, sessionRoute } from './tree'
 import { external } from './child-model'
 import { Shell, useCompact } from './shell'
 import './panel.css'
@@ -404,7 +404,7 @@ function App() {
       flags={rowFlags(tool.row?.session ?? '') ?? {}} change={f => change(tool.row!.session, f)}
       close={() => show(undefined)} openTask={openTask}/></Suspense>}
     <Shell remove={remove} {...{ model, projects, tree, current, route, master, run, navigate, title, collapsed: collapsed || narrowPanel, right, notices, visible, flags, change }}
-      needs={decisions(notices, noted).length} sync={syncError ? syncProjects : undefined}
+      needs={decisions(notices, noted, true).length} sync={syncError ? syncProjects : undefined}
       back={history.index ? () => move(-1) : undefined} forward={history.index < history.entries.length - 1 ? () => move(1) : undefined}
       collapse={() => { if (narrowPanel) { setPanel(false); collapse(false) } else collapse(v => !v) }} toggleRight={() => { if (right && !file?.path) setFile(undefined); setPanel(!right) }}
       create={() => create()} search={() => show({ page: 'search', query: search })}
@@ -467,7 +467,7 @@ function App() {
         selection={{ master, run, navigate }} notices={notices} right={right} disconnected={model.online === false}
         terminal={terminal ? () => setTerminal(false) : undefined} file={file} browse={browse}
         tool={page => page === 'files' ? browse({}) : show({ page, row: current })}
-        pendingChildren={records.filter(r => r.parentSessionId === current.session && r.pending && attentionFor(r, noted).phase === 'waiting')}
+        pendingChildren={descendants(tree, current.session).filter(r => r.pending && attentionFor(r, noted).phase === 'waiting')}
         view={model.view(current.session)} visible={visible}/> :
       board ? <Suspense><Live {...homeData} title={heading} model={model} rows={panes} right={right} position={livePosition.current}
         visible={visible} subscriptions={subscriptions} render={row =>

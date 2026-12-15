@@ -6,8 +6,14 @@ import {
 import { createConnection } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { connectUnix, encodeFrame, listenUnix, PROTOCOL, type Json } from '../src/index.js'
+import { readLabel, taskLabel, connectUnix, encodeFrame, listenUnix, PROTOCOL, type Json } from '../src/index.js'
 import { probeStatus, publish } from '../src/unix.js'
+
+it('omits blank metadata on both write and historical replay', () => {
+  expect(taskLabel({ title: 'title', run_title: ' ', master_title: '' })).toBe('title')
+  expect(readLabel('clef:{"title":"","master_session_id":"  ","run_title":"run"}')).toEqual({ run_title: 'run' })
+  expect(readLabel('  ')).toEqual({})
+})
 
 let dir: string
 let path: string

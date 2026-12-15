@@ -104,9 +104,10 @@ export function remoteBridge(path: string, event: (value: Event) => void) {
   let timer: NodeJS.Timeout | undefined
   let configuration: object | undefined
   let failures = 0
+  const env = { ...process.env }
+  delete env.CLEF_RELAY_SECRET
+  const probes = new Set<ReturnType<typeof spawn>>()
   function launch() {
-    const env = { ...process.env }
-    delete env.CLEF_RELAY_SECRET
     const child = spawn(path, [], { env, stdio: ['pipe', 'pipe', 'ignore'] })
     const started = Date.now()
     child.stdin.on('error', () => child.kill())
@@ -153,15 +154,19 @@ export function remoteBridge(path: string, event: (value: Event) => void) {
     failures = 0
     const child = current
     current = undefined
-    if (!child) return
-    await new Promise<void>((resolve) => {
+    const stopping = Array.from(probes, probe => new Promise<void>(resolve => {
+      probe.once('close', () => resolve())
+      probe.kill('SIGKILL')
+    }))
+    if (child) stopping.push(new Promise<void>((resolve) => {
       const kill = setTimeout(() => child.kill('SIGKILL'), 700)
       child.once('close', () => {
         clearTimeout(kill)
         resolve()
       })
       child.stdin.end('{"type":"shutdown"}\n')
-    })
+    }))
+    await Promise.all(stopping)
   }
   return {
     start,
@@ -170,7 +175,9 @@ export function remoteBridge(path: string, event: (value: Event) => void) {
     permissions(permission?: string) {
       const command = { type: permission ? 'requestPermissions' : 'checkPermissions', permission }
       if (current) return send(command)
-      const child = spawn(path, [], { stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000 })
+      const child = spawn(path, [], { env, stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000 })
+      probes.add(child)
+      child.once('close', () => probes.delete(child))
       child.on('error', () => event({ type: 'offline', fused: true }))
       child.stdin.on('error', () => child.kill())
       createInterface({ input: child.stdout }).on('line', (line) => {

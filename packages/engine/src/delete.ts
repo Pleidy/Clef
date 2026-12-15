@@ -24,7 +24,7 @@ export function parentOf(session: SessionData, run: string, parents?: Map<string
 export function nativeParents(state: State) {
   const parents = new Map<string,string>()
   for (const s of Object.values(state.sessions) as SessionData[]) {
-    if (s.providerSessionId && !state.sessions[s.providerSessionId] &&
+    if (!(s.forkedFrom && s.forkAt !== undefined) && s.providerSessionId && !state.sessions[s.providerSessionId] &&
       !continuation(state.tasks[state.attempts[s.attemptId].taskId].runId)) parents.set(s.providerSessionId,s.sessionId)
   }
   return parents
@@ -41,6 +41,7 @@ export function targets(state: State, id: string, external = false) {
     before = ids.size
     for (const a of Object.values(state.attempts)) {
       const s = state.sessions[a.sessionId]
+      if (a.archived && ids.has(state.attempts[state.tasks[a.taskId].currentAttemptId].sessionId)) ids.add(a.sessionId)
       if (belongs(parentOf(s,state.tasks[a.taskId].runId,parents)) || belongs(s.parentSessionId) ||
           belongs(readLabel(s.name).master_session_id)) ids.add(a.sessionId)
     }
@@ -92,7 +93,7 @@ export function without(state:State, p:Purge, removedOperations:string[]) {
   const tasks = omit(state.tasks,p.tasks), attempts = omit(state.attempts,p.attempts)
   for (const a of Object.values(attempts)) {
     const task = tasks[a.taskId]
-    if (!attempts[state.tasks[a.taskId].currentAttemptId])
+    if (!a.archived && !attempts[state.tasks[a.taskId].currentAttemptId])
       tasks[a.taskId] = {...task,currentAttemptId:a.attemptId}
   }
   const runs = omit(state.runs,p.runs)
@@ -100,6 +101,17 @@ export function without(state:State, p:Purge, removedOperations:string[]) {
   return {...state, tasks, attempts, runs, sessions:omit(state.sessions,p.sessions), turns:omit(state.turns,p.turns),
     decisions:omit(state.decisions,p.decisions), effects:omit(state.effects,p.effects), operations:omit(state.operations,removedOperations),
     queue:state.queue.filter(id=>!p.turns.includes(id)), deliveries:state.deliveries.filter(d=>!p.sessions.includes(d.sessionId))}
+}
+
+export async function protectedPaths(directory: string, store: Store, state: State, exceptTask?: string) {
+  const paths = [settings(directory).project,...Object.keys(await projectNames(store)),...Object.values(state.tasks).filter(t=>t.taskId!==exceptTask).flatMap(t=>
+    [t.workspaceId,t.checkoutRoot,t.worktree?.path,t.worktree?.project]),...Object.values(state.turns).filter(t=>state.attempts[t.attemptId].taskId!==exceptTask).map(t=>t.workspaceId)]
+  const canonical = async (path:string) => realpath(path).catch(()=>resolve(path))
+  const protectedRoots = await Promise.all([...new Set(paths.filter((p):p is string=>!!p))].map(canonical))
+  return async (path:string) => {
+    const root = await canonical(path)
+    return protectedRoots.some(p=>p===root || p.startsWith(root+'/'))
+  }
 }
 
 export async function clean(directory:string,store:Store,state:State,prefs:ReturnType<typeof preferences>) {
@@ -127,14 +139,7 @@ export async function clean(directory:string,store:Store,state:State,prefs:Retur
       await rm(path,{force:true})
       if (dirname(path)!==base) await rmdir(dirname(path)).catch(()=>{})
     }
-    const protectedPaths = [settings(directory).project,...Object.keys(await projectNames(store)),...Object.values(state.tasks).flatMap(t=>
-      [t.workspaceId,t.checkoutRoot,t.worktree?.path,t.worktree?.project]),...Object.values(state.turns).map(t=>t.workspaceId)]
-    const canonical = async (path:string) => realpath(path).catch(()=>resolve(path))
-    const protectedRoots = await Promise.all([...new Set(protectedPaths.filter((p):p is string=>!!p))].map(canonical))
-    const shared = async (path:string) => {
-      const root = await canonical(path)
-      return protectedRoots.some(p=>p===root || p.startsWith(root+'/'))
-    }
+    const shared = await protectedPaths(directory, store, state)
     for (const tree of files.trees) if (!await shared(tree.path) && tree.path!==tree.project)
       await removeWorktree(tree).catch(()=>{}) // Dirty or changed checkouts belong to the user.
     for (const path of files.scratch) if (temporary(directory,path) && !await shared(path) &&

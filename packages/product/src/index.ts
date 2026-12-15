@@ -2,6 +2,8 @@ import { join } from 'node:path'
 
 import version from './version.json' with { type: 'json' }
 
+export { toolUpdates } from './tools.ts'
+
 export const releaseSeries = version.series
 export const buildNumber = version.buildNumber
 export const productVersion = version.version

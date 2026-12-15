@@ -58,10 +58,16 @@ it('keeps subscription receipts on the connection and leaves SQLite unchanged', 
   using root = mkdtempDisposableSync('/tmp/clef-sub-')
   const engine = await startEngine(root.path)
   const incoming = new PassThrough({ objectMode: true })
-  const wire = await connectUnix(engine.path, { onMessage: item => { incoming.write(WireFrame.parse(item)) } })
+  const wire = await connectUnix(engine.desktopPath, { onMessage: item => { incoming.write(WireFrame.parse(item)) } })
   const stream = incoming[Symbol.asyncIterator]()
   const next = async () => (await stream.next()).value
   try {
+    const impersonator = await connectUnix(engine.path, { onMessage() { throw Error('desktop accepted on CLI socket') } })
+    impersonator.send({ type: 'hello', versions, client: 'desktop' })
+    await impersonator.closed
+    const unsigned = await connectUnix(engine.desktopPath, { onMessage() { throw Error('relay before hello') } })
+    unsigned.send({ type:'relay.watch' })
+    await unsigned.closed
     wire.send({ type: 'hello', versions, client: 'desktop' })
     expect(await next()).toMatchObject({ type: 'welcome' })
     const sub = subscription('overview')
@@ -197,7 +203,6 @@ it('keeps completed runs when a session is reused and replays native agents on t
     apply({ type: 'sent', effectId })
     apply({ type: 'confirmed', effectId })
     await hub.output.agent('t', { ...first, sessionId: 's', type: 'subagent', id: 'native', title: '检查', status: 'started' })
-    await hub.output.agent('t', { ...first, sessionId: 's', type: 'subagent', id: 'native', status: 'completed' })
     apply({ ...first, type: 'finish', completed: true, checks: 'passed', summary: 'ok' })
     state = { ...state, sessions: {} }
     apply({ ...task, taskId: 'second', runId: 'r2', runTitle: '修复', attemptId: 'b', turnId: 'next' })

@@ -3,7 +3,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { systemClock } from "@clef/client-runtime";
-import { names, Orchestrator } from "@clef/client-runtime/orchestration";
+import { format, names, Orchestrator } from "@clef/client-runtime/orchestration";
 import type { Clock, Engine } from "./ports.ts";
 import { instructions, tools } from "./tools.ts";
 
@@ -20,14 +20,14 @@ export function createServer(engine: Engine, clock: Clock = systemClock) {
   });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal, sendNotification }) => {
-    const name = toolName.parse(params.name);
+    const name = params.name;
     const progressToken = params._meta?.progressToken;
     let cancel: (() => void) | undefined;
     if ((name === "agent_wait" || name === "agent_run" || (name === "agent_review" && !params.arguments?.background)) && progressToken !== undefined) {
       let progress = 0;
       const tick = () => {
         progress += 30;
-        void sendNotification({ method: "notifications/progress", params: { progressToken, progress } });
+        void sendNotification({ method: "notifications/progress", params: { progressToken, progress } }).catch(() => {});
         cancel = clock.after(30_000, tick);
       };
       cancel = clock.after(30_000, tick);
@@ -39,10 +39,17 @@ export function createServer(engine: Engine, clock: Clock = systemClock) {
         args.master_source = callers.get(process.env.CLEF_CALLER ?? "") ??
           (/antigravity/i.test(host) ? "Antigravity" : /claude/i.test(host) ? "Claude Code" : /codex/i.test(host) ? "Codex" : "MCP");
       }
-      const text = await client.invoke(name, args, signal);
+      const text = await client.invoke(toolName.parse(name), args, signal);
       return { content: [{ type: "text", text }] };
-    } catch {
-      const text = params.arguments?.json ? '{"state":"error"}' : "state=error";
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const [code, reason] = error instanceof z.ZodError || error instanceof SyntaxError || message === "unknown-queue-action" ? ["invalid-arguments", "参数无效，请核对工具参数"]
+        : message.includes("明确发送派发指令") ? ["delegation-required", message]
+        : ["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException)?.code ?? "") ? ["engine-offline", "无法连接 Clef 引擎"]
+        : /协议版本|Incompatible Clef Wire/.test(message) ? ["incompatible", "Clef 协议版本不兼容"]
+        : /断开|EPIPE|ECONNRESET|Session closed/.test(message) ? ["disconnected", "引擎连接已断开，请按原游标续接"]
+        : ["request-failed", message || "请求未完成"];
+      const text = format({ state: "error", code, reason }, !!params.arguments?.json);
       return { isError: true, content: [{ type: "text", text }] };
     } finally {
       cancel?.();

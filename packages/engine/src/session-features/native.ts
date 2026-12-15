@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mergeStream, type Stream } from '@clef/orchestrator'
-import { buildDriverLaunch, claude, codex, parseNdjson, startDriver, type CodexOptions,
+import { agy, dsh, opencode, buildDriverLaunch, claude, codex, parseNdjson, startDriver, type CodexOptions,
   type DriverLaunch, type ProviderEvent } from '@clef/providers'
 import { launchOptions, route, settings } from '../provider-env/settings.ts'
 import type { ProviderAdmin } from '../provider-admin/index.ts'
@@ -27,7 +27,8 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
   release: (id: string) => Promise<void>) {
   const live = new Map<string, (message: Message) => Promise<void>>()
 
-  function bind(turnId: string, isCodex: boolean, send: Send, current: () => Native) {
+  function bind(turnId: string, isCodex: boolean, send: Send, current: () => Native,
+    steerPi?: (prompt: string, images: undefined, id: string) => Promise<void>) {
     const pending = new Map<string, PromiseWithResolvers<void>>()
     const users = new Set([turnId])
     let commands: string[] = []
@@ -36,6 +37,10 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
       const { thread, turn } = current()
       const reply = Promise.withResolvers<void>()
       pending.set(id, reply)
+      if (steerPi) {
+        void steerPi(prompt, undefined, id).catch(error => { pending.delete(id); reply.reject(error) })
+        return reply.promise
+      }
       if (!isCodex) users.add(id)
       const frame = isCodex ? { method: 'turn/steer', id, params: { threadId: thread, expectedTurnId: turn,
         clientUserMessageId: id, input: [{ type: 'text', text: prompt, text_elements: [] }] } }
@@ -57,6 +62,13 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
       get nativeId() { return isCodex ? current().turn : messageId },
       observe(value: object) {
         const frame = value as Frame
+        if (steerPi && frame.type === 'response' && frame.id && pending.has(frame.id)) {
+          const reply = pending.get(frame.id)!
+          pending.delete(frame.id)
+          if ('success' in frame && frame.success) reply.resolve()
+          else reply.reject(new Error('steer-rejected'))
+          return true
+        }
         if (isCodex && frame.id && !frame.method && pending.has(frame.id)) {
           const reply = pending.get(frame.id)!
           pending.delete(frame.id)
@@ -95,7 +107,8 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
     const { provider, options } = launchOptions(directory, execution, cwd, resumeSessionId,
       admin.keyReference(execution.routeId))
     const cli = provider.driver
-    if (cli !== 'codex' && cli !== 'claude') throw new Error('unsupported-provider')
+    if (!cli || cli === 'pi' || (generate && cli !== 'codex' && cli !== 'claude')) throw new Error('unsupported-provider')
+    if (cli === 'opencode') options.version = await admin.openCodeVersion()
     const isCodex = cli === 'codex'
     const driver = isCodex ? codex : claude
     if (generate && isCodex) options.profile!.permissionMode = 'read-only'
@@ -110,6 +123,28 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
     let stream: Stream = {}
     try {
       const frames = parseNdjson(port.stdout, (value: Frame) => [value])
+      if (cli === 'opencode' || cli === 'agy' || cli === 'dsh') {
+        const acp = { opencode, agy, dsh }[cli].createSession({ ...options, routeId: execution.routeId,
+          attemptId: session.attemptId, fork: action.kind === 'fork' }, send)
+        await acp.initialize()
+        for await (const frame of frames) {
+          for (const event of await acp.receive(frame as Parameters<typeof acp.receive>[0])) {
+            if (event.type === 'session.started') {
+              if (event.sessionId === resumeSessionId) throw new Error('fork-mismatch')
+              return event.sessionId
+            }
+            if (event.type === 'session.resumed') {
+              if (event.sessionId !== resumeSessionId) throw new Error('thread-mismatch')
+              await acp.compact(id)
+            }
+            if (event.type === 'turn.completed' && event.status === 'completed') return ''
+            if (event.type === 'error' || event.type === 'decision.requested' || event.type === 'turn.completed') {
+              throw new Error('provider-rejected')
+            }
+          }
+        }
+        throw new Error('provider-exited')
+      }
       await send(isCodex ? codex.initialize() : claude.initialize())
       const init = await frames.next()
       if (init.done || init.value.error || init.value.response?.subtype === 'error') throw new Error('provider-init')

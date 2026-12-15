@@ -4,8 +4,9 @@ import { checkout, taskStatus, transition, type Actor, type Change, type Effect,
 import type { Store } from '@clef/store'
 import { localHost, readLabel } from '@clef/wire'
 import { removeWorktree, repository } from '@clef/workspace'
+import { protectedPaths } from '../delete.ts'
 import { permission } from '../commands/index.ts'
-import { executionFor, settings } from '../provider-env/settings.ts'
+import { executionFor, settings, supportsPermission } from '../provider-env/settings.ts'
 import { busy } from '../commands/queries.ts'
 import { allocateTree, type Workspace } from '../commands/workspace.ts'
 import { addProject, convert, projects, relocated, temporary } from '../projects/index.ts'
@@ -22,7 +23,9 @@ function mergePlan(state: State, taskId: string) {
   const ordered = new Set<string>()
   function visit(id: string) {
     if (ordered.has(id)) return
-    state.tasks[id].dependsOn.forEach(visit)
+    const task = state.tasks[id]
+    const turn = state.turns[state.attempts[task.currentAttemptId].currentTurnId]
+    task.dependsOn.filter(dep => !turn.skippedDependencies?.includes(dep)).forEach(visit)
     ordered.add(id)
   }
   visit(taskId)
@@ -68,7 +71,7 @@ export async function planFeatures(directory: string, state: State, store: Store
   if (body.kind === 'merge' || (body.kind === 'worktree' && body.action === 'merge')) {
     const attempt = 'decision' in body ? state.attempts[body.decision.attemptId] :
       state.attempts[state.sessions[body.sessionId]?.attemptId]
-    if (attempt && mergePlan(state, attempt.taskId).some(row => row.taskId !== attempt.taskId && row.merge !== 'merged')) {
+    if (attempt && mergePlan(state, attempt.taskId).some(row => row.taskId !== attempt.taskId && row.merge !== 'merged' && row.merge !== 'discarded')) {
       return reject('merge-dependency')
     }
   }
@@ -104,7 +107,7 @@ export async function planFeatures(directory: string, state: State, store: Store
   const steer = turn.status === 'running' && native.steer(turnId)
   const driver = native.driver(session)
   const compact = !!session.providerSessionId && !session.forkAt && !!session.commands &&
-    (driver === 'codex' || (driver === 'claude' && session.commands?.includes('compact') === true))
+    (driver === 'codex' || session.commands.includes('compact'))
   const commands = (session.commands ?? []).filter(c => c !== 'compact' || compact)
   if (compact && driver === 'codex' && !commands.includes('compact')) commands.push('compact')
   const change = (value: string, changes: Change[], ref?: string): Plan => ({
@@ -128,7 +131,6 @@ export async function planFeatures(directory: string, state: State, store: Store
   if (body.kind === 'archiveSession') {
     const next = transition(state, { type: 'archive', operationId: id, sessionId }, at)
     const { commit } = journal(state, id, at, sessionId, next.events)
-    commit.voidEffectIds = next.events.flatMap(e => e.type === 'effectChanged' && e.effect.status === 'void' ? [e.effect.effectId] : [])
     return { result: { status: 'accepted', sessionId, state: 'archived' }, next, commit }
   }
   if (body.kind === 'cleanupWorktree') {
@@ -137,6 +139,8 @@ export async function planFeatures(directory: string, state: State, store: Store
     if (occupied(state, root) || turn.merge === 'conflict') return reject('workspace-busy')
     if (!attempt.archived && !['merged', 'discarded'].includes(turn.merge)) return reject('unreviewed-worktree')
     return jobs.schedule(id, body, root, async () => {
+      const shared = await protectedPaths(directory, store, state, task.taskId)
+      if (await shared(worktree.path)) throw Error('workspace-busy')
       await removeWorktree(worktree)
       return { progress: { state: 'completed' } }
     })
@@ -148,7 +152,7 @@ export async function planFeatures(directory: string, state: State, store: Store
     const location = await allocateTree(workspace, cwd, attemptId, readLabel(session.name).title)
     if (!location) return reject('git-required')
     const { tree, cwd: path } = location
-    const start = task.dependsOn.every(dep => taskStatus(state, dep) === 'succeeded')
+    const start = task.dependsOn.every(dep => turn.skippedDependencies?.includes(dep) || taskStatus(state, dep) === 'succeeded')
     const changes: Change[] = [
       { type: 'taskAdded', task: { ...task, workspaceId: path, worktree: tree } },
       { type: 'attemptChanged', attempt: { ...attempt, artifacts: attempt.artifacts.map(a =>
@@ -215,9 +219,11 @@ export async function planFeatures(directory: string, state: State, store: Store
       const mode = session.access === 'read-only' ? 'read-only' : current?.permissionMode === 'plan'
         ? 'plan' : requested.permissionMode ?? current?.permissionMode ?? 'full-access'
       const parent = session.parentSessionId ? state.sessions[session.parentSessionId] : undefined
-      const resolved = executionFor(settings(directory), { ...requested, permissionMode: permission(parent, mode),
+      const config = settings(directory)
+      const resolved = executionFor(config, { ...requested, permissionMode: permission(parent, mode),
         transport: requested.routeId === current?.routeId ? current.transport : undefined }, !!parent)
       if (typeof resolved === 'string') return reject(resolved)
+      if (!supportsPermission(config, resolved)) return reject('permission-unsupported')
       execution = resolved
     }
     const prompt = body.prompt ?? '继续'

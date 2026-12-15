@@ -27,6 +27,13 @@ async function replay<T>(session: { receive(frame: T): Promise<ProviderEvent[]> 
 const update = (sessionUpdate: string, fields: object) => ({ method: "session/update",
   params: { sessionId: "s1", update: { sessionUpdate, ...fields } } });
 
+it("answers unknown and incomplete ACP requests, including id zero", async () => {
+  const { session, sent } = setup(agy);
+  await session.receive({ method: "unknown", id: 0 });
+  await session.receive({ method: "session/request_permission", id: 1, params: { sessionId: "s1" } });
+  expect(sent).toMatchObject([{ id: 0, error: { code: -32601 } }, { id: 1, error: { code: -32602 } }]);
+});
+
 it("keeps failed native resumes and missing pi models out of the prompt path", async () => {
   const { session } = setup(opencode, { resumeSessionId: "missing" });
   await replay(session, open.init);
@@ -77,7 +84,8 @@ for (const [driver, recorded, approval] of [
     expect(await replay(next.session, recorded.reply)).toEqual([]);
     expect(await replay(next.session, recorded.resume)).toMatchObject([{ type: "session.resumed", sessionId: "s1" }]);
     await next.session.startTurn("t3", "test");
-    await next.session.receive(update("tool_call", { toolCallId: "tool1", title: "bash", rawInput: { command: "pwd" } }));
+    expect(await next.session.receive(update("tool_call", { toolCallId: "tool1", title: "bash", rawInput: { command: "pwd" } })))
+      .toMatchObject([{ type: "turn.started" }]);
     const before = next.sent.length;
     const decisions = await replay(next.session, approval);
     expect(decisions.at(-1)).toMatchObject({ type: "decision.requested", requestId: 0, tool: "bash" });
@@ -93,7 +101,8 @@ for (const [driver, recorded, approval] of [
     expect((await readRequest(false, true)).at(-1)).not.toHaveProperty("readPath");
     expect((await readRequest(true, false)).at(-1)).not.toHaveProperty("readPath");
     expect((await readRequest(true, true)).at(-1)).toMatchObject({ readPath: "/project/main.ts" });
-    await next.session.approve(301, "once");
+    await next.session.approve(301, "deny");
+    expect(next.sent.at(-1)).toMatchObject({ id: 301, result: { outcome: { outcome: "cancelled" } } });
     await next.session.approve(0, "deny");
     expect(next.sent.at(-1)).toMatchObject({ id: 0, result: { outcome: { outcome: "selected",
       optionId: driver === dsh ? "reject-once" : "reject" } } });
@@ -188,6 +197,7 @@ it("replays pi RPC through settlement, statistics, cloned state, aborted resume 
   await resumed.session.startTurn("t2", "test");
   await resumed.session.interrupt();
   expect(resumed.sent.slice(-2)).toMatchObject([{ type: "abort" }, { type: "clear_queue" }]);
+  expect(await resumed.session.receive({ type: "response", command: "clear_queue", success: false })).toEqual([]);
   expect((await replay(resumed.session, rpc.cancel)).at(-1)).toMatchObject({ status: "interrupted" });
   await resumed.session.startTurn("t3", "test");
   expect(await resumed.session.receive({ type: "response", command: "prompt", success: false, error: "failed" }))
@@ -211,6 +221,9 @@ it("uses pi's opt-in approval extension and keeps steering distinct from the ini
   }) };
   expect((await session.receive(read)).at(-1)).toMatchObject({ readPath: "/project/main.ts" });
   await session.answer("read", "once");
+  await session.receive({ type: "extension_ui_request", id: "q", method: "input", title: "question" });
+  await session.answer("q");
+  expect(sent.at(-1)).toMatchObject({ id: "q", cancelled: true });
   await session.answer("req", "deny");
   expect(sent.at(-1)).toMatchObject({ type: "extension_ui_response", id: "req", value: "拒绝" });
 });
@@ -229,4 +242,14 @@ it.each([false, true])("selects the exact agy variant without a second effort RP
   expect(events[0].type).toBe("session.started");
   expect(session.model).toBe("gemini-4-neon");
   expect(session.capabilities()).toMatchObject({ models: ["gemini-4-neon", "gemini-4-carbon"], efforts: ["low", "xhigh"] });
+});
+
+it("leaves native roots intact and isolates concurrent Pi and DSH launch files", () => {
+  expect(opencode.buildLaunch(base).env).not.toHaveProperty("XDG_CONFIG_HOME");
+  expect(dsh.buildLaunch(base).env).not.toHaveProperty("DSH_HOME");
+  expect(pi.buildLaunch(base).env).not.toHaveProperty("PI_CODING_AGENT_DIR");
+  const options = { ...base, profile: { id: "p", alias: "p", permissionMode: "ask" as const } };
+  for (const driver of [pi, dsh]) {
+    expect(driver.buildLaunch(options).files![0].path).not.toBe(driver.buildLaunch(options).files![0].path);
+  }
 });

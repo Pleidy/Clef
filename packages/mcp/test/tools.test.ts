@@ -100,7 +100,7 @@ it("dispatches once, scopes batches and binds merge and discard to the previewed
     expect(all.items.map((item: { state: string }) => item.state)).toEqual(["done", "done", "done"]);
     const order = all.items.map((item: { attempt: string }) => item.attempt);
     expect(order.indexOf(batch.started[2])).toBeGreaterThan(order.indexOf(batch.started[0]));
-    const reports = await call("agent_view", { full: true, ref: "batch/" + batch.batch });
+    const reports = await call("agent_view", { full: true, batch_id: batch.batch });
     expect(reports.text.match(/已完成/g)).toHaveLength(3);
     const peek = await call("agent_wait", { ...scope, peek: true });
     const page = await call("agent_wait", scope);
@@ -243,7 +243,10 @@ it("binds queue edits, withdrawal and completion to the submitted turn", async (
     const ask = await call("agent_wait", { session_id, timeout_sec: 4 });
     const item = await call("agent_reply", { session_id, prompt: "排队一" });
     const second = await call("agent_reply", { session_id, prompt: "排队二" });
+    expect(item.state).toBe("queued");
     expect(item.turn).toBeTruthy();
+    expect(await call("agent_wait", { attempt_id: parent.attempt, timeout_sec: 1.001,
+      cursor: { ...item.cursor, seq: 999 } })).toMatchObject({ result: ask.result });
     expect(item.cursor.stream).toBe("inbox/turn/" + item.turn);
     expect(await call("agent_queue", { session_id, message_id: item.turn, action: "edit", prompt: "改写一" })).toMatchObject({ state: "edited" });
     expect(await call("agent_queue", { session_id, message_id: second.turn, action: "remove" })).toMatchObject({ state: "removed" });

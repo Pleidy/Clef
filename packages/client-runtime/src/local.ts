@@ -6,7 +6,7 @@ import {
   AgentQuery, Command, SessionInfo, WireFrame, type Counts, type Cursor, type Hello, type Receipt, type ReceiptLookup,
   type Subscription,
 } from "@clef/contracts";
-import { type TaskLabel, readLabel, taskLabel, connectUnix, localHost, localSocketPath, versions } from "@clef/wire";
+import { type TaskLabel, inboxStream, readLabel, taskLabel, connectUnix, localHost, localSocketPath, versions } from "@clef/wire";
 import type { Args, Engine, EngineReply, WaitFrame } from "./ports.ts";
 
 function cursor(stream: string): Cursor {
@@ -39,7 +39,8 @@ function body(name: string, args: Args) {
     case "agent_start": {
       if (sessionId) return { kind: "continue", sessionId, prompt, runId: args.run_title ? run : runId, runTitle: args.run_title };
       const review = name === "agent_review";
-      const options = review ? { ...args, provider: args.provider ?? "claude", task_intent: "review" } : args;
+      const options = review ? { ...args, provider: args.provider ?? "claude",
+        read_only: args.read_only ?? (args.permission_mode === undefined), task_intent: "review" } : args;
       return { kind: "dispatch", runId: run, taskId: args.task_id ?? operationId, ...task(options) };
     }
     case "agent_batch":
@@ -91,7 +92,7 @@ export class LocalEngine implements Engine {
     this.client = client;
   }
 
-  private async *frames(request: WireFrame, signal: AbortSignal): AsyncGenerator<WireFrame> {
+  private async *frames(request: WireFrame, signal: AbortSignal, sent?: () => void): AsyncGenerator<WireFrame> {
     signal.throwIfAborted();
     const incoming = new PassThrough({ objectMode: true });
     const link = await connectUnix(this.path, {
@@ -119,6 +120,7 @@ export class LocalEngine implements Engine {
           }
           ready = true;
           link.send(request);
+          sent?.();
           continue;
         }
         if (subscription && "subscriptionId" in frame && frame.subscriptionId !== subscription.subscriptionId) continue;
@@ -136,15 +138,17 @@ export class LocalEngine implements Engine {
     }
   }
 
-  async request(command: Command | ReceiptLookup, signal = new AbortController().signal): Promise<Receipt> {
-    for await (const frame of this.frames(command, signal)) {
+  async request(command: Command | ReceiptLookup, signal = new AbortController().signal, sent?: () => void): Promise<Receipt> {
+    for await (const frame of this.frames(command, signal, sent)) {
       if (frame.type === "receipt" && frame.operationId === command.operationId) return frame;
     }
     throw new Error("引擎未返回回执");
   }
 
   async call(name: string, args: Args, signal: AbortSignal): Promise<EngineReply> {
-    if (name === "agent_queue" && args.action === "list") {
+    const tighten = name === "agent_review" && args.session_id && args.read_only === true;
+    let resume: Command["body"] | undefined;
+    if (tighten || (name === "agent_queue" && args.action === "list")) {
       const session = String(args.session_id);
       const { result } = await this.request({ type: "command", operationId: crypto.randomUUID(),
         body: { kind: "sessionInfo", sessionId: session } }, signal);
@@ -161,11 +165,19 @@ export class LocalEngine implements Engine {
           break;
         }
       }
-      const { turns, queue } = SessionInfo.parse(JSON.parse(Buffer.concat(parts).toString()));
-      const queued = turns.filter(t => t.status === "queued").map(t => ({ messageId: t.turnId, prompt: t.input }));
-      return { session, queue: [...queued, ...queue].slice(Number(args.offset ?? 0)).map(({ messageId, prompt }) => ({
-        message_id: messageId, prompt: prompt.slice(0, 256), truncated: prompt.length > 256 || undefined,
-      })) };
+      const { turns, queue, attemptId, runId } = SessionInfo.parse(JSON.parse(Buffer.concat(parts).toString()));
+      if (tighten) {
+        const request = body(name, args);
+        if (request?.kind !== "continue" || (request.runId && request.runId !== runId) ||
+            (args.permission_mode && args.permission_mode !== "read-only") || (args.attempt_id && args.attempt_id !== attemptId))
+          return { session, state: "rejected", summary: "permission-restricted" };
+        resume = { kind: "resume", sessionId: session, attemptId, prompt: String(args.prompt), requestedPermission: "read-only" };
+      } else {
+        const queued = turns.filter(t => t.status === "queued").map(t => ({ messageId: t.turnId, prompt: t.input }));
+        return { session, queue: [...queued, ...queue].slice(Number(args.offset ?? 0)).map(({ messageId, prompt }) => ({
+          message_id: messageId, prompt: prompt.slice(0, 256), truncated: prompt.length > 256 || undefined,
+        })) };
+      }
     }
     const read = query(name, args);
     if (read) {
@@ -184,17 +196,19 @@ export class LocalEngine implements Engine {
       throw new Error("未收到查询结果");
     }
     if (args.fork) return { state: "rejected", summary: "unsupported-fork" };
-    const command = Command.parse({ type: "command", operationId: args.operationId, body: body(name, args) });
+    const command = Command.parse({ type: "command", operationId: args.operationId, body: resume ?? body(name, args) });
     const { operationId } = command;
     let response: Receipt;
     let recovered: string | undefined;
+    let sent = false;
     try {
-      response = await this.request(command, signal);
+      response = await this.request(command, signal, () => { sent = true; });
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof Error && (error.cause as WireFrame)?.type === "receipt.error") {
         return { operationId, state: error.message };
       }
+      if (!sent) throw error;
       // A lost reply does not mean the write failed. Never resend the command.
       const prior = await this.request({ type: "receipt.get", operationId }, signal).catch(() => undefined);
       signal.throwIfAborted();
@@ -241,23 +255,26 @@ export class LocalEngine implements Engine {
   async *subscribe(args: Args, signal: AbortSignal): AsyncGenerator<WaitFrame> {
     const sessions = args.session_ids ?? (args.session_id ? [args.session_id] : undefined);
     const runId = args.run_id ?? (args.master_session_id && taskLabel({ master_session_id: String(args.master_session_id) }));
-    const after = args.cursor as Cursor | undefined ?? (args.after === undefined ? undefined
-      : { ...cursor("inbox"), generation: 1, seq: Number(args.after) });
-    const resumed = after?.stream.startsWith("inbox/attempt/") ? { attemptId: after.stream.slice(14) } : undefined;
-    const turn = args.turn_id ?? (after?.stream.startsWith("inbox/turn/") ? after.stream.slice(11) : undefined);
-    const target = turn ? { turnId: String(turn) } : args.attempt_id ? { attemptId: String(args.attempt_id) }
-      : args.batch_id ? { batchId: String(args.batch_id) }
-      : sessions ? { sessionIds: sessions as string[] } : runId ? { runId: String(runId) } : resumed;
+    const after = args.cursor as Cursor | undefined;
+    const stream = after?.stream ?? "";
+    const target: NonNullable<Subscription["inbox"]>["target"] =
+      args.turn_id ? { turnId: String(args.turn_id) } : args.attempt_id ? { attemptId: String(args.attempt_id) }
+      : args.batch_id ? { batchId: String(args.batch_id) } : sessions ? { sessionIds: sessions as string[] }
+      : args.run_id ? { runId: String(args.run_id) }
+      : stream.startsWith("inbox/turn/") ? { turnId: stream.slice(11) }
+      : stream.startsWith("inbox/attempt/") ? { attemptId: stream.slice(14) }
+      : stream.startsWith("inbox/batch/") ? { batchId: stream.slice(12) }
+      : stream.startsWith("inbox/sessions/") ? { sessionIds: JSON.parse(stream.slice(15)) }
+      : stream.startsWith("inbox/run/") ? { runId: stream.slice(10) }
+      : runId ? { runId: String(runId) } : undefined;
     const request = this.subscription({
-      cursor: turn ? { ...(after ?? cursor("inbox")), stream: "inbox/turn/" + turn } : after ?? cursor("inbox"),
+      cursor: after ?? { ...cursor(inboxStream(target)), generation: 1, seq: Number(args.after ?? 0) },
       inbox: { consumerId: String(args.consumer), target, since: args.since_ms as number | undefined,
-        timeoutMs: args.timeout_sec === undefined ? undefined : Number(args.timeout_sec) * 1000 },
+        timeoutMs: args.timeout_sec === undefined ? undefined : Math.round(Number(args.timeout_sec) * 1000) },
     });
     for await (const frame of this.frames(request, signal)) {
       if (frame.type === "wait.timeout") {
-        const next = target && "attemptId" in target
-          ? { ...frame.cursor, stream: "inbox/attempt/" + target.attemptId } : frame.cursor;
-        yield { cursor: next, pending: frame.pending, expired: true, reason: frame.reason };
+        yield { cursor: frame.cursor, pending: frame.pending, expired: true, reason: frame.reason };
         return;
       }
       if (frame.type !== "event" || frame.projection.item.kind !== "delivery") continue;

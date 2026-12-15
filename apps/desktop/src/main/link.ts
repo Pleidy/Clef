@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { FilePage, ProviderAdminResult, ItemPage, type FileQuery, type ProviderAdminRequest, type ItemRequest,
   ProviderHealth, ShellMessage, Welcome, type DesktopNotice, type ShellRequest, type TerminalCommand,
   type TerminalEvent, type TerminalTab } from '@clef/contracts'
-import { connectUnix, localHost, localSocketPath, versions, type WireSession } from '@clef/wire'
+import { connectUnix, localHost, desktopSocketPath, versions, type WireSession } from '@clef/wire'
 import { bundleId } from '../resources'
 
 export const consumerId = bundleId + '.notifications'
@@ -29,7 +29,7 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[]) =
   function open() {
     const ready = Promise.withResolvers<WireSession>()
     let welcomed = false
-    void connectUnix(localSocketPath(directory), {
+    void connectUnix(desktopSocketPath(directory), {
       onMessage(value, link) {
         if (!welcomed) {
           const frame = Welcome.parse(value)
@@ -95,8 +95,8 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[]) =
   async function request(frame: FileQuery | ProviderAdminRequest | ItemRequest | ShellRequest) {
     const link = await connect()
     const pending = Promise.withResolvers<Page>()
-    requests.set(frame.requestId, pending)
     link.send(frame)
+    requests.set(frame.requestId, pending)
     return pending.promise
   }
   function query(frame: FileQuery): Promise<FilePage['result']>
@@ -136,16 +136,16 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[]) =
       const link = await connect()
       const requestId = randomUUID()
       const probe = Promise.withResolvers<ProviderHealth>()
-      probes.set(requestId, probe)
       link.send({ type: 'provider.health.get', requestId, driver, refresh: true })
+      probes.set(requestId, probe)
       return probe.promise
     },
     async terminal(action: TerminalCommand, project?: string) {
       const link = await connect()
       const requestId = randomUUID()
       const request = Promise.withResolvers<TerminalTab[] | undefined>()
-      pending.set(requestId, request)
       link.send({ type: 'desktop.shell', requestId, action, ...(project && { project }) })
+      pending.set(requestId, request)
       return request.promise
     },
   }

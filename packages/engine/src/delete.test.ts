@@ -6,7 +6,7 @@ import { initialState, transition } from '@clef/orchestrator'
 import { attentionFor, failureId, reminderId } from '@clef/contracts'
 import { openStore } from '@clef/store'
 import { taskLabel } from '@clef/wire'
-import { clean, deletion, targets } from './delete.ts'
+import { clean, deletion, targets, nativeParents } from './delete.ts'
 import { preferences } from './phone/preferences.ts'
 
 it('normalizes interrupted reminders without hiding a new decision',()=>{
@@ -29,6 +29,17 @@ it('strips legacy flags without deleting history and resets removed folders afte
   expect(readFileSync(path,'utf8')).not.toContain('deleted')
   list.apply({folders:{x:{removed:true}},chats:{b:{folder:'x'}}},false)
   expect(Object.values(list.read().chats!).map(c=>c.folder)).toEqual(['clef:original','clef:original'])
+})
+
+it('keeps a rewound Claude owner when an empty fork borrows its native thread', () => {
+  let state = initialState()
+  for (const id of ['source', 'fork']) {
+    state = transition(state, { type:'dispatch', operationId:id, sessionId:id, attemptId:id, turnId:id, taskId:id,
+      runId:'run', name:id, input:id, workspaceId:id, execution:{routeId:'claude'} }, 1).state
+    Object.assign(state.sessions[id], { providerSessionId:'native', forkAt:'point',
+      ...(id === 'fork' && { forkedFrom:{ sessionId:'source', turnId:'point' } }) })
+    expect(nativeParents(state).get('native')).toBe('source')
+  }
 })
 
 it('resolves encoded masters, descendants and dependent tasks across runs',()=>{

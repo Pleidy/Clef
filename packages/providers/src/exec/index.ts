@@ -10,10 +10,11 @@ export { startDriver, type DriverLaunch, type DriverOptions } from "./launch.ts"
 export type { ImageInput } from "./turn.ts";
 
 interface ExecPort {
+  observe?(frame: object): Promise<void>;
   resolveSecret(ref: string): Promise<string>;
   // Send stdinText and EOF, and stop the owned process on abort.
   start(command: Omit<DriverLaunch, "files" | "secret">, stdinText: string, signal?: AbortSignal): Promise<{
-    stdout: AsyncIterable<string>; exit: Promise<number | null>;
+    stdout: AsyncIterable<string>; stderr?: string; exit: Promise<number | null>;
   }>;
 }
 
@@ -25,8 +26,11 @@ async function* run(driver: Driver, options: DriverOptions & ParserContext, prom
     start: command => port.start(command, stdinText, signal),
   });
   const parser = createParser(driver, options);
-  yield* parseNdjson(process.stdout, parser.receive);
-  yield* parser.exit(await process.exit, signal?.aborted);
+  for await (const frame of parseNdjson(process.stdout, (frame: Parameters<typeof parser.receive>[0]) => [frame])) {
+    await port.observe?.(frame);
+    yield* parser.receive(frame);
+  }
+  yield* parser.exit(await process.exit, signal?.aborted, process.stderr);
 }
 
 export const exec = { capabilities, buildLaunch, createParser, run };

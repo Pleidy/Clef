@@ -20,6 +20,7 @@ it('binds both approvals to one connection, rejects wrong, expired and reused in
   } }
   const start = () => phoneServer(dir.path, ledger, () => false, clock, {
     async set(ref, key) { secrets.set(ref.account, key) },
+    async delete(ref) { secrets.delete(ref.account) },
     async get(ref) { return secrets.get(ref.account)! },
   })
   let server = await start()
@@ -130,6 +131,7 @@ it('binds both approvals to one connection, rejects wrong, expired and reused in
       decision: { requestId: 'q', attemptId: 'a', revision: 1 }, answer: { kind: 'approve', scope: 'once' } } })
     expect(await denied.promise).toMatchObject({ result: { status: 'rejected', reason: 'read-only' } })
     await manage({ kind: 'revoke', deviceId: phoneId })
+    expect(secrets.has(info.host + '/' + phoneId)).toBe(false)
     await again.closed
     expect(updates).toMatchObject([{revision:0,devices:[],browserDevices:[]},{revision:1,reason:'activated'},
       {revision:2,reason:'readOnly'},{revision:3,reason:'revoked'}])

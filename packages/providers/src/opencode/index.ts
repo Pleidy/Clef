@@ -28,7 +28,7 @@ function buildLaunch(options: DriverOptions): DriverLaunch {
     config.model = proxyName(proxy) + "/" + proxy.model;
   } else if (profile?.model) config.model = profile.model;
   return { bin: "opencode", args: ["acp", "--cwd", cwd], cwd, env: {
-    HOME: home, XDG_DATA_HOME: stateDir, XDG_CONFIG_HOME: stateDir, XDG_CACHE_HOME: stateDir,
+    HOME: home, ...(proxy && { XDG_DATA_HOME: stateDir, XDG_CONFIG_HOME: stateDir, XDG_CACHE_HOME: stateDir }),
     OPENCODE_DISABLE_AUTOUPDATE: "true", OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
   }, ...(proxy && { secret: { ref: proxy.apiKeyRef, envKey: keyEnv } }) };
 }

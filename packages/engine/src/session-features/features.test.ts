@@ -130,7 +130,7 @@ if (args[0] === 'pr') {
   const keys = { reference: (id: string) => ['messages', 'responses'].includes(id) ? id : undefined,
     resolveSecret: async () => 'test' }
   let engine = await startEngine(data, undefined, keys)
-  const client = new LocalEngine(engine.path, source)
+  const client = new LocalEngine(source === 'desktop' ? engine.desktopPath : engine.path, source)
   const signal = AbortSignal.timeout(25000)
   const request = async (body: Body, operationId: string = randomUUID()) =>
     (await client.request({ type: 'command', body, operationId }, signal)).result
@@ -232,6 +232,38 @@ it('keeps a concurrent rename when project creation commits', async () => {
     add.mockRestore()
   }
 })
+
+it('defaults reviews to read-only and checkpoints writable reviews before tightening', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-review-')
+  await using f = await fixture(dir.path)
+  const review = (prompt: string, options = {}) => f.client.call('agent_review', {
+    operationId:randomUUID(), prompt, provider:'codex', cwd:f.cwd, ...options
+  }, AbortSignal.timeout(8000))
+  const writable = await review('write', { permission_mode:'full-access' })
+  await f.ready(writable.turn!)
+  expect(await review('cross', { session_id:writable.session, read_only:true, run_id:'other' })).toMatchObject({state:'rejected'})
+  const tighter = await review('tighten', { session_id:writable.session, read_only:true })
+  expect(tighter.session).toBe(writable.session)
+  for (const result of [tighter, await review('default')]) {
+    await vi.waitFor(async () => expect((await f.info(result.session!)).turns.at(-1)).toMatchObject({
+      status:'ended', checkpoint:'none'
+    }), wait)
+  }
+  expect(read(join(dir.path, 'log')).match(/"sandbox":"readOnly"/g)).toHaveLength(2)
+}, 20000)
+
+it('withdraws a queued message when the session stops', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-withdraw-')
+  await using f = await fixture(dir.path)
+  const { sessionId } = await f.start('hold')
+  await f.running(sessionId)
+  const queued = await f.send({ kind:'continue', sessionId, prompt:'queued' })
+  const events = f.client.subscribe({ turn_id:queued.turnId, consumer:'wait' }, AbortSignal.timeout(5000))
+  const result = events.next()
+  await f.send({ kind:'stop', target:{sessionId} })
+  expect((await result).value).toMatchObject({ expired:true, reason:'withdrawn' })
+  await events.return(undefined)
+}, 10000)
 
 it('edits, retracts and steers on Wire, then drains the FIFO on the original thread after capture', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-q-')

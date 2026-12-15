@@ -55,6 +55,7 @@ export function createParser(driver: Driver, context: ParserContext) {
         { ...turn, type: "turn.started" });
     }
     if (type === "error" || type === "turn.failed" || event === "error") {
+      terminal = false;
       error = typeof frame.error === "string" ? frame.error : frame.error?.data?.message ?? frame.error?.message
         ?? (typeof frame.message === "string" ? frame.message : "执行端返回错误");
       return events;
@@ -122,12 +123,12 @@ export function createParser(driver: Driver, context: ParserContext) {
     return events;
   }
 
-  function exit(code: number | null, cancelled = false): ProviderEvent[] {
+  function exit(code: number | null, cancelled = false, stderr?: string): ProviderEvent[] {
     const events: ProviderEvent[] = [];
     if (usage) events.push({ ...turn, type: "usage", scope: "turn", ...usage });
     if (interrupted || cancelled) return [...events, { ...turn, type: "turn.completed", status: "interrupted" }];
-    if (error || !terminal || code !== 0) {
-      return [...events, ...failure(turn, error ?? (code === 0 ? "执行端缺少结束帧" : "执行端异常退出"))];
+    if (!terminal || code !== 0 || (driver === "pi" && pi.error)) {
+      return [...events, ...failure(turn, error ?? (code === 0 ? "执行端缺少结束帧" : stderr || "执行端异常退出"))];
     }
     return [...events, { ...turn, type: "turn.completed", status: "completed" }];
   }

@@ -92,6 +92,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
     let channel: ReturnType<typeof native.bind> | undefined
     let requests: ReturnType<typeof decisions.bind> | undefined
     let commands: string[] | undefined
+    let acpFork = false
     async function* events(): AsyncGenerator<ProviderEvent> {
       if (target?.kind === 'direct') {
         await idle.stop(sessionId, false)
@@ -119,7 +120,17 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         } else await warm.host.stop(warm.id)
       }
       host = resident?.host ?? resumed?.host ?? await (connection ?? bindHost(connectHost(output, directory)))
-      if (resident) await host.switchOutput(channelId, turnId)
+      if (resident) {
+        try { await host.switchOutput(channelId, turnId) }
+        catch {
+          await host.stop(channelId)
+          resident = undefined
+          commands = undefined
+          channelId = turnId
+          host = host.disconnected() ? await bindHost(connectHost(output, directory)) : host
+        }
+      }
+      if (!resident && !resumed && cli === 'opencode') options.version = await admin.openCodeVersion()
       if (signal.aborted || closing) return
       const launch = async (command: Command) => host!.start(turnId, await admin.launch(command, sessionId))
       // One-shot CLIs cannot carry approval replies. Keep the chat policy and
@@ -134,13 +145,13 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           resident = { host, executionKey, id: channelId, driver: cli, cwd: effect.workspaceId, attemptId, thread, turnId, port, children: new Set(),
             frames: parseNdjson(port.stdout, (frame: object) => [frame]) }
           const entry = resident
-          if ('exit' in port) void port.exit.then(() => idle.exited(sessionId, entry))
+          void port.exit?.then(() => idle.exited(sessionId, entry))
         }
         launched.resolve()
         if (signal.aborted || closing) return
         try {
           yield* residentEvents(resident, reuse)
-          if (!deliveryAttempted) throw new Error('provider-init')
+          if (!deliveryAttempted && !(resident.port.stderr && await resident.port.exit)) throw new Error('provider-init')
           return
         } catch (error) {
           // From the first prompt write onwards even an unacknowledged delivery
@@ -162,6 +173,10 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
       }
       yield* exec.run(cli, { ...options, attemptId, turnId }, input, {
         resolveSecret: admin.resolveSecret,
+        async observe(frame) {
+          report.observe(frame)
+          if (!signal.aborted) await live.command(effect, frame)
+        },
         async start(command, stdin) {
           const port = await launch(command)
           launched.resolve()
@@ -185,7 +200,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         requests = decisions.bind(turnId, host, cli, send, (id, response) => {
           const choice = response.kind === 'approve' ? response.scope ?? 'once' : 'deny'
           return 'approve' in session ? session.approve(id, choice)
-            : session.answer(String(id), response.kind === 'answer' ? response.text : choice)
+            : session.answer(String(id), response.kind === 'answer' ? response.text : response.kind === 'approve' ? choice : undefined)
         }, channelId)
         interrupt = session.interrupt
         if (resumed) {
@@ -206,14 +221,27 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           if (next.done) return
           const frame = next.value as Frame
           admin.observe(turnId, frame)
-          for (const event of await receive(frame)) {
+          if (channel?.observe(frame)) continue
+          const events = await receive(frame)
+          const caps = session.capabilities()
+          commands = caps.commands
+          if ('approve' in session) {
+            acpFork = caps.features.includes('fork')
+            if (caps.features.includes('compact') && !commands?.includes('compact')) commands = [...commands ?? [], 'compact']
+          } else if (!channel && caps.features.includes('steer')) {
+            channel = native.bind(turnId, false, send, () => ({ thread, turn: nativeTurn }), session.steer)
+          }
+          for (const event of events) {
             yield event
             if (!deliveryAttempted && (event.type === 'session.started' || event.type === 'session.resumed')) {
               deliveryAttempted = true
               await session.startTurn(turnId, input)
             }
           }
-          commands = session.capabilities().commands
+          if (started && !signal.aborted) {
+            report.observe(frame)
+            await live.command(effect, frame)
+          }
         }
       }
       const isCodex = cli === 'codex'
@@ -235,7 +263,8 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
       } else if (!resumed) {
         await send(isCodex ? codex.initialize() : claude.initialize())
         const init = await messages.next()
-        if (init.done || 'error' in init.value || ('response' in init.value && init.value.response.subtype === 'error')) {
+        if (init.done) return
+        if ('error' in init.value || ('response' in init.value && init.value.response.subtype === 'error')) {
           throw new Error('Provider initialization failed')
         }
         channel.initialize(init.value)
@@ -261,7 +290,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         // Project public child events before isolating the main parser and terminal.
         if (started && !signal.aborted) live.children(turnId).observe(frame as object, Date.now())
         // Child output must not become parent report evidence, terminal bytes or usage.
-        if (isCodex && 'params' in frame) {
+        if (isCodex && 'params' in frame && !('id' in frame) && frame.method !== 'serverRequest/resolved') {
           const id = frame.method === 'thread/started' ? frame.params.thread.id : frame.params?.threadId
           if (id && (deliveryAttempted || resumeSessionId) && id !== thread) continue
         }
@@ -311,7 +340,14 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
             if (!started) throw new Error(agyLogin)
             event.message = agyLogin
           }
-          if (!started) throw new Error('Provider did not accept turn')
+          if (!started) {
+            if (event.type === 'error') {
+              await submit({ type: 'unknown', effectId })
+              await submit({ type: 'processDied', endedTurnId: turnId, sessionId, reason: event.message })
+              return
+            }
+            throw new Error('Provider did not accept turn')
+          }
           const completed = event.type === 'turn.completed' && event.status === 'completed'
           if (completed) await requests?.completed()
           if (completed && !borrowed && resident && !resumed && !closing && !signal.aborted && thread &&
@@ -324,11 +360,21 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           const text = Object.values(stream).map(block => block.text).join('')
           // Settle outstanding steers before the ledger advances the queue.
           channel?.close()
-          const finished = await submit({ type: 'finish', nativeId: channel?.nativeId, turnId, attemptId, completed, checks: 'not-run',
+          const finished = await submit({ type: 'finish', nativeId: acpFork ? thread : channel?.nativeId, commands, turnId, attemptId, completed, checks: 'not-run',
             ...report.result(completed, text, event.type === 'error' ? event.message : undefined) })
           if (!finished && parked) await idle.stop(sessionId)
           return
         }
+      }
+      if (!signal.aborted && resident?.port.stderr && await resident.port.exit) {
+        const reason = resident.port.stderr
+        if (started) await submit({ type: 'finish', turnId, attemptId, completed: false, checks: 'not-run',
+          ...report.result(false, '', reason) })
+        else {
+          await submit({ type: 'unknown', effectId })
+          await submit({ type: 'processDied', endedTurnId: turnId, sessionId, reason })
+        }
+        return
       }
       if (!started && !signal.aborted) throw new Error('provider-exited')
     } catch (error) {

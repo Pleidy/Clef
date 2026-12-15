@@ -3,7 +3,7 @@ import { LocalEngine } from '@clef/client-runtime/local'
 import type { ServiceStatus } from '@clef/contracts'
 import { macKeychain } from '@clef/keychain'
 import { watchService } from '@clef/updater/client'
-import { localSocketPath } from '@clef/wire'
+import { desktopSocketPath } from '@clef/wire'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -22,7 +22,7 @@ import { fileSettings } from './settings'
 import { shellActions } from './shell'
 
 const directory = process.env[dataVariable] ?? dataDirectory(app.getPath('home'))
-mkdirSync(directory, { recursive: true })
+mkdirSync(directory, { recursive: true, mode: 0o700 })
 app.setName(productName)
 app.setPath('userData', directory)
 app.setPath('sessionData', directory)
@@ -32,7 +32,7 @@ const page = import.meta.env.DEV && process.env.ELECTRON_RENDERER_URL
   : pathToFileURL(join(import.meta.dirname, '../renderer/index.html')).href
 
 const keychain = macKeychain()
-const local = new LocalEngine(localSocketPath(directory), 'desktop')
+const local = new LocalEngine(desktopSocketPath(directory), 'desktop')
 const relay = relaySettings(directory)
 const engine: Engine = {
   ...relay,

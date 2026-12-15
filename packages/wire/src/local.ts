@@ -10,6 +10,19 @@ export function localSocketPath(directory = process.env[dataVariable] ?? dataDir
   return join(directory, engineSocket(PROTOCOL_VERSION))
 }
 
+export function desktopSocketPath(directory = process.env[dataVariable] ?? dataDirectory(homedir())) {
+  return join(directory, `desktop.v${PROTOCOL_VERSION}.sock`)
+}
+
+export function inboxStream(target: NonNullable<import('@clef/contracts').Subscription['inbox']>['target']) {
+  if (!target) return 'inbox/all'
+  if ('turnId' in target) return 'inbox/turn/' + target.turnId
+  if ('attemptId' in target) return 'inbox/attempt/' + target.attemptId
+  if ('batchId' in target) return 'inbox/batch/' + target.batchId
+  if ('sessionIds' in target) return 'inbox/sessions/' + JSON.stringify(target.sessionIds)
+  return 'inbox/run/' + target.runId
+}
+
 // Local orchestration keeps the human title and its grouping tags in the task label.
 // Plain titles from other clients remain valid.
 export type TaskLabel = {
@@ -18,13 +31,17 @@ export type TaskLabel = {
   workflow_stage?: string; conflict_policy?: string
 }
 const tag = 'clef:'
-export function taskLabel({ title, ...tags }: TaskLabel) {
+function cleanLabel(label: TaskLabel): TaskLabel {
+  return Object.fromEntries(Object.entries(label).filter(([, value]) => typeof value !== 'string' || value.trim()))
+}
+export function taskLabel(label: TaskLabel) {
+  const { title, ...tags } = cleanLabel(label)
   return Object.values(tags).some(Boolean) || title?.startsWith(tag) ? tag + JSON.stringify({ title, ...tags }) : title
 }
 export function readLabel(label?: string): TaskLabel {
   if (label?.startsWith('clef-next:{')) label = tag + label.slice(10)
   if (label?.startsWith(tag + '{')) {
-    try { return JSON.parse(label.slice(tag.length)) } catch { /* plain label */ }
+    try { return cleanLabel(JSON.parse(label.slice(tag.length))) } catch { /* plain label */ }
   }
-  return { title: label }
+  return cleanLabel({ title: label })
 }

@@ -86,7 +86,7 @@ export default function Inbox({ route, notices, navigate, tree, records, right, 
   const target = notices.find(n => n.delivery.resultId === route.resultId)
   const locate = !!target && !page
   const tab = page ?? (target && unread.includes(target) ? 'unread' : target && merges.includes(target) ? 'merge' : 'pending')
-  const items = tab === 'pending' ? pending : tab === 'merge' ? merges : tab === 'unread' ? unread : []
+  const items = tab === 'pending' ? [...pending, ...merges] : tab === 'merge' ? merges : tab === 'unread' ? unread : []
   const current = items.find(n => n.delivery.resultId === selected) ?? items[0]
   const find = (item: DesktopNotice) => records.find(r => r.run === item.delivery.runId && r.session === item.delivery.sessionId)
   const row = current && find(current)
@@ -121,7 +121,7 @@ export default function Inbox({ route, notices, navigate, tree, records, right, 
         {away && <button className="home-link" onClick={() => navigate({ panel: 'home', away: true })}>{t('离开期间', 'While you were away')}<Icon name="review" size={14}/></button>}
       </div>
       <Tabs value={tab} onChange={id => { setPage(id); select(undefined); say('') }} items={[
-        { id: 'pending', label: t('等你决定', 'Decisions'), count: pending.length },
+        { id: 'pending', label: t('等你决定', 'Decisions'), count: pending.length + merges.length },
         { id: 'merge', label: t('待合并', 'Pending merge'), count: merges.length },
         { id: 'unread', label: t('未读动态', 'Unread activity'), count: unread.length },
         { id: 'handled', label: t('已处理', 'Handled') }
@@ -136,7 +136,7 @@ export default function Inbox({ route, notices, navigate, tree, records, right, 
             <b className="clip">{title}</b><span className="stretch"/>{label(kind)}<time>{new Date(at).toLocaleString(document.documentElement.lang)}</time>
           </button>)}
       </> : !items.length && <p>{tab === 'unread' ? t('暂无新动态', 'No new activity') : t('暂无待处理事项', 'No pending decisions')}</p>}
-      {tab !== 'merge' && items.map(item => {
+      {tab !== 'merge' && (tab === 'pending' ? pending : items).map(item => {
         const { resultId, summary, payload } = item.delivery
         const row = find(item)
         const open = () => {

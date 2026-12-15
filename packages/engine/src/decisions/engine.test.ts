@@ -23,6 +23,9 @@ function fixture(root: string, driver: string, form = false, unknown = false) {
   vi.stubEnv('PATH', [root, dirname(process.execPath), '/usr/bin', '/bin'].join(':'))
   const fixtures = new URL('../../../providers/test/fixtures/', import.meta.url)
   const tape = JSON.parse(readFileSync(new URL(driver + '.json', fixtures), 'utf8'))
+  if (driver === 'codex') {
+    for (const frame of tape.approval.slice(4, 6)) Object.assign(frame.params, { threadId: 'child', turnId: 'child-turn' })
+  }
   if (form) {
     tape.approval[4] = JSON.parse(readFileSync(new URL('codex.form.json', fixtures), 'utf8'))
     tape.approval[5].params.requestId = tape.approval[4].id
@@ -95,7 +98,7 @@ const launch = (projectId: string, routeId: string) => request('start', {
   isolation: routeId === 'codex' ? 'worktree' : 'shared',
 })
 
-it('masks injected secrets in both archived pipes while keeping the parser input intact', async () => {
+it('masks injected secrets in stdout, stderr tail and the parser input', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-mask-')
   const root = dir.path
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ providerPaths: { codex: process.execPath } }))
@@ -123,13 +126,13 @@ it('masks injected secrets in both archived pipes while keeping the parser input
       raw += chunk
     }
     await port.exit
-    expect(raw === 'out=' + key + '\n').toBe(true)
+    expect(raw).toBe('out=' + '*'.repeat(key.length) + '\n')
     const length = await output.open('job')
     const archive = Buffer.from((await output.read('job', 0, length)).data, 'base64').toString()
     await output.close('job')
     expect(archive.includes(key)).toBe(false)
-    expect(archive.match(/\*/g)).toHaveLength(key.length * 2)
-    expect(archive).toContain('err=')
+    expect(archive).toBe(raw)
+    expect(port.stderr).toBe('err=' + '*'.repeat(key.length))
   } finally {
     await host.close()
     verify(registry)
@@ -300,7 +303,7 @@ it('arbitrates two wire clients, delivers one native approval and renews a stale
   const registry = new ProcessRegistry('decision-codex')
   const engine = await startEngine(join(root, 'data'))
   const cli = new LocalEngine(engine.path, 'cli')
-  const mobile = new LocalEngine(engine.path, 'mobile')
+  const desktop = new LocalEngine(engine.desktopPath, 'desktop')
   const signal = AbortSignal.timeout(12000)
   const inbox = cli.subscribe({ run_id: 'run', consumer: 'test' }, signal)
   async function next() {
@@ -328,11 +331,11 @@ it('arbitrates two wire clients, delivers one native approval and renews a stale
     expect((await cli.request(request('plain', { kind: 'answer', decision, answer: { kind: 'reply', text: '是' } })))
       .result).toMatchObject({ status: 'rejected' })
     const choices = [{ kind: 'approve', scope: 'once' }, { kind: 'reject', reason: '再检查' }] as const
-    const receipts = await Promise.all([cli, mobile].map((client, i) =>
+    const receipts = await Promise.all([cli, desktop].map((client, i) =>
       client.request(request('choose', { kind: 'answer', decision, answer: choices[i] }))))
     const first = receipts.findIndex(r => r.result.status === 'accepted')
     expect(first).toBeGreaterThanOrEqual(0)
-    const winner = { actorId: first ? 'mobile' : 'cli', handledBy: first ? 'phone' : 'cli', choice: choices[first], decidedAt: receipts[first].recordedAt }
+    const winner = { actorId: first ? 'desktop' : 'cli', handledBy: first ? 'desktop' : 'cli', choice: choices[first], decidedAt: receipts[first].recordedAt }
     expect(receipts[1 - first].result).toEqual({ status: 'alreadyDecided', result: winner })
     expect((await next()).kind).toBe('done')
     expect(JSON.parse(readFileSync(join(root, 'responses'), 'utf8')))
@@ -344,13 +347,13 @@ it('arbitrates two wire clients, delivers one native approval and renews a stale
     const changes = TurnChanges.parse(details.changes)
     expect(changes.files).toEqual([{ path: 'result', additions: 1, deletions: 0 }])
     expect(await item(changes.diffRef)).toContain('+turn change')
-    expect((await mobile.request(request('preview', {
+    expect((await desktop.request(request('preview', {
       kind: 'worktree', sessionId: result.sessionId!, action: 'merge', confirm: false,
-    }))).result).toEqual({ status: 'rejected', reason: 'phone-worktree' })
+    }))).result).toMatchObject({ status: 'accepted', state: 'preview' })
     const old = JSON.parse(original.question!).preview
     git('commit', '--allow-empty', '-qm', 'target advanced')
     const merge = (decision: DecisionKey, preview: typeof old) =>
-      mobile.request(request('merge-' + decision.revision, { kind: 'merge', decision, preview }))
+      desktop.request(request('merge-' + decision.revision, { kind: 'merge', decision, preview }))
     expect((await merge(original.decision!, old)).result.status).toBe('accepted')
     const refreshed = await next()
     expect(refreshed.decision).toEqual({ ...original.decision, revision: 2 })

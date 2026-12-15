@@ -131,7 +131,7 @@ export default function ExternalChat({ master, run, records, notices, visible, r
   const label = agy ? t('仅查看','Read only') : offline ? t('引擎已断开','Offline') : inUse ? t('Clef 对话中','Active in Clef') :
     session?.writer ? t('占用中','In use') : session ? t('可继续','Available') : t('仅查看','Read only')
   return <section className="session external-chat">
-    {origin && createPortal(<span className="external-origin">{blocked && <LockKeyhole size={12}/>}{agy ? 'Antigravity' : master.source || 'CLI'} · {label}</span>, origin)}
+    {origin && createPortal(<span className="external-origin">{blocked && <LockKeyhole size={12}/>}{driver} · {label}</span>, origin)}
     {actions && createPortal(<div className="flex">
       <ChildrenButton count={rows.length} selected={right && page === 'run'} show={() => right && page === 'run' ? panel(false) : show()}/>
       <details><summary aria-label={t('会话操作', 'Session actions')}><Ellipsis size={17}/></summary>

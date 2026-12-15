@@ -65,3 +65,40 @@ it('preserves third party status/skills, refuses stale changes and shows role an
   expect(statusText({ running: 3, needsYou: 1 })).toContain('主会话 · 运行 3 · 待处理 1')
   expect(statusText({ running: 0, needsYou: 0 }, 'parent')).toContain('子会话')
 })
+
+it('upgrades the legacy Clef MCP entry for agy', () => {
+  using dir = mkdtempDisposableSync('/tmp/integration-')
+  const manager = make(dir.path)
+  const file = join(dir.path, '.gemini/config/mcp_config.json')
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify({ mcpServers: { clef: { command: 'node', args: ['/path/to/Clef/mcp/server.mjs'] } } }))
+  manager.apply('agy', true, manager.preview('agy', true).revision)
+  expect(parse(readFileSync(file, 'utf8')).mcpServers.clef.args).toEqual([join(dir.path, 'mcp.js')])
+})
+
+it('installs and removes the agy orchestration skill', () => {
+  using dir = mkdtempDisposableSync('/tmp/integration-')
+  const manager = make(dir.path)
+  const file = join(dir.path, '.gemini/skills/clef-orchestration/SKILL.md')
+  manager.apply('agy', true, manager.preview('agy', true).revision)
+  expect(readFileSync(file, 'utf8')).toBe('test skill')
+  manager.apply('agy', false, manager.preview('agy', false).revision)
+  expect(existsSync(file)).toBe(false)
+})
+
+it('isolates invalid configs and upgrades Clef entries after a bundle move', () => {
+  using dir = mkdtempDisposableSync('/tmp/integration-')
+  const manager = make(dir.path)
+  const old = integrations({ home: dir.path, directory: dir.path, node: 'node',
+    mcp: '/Old/Clef.app/Contents/Resources/clefd/mcp.js', status: '/Old/Clef.app/Contents/Resources/clefd/status.js',
+    skill: '---\nname: clef-orchestration\n---\nold' })
+  old.apply('claude', true, old.preview('claude', true).revision)
+  const path = manager.preview('codex', true).changes[0].path
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, '[broken')
+  expect(manager.list()).toHaveLength(6)
+  const update = manager.preview('claude', true)
+  expect(update.changes.map(c => c.action)).toEqual(['add', 'add', 'add'])
+  manager.apply('claude', true, update.revision)
+  expect(manager.preview('claude', false).changes.every(c => c.action === 'remove')).toBe(true)
+})

@@ -49,7 +49,10 @@ if (process.argv[2] === '--writer') {
   const fs = await import('node:fs')
   fs.writeFileSync(process.env.CLEF_DATA_DIR + '/settings.json', '{"modified":true}')
   test.close()
-  process.exit(1)
+  // Report an invalid candidate and ignore the supervisor's close request.
+  process.on('message', () => {})
+  process.send({version: 'wrong'})
+  await new Promise(() => {})
 }
 `))
     }

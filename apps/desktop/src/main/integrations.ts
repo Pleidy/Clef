@@ -8,7 +8,7 @@ export async function registerProjectMcp(project: string, driver: 'codex' | 'cla
     if (error.code !== 'ENOENT') throw error
     return ''
   })
-  const config = { command: node, args: [entry], env: { [dataVariable]: directory } }
+  const config = { command: node, args: [entry], env: { [dataVariable]: directory, CLEF_CALLER: driver } }
   if (driver === 'claude') {
     const root = text ? JSON.parse(text) : {}
     root.mcpServers ??= {}
@@ -17,11 +17,11 @@ export async function registerProjectMcp(project: string, driver: 'codex' | 'cla
     await writeFile(file, JSON.stringify(root, null, 2) + '\n', { mode: 0o600 })
   } else {
     const section = 'mcp_servers.' + mcpName
-    if (text.split('\n').some(line => line.replace(/["'\s]/g, '').startsWith('[' + section + ']'))) return false
+    if (text.split('\n').some(line => /^\[mcp_servers\.clef(?:\.|\])/.test(line.replace(/["'\s]/g, '')))) return false
     await mkdir(join(project, '.codex'), { recursive: true })
     await writeFile(file, text + '\n[' + section + ']\ncommand = ' + JSON.stringify(node) +
-      '\nargs = ' + JSON.stringify(config.args) + '\n[' + section + '.env]\n' + dataVariable + ' = ' +
-      JSON.stringify(directory) + '\n', { mode: 0o600 })
+      '\nargs = ' + JSON.stringify(config.args) + '\ntool_timeout_sec = 43200\n[' + section + '.env]\n' + dataVariable + ' = ' +
+      JSON.stringify(directory) + '\nCLEF_CALLER = "codex"\n', { mode: 0o600 })
   }
   return true
 }

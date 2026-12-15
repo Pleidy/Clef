@@ -134,7 +134,7 @@ export function createClaudeParser(context: ParserContext) {
         return stream(turn, frame.event, frame.api_message_id);
       case "assistant": {
         if (frame.error || frame.isApiErrorMessage) {
-          return [{ ...turn, type: "error", message: frame.error ?? "API error", retryable: false }];
+          return [{ ...turn, type: "error", message: frame.error ?? "API error", retryable: !!frame.isApiErrorMessage }];
         }
         const { id, content } = frame.message;
         if (id !== messageId) lastTextBlock = "0";

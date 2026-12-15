@@ -1,3 +1,4 @@
+import type { SessionData } from '../session-features/state.ts'
 import { buildNumber } from '@clef/product'
 import { relative, resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -19,9 +20,13 @@ export const batchTurns = (state: State, id: string) => Object.values(state.turn
 export const busy = (turn: Turn) => turn.endedAt === undefined || turn.checkpoint === 'pending'
 const status = (turn: Turn) => turn.outcome?.work ?? turn.status
 
+export function queuedMessages(state: State, session: SessionData) {
+  const turn = state.turns[state.attempts[session.attemptId].currentTurnId]
+  return session.status === 'open' && turn.status !== 'interrupted' ? session.messages ?? [] : []
+}
+
 export function pending(state: State, target: Inbox['target']) {
-  return Object.values(state.turns).filter((turn: BatchTurn) => {
-    if (turn.endedAt !== undefined) return false
+  function matches(turn: BatchTurn) {
     if (!target) return true
     if ('turnId' in target) return turn.turnId === target.turnId
     if ('batchId' in target) return turn.batchId === target.batchId
@@ -30,7 +35,14 @@ export function pending(state: State, target: Inbox['target']) {
     const { master_session_id } = readLabel(target.runId)
     if (master_session_id) return readLabel(state.sessions[turn.sessionId].name).master_session_id === master_session_id
     return state.tasks[state.attempts[turn.attemptId].taskId].runId === target.runId
-  }).length
+  }
+  let count = Object.values(state.turns).filter(turn => turn.endedAt === undefined && matches(turn)).length
+  for (const session of Object.values(state.sessions)) {
+    const messages = queuedMessages(state, session)
+    if (target && 'turnId' in target) count += messages.filter(m => m.messageId === target.turnId).length
+    else if (messages.length && matches(state.turns[state.attempts[session.attemptId].currentTurnId])) count += messages.length
+  }
+  return count
 }
 
 export function deliverable(state: State, row: Delivery, target: Inbox['target']) {
@@ -80,7 +92,8 @@ export function sessionRows(state: State, query: Extract<Query, { kind: 'session
   const { provider } = query
   const { title: runId, master_session_id } = readLabel(query.runId)
   const sessions = new Map<string, NonNullable<Page['sessions']>[number]>()
-  for (const { attemptId, taskId, sessionId, currentTurnId } of Object.values(state.attempts)) {
+  for (const { attemptId, taskId, sessionId, currentTurnId, archived } of Object.values(state.attempts)) {
+    if (archived) continue
     const session = state.sessions[sessionId]
     const run = state.tasks[taskId].runId
     if (runId && runId !== run) continue

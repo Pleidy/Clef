@@ -84,6 +84,25 @@ export function projectionKey(event: Event) {
   }
 }
 
+export function voidReviews(state: State, turns: string[], reason: string): Change[] {
+  const changes: Change[] = []
+  const applying = new Set(Object.values(state.effects).filter(e => e.intent.kind === 'respond' &&
+    'preview' in e.intent.response && (e.status === 'sent' || e.status === 'pending-reconciliation')).map(e => e.turnId))
+  for (const decision of Object.values(state.decisions)) {
+    if (turns.includes(decision.turnId) && !applying.has(decision.turnId) && decision.request.kind === 'worktree' &&
+        (decision.status === 'pending' || decision.status === 'decided')) {
+      changes.push({ type: 'decisionChanged', decision: { ...decision, status: 'void', reason } })
+    }
+  }
+  for (const effect of Object.values(state.effects)) {
+    if (turns.includes(effect.turnId) && effect.status === 'unclaimed' &&
+        effect.intent.kind === 'respond' && 'preview' in effect.intent.response) {
+      changes.push({ type: 'effectChanged', effect: { ...effect, status: 'void', reason } })
+    }
+  }
+  return changes
+}
+
 export function journal(state: State, operationId: string, at: number, sessionId: string, changes: Change[]) {
   const events: Event[] = changes.map(change => ({ ...change, operationId, at }))
   const next: Transition = { state: events.reduce(replay, state), events,
@@ -96,6 +115,7 @@ export function journal(state: State, operationId: string, at: number, sessionId
     events: events.map(event => ({ sessionId, runId, parentId: session?.parentSessionId ?? null,
       type: event.type, payload: event })),
     projections: events.map(event => ({ key: projectionKey(event), state: event })),
+    voidEffectIds: events.flatMap(e => e.type === 'effectChanged' && e.effect.status === 'void' ? [e.effect.effectId] : []),
     outbox: next.effects.map(effect => ({ id: effect.effectId, payload: effect })),
   }
   return { next, commit }
@@ -107,7 +127,8 @@ export type NativeEvidence = { nativeId?: string; commands?: string[]; shadow?: 
 // Never release a queue for a stopped session, an approval or an interrupted turn.
 export function afterProvider(next: Transition, action: ProviderAction & NativeEvidence, at: number) {
   if (next.receipt.status !== 'accepted') return
-  const { state, events } = next
+  const { events } = next
+  let { state } = next
   if (action.type === 'confirmed' && action.providerSessionId) {
     for (const e of events) {
       if (e.type === 'sessionChanged') {
@@ -116,6 +137,14 @@ export function afterProvider(next: Transition, action: ProviderAction & NativeE
         delete session.forkAt
       }
       if (e.type === 'turnChanged' && action.shadow) (e.turn as TurnData).shadow = action.shadow
+    }
+  }
+  if (action.type === 'finish' && action.commands) {
+    const session: SessionData = state.sessions[state.attempts[action.attemptId].sessionId]
+    if (JSON.stringify(session.commands) !== JSON.stringify(action.commands)) {
+      const event = { ...sessionChange({ ...session, commands: action.commands }), at, operationId: next.receipt.operationId }
+      events.push(event)
+      state = next.state = project(state, event)
     }
   }
   if (action.type === 'finish' && action.nativeId) {

@@ -1,5 +1,5 @@
-import { forTurn } from '../session-features/state.ts'
-import { executionFor, owner, type Settings } from '../provider-env/settings.ts'
+import { forTurn, voidReviews } from '../session-features/state.ts'
+import { executionFor, owner, supportsPermission, type Settings } from '../provider-env/settings.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { SNAPSHOT_PAGE_SIZE, type AgentTask, type Command, type Receipt } from '@clef/contracts'
 import {
@@ -43,7 +43,7 @@ function stage(state: State, cmd: InternalCommand, now: number, changes: Changes
     const { attemptId, turnId } = cmd
     const runId = next.state.tasks[next.state.attempts[attemptId].taskId].runId
     Object.assign(result, { sessionId, runId, attemptId, turnId, state: receipt.status === 'queued' ? 'queued' : 'started',
-      cursor: { host: localHost, stream: 'inbox', generation: 1, seq: state.maxDeliverySeq ?? 0 } })
+      cursor: { host: localHost, stream: 'inbox/attempt/' + attemptId, generation: 1, seq: state.maxDeliverySeq ?? 0 } })
   }
   return { result, next, commit: changes(cmd, next, sessionId) }
 }
@@ -63,17 +63,23 @@ export async function planCommand(initial: State, store: Store, workspace: Works
       // Only the session carries over. Prior turns and their attempts stay in the original run.
       const sessions = { ...state.sessions }
       delete sessions[sessionId]
-      const plan = stage({ ...state, sessions }, {
+      const invalidated = voidReviews(state, [previous.turnId], 'next-turn').map(change => ({ ...change, operationId: id, at: now }))
+      const cleaned = invalidated.reduce(project, state)
+      return stage({ ...cleaned, sessions }, {
         type: 'dispatch', runId, runTitle, taskId: randomUUID(), attemptId: randomUUID(), turnId: randomUUID(),
         workspaceId: task.workspaceId, checkoutRoot: task.checkoutRoot, worktree: task.worktree,
         sessionId, name: session.name, execution: session.execution,
         access: session.access, shared: session.shared, analysis: session.analysis, parentSessionId: session.parentSessionId, input: prompt, operationId: id,
-      }, now, changes, sessionId)
-      if (plan.next && session.providerSessionId) {
-        const current: NativeSession = plan.next.state.sessions[sessionId]
-        current.providerSessionId = session.providerSessionId
-      }
-      return plan
+      }, now, (cmd, next, sid) => {
+        next.events.unshift(...invalidated)
+        for (const event of next.events) {
+          if (event.type === 'sessionChanged' && event.session.sessionId === sessionId) {
+            event.session = { ...session, ...event.session }
+            next.state.sessions[sessionId] = event.session
+          }
+        }
+        return changes(cmd, next, sid)
+      }, sessionId)
     }
     const turnId = randomUUID()
     // Switching services keeps the Clef conversation, but a native thread belongs to one service.
@@ -111,10 +117,11 @@ export async function planCommand(initial: State, store: Store, workspace: Works
     const execution = executionFor(config, task.execution, !ordinaryChat)
     if (typeof execution === 'string') return reject(execution)
     execution.permissionMode = permission(parentSession, execution.permissionMode)
+    if (!supportsPermission(config, execution)) return reject('permission-unsupported')
     const action = actionFor(state, { ...task, kind: 'dispatch', runId, taskId, execution, dependsOn: task.dependsOn?.map(local) })
     if (action?.type !== 'dispatch') return reject('unsupported-provider')
     const { title, conflict_policy, ...tags } = readLabel(task.label)
-    if (by.name === 'desktop') tags.master_source = 'Clef'
+    if (by.name === 'desktop' && !runId.startsWith('clef-external/')) tags.master_source = 'Clef'
     if (tags.master_session_id) {
       tags.master_source = by.source === 'phone' ? 'Mobile' : by.name === 'cli' ?
         (['Antigravity', 'Codex', 'Claude Code'].includes(tags.master_source ?? '') ? tags.master_source : 'CLI') :
@@ -125,7 +132,7 @@ export async function planCommand(initial: State, store: Store, workspace: Works
     const policy = !conflict_policy || conflict_policy === 'auto'
       ? (body.kind === 'batch' ? 'worktree' : config.workspaceConflictPolicy ?? 'worktree') : conflict_policy
     action.shared = task.isolation === 'shared' || (task.isolation !== 'worktree' && policy === 'shared')
-    action.analysis = task.taskIntent === 'analysis' || task.taskIntent === 'review'
+    action.analysis = task.taskIntent === 'analysis' || (task.taskIntent === 'review' && action.access === 'read-only')
     const writer = action.access !== 'read-only' && !action.analysis
     if (task.projectId) action.checkoutRoot = await repository(action.workspaceId)
     const root = action.checkoutRoot ?? action.workspaceId
@@ -166,14 +173,15 @@ export async function planCommand(initial: State, store: Store, workspace: Works
         commit.events.push(...plan.commit.events)
         commit.projections!.push(...plan.commit.projections!)
         commit.outbox!.push(...plan.commit.outbox!)
+        if (plan.commit.voidEffectIds?.length) (commit.voidEffectIds ??= []).push(...plan.commit.voidEffectIds)
       }
       const turns = batchTurns(next.state, batchId)
       const started = turns.slice(0, SNAPSHOT_PAGE_SIZE).map(t => t.attemptId)
       return { next, commit, result: { status: 'accepted', runId, batchId, started, state: 'started',
-        more: turns.length > started.length, cursor: { host: localHost, stream: 'inbox', generation: 1, seq: initial.maxDeliverySeq ?? 0 } } }
+        more: turns.length > started.length, cursor: { host: localHost, stream: 'inbox/batch/' + batchId, generation: 1, seq: initial.maxDeliverySeq ?? 0 } } }
     }
     case 'continue':
-      return resume(initial, body.sessionId, body.prompt, operationId, body.runId, body.runTitle)
+      return resume(initial, body.sessionId, body.prompt, operationId, body.runId, body.runTitle?.trim() || undefined)
     case 'resume':
       if (initial.sessions[body.sessionId]?.attemptId !== body.attemptId) return reject('stale-attempt')
       if (body.execution || body.requestedPermission) {
@@ -186,8 +194,8 @@ export async function planCommand(initial: State, store: Store, workspace: Works
         const mode = body.requestedPermission
         const parent = session.parentSessionId ? initial.sessions[session.parentSessionId] : undefined
         const user = by.source === 'phone' || (by.source === 'mac' && by.name === 'desktop')
-        if (mode && (!user || session.analysis || (session.parentSessionId && !parent) ||
-          (session.access === 'read-only' && previous.permissionMode !== 'read-only' && mode !== 'read-only') ||
+        if (mode && mode !== 'read-only' && (!user || session.analysis || (session.parentSessionId && !parent) ||
+          (session.access === 'read-only' && previous.permissionMode !== 'read-only') ||
           permission(parent, mode) !== mode)) return reject('permission-restricted')
         const next = body.execution
           ? executionFor(config, { ...body.execution, permissionMode: mode ?? previous.permissionMode, transport: previous.transport },
@@ -197,6 +205,7 @@ export async function planCommand(initial: State, store: Store, workspace: Works
         // A model change must never change the session's permission or transport.
         next.permissionMode = mode ?? previous.permissionMode
         next.transport = previous.transport
+        if (!supportsPermission(config, next)) return reject('permission-unsupported')
         return resume(initial, body.sessionId, body.prompt ?? '', operationId, undefined, undefined, next,
           mode ? mode === 'read-only' ? 'read-only' : 'full' : undefined)
       }
@@ -243,7 +252,7 @@ export async function planCommand(initial: State, store: Store, workspace: Works
       const plan = stage(initial, { ...action, operationId }, now, changes, sessionId)
       if (body.kind === 'answer' && plan.result.status === 'accepted') Object.assign(plan.result, { sessionId, attemptId: key.attemptId, turnId: decision.turnId,
         ...(once && { summary: '执行端不支持会话级批准，已仅批准本次' }),
-        state: 'pending', cursor: { host: localHost, stream: 'inbox', generation: 1, seq: initial.maxDeliverySeq ?? 0 } })
+        state: 'pending', cursor: { host: localHost, stream: 'inbox/attempt/' + key.attemptId, generation: 1, seq: initial.maxDeliverySeq ?? 0 } })
       return plan
     }
     case 'stop': {

@@ -27,6 +27,17 @@ function replay(route: DirectApiRoute, rows: unknown[]) {
 for (const protocol of ApiProtocol.options) {
   const route = { ...base, protocol };
   const rows = live[protocol];
+  it(protocol + " streams thinking separately from the answer", async () => {
+    const frame = {
+      "openai-responses": { type: "response.reasoning_summary_text.delta", delta: "考虑" },
+      "openai-chat": { choices: [{ delta: { reasoning_content: "考虑" } }] },
+      anthropic: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "考虑" } },
+    }[protocol];
+    const events = await replay(route, [frame, ...rows]);
+    expect(events).toContainEqual(expect.objectContaining({ type: "message.delta", kind: "thinking", text: "考虑" }));
+    expect(events).toContainEqual(expect.objectContaining({ type: "message.final", kind: "text", text: "OK" }));
+  });
+
   it(`${protocol} replays real SSE over single-byte reads, retains history and accounts for usage`, async () => {
     const history: HistoryMessage[] = [{ role: "user", content: "one" }, { role: "assistant", content: "two" }];
     const previous = [...history, { role: "user", content: "three" }];
@@ -38,6 +49,7 @@ for (const protocol of ApiProtocol.options) {
         const body = JSON.parse(String(init.body));
         expect(body.input ?? body.messages).toEqual(previous);
         expect(body.stream).toBe(true);
+        if (protocol === "anthropic") expect(body.max_tokens).toBe(16384);
         const name = protocol === "anthropic" ? "x-api-key" : "authorization";
         expect(new Headers(init.headers).get(name)).toContain(await resolveSecret());
         return sse(JSON.parse(JSON.stringify(rows).replaceAll('"OK"', '"确认"')));
@@ -74,7 +86,8 @@ for (const protocol of ApiProtocol.options) {
     expect(forwarded).toBe(true);
     expect(events.at(-1)).toMatchObject({ status: "interrupted" });
     expect((await replay(route, [rows[0]])).at(-1)).toMatchObject({ status: "failed" });
-    expect((await replay(route, [{ type: "error", error: { message: "example" } }])).at(-1)).toMatchObject({ status: "failed" });
+    const failed = await replay(route, [{ type: "error", error: { message: "example" } }]);
+    expect(failed.slice(-2)).toMatchObject([{ type: "error", message: "example" }, { status: "failed" }]);
   });
 }
 
@@ -128,4 +141,13 @@ it("does not let a stream terminator override a truncation reason or an empty re
   }
   const empty = await replay({ ...base, protocol: "openai-responses" }, [{ type: "response.completed" }]);
   expect(empty.at(-1)).toMatchObject({ status: "failed" });
+});
+
+it("reports HTTP and transport errors without credentials", async () => {
+  const run = (fetch: () => Promise<Response>) => collect(direct.run({ ...base, protocol: "anthropic" },
+    { history: [], prompt: "ask", turn }, { resolveSecret, fetch }));
+  const denied = await run(async () => Response.json({ error: { message: "invalid fixture-credential" } }, { status: 401 }));
+  expect(denied.at(-2)).toMatchObject({ message: "模型请求失败 (HTTP 401) invalid [REDACTED]" });
+  const offline = await run(async () => { throw Error("connection refused"); });
+  expect(offline.at(-2)).toMatchObject({ message: "connection refused" });
 });

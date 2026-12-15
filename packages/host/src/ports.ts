@@ -9,6 +9,7 @@ export type Launch = {
   args: string[]
   cwd: string
   env: Record<string, string>
+  secretEnvKey?: string
   stopGraceMs?: number
   cols?: number
   rows?: number
@@ -19,6 +20,8 @@ export type Watermark = {
   pid: number
   sent: number
   acknowledged: number
+  outputId?: string
+  stdoutOffset?: number
   terminal?: { cwd: string; shell: string; cols: number; rows: number }
   inputSeq: number
 }
@@ -32,7 +35,7 @@ export type Request =
     | { type: 'closeInput'; id: string; inputSeq: number }
     | { type: 'resize'; id: string; cols: number; rows: number }
     | { type: 'stop'; id: string }
-    | { type: 'ack'; id: string; seq: number; offset: number }
+    | { type: 'ack'; id: string; seq: number; offset: number; outputId?: string; stdoutOffset?: number }
   ))
 
 export type Channel = 'stdout' | 'stderr' | 'pty'

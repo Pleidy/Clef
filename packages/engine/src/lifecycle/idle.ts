@@ -102,6 +102,7 @@ export function idleSessions(directory: string, read: () => State, clock: Clock 
       entry.cancel = undefined
     }
   })
+  watcher.on('error', () => watcher.close())
   return {
     take, stop, refresh, has: (sessionId: string) => idle.has(sessionId),
     park(sessionId: string, entry: Resident) { idle.set(sessionId, entry) },

@@ -51,25 +51,35 @@ function prepare(options: Options, driver: Driver, enabled: boolean) {
     if (!conflict && before !== after) edits.push({ path, before, after, entry,
       mode: before === null ? 0o600 : statSync(path).mode & 0o777 })
   }
+  function ours(previous: typeof launcher | undefined) {
+    const entry = Array.isArray(previous?.command) ? previous.command[1] : previous?.args?.[0]
+    return entry === mcp || /\/Clef\.app\/Contents\/Resources\/.*\/mcp\.js$/.test(entry ?? '') ||
+      (entry ?? '').endsWith('/Clef/mcp/server.mjs')
+  }
   function standalone(file: string, entry: 'skill' | 'extension', value: string) {
     edit(file, entry, before => {
-      const owned = before === value
+      const owned = before === value || (entry === 'skill'
+        ? /^name:\s*clef-orchestration\s*$/m.test(before ?? '')
+        : !!before?.startsWith('export default function (pi) {\n  pi.registerMcpServer("clef", '))
       const conflict = before !== null && !owned
       return { owned, conflict, after: conflict ? before : enabled ? value : null }
     })
   }
   function json(file: string, keys: string[], value: object, entry: 'mcp' | 'statusLine' = 'mcp') {
     edit(file, entry, before => {
-      const source = before ?? '{}\n'
+      const source = before?.trim() ? before : '{}\n'
       let previous = jsonConfig(source)
       for (const key of keys) {
         if (previous === undefined) break
         if (!previous || Array.isArray(previous) || typeof previous !== 'object') throw new IntegrationError('invalid-config')
         previous = previous[key]
       }
-      const owned = isDeepStrictEqual(previous, value)
+      const same = isDeepStrictEqual(previous, value)
+      const owned = same || (entry === 'mcp' ? ours(previous) :
+        typeof previous?.command === 'string' && (previous.command.includes(quote(status)) ||
+          /\/Clef\.app\/Contents\/Resources\/.*\/status\.js'/.test(previous.command)))
       if (previous !== undefined && !owned) return { owned, conflict: true, after: before }
-      if (enabled === owned) return { owned, after: before }
+      if (enabled ? same : !owned) return { owned, after: before }
       const after = applyEdits(source, modify(source, keys, enabled ? value : undefined, {
         formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
       }))
@@ -80,10 +90,12 @@ function prepare(options: Options, driver: Driver, enabled: boolean) {
     edit(file, 'mcp', before => {
       const text = before ?? ''
       const chunk = '# ' + id + ':begin\n' + content + '\n# ' + id + ':end\n'
-      const owned = text.includes(chunk)
+      const prior = text.match(/^# clef:begin\r?\n[\s\S]*?^# clef:end(?:\r?\n|$)/m)?.[0]
+      const owned = !!prior
       if (!owned && (occupied(text) || text.includes('# ' + id + ':begin'))) return { owned, conflict: true, after: before }
-      if (enabled === owned) return { owned, after: before }
-      const after = enabled ? text + (text && !text.endsWith('\n') ? '\n' : '') + chunk : text.replace(chunk, '')
+      if (!enabled && !prior) return { owned, after: before }
+      const after = prior ? text.replace(prior, () => enabled ? chunk : '') :
+        text + (text && !text.endsWith('\n') ? '\n' : '') + chunk
       if (driver === 'codex') toml(after)
       return { owned, after }
     })
@@ -108,7 +120,7 @@ function prepare(options: Options, driver: Driver, enabled: boolean) {
     case 'opencode': {
       const root = env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode')
       const file = env.OPENCODE_CONFIG || join(root, existsSync(join(root, 'opencode.jsonc')) ? 'opencode.jsonc' : 'opencode.json')
-      const v2 = options.openCodeV2 || Boolean(jsonConfig(read(file) ?? '{}').mcp?.servers)
+      const v2 = options.openCodeV2 || Boolean(jsonConfig(read(file)?.trim() || '{}').mcp?.servers)
       json(file, v2 ? ['mcp', 'servers', id] : ['mcp', id], {
         type: 'local', command: [node, mcp], environment: launcher.env,
         ...(v2 ? { timeout: { execution: 43200000 }, protocol: 'legacy' } : { timeout: 43200000 }),
@@ -124,9 +136,12 @@ function prepare(options: Options, driver: Driver, enabled: boolean) {
         'export default function (pi) {\n  pi.registerMcpServer(' + JSON.stringify(id) + ', ' + JSON.stringify(pi) + ')\n}\n')
       break
     }
-    case 'agy':
-      json(join(env.GEMINI_HOME || join(home, '.gemini'), 'config/mcp_config.json'), ['mcpServers', id], launcher)
+    case 'agy': {
+      const root = env.GEMINI_HOME || join(home, '.gemini')
+      json(join(root, 'config/mcp_config.json'), ['mcpServers', id], launcher)
+      standalone(join(root, 'skills', skillName, 'SKILL.md'), 'skill', skill)
       break
+    }
     case 'dsh': {
       const row = { insert: [{ id: id + '-mcp', name: '@deepseek-ai/dsh-mcp-client',
         config: { transport: 'stdio', serverName: id, ...launcher, toolCallTimeoutMs: 43200000 } }] }
@@ -134,11 +149,11 @@ function prepare(options: Options, driver: Driver, enabled: boolean) {
       if (read(file)?.trimStart().startsWith('[')) {
         edit(file, 'mcp', before => {
           const rows = JSON.parse(before!)
-          const index = rows.findIndex((item: object) => isDeepStrictEqual(item, row))
+          const index = rows.findIndex((item: typeof row) => item.insert?.some(i => i.id === id + '-mcp' && ours(i.config)))
           const owned = index >= 0
           if (!owned && before!.includes(id + '-mcp')) return { owned, conflict: true, after: before }
-          if (owned === enabled) return { owned, after: before }
-          if (enabled) rows.push(row)
+          if (enabled ? isDeepStrictEqual(rows[index], row) : !owned) return { owned, after: before }
+          if (enabled) rows[owned ? index : rows.length] = row
           else rows.splice(index, 1)
           return { owned, after: JSON.stringify(rows, null, 2) + '\n' }
         })
@@ -179,7 +194,10 @@ export function integrations(options: Options) {
     return { kind: 'applied', changes, transactionId }
   }
   return {
-    list: () => Driver.options.map(driver => prepare(options, driver, true).state),
+    list: () => Driver.options.map(driver => {
+      try { return prepare(options, driver, true).state }
+      catch { return { driver, mcp: false, skill: false, statusLine: false, extension: false } }
+    }),
     preview(driver: Driver, enabled: boolean) {
       const { changes, revision } = prepare(options, driver, enabled)
       return { kind: 'preview' as const, changes, revision }

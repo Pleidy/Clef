@@ -1,3 +1,4 @@
+import { toolUpdates } from '@clef/product'
 import { ChildThreads, type ChildListener } from '../projections/children.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -54,7 +55,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
       else groups.push({ id: item.id, items })
       return true
     }
-    if (dispatch && (item.type === 'subAgentActivity' || item.type === 'collabAgentToolCall')) return false
+    if (dispatch && (item.tool === 'Agent' || item.tool === 'Task' || item.type === 'subAgentActivity' || item.type === 'collabAgentToolCall')) return false
     const title = Object.hasOwn(labels, item.type) && labels[item.type]
     if (!title || !item.id) return false
     const detail = item.type === 'commandExecution' && item.status === 'failed' && item.exitCode != null
@@ -202,27 +203,22 @@ export function activity(directory: string, subscriptionId: string, send: (value
         await file(value, join(directory, 'attachments'), ref, true).catch(() => {})
       }
     }
+    const tools = toolUpdates()
     const files = new Set(artifacts)
     const children = dispatch ? new ChildThreads(t.startedAt) : undefined
     for await (const frame of frames(directory, t.turnId)) {
       if (!alive()) return
       if (children?.observe(frame)) continue
+      for (const update of tools(frame)) {
+        accept(value, update, update.status !== 'running')
+        if (update.status === 'completed') for (const change of update.changes ?? []) files.add(change.path)
+      }
       const item = frame?.params?.item as PublicItem | undefined
       if (frame?.method === 'item/completed' && item) {
         accept(value, item, true)
         await generated(value, t, item, frame.params.threadId)
         if (item.type === 'imageView' && item.path) files.add(item.path)
         if (item.type === 'fileChange' && Array.isArray(item.changes)) for (const c of item.changes) files.add(c.path)
-      }
-      if (Array.isArray(frame?.message?.content)) for (const b of frame.message.content) {
-        if (dispatch && b?.type === 'tool_use' && ['Task', 'Agent'].includes(b.name)) continue
-        if (b?.type === 'tool_use' && ['Write', 'Edit'].includes(b.name) &&
-          typeof b.input?.file_path === 'string') files.add(b.input.file_path)
-        if (b?.type === 'tool_use' && b.id) step(value, { id: String(b.id), title: String(b.name || '调用工具'), state: 'running' })
-        if (b?.type === 'tool_result') {
-          const prior = value.steps.find(s => s.id === b.tool_use_id)
-          if (prior) prior.state = b.is_error ? 'failed' : 'done'
-        }
       }
     }
     links(t.outcome?.summary ?? '', files)

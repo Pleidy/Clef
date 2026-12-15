@@ -3,7 +3,7 @@ import {
   type DecisionKey, type MergePreview, type ItemPage, type OutputPage, type Projection, type Snapshot
 } from '@clef/contracts'
 import type { LocalEngine } from '@clef/client-runtime/local'
-import { connectUnix, localHost, localSocketPath, versions, type WireSession } from '@clef/wire'
+import { connectUnix, localHost, desktopSocketPath, versions, type WireSession } from '@clef/wire'
 import type { SessionEvent, WorkAction } from '../ports'
 
 type Publish = (event: SessionEvent) => void
@@ -11,7 +11,7 @@ type Channel = {
   id: string
   session: string | null
   stream: string
-  reading: Set<string>
+  reading: Map<string, number>
   page?: Pick<Snapshot, 'watermark' | 'items'>
 }
 const uuid = () => crypto.randomUUID()
@@ -55,15 +55,22 @@ export class Sessions {
     this.showTree([])
   }
 
+  private delay = 1000
+  private retry() {
+    this.send({ kind: 'offline' })
+    this.reconnect = setTimeout(() => void this.connect(), this.delay)
+    this.delay = Math.min(8000, this.delay * 2)
+  }
+
   async connect() {
     if (this.link || this.closed) return
-    const link = await connectUnix(localSocketPath(), {
+    const link = await connectUnix(desktopSocketPath(), {
       onMessage: (raw, source) => {
         if (this.link === source) this.receive(WireFrame.parse(raw))
       }
     }).catch(() => undefined)
     if (this.closed || this.link) return link?.close()
-    if (!link) return this.send({ kind: 'offline' })
+    if (!link) return this.retry()
     this.link = link
     void link.closed.then(() => {
       this.link = undefined
@@ -72,10 +79,7 @@ export class Sessions {
       this.branches.clear()
       this.summary = undefined
       this.cancelReads()
-      if (!this.closed) {
-        this.send({ kind: 'offline' })
-        this.reconnect = setTimeout(() => void this.connect(), 1000)
-      }
+      if (!this.closed) this.retry()
     })
     link.send({ type: 'hello', versions, client: 'desktop' })
   }
@@ -92,7 +96,7 @@ export class Sessions {
     }
     this.link!.send({ type: 'command', operationId: uuid(),
       body: { kind: 'subscribe', subscriptionId: id, cursor, detail: 'summary', ...options } })
-    const channel = { id, session, stream, reading: new Set<string>() }
+    const channel = { id, session, stream, reading: new Map<string, number>() }
     if (turn) this.branches.set(turn, channel)
     if (session) {
       this.active.set(session, channel)
@@ -121,6 +125,7 @@ export class Sessions {
   private receive(frame: WireFrame) {
     if (!this.connected) {
       if (frame.type !== 'welcome' || frame.host !== localHost || frame.version !== versions.max) return this.link!.close()
+      this.delay = 1000
       this.connected = true
       if (this.tree) {
         this.summary = this.subscribe(null)
@@ -144,6 +149,8 @@ export class Sessions {
     }
     if (frame.type === 'output' && session) {
       const { commandId, offset, data } = frame
+      const commands = this.commands.get(session) ?? new Set<string>()
+      this.commands.set(session, commands.add(commandId))
       const cursor = this.outputOffsets.get(commandId) ?? 0
       if (offset > cursor) void this.repair(channel, commandId, offset)
       else this.outputOffsets.set(commandId, Math.max(cursor, offset + Buffer.byteLength(data, 'base64')))
@@ -166,6 +173,14 @@ export class Sessions {
       }
       items = page.items
       channel.page = undefined
+      if (session) {
+        for (const id of this.commands.get(session) ?? []) {
+          this.outputOffsets.delete(id)
+          this.loaded.delete(id)
+        }
+        this.commands.delete(session)
+        for (const key of this.diffRefs.keys()) if (JSON.parse(key)[0] === session) this.diffRefs.delete(key)
+      }
     } else {
       if (prev?.generation === cursor.generation && prev.seq === cursor.seq) return
       if (prev?.generation !== cursor.generation || cursor.seq !== prev.seq + 1) {
@@ -183,10 +198,7 @@ export class Sessions {
       }
       if (item.kind === 'artifact' && item.value.kind === 'output') {
         const ids = this.commands.get(session) ?? new Set<string>()
-        if (!ids.has(item.value.ref)) {
-          ids.add(item.value.ref)
-          this.commands.set(session, ids)
-        }
+        this.commands.set(session, ids.add(item.value.ref))
       }
     }
     this.cursors.set(stream, cursor)
@@ -212,8 +224,9 @@ export class Sessions {
   }
 
   private async repair(channel: Channel, commandId: string, end = Infinity) {
-    if (channel.reading.has(commandId)) return
-    channel.reading.add(commandId)
+    const target = channel.reading.get(commandId)
+    channel.reading.set(commandId, Math.max(target ?? 0, end))
+    if (target !== undefined) return
     let offset = this.outputOffsets.get(commandId) ?? 0
     while (this.active.get(channel.session!) === channel && offset < end) {
       const page: OutputPage | undefined = await this.request<OutputPage>(channel, {
@@ -223,7 +236,9 @@ export class Sessions {
       offset = page.offset + Buffer.byteLength(page.data, 'base64')
       this.outputOffsets.set(commandId, Math.max(offset, this.outputOffsets.get(commandId) ?? 0))
       if (page.data) this.send({ kind: 'output', session: channel.session!, chunk: page })
-      if (page.nextOffset === null) {
+      const previous = end
+      end = channel.reading.get(commandId)!
+      if (page.nextOffset === null && end === previous) {
         if (end === Infinity && page.data) this.loaded.add(commandId)
         break
       }

@@ -87,6 +87,7 @@ export function createCodexParser(context: ParserContext) {
   const { attemptId } = context;
   let sessionId = context.resumeSessionId ?? "";
   let turnId = context.turnId;
+  let started = false;
   let sessionEmitted = false;
   const blocks = new Blocks();
 
@@ -105,17 +106,22 @@ export function createCodexParser(context: ParserContext) {
       return frame.result?.thread
         ? session(frame.result.thread, !!context.resumeSessionId || frame.id === "thread/resume") : [];
     }
+    if ("id" in frame) return decision({ attemptId, sessionId, turnId }, frame);
+    if (frame.method === "serverRequest/resolved") {
+      return [{ attemptId, sessionId, turnId, type: "decision.closed", requestId: frame.params.requestId, revision: 1 }];
+    }
     if (frame.method === "thread/started") return session(frame.params.thread, !!context.resumeSessionId);
     // The app-server multiplexes child turns on the parent's connection.
     if (sessionId && frame.params?.threadId && frame.params.threadId !== sessionId) return [];
-    if (frame.method === "turn/started") turnId = frame.params.turn.id;
+    if (frame.method === "turn/started") {
+      started = true;
+      turnId = frame.params.turn.id;
+    }
     const turn = { attemptId, sessionId: frame.params?.threadId ?? sessionId, turnId: frame.params?.turnId ?? turnId };
-    if ("id" in frame) return decision(turn, frame);
+
 
     const { method, params: p } = frame;
     switch (method) {
-      case "serverRequest/resolved":
-        return [{ ...turn, type: "decision.closed", requestId: p.requestId, revision: 1 }];
       case "turn/started":
         return [{ ...turn, type: "turn.started" }];
       case "item/agentMessage/delta":
@@ -147,7 +153,7 @@ export function createCodexParser(context: ParserContext) {
       }
       case "thread/tokenUsage/updated": {
         // thread/resume replays the previous turn's usage before turn/started.
-        if (context.resumeSessionId && turn.turnId !== turnId) return [];
+        if (context.resumeSessionId && (!started || turn.turnId !== turnId)) return [];
         const { last, total } = p.tokenUsage;
         const usage = last ?? total;
         return [{ ...turn, type: "usage", scope: last ? "last" : "session",

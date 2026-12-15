@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Driver } from "@clef/contracts";
 import type { LaunchOptions, LaunchSpec } from "../cli.ts";
@@ -14,16 +14,34 @@ export interface DriverLaunch extends Omit<LaunchSpec, "bin"> {
   files?: { path: string; content: string }[];
 }
 
-export async function startDriver<T>({ files, secret, ...command }: DriverLaunch, port: {
+export async function startDriver<T extends object>({ files, secret, ...command }: DriverLaunch, port: {
   resolveSecret(ref: string): Promise<string>;
   start(command: Omit<DriverLaunch, "files" | "secret">): Promise<T>;
 }) {
-  for (const file of files ?? []) {
-    await mkdir(dirname(file.path), { recursive: true });
-    await writeFile(file.path, file.content, { mode: 0o600 });
+  async function clean() {
+    for (const { path } of files ?? []) await rm(path, { force: true });
+    if (command.bin === "pi" && command.env.PI_CODING_AGENT_DIR) {
+      await rm(command.env.PI_CODING_AGENT_DIR, { recursive: true, force: true });
+    }
   }
-  if (secret) command.env = { ...command.env, [secret.envKey]: await port.resolveSecret(secret.ref) };
-  return port.start(command);
+  try {
+    for (const file of files ?? []) {
+      await mkdir(dirname(file.path), { recursive: true });
+      await writeFile(file.path, file.content, { mode: 0o600 });
+    }
+    if (secret) {
+      command.secretEnvKey = secret.envKey;
+      command.env = { ...command.env, [secret.envKey]: await port.resolveSecret(secret.ref) };
+    }
+    const child = await port.start(command);
+    if (files && "exit" in child && child.exit instanceof Promise) {
+      child.exit = child.exit.finally(clean);
+    }
+    return child;
+  } catch (error) {
+    await clean();
+    throw error;
+  }
 }
 
 export const keyEnv = "CLEF_PROVIDER_API_KEY";

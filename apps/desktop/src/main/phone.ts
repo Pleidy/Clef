@@ -1,6 +1,6 @@
 import { hostname, networkInterfaces } from 'node:os'
 import { nearby, PhoneNotice, type PhoneAdmin, type ListPatch, type LocalCatalog } from '@clef/contracts'
-import { connectUnix, localSocketPath, versions, type WireSession } from '@clef/wire'
+import { connectUnix, desktopSocketPath, versions, type WireSession } from '@clef/wire'
 import { clipboard } from 'electron'
 import type { PairState } from '../ports'
 
@@ -23,7 +23,7 @@ export function phonePairing(directory: string, publish: (event: PairState) => v
     pending = undefined
   }
   async function open(action: PhoneAdmin['action'], receive: (notice: PhoneNotice) => void) {
-    const link = await connectUnix(localSocketPath(directory), {
+    const link = await connectUnix(desktopSocketPath(directory), {
       onMessage(raw, source) {
         if (raw && typeof raw === 'object' && 'type' in raw && raw.type === 'welcome') {
           source.send({ type: 'phone.manage', action })

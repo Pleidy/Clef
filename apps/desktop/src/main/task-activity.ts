@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { existsSync, watch } from 'node:fs'
-import { open, readFile, realpath } from 'node:fs/promises'
+import { existsSync, watch, type FSWatcher } from 'node:fs'
+import { open, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
+import { toolUpdates } from '../resources'
 import { localSocketPath } from '@clef/wire'
 import { normalizeQuestions } from '@clef/contracts'
 import type { TurnActivity } from '../ports'
@@ -21,6 +22,8 @@ async function image(root: string, path: string, id: string) {
   const file = await realpath(resolve(root, path))
   const ref = relative(await realpath(root), file)
   if (ref.startsWith('../')) return
+  const info = await stat(file)
+  if (!info.isFile() || info.size > 64 * 1024 * 1024) return
   const data = await readFile(file, 'base64')
   return { artifactId: id, ref, summary: basename(ref), src: 'data:image/' + format + ';base64,' + data }
 }
@@ -79,6 +82,7 @@ export function activity(root: string, turnId: string, live: boolean, publish: (
 }
 
 function scan(root: string, path: string, live: boolean, publish: (value: TurnActivity) => void, done?: () => void) {
+  const tools = toolUpdates()
   const steps = new Map<string, Step>()
   const messages = new Map<string, TurnActivity['messages'][number]>()
   const images = new Map<string, TurnActivity['images'][number]>()
@@ -90,6 +94,10 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
   async function accept(line: string) {
     let frame
     try { frame = JSON.parse(line) } catch { return }
+    if (!Array.isArray(frame?.message?.content)) {
+      const [item] = tools(frame)
+      if (item) frame = { method: item.status === 'running' ? 'item/started' : 'item/completed', params: { item } }
+    }
     const p = frame?.params
     const child = steps.get(p?.threadId)
     if (child?.kind === 'agent') {
@@ -154,6 +162,7 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
         else if (b.type === 'tool_use') {
           const agent = ['Task', 'Agent'].includes(b.name)
           steps.set(b.id, { id: b.id, title: b.input?.description ?? b.input?.command ?? b.name,
+            changes: ['Write', 'Edit', 'MultiEdit'].includes(b.name) && b.input?.file_path ? [{ path: b.input.file_path }] : undefined,
             kind: agent ? 'agent' : 'tool', model: agent && typeof b.input?.model === 'string' ? b.input.model : undefined, status: 'running', prompt: agent ? b.input?.prompt : undefined })
         } else if (b.type === 'tool_result' && steps.has(b.tool_use_id)) {
           const step = steps.get(b.tool_use_id)!
@@ -189,6 +198,9 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
       for (const line of lines) if (await accept(line)) changed = true
     }
     if (changed && !closed) {
+      if (!live) for (const step of steps.values()) {
+        if (step.kind === 'agent' && step.status === 'running') step.status = 'failed'
+      }
       const value = { steps: [...steps.values()], messages: [...messages.values()], images: [...images.values()] }
       if (!live && !images.size && decodedBytes < 2 * 1024 * 1024) {
         completed.set(JSON.stringify([root, path]), value)
@@ -208,7 +220,18 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
       done?.()
     })
   }
-  const watcher = live && existsSync(path) ? watch(path, update) : undefined
-  update()
-  return () => { closed = true; watcher?.close() }
+  let watcher: FSWatcher | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function attach() {
+    if (!existsSync(path)) {
+      timer = setTimeout(attach, 100)
+      return
+    }
+    watcher = watch(path, update)
+    watcher.on('error', () => watcher?.close())
+    update()
+  }
+  if (live) attach()
+  else update()
+  return () => { closed = true; clearTimeout(timer); watcher?.close() }
 }

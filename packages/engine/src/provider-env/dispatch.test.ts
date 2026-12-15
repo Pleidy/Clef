@@ -8,6 +8,20 @@ import { ProcessRegistry } from '@clef/host/ownership'
 import { expect, it, vi } from 'vitest'
 import { openLedger } from '../ledger.ts'
 
+it('rejects unsupported permissions before creating a session', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-permission-')
+  const ledger = await openLedger(dir.path)
+  try {
+    for (const routeId of ['codex', 'dsh', 'pi', 'agy']) {
+      const result = await ledger.serial(() => ledger.command({ type:'command', operationId:routeId, body:{
+        kind:'dispatch', runId:'r', taskId:routeId, prompt:'review', execution:{routeId, permissionMode:'plan'}
+      } }))
+      expect(result).toMatchObject({ result:{status:'rejected', reason:'permission-unsupported'} })
+    }
+    expect(ledger.desktopState().sessions).toEqual({})
+  } finally { await ledger.close() }
+})
+
 it('dispatches a named proxy over ACP, a single exec with EOF and a direct conversation with history', async () => {
   using dir = mkdtempDisposableSync('/tmp/c4-route-')
   const file = (name: string) => join(dir.path, name)
@@ -30,6 +44,8 @@ it('dispatches a named proxy over ACP, a single exec with EOF and a direct conve
       { ...endpoint, id: 'api', runMode: 'direct' }] }))
   writeFileSync(file('opencode'), `#!${process.execPath}
 const send = value => console.log(JSON.stringify(value))
+if (process.argv[2] === '--version') { console.log('2.0.0'); process.exit(0) }
+if (!JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).providers) process.exit(1)
 require('node:fs').appendFileSync(${JSON.stringify(file('pids'))}, process.pid + ' ' + process.ppid + ' ')
 if (!process.env.CLEF_PROVIDER_API_KEY || !process.env.OPENCODE_CONFIG_CONTENT.includes('selected')) process.exit(1)
 if (process.argv[2] === 'run') {
@@ -37,13 +53,17 @@ if (process.argv[2] === 'run') {
   send({ type: 'text', sessionID: 'thread', part: { text: 'exec' } })
   send({ type: 'step_finish', part: { reason: 'stop' } })
 } else require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
-  const { id, method } = JSON.parse(line)
+  const { id, method, error } = JSON.parse(line)
   if (method === 'initialize') send({ id, result: { protocolVersion: 1, agentInfo: { version: '1' }, agentCapabilities: {} } })
   if (method === 'session/new') send({ id, result: { sessionId: 'thread', models: { currentModelId: 'clef-proxy/selected' } } })
   if (method === 'session/prompt') {
+    global.promptId = id
+    return send({ method:'unknown', id:0 })
+  }
+  if (id === 0 && error?.code === -32601) {
     send({ method: 'session/update', params: { sessionId: 'thread', update: {
       sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'acp' } } } })
-    send({ id, result: { stopReason: 'end_turn' } })
+    send({ id: global.promptId, result: { stopReason: 'end_turn' } })
   }
 })
 `, { mode: 0o700 })

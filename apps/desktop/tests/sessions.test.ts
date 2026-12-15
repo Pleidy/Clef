@@ -122,6 +122,25 @@ it('keeps the reading position and replaces repeated deltas with the final block
   expect([...view.blocks.values()].map(b => b.text)).toEqual(['好好。'])
 })
 
+it('retries failed desktop connections with capped exponential delays', async () => {
+  vi.useFakeTimers()
+  const connect = vi.spyOn(wire, 'connectUnix').mockRejectedValue(Error('offline'))
+  const sessions = new Sessions(new LocalEngine(undefined, 'desktop'), () => {})
+  try {
+    await sessions.connect()
+    for (const [index, delay] of [1000, 2000, 4000, 8000, 8000].entries()) {
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(connect).toHaveBeenCalledTimes(index + 1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(connect).toHaveBeenCalledTimes(index + 2)
+    }
+  } finally {
+    sessions.close()
+    connect.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
 it('subscribes only to the visible detail and resumes the last complete watermark', async () => {
   let receive!: (frame: WireFrame) => void
   const frames: WireFrame[] = []
@@ -164,6 +183,13 @@ it('subscribes only to the visible detail and resumes the last complete watermar
     expect(frames.filter(f => f.type === 'output.get')).toHaveLength(0)
     receive({ type: 'output', subscriptionId: resumed.subscriptionId, commandId: 'c', offset: 3, data: 'YQ==' })
     expect(frames.at(-1)).toMatchObject({ type: 'output.get', commandId: 'c', offset: 0, maxBytes: 3 })
+    const request = frames.at(-1)!
+    if (request.type !== 'output.get') throw Error()
+    receive({ type: 'output', subscriptionId: resumed.subscriptionId, commandId:'c', offset:8, data:'YQ==' })
+    receive({ type:'output.page', commandId:'c', offset:0, data:'YWJj', requestId:request.requestId, nextOffset:null })
+    await vi.waitFor(() => expect(frames.at(-1)).toMatchObject({ type:'output.get', offset:3, maxBytes:5 }))
+    receive({ ...page, subscriptionId: resumed.subscriptionId, next: null })
+    await expect(sessions.readOutput('first', 'log-0')).rejects.toThrow('当前会话无此命令')
     const overview = subscriptions()[0]
     receive({ ...page, subscriptionId: overview.subscriptionId, watermark: { ...watermark, stream: 'overview' }, next: null })
     sessions.rendererReady()

@@ -38,3 +38,25 @@ it('indexes one completed archive once for simultaneous readers and reads zero b
     expect(archiveMetrics).toEqual(indexed)
   } finally { vi.unstubAllEnvs() }
 })
+
+it('watches a live Pi turn before the first block exists', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-live-')
+  vi.stubEnv(dataVariable, home.path)
+  const publish = vi.fn()
+  const close = activity(home.path, 'pi', true, publish)
+  try {
+    mkdirSync(join(home.path, 'outputs'))
+    const frames = [
+      { type: 'tool_execution_start', toolCallId: 'one', toolName: 'write', args: { path: 'result.md' } },
+      { type: 'tool_execution_end', toolCallId: 'one', isError: false },
+    ].map(row => JSON.stringify(row) + '\n').join('')
+    const content = gzipSync(frames)
+    const header = Buffer.alloc(8)
+    header.writeUInt32BE(Buffer.byteLength(frames))
+    header.writeUInt32BE(content.length, 4)
+    writeFileSync(join(home.path, 'outputs', createHash('sha256').update('pi').digest('hex') + '.blocks'), Buffer.concat([header, content]))
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({
+      steps: [expect.objectContaining({ status: 'success', changes: [{ path: 'result.md' }] })],
+    })))
+  } finally { close(); vi.unstubAllEnvs() }
+})

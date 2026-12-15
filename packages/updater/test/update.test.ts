@@ -1,11 +1,13 @@
 import { once } from 'node:events'
-import { existsSync, mkdtempDisposableSync, readFileSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, unlinkSync, watch, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { ProcessRegistry } from '@clef/host/ownership'
 import { localSocketPath } from '@clef/wire'
 import { expect, it, onTestFinished } from 'vitest'
+import { activateUpdate } from '../src/index.ts'
+import { rollback } from '../src/transaction.ts'
 import { launch, provider, signingIdentity } from './fixtures.ts'
 
 function ownership(name: string) {
@@ -18,7 +20,7 @@ function ownership(name: string) {
   return registry
 }
 
-it.runIf(process.platform === 'darwin')('drains a structured turn, restores the writer and snapshot on failure, then upgrades', async () => {
+it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unresponsive candidate, restores the snapshot and upgrades', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-update-')
   const cwd = dir.path
   const data = join(cwd, 'data')
@@ -118,12 +120,40 @@ it.runIf(process.platform === 'darwin')('reports a lost host and reconciles unfi
   }
 }, 15000)
 
-it('keeps rollback available until the candidate acknowledges activation',async()=>{
-  const {activateUpdate}=await import('../src/index.ts')
-  const steps:string[]=[]
-  const tx={async commit(){steps.push('commit')}}
-  await expect(activateUpdate({async activate(){throw Error('activation')}},tx)).rejects.toThrow('activation')
-  expect(steps).toEqual([])
-  await activateUpdate({async activate(){steps.push('active')}},tx)
-  expect(steps).toEqual(['active','commit'])
+it('does not activate when commit fails', async () => {
+  let activated = false
+  await expect(activateUpdate({ async activate() { activated = true } }, {
+    async commit() { throw Error('commit') },
+  })).rejects.toThrow('commit')
+  expect(activated).toBe(false)
+})
+
+it.each([false, true])('recovers a crash with committed=%s and removes staging files', async committed => {
+  using dir = mkdtempDisposableSync('/tmp/clef-crash-')
+  const data = dir.path
+  const stage = '.com.clef.app-Ab12Cd'
+  const directory = join(data, stage)
+  const app = join(data, 'Clef.app')
+  const pending = join(data, 'pending-update.json')
+  const db = join(data, 'clef.sqlite')
+  const file = join(data, 'snapshots', stage + '.sqlite')
+  mkdirSync(join(data, 'snapshots'))
+  mkdirSync(directory)
+  writeFileSync(pending, JSON.stringify({ stage }))
+  writeFileSync(join(directory, 'previous.app'), 'old')
+  writeFileSync(app, 'new')
+  writeFileSync(file, 'old')
+  writeFileSync(file + '.settings.json', '{}')
+  writeFileSync(db, 'new')
+  if (committed) {
+    await expect(activateUpdate({
+      async activate() {
+        expect(existsSync(pending)).toBe(false)
+        throw Error('crash')
+      },
+    }, { async commit() { unlinkSync(pending) } })).rejects.toThrow('crash')
+  }
+  expect(await rollback(app, data)).toBe(!committed)
+  for (const path of [app, db]) expect(readFileSync(path, 'utf8')).toBe(committed ? 'new' : 'old')
+  for (const path of [pending, directory, file, file + '.settings.json']) expect(existsSync(path)).toBe(false)
 })

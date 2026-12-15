@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PhoneFrame, Upload } from '@clef/contracts'
 
@@ -38,7 +38,7 @@ export function uploads(directory: string, pairing?: { deviceId: string, generat
     const photo = photos.get(id)
     if (photo) {
       photos.delete(id)
-      unlinkSync(photo.path)
+      rmSync(photo.path, { force: true })
     }
   }
   function receive({ id, part }: Upload): Extract<PhoneFrame, { type: 'phone.progress' }> {

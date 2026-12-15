@@ -23,6 +23,12 @@ function page<T>(base: Args, key: string, rows: T[], limit: number, json: boolea
     if (bytes(render(n)) <= limit) lo = n;
     else hi = n - 1;
   }
+  if (!lo && rows.length) {
+    const row = rows[0];
+    const { session, attempt, id, ref, message_id } = row as Args;
+    return format({ [key]: [typeof row === "string" ? row : { session, attempt, id, ref, message_id, truncated: true }],
+      ...(rows.length > 1 ? { more: true, next: continuation(1) } : end) }, json);
+  }
   return render(lo);
 }
 
@@ -34,15 +40,15 @@ export function receipt(name: string, args: Args, r: EngineReply, json: boolean)
     wait: bin + " wait " + target, report: bin + " view --full --ref " + ref,
   } : {};
   if (r.started) {
-    const next = (n: number) => ({ batch_id: batch, offset: offset + n });
+    const next = (n: number) => ({ batch_id: batch, offset: offset + n, limit: args.limit });
     const hints = batch && name === "agent_batch" ? commands(`--batch ${batch} --all ${(args.tasks as Args[] | undefined)?.length ?? r.started.length}`, "batch/" + batch) : {};
     return page({ operationId, run, batch, state, ...hints }, "started", r.started, budget.batch, json, next,
       r.more ? { more: true, next: next(r.started.length) } : { cursor });
   }
   if (r.queue) return page({ session }, "queue", r.queue, budget.batch, json,
-    n => ({ session_id: session, action: "list", offset: offset + n }), {});
+    n => ({ session_id: session, action: "list", limit: args.limit, offset: offset + n }), {});
   if (r.sessions) {
-    const next = (n: number) => ({ run_id: run, master_session_id: args.master_session_id, provider: args.provider, status: args.status, offset: offset + n });
+    const next = (n: number) => ({ run_id: run, master_session_id: args.master_session_id, provider: args.provider, status: args.status, limit: args.limit, offset: offset + n });
     return page({ run }, "sessions", r.sessions,
       budget.batch, json, next, r.more ? { more: true, next: next(r.sessions.length) } : { cursor });
   }
@@ -53,7 +59,6 @@ export function receipt(name: string, args: Args, r: EngineReply, json: boolean)
   // Measure after quoting executable paths and escaping the final output.
   for (const fields of [
     { ...base, summary, cursor, ...hints },
-    { ...base, summary, cursor: "wait" in hints ? undefined : cursor, ...hints },
     { ...base, summary, cursor },
     { ...base, run: undefined, summary, cursor },
     { operationId, state, session, attempt, turn, ref, cursor, more: true, next: item(ref ?? (turn ? "report/" + turn : attempt!)) },
@@ -61,7 +66,7 @@ export function receipt(name: string, args: Args, r: EngineReply, json: boolean)
     const text = format(fields, json);
     if (bytes(text) <= limit) return text;
   }
-  return format({ operationId, state, session, attempt, turn }, json);
+  return format({ operationId, state, session, attempt, turn, cursor }, json);
 }
 
 function deliveryFields(frame: WaitFrame) {

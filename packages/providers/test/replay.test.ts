@@ -2,6 +2,25 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { claude, codex, createAcpParser, parseNdjson, type MessageBlock, type ProviderEvent } from "../src/index.js";
 
+it("binds child questions and resolution to the parent transport", () => {
+  const parent = { attemptId: "a", sessionId: "parent", turnId: "t" };
+  const parse = codex.createParser({ ...parent, resumeSessionId: parent.sessionId });
+  const child = { threadId: "child", turnId: "other" };
+  expect(parse({ method: "item/tool/requestUserInput", id: 0, params: { ...child, questions: [{ id: "q", question: "?" }] } }))
+    .toMatchObject([{ ...parent, type: "decision.requested", requestId: 0 }]);
+  expect(parse({ method: "serverRequest/resolved", params: { ...child, requestId: 0 } }))
+    .toMatchObject([{ ...parent, type: "decision.closed", requestId: 0 }]);
+});
+
+it("drops resumed usage without a turn id until turn/started", () => {
+  const parse = codex.createParser({ attemptId: "a", turnId: "t", resumeSessionId: "s" });
+  const total = { inputTokens: 2, outputTokens: 1, cachedInputTokens: 0, reasoningOutputTokens: 0, totalTokens: 3 };
+  const frame = { method: "thread/tokenUsage/updated", params: { tokenUsage: { total } } } as const;
+  expect(parse(frame)).toEqual([]);
+  parse({ method: "turn/started", params: { turn: { id: "t" } } });
+  expect(parse(frame)).toMatchObject([{ type: "usage", total: 3 }]);
+});
+
 for (const provider of [codex, claude]) {
   describe(provider.capabilities.transport, () => {
     const tape = JSON.parse(readFileSync(new URL(`./fixtures/${provider.id}.json`, import.meta.url), "utf8"));

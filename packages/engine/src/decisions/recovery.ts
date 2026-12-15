@@ -60,7 +60,7 @@ export async function recover(
     const outputs = new Map<string, string>()
     for (const [turnId, decisions] of pending) {
       const provider = decisions[0].request.provider!
-      if (provider.host === path && provider.channelId) outputs.set(provider.channelId, turnId)
+      if (provider.host === path) outputs.set(provider.channelId ?? turnId, turnId)
     }
     const host = await attachHost(output, path, directory, undefined, outputs).catch(error => {
       if (error.code !== 'ENOENT' && error.code !== 'ECONNREFUSED') throw error
@@ -81,7 +81,7 @@ export async function recover(
     }
     if (!host) continue
     for (const [id, port] of host.restored) {
-      if (port.stdout.errored instanceof IncompleteOutput) interrupted.set(id, port.stdout.errored.message)
+      if (port.stdout.errored instanceof IncompleteOutput) interrupted.set(outputs.get(id) ?? id, port.stdout.errored.message)
     }
     await Promise.all([...host.restored.keys()].map(host.stop))
     host.restored.clear()

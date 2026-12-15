@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { clean, continuation, deletion, targets, without } from './delete.ts'
 import { preferences } from './phone/preferences.ts'
@@ -39,14 +41,15 @@ function delivery(record: DeliveryRecord, seq: number): Delivery {
     return { ...base, summary, payload: { attemptId, kind: work === 'succeeded' ? 'completed' : 'failed',
       checks: checks === 'not-run' ? 'notRun' : checks } }
   }
+  const name = readLabel(record.name).title || undefined
   if (record.kind === 'question') {
     const { requestId, revision, prompt, detail, kind } = record.request
     const question = detail?.kind === 'question' ? detail : undefined
-    return { ...base, name: readLabel(record.name).title, risk: kind === 'approval' || kind === 'worktree' ? 'high' : 'normal',
+    return { ...base, name, risk: kind === 'approval' || kind === 'worktree' ? 'high' : 'normal',
       options: question?.options, summary: question?.text ?? prompt,
       payload: { kind: 'question', decision: { attemptId, requestId, revision } } }
   }
-  return { ...base, summary: record.message, name: readLabel(record.name).title, payload: { kind: 'escalation', attemptId } }
+  return { ...base, summary: record.message, name, payload: { kind: 'escalation', attemptId } }
 }
 
 function matches(record: DeliveryRecord, target: Inbox['target']) {
@@ -99,6 +102,14 @@ function changes(cmd: InternalCommand, next: Transition, sessionId: string): Com
     confirmEffectId: accepted && cmd.type === 'confirmed' ? cmd.effectId : undefined,
     voidEffectIds: events.flatMap(e => e.type === 'effectChanged' && e.effect.status === 'void' ? [e.effect.effectId] : []),
   }
+}
+
+export function preflightStatus(directory: string) {
+  const path = resolve(directory, 'clef.sqlite')
+  if (!existsSync(path)) return { tasks: 0, attention: [] }
+  using db = new DatabaseSync(path, { readOnly: true })
+  const row = db.prepare("SELECT count(*) AS tasks FROM projections WHERE key GLOB 'task/*' AND seq IS NOT NULL").get()!
+  return { tasks: Number(row.tasks), attention: [] }
 }
 
 export async function openLedger(directory: string, keys?: ProviderKeys, services: CommandServices = {}) {
@@ -259,7 +270,10 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     return rows.filter(({ seq }) => {
       const record = deliveryBySeq.get(seq)
       return record && !deletingSessions.has(record.sessionId) && deliverable(state, record, target) && matches(record, target) && record.at >= (since ?? 0)
-    }).map(row => ({...row.payload as Delivery,seq:row.seq}))
+    }).map(row => {
+      const value = row.payload as Delivery
+      return { ...value, name: value.name?.trim() || undefined, seq: row.seq }
+    })
   }
 
   const scoped = (id: string, by: ReturnType<typeof actor>) =>

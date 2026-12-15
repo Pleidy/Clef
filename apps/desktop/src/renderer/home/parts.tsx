@@ -16,8 +16,8 @@ export type HomeData = {
 
 export type Away = NonNullable<Awaited<ReturnType<DesktopApi['awayActivity']>>>
 
-export function decisions(notices: DesktopNotice[], noted = getNoted()) {
-  return notices.filter(n => n.decision && !noted.includes(reminderId(n.decision)) && n.decision.prompt.kind !== 'worktree')
+export function decisions(notices: DesktopNotice[], noted = getNoted(), includeMerges = false) {
+  return notices.filter(n => n.decision && !noted.includes(reminderId(n.decision)) && (includeMerges || n.decision.prompt.kind !== 'worktree'))
 }
 
 export function awayRequests(away: Away, notices: DesktopNotice[], noted = getNoted()) {

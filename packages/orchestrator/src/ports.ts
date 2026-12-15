@@ -122,7 +122,7 @@ export type Action =
   | ({ type: 'escalate'; message: string } & TurnRef)
   | { type: 'stopRun'; runId: string }
   | { type: 'stop' | 'archive'; sessionId: string }
-  | { type: 'processDied'; sessionId: string; reason: string }
+  | { type: 'processDied'; sessionId: string; reason: string; recovering?: boolean }
   | { type: 'sent' | 'unknown'; effectId: string; inputSeq?: number }
   | { type: 'confirmed'; effectId: string; commit?: string; base?: string; changes?: TurnChanges
       checkpoint?: 'none' | 'failed'; merge?: 'merged' | 'discarded' | 'conflict' | 'stale' | 'review'; preview?: MergePreview }

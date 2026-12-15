@@ -41,10 +41,12 @@ async function start(data: string, program: ReturnType<typeof runtime>,
   })
   const ready = Promise.withResolvers<RuntimeStatus>()
   const activated = Promise.withResolvers<void>()
+  let status: RuntimeStatus
   let active = false
   let expected = false
   child.on('message', (value: RuntimeStatus | 'active') => {
     if (value === 'active') return activated.resolve()
+    status = value
     if (active) report(value)
     else ready.resolve(value)
   })
@@ -54,9 +56,9 @@ async function start(data: string, program: ReturnType<typeof runtime>,
     return code
   })
   void exited.catch(ready.reject)
-  const status = await ready.promise
+  await ready.promise
   return {
-    status,
+    get status() { return status },
     async activate() {
       const timer = setTimeout(() => activated.reject(Error('引擎激活超时')),15000)
       try {
@@ -67,19 +69,22 @@ async function start(data: string, program: ReturnType<typeof runtime>,
     },
     async close(drain = false) {
       expected = true
-      if (child.connected) child.send(drain ? 'drain' : 'close')
-      if (await exited !== 0) throw new Error('引擎退出异常')
+      const timer = active ? undefined : setTimeout(() => child.kill('SIGKILL'), 1000)
+      try {
+        if (child.connected) child.send(drain ? 'drain' : 'close')
+        if (await exited !== 0) throw new Error('引擎退出异常')
+      } finally { clearTimeout(timer) }
     },
   }
 }
 
 export async function activateUpdate(candidate: {activate():Promise<void>}, transaction: {commit():Promise<void>}) {
-  await candidate.activate()
   await transaction.commit()
+  await candidate.activate()
 }
 
 export async function supervise(data: string, entry: string) {
-  await mkdir(data, { recursive: true })
+  await mkdir(data, { recursive: true, mode: 0o700 })
   const app = resolve(entry, '../../../..')
   const packaged = app.endsWith('.app')
   const program = packaged ? runtime(app) : { entry, node: process.execPath }
@@ -167,11 +172,10 @@ export async function supervise(data: string, entry: string) {
       await activateUpdate(candidateWriter,transaction)
     } catch {
       await candidateWriter?.close().catch(() => {})
-      await rollback(app, data)
+      const restored = await rollback(app, data)
       writer = await boot()
       await writer.activate()
-      await transaction.dispose()
-      publish({ ...writer.status, phase: 'rolledBack', pending: undefined, oldHostDraining: false })
+      publish({ ...writer.status, phase: restored ? 'rolledBack' : 'updated', pending: undefined, oldHostDraining: false })
       return
     }
     writer = candidateWriter

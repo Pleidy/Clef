@@ -72,6 +72,19 @@ describe('operation receipts', () => {
 })
 
 describe('runs, tasks, attempts and turns', () => {
+  it('allows skipping an archived dependency and blocks shared writes during capture', () => {
+    const s = scenario()
+    s.start()
+    s.send(dispatch('2', { dependsOn: ['task1'] }))
+    s.send({ type: 'archive', sessionId: 's1' })
+    expect(s.send({ type: 'skipDependency', attemptId: 'a2', turnId: 't2', dependencyAttemptId: 'a1' })
+      .state.turns.t2!.status).toBe('starting')
+    const writer = scenario()
+    writer.start()
+    const capture = writer.send(finish)
+    expect(writer.send(dispatch('2', { workspaceId: 'w1', shared: true })).receipt.status).toBe('queued')
+    expect(writer.confirm(capture, 0, 'commit').effects[0]).toMatchObject({ turnId: 't2' })
+  })
   it('only skips the failed predecessor explicitly selected for this queued turn', () => {
     const s = scenario()
     s.start()
@@ -79,7 +92,9 @@ describe('runs, tasks, attempts and turns', () => {
     const skip = { type: 'skipDependency', attemptId: 'a2', turnId: 't2', dependencyAttemptId: 'a1' } as const
     expect(s.send(skip).receipt.status).toBe('rejected')
     expect(s.send({ ...finish, completed: false }).state.turns.t2!.status).toBe('queued')
-    expect(s.send(skip).state.turns.t2!.status).toBe('starting')
+    const skipped = s.send(skip)
+    expect(skipped.state.turns.t2!.status).toBe('starting')
+    expect(skipped.effects.filter(e => e.intent.kind === 'start')).toHaveLength(1)
     expect(s.send(skip).receipt.status).toBe('rejected')
   })
   it('releases dependencies on completion, keeps check failures and orders only workspace writers', () => {

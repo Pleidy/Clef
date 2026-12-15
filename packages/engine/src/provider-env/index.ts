@@ -98,7 +98,7 @@ export function createProviderEnvironment(parent = process.env, clock = systemCl
   async function launch(directory: string, command: Command) {
     const resolved = await resolve(directory, command.bin)
     if (!resolved) throw new Error('Provider executable unavailable')
-    return { file: resolved.file, args: command.args, cwd: command.cwd, env: { ...resolved.env, ...command.env } }
+    return { file: resolved.file, secretEnvKey: command.secretEnvKey, args: command.args, cwd: command.cwd, env: { ...resolved.env, ...command.env } }
   }
 
   async function health(directory: string, request: ProviderHealthRequest): Promise<ProviderHealth> {

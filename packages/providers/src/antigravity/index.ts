@@ -5,11 +5,13 @@ import { cliRoute } from "../direct/routes.ts";
 import type { DriverLaunch, DriverOptions } from "../exec/launch.ts";
 import { acp } from "./acp.ts";
 
-function buildLaunch(options: DriverOptions): DriverLaunch {
+function buildLaunch(options: DriverOptions, transport: "acp" | "exec" = "acp"): DriverLaunch {
   const { home, cwd, proxy, apiKeyRef } = options;
-  cliRoute("agy", "acp", proxy);
+  cliRoute("agy", transport, proxy);
+  const mode = options.profile?.permissionMode ?? "full-access";
+  if (mode !== "full-access" && mode !== (transport === "exec" ? "plan" : "ask")) throw new Error("permission-unsupported");
   const args = ["acp", "--stdio", "--disable-telemetry"];
-  if ((options.profile?.permissionMode ?? "full-access") === "full-access") args.push("--dangerously-skip-permissions");
+  if (mode === "full-access") args.push("--dangerously-skip-permissions");
   return { bin: "agy", args, cwd,
     env: { HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
     ...(apiKeyRef && { secret: { ref: apiKeyRef, envKey: "GEMINI_API_KEY" } }) };

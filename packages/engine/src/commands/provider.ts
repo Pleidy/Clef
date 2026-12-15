@@ -1,3 +1,4 @@
+import { toolUpdates } from '@clef/product'
 import type { NativeEvidence } from '../session-features/state.ts'
 import type { Action, Session, State, Transition } from '@clef/orchestrator'
 
@@ -23,11 +24,16 @@ export function current(state: State, action: ProviderAction) {
 
 // Only structured completion records provide file and failed-command evidence.
 export function evidence() {
+  const tools = toolUpdates()
   const files = new Set<string>()
   let failure: string | undefined
   let finalAnswer: string | undefined
   return {
     observe(frame: object) {
+      for (const item of tools(frame)) {
+        if (item.status === 'completed') for (const file of item.changes ?? []) if (file.path) files.add(file.path)
+        if (item.status === 'failed' && item.aggregatedOutput) failure = item.aggregatedOutput
+      }
       if (!('method' in frame && frame.method === 'item/completed' && 'params' in frame)) return
       const { item } = (frame as { params: { item: {
         type: string; phase?: string; text?: string; changes?: { path: string }[]; status?: string; aggregatedOutput?: string

@@ -116,6 +116,13 @@ it("shows approval details and binds both reply shortcuts to the pending revisio
   expect(engine.acknowledge).not.toHaveBeenCalled();
 });
 
+it("propagates a missing engine before sending the command", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "cli-"));
+  const local = new LocalEngine(join(dir.path, "missing.sock"));
+  await expect(local.call("agent_start", { operationId: "offline", prompt: "hi" }, AbortSignal.timeout(1000)))
+    .rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("looks up a lost receipt with the original ID and separates unknown, conflict and rejection", async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "cli-"));
   const path = join(dir.path, "cli.sock");

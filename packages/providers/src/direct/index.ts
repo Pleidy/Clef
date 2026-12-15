@@ -33,7 +33,7 @@ function encode(protocol: ApiProtocol, { role, content, images }: HistoryMessage
   })] };
 }
 
-function request(route: DirectApiRoute, history: HistoryMessage[], effort?: string, maxTokens = 4096) {
+function request(route: DirectApiRoute, history: HistoryMessage[], effort?: string, maxTokens = 16384) {
   const { protocol, model } = route;
   const base = apiBase(route.baseUrl, protocol);
   const messages = history.map(message => encode(protocol, message));
@@ -82,9 +82,9 @@ interface RawUsage {
 interface Frame {
   type?: string; error?: unknown; usage?: RawUsage;
   status?: string; stop_reason?: string;
-  choices?: { delta?: { content?: string }; message?: { content: string }; finish_reason?: string | null }[];
+  choices?: { delta?: { content?: string; reasoning_content?: string }; message?: { content: string }; finish_reason?: string | null }[];
   message?: { usage?: RawUsage }; content_block?: { type: string; text?: string };
-  delta?: string | { type?: string; text?: string; stop_reason?: string };
+  delta?: string | { type?: string; text?: string; thinking?: string; stop_reason?: string };
   response?: Frame; output?: { content?: { type: string; text: string }[] }[];
   content?: { type: string; text: string }[];
 }
@@ -120,7 +120,15 @@ async function* run(route: DirectApiRoute, options: DirectOptions, port: DirectP
   else headers.authorization = "Bearer " + key;
   const blocks = new Blocks();
   const raw: RawUsage = {};
-  let text = "", tail = "", error = "无法连接模型服务";
+  function summary(value: unknown): string {
+    const detail = value as { error?: unknown; message?: string; code?: string; type?: string };
+    if (detail?.error) return summary(detail.error);
+    const message = typeof value === "string" ? value : detail?.message ?? detail?.code ?? detail?.type ?? "";
+    return redact(String(message)).replace(/\s+/g, " ").trim().slice(0, 300);
+  }
+  const output = { text: "", thinking: "" };
+  const tail = { text: "", thinking: "" };
+  let error = "无法连接模型服务";
   let ended = false, delivered = false;
   let reason: string | undefined;
   try {
@@ -128,8 +136,11 @@ async function* run(route: DirectApiRoute, options: DirectOptions, port: DirectP
       method: "POST", headers, body: JSON.stringify(body), signal, redirect: "error",
     });
     if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      yield* failure(turn, `模型请求失败 (HTTP ${response.status})`);
+      const body = await response.text();
+      let detail: unknown = body;
+      try { detail = JSON.parse(body); } catch { /* plain text */ }
+      const message = summary(detail);
+      yield* failure(turn, `模型请求失败 (HTTP ${response.status})` + (message ? " " + message : ""));
       return;
     }
     delivered = true;
@@ -142,10 +153,15 @@ async function* run(route: DirectApiRoute, options: DirectOptions, port: DirectP
     for await (const data of frames) {
       if (data === "[DONE]") break;
       const f: Frame = JSON.parse(data);
+      if (f.error || f.type === "error" || f.response?.error) {
+        error = summary(f.response?.error ?? f) || error;
+        ended = false;
+        break;
+      }
       if (!stream || f.type === "response.completed" || f.type === "response.incomplete" || f.type === "response.failed") {
         const result = f.response ?? f;
         const final = finalText(protocol, result);
-        if (final) { text = redact(final); tail = ""; }
+        if (final) { output.text = redact(final); tail.text = ""; }
         Object.assign(raw, result.usage);
         if (protocol === "openai-chat") {
           reason = result.choices?.[0]?.finish_reason ?? undefined;
@@ -157,19 +173,18 @@ async function* run(route: DirectApiRoute, options: DirectOptions, port: DirectP
           reason = result.status ?? f.type?.slice("response.".length);
           ended = reason === "completed" && (!stream || f.type === "response.completed");
         }
-        if (result.error || f.error) ended = false;
         break;
       }
-      if (f.error || f.type === "error") {
-        ended = false;
-        break;
-      }
-      let delta: string | undefined;
+      const delta: Partial<typeof output> = {};
       if (protocol === "openai-responses") {
-        if (f.type === "response.output_text.delta" && typeof f.delta === "string") delta = f.delta;
+        if (f.type === "response.output_text.delta" && typeof f.delta === "string") delta.text = f.delta;
+        if (/^response\.reasoning.*[._]delta$/.test(f.type ?? "") && typeof f.delta === "string") delta.thinking = f.delta;
       } else if (protocol === "anthropic") {
-        if (f.type === "content_block_start" && f.content_block?.type === "text") delta = f.content_block.text;
-        if (f.type === "content_block_delta" && typeof f.delta === "object" && f.delta?.type === "text_delta") delta = f.delta.text;
+        if (f.type === "content_block_start" && f.content_block?.type === "text") delta.text = f.content_block.text;
+        if (f.type === "content_block_delta" && typeof f.delta === "object") {
+          if (f.delta?.type === "text_delta") delta.text = f.delta.text;
+          if (f.delta?.type === "thinking_delta") delta.thinking = f.delta.thinking;
+        }
         Object.assign(raw, f.message?.usage, f.usage);
         if (f.type === "message_delta" && typeof f.delta === "object") reason = f.delta?.stop_reason;
         if (f.type === "message_stop") {
@@ -177,28 +192,36 @@ async function* run(route: DirectApiRoute, options: DirectOptions, port: DirectP
           break;
         }
       } else {
-        delta = f.choices?.[0]?.delta?.content;
+        delta.text = f.choices?.[0]?.delta?.content;
+        delta.thinking = f.choices?.[0]?.delta?.reasoning_content;
         if (f.choices?.[0]?.finish_reason) {
           reason = f.choices[0].finish_reason;
           ended = reason === "stop"; // Usage may follow in a separate chunk.
         }
         Object.assign(raw, f.usage);
       }
-      if (delta) {
-        const clean = redact(tail + delta);
+      for (const kind of ["thinking", "text"] as const) {
+        if (!delta[kind]) continue;
+        const clean = redact(tail[kind] + delta[kind]);
         let n = Math.min(key.length - 1, clean.length);
         while (n > 0 && !clean.endsWith(key.slice(0, n))) n--;
-        tail = clean.slice(clean.length - n);
+        tail[kind] = clean.slice(clean.length - n);
         const safe = clean.slice(0, clean.length - n);
-        text += safe;
-        if (safe) yield* blocks.emit(turn, turn.turnId, "text", "text", safe, "message.delta");
+        output[kind] += safe;
+        if (safe) yield* blocks.emit(turn, turn.turnId, kind, kind, safe, "message.delta");
       }
     }
-  } catch {
+  } catch (cause) {
+    error = summary(cause) || error;
     ended = false;
   }
   if (reason === "length" || reason === "max_tokens" || reason === "incomplete") error = "模型响应被截断";
-  if (ended) text += tail;
+  if (ended) {
+    output.text += tail.text;
+    output.thinking += tail.thinking;
+  }
+  const { text, thinking } = output;
+  if (thinking) yield* blocks.emit(turn, turn.turnId, "thinking", "thinking", thinking, "message.final");
   if (!text) ended = false;
   if (delivered && text) {
     history.push({ role: "assistant", content: text });

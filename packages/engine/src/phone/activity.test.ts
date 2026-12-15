@@ -6,6 +6,8 @@ import { PhoneFrame } from '@clef/contracts'
 import { OutputStore } from '@clef/output'
 import type { Turn } from '@clef/orchestrator'
 import { openStore } from '@clef/store'
+import { evidence } from '../commands/provider.ts'
+import { toolSteps } from '../files/tools.ts'
 import { ProviderOutput } from '../projections/provider.ts'
 import { activity } from './activity.ts'
 import { task } from './tasks.ts'
@@ -170,4 +172,30 @@ it('publishes completed questions once per message in live and archived activity
     if (f.type !== 'phone.activity') throw Error('expected activity')
     expect(f.questions).toEqual([{ id: 'm1', items: [{ title: 'Choice', options: ['A', 'B'] }] }])
   }
+})
+
+it('keeps file evidence and completed tool steps across Claude, ACP, Pi and exec archives', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-tools-')
+  const store = new OutputStore(join(dir.path, 'outputs'), 0)
+  const report = evidence()
+  await store.open('turn')
+  for (const frame of [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c', name: 'Write', input: { file_path: 'c.md' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'c', content: 'done' }] } },
+    { method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 'a', kind: 'edit', locations: [{ path: 'a.md' }] } } },
+    { method: 'session/update', params: { update: { sessionUpdate: 'tool_call_update', toolCallId: 'a', status: 'completed' } } },
+    { type: 'tool_execution_start', toolCallId: 'p', toolName: 'edit', args: { path: 'p.md' } },
+    { type: 'tool_execution_end', toolCallId: 'p', isError: false },
+    { type: 'item.completed', item: { type: 'file_change', id: 'e', changes: [{ path: 'e.md' }] } },
+  ]) {
+    report.observe(frame)
+    await store.append('turn', Buffer.from(JSON.stringify(frame) + '\n'))
+  }
+  await store.close('turn')
+  expect(report.result(true, '').artifacts.map(a => a.ref)).toEqual(['c.md', 'a.md', 'p.md', 'e.md'])
+  expect((await toolSteps(dir.path, 'turn')).map(s => s.status)).toEqual(Array(4).fill('completed'))
+  const sent: PhoneFrame[] = []
+  await activity(dir.path, 'sub', f => sent.push(PhoneFrame.parse(f)))
+    .history({ turnId: 'turn', endedAt: 1, workspaceId: dir.path } as Turn, [], () => true)
+  expect(sent[0]).toMatchObject({ steps: ['c', 'a', 'p', 'e'].map(id => ({ id, state: 'done' })) })
 })

@@ -19,6 +19,9 @@ interface Channel {
   outputId: string
   inputSeq: number
   stopping?: boolean
+  stderr: Buffer
+  stdoutOffset: number
+  archived: number
   stdout: PassThrough
   spawned: PromiseWithResolvers<void>
   inputs: Map<number, PromiseWithResolvers<void>>
@@ -60,7 +63,11 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
       generation = message.generation
       for (const mark of message.watermarks) {
         if (mark.terminal) terminals.restore(mark)
-        else restored.set(mark.id, await start(mark.id, undefined, mark.inputSeq, restoredOutputs?.get(mark.id)))
+        else {
+          const outputId = restoredOutputs?.get(mark.id) ?? mark.outputId ?? mark.id
+          restored.set(mark.id, await start(mark.id, undefined, mark.inputSeq, outputId,
+            mark.outputId === outputId ? mark.stdoutOffset : 0))
+        }
       }
       send({ type: 'confirm', generation })
       return
@@ -99,11 +106,19 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
     let offset = message.offset
     if (message.type === 'data') {
       const bytes = Buffer.from(message.data, 'base64')
-      await output.append(channel.outputId, message.sensitive ? Buffer.alloc(bytes.length, 42) : bytes)
+      if (message.sensitive) bytes.fill(42)
       offset += bytes.length
-      if (message.channel === 'stdout' && !channel.stdout.destroyed) channel.stdout.write(bytes)
+      if (message.channel === 'stdout') {
+        // A crash can leave the archive ahead of the last ACK received by the host.
+        const suffix = bytes.subarray(Math.max(0, channel.archived - channel.stdoutOffset))
+        if (suffix.length) await output.append(channel.outputId, suffix)
+        channel.stdoutOffset += bytes.length
+        if (!channel.stdout.destroyed) channel.stdout.write(bytes)
+      } else {
+        channel.stderr = Buffer.from(Buffer.concat([channel.stderr, bytes]).subarray(-8192))
+      }
     }
-    send({ type: 'ack', generation, id, seq: message.seq, offset })
+    send({ type: 'ack', generation, id, seq: message.seq, offset, outputId: channel.outputId, stdoutOffset: channel.stdoutOffset })
     if (message.type === 'exit') {
       channel.stopping = true
       await output.close(channel.outputId)
@@ -116,9 +131,11 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
 
   let pending = Promise.resolve()
   socket.on('data', data => {
-    for (const frame of reader.read(data)) {
-      pending = pending.then(() => receive(frame as HostMessage)).catch(() => { socket.destroy() })
-    }
+    try {
+      for (const frame of reader.read(data)) {
+        pending = pending.then(() => receive(frame as HostMessage)).catch(() => { socket.destroy() })
+      }
+    } catch { socket.destroy() }
   })
   socket.on('error', error => ready.reject(error))
   socket.once('close', async () => {
@@ -144,19 +161,21 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
     throw error
   }
 
-  async function start(id: string, command?: Command, inputSeq = 0, outputId = id) {
+  async function start(id: string, command?: Command, inputSeq = 0, outputId = id, stdoutOffset?: number) {
     const launch = command && await providerEnvironment.launch(dataDirectory, command)
-    await output.open(outputId)
+    const archived = await output.open(outputId)
     const stdout = new PassThrough().setEncoding('utf8')
     // Replays can report a gap before the provider's async iterator is attached.
     stdout.on('error', () => { void stop(id) })
-    const channel: Channel = { outputId, inputSeq, stdout, spawned: Promise.withResolvers(), inputs: new Map(), exited: Promise.withResolvers() }
+    const channel: Channel = { outputId, inputSeq, stdout, archived, stdoutOffset: stdoutOffset ?? (command ? archived : 0),
+      stderr: Buffer.alloc(0), spawned: Promise.withResolvers(), inputs: new Map(), exited: Promise.withResolvers() }
     channels.set(id, channel)
     if (launch) send({ type: 'spawn', generation, id, mode: 'pipe', ...launch })
     else channel.spawned.resolve()
     await channel.spawned.promise
     return {
       stdout, exit: channel.exited.promise,
+      get stderr() { return channel.stderr.toString().trim() },
       closeInput() { return input() },
       writeStdin: input,
     }
@@ -189,8 +208,10 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
         const channel = channels.get(id)
         if (!channel || channel.stopping) throw new Error('Provider exited')
         if (channel.outputId === nextOutputId) return
+        channel.archived = await output.open(nextOutputId)
         await output.close(channel.outputId)
-        await output.open(nextOutputId)
+        channel.stdoutOffset = channel.archived
+        channel.stderr = Buffer.alloc(0)
         channel.outputId = nextOutputId
       })
       pending = switched.catch(() => {})

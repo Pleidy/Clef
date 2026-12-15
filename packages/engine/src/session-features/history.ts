@@ -6,7 +6,7 @@ import { readLabel, taskLabel } from '@clef/wire'
 import { restorePlan } from '@clef/workspace'
 import { reject, type Jobs, type Plan } from './jobs.ts'
 import type { NativeRuntime } from './native.ts'
-import { context, history, sessionChange, turnChange, type SessionData, type TurnData } from './state.ts'
+import { context, history, voidReviews, sessionChange, turnChange, type SessionData, type TurnData } from './state.ts'
 
 type Body = Extract<Command['body'], { kind: 'fork' | 'undo' | 'rewind' }>
 type Thread = Pick<SessionData, 'providerSessionId' | 'forkAt'>
@@ -60,7 +60,9 @@ export async function historyCommand(state: State, store: Store, native: NativeR
     turns.findLastIndex(t => t.outcome?.work === 'succeeded')
   if (index < 0) return reject('unknown-turn')
   const last = turns[kind === 'fork' ? index : index - 1]
-  if (kind !== 'undo' && !supported(native, session, last)) return reject('context-unavailable')
+  const acpFork = kind === 'fork' && last === turns.at(-1) && !!session.providerSessionId &&
+    last?.nativeId === session.providerSessionId && ['opencode', 'agy', 'dsh'].includes(native.driver(session) ?? '')
+  if (kind !== 'undo' && !acpFork && !supported(native, session, last)) return reject('context-unavailable')
   const cwd = task.workspaceId
   if (kind === 'fork') {
     return jobs.schedule(operationId, body, checkout(task), async () => {
@@ -96,7 +98,7 @@ export async function historyCommand(state: State, store: Store, native: NativeR
       progress,
       update(current: State) {
         const changes = turnIds.map(id => turnChange({ ...current.turns[id], restored: true, hidden: kind === 'rewind' }))
-        if (thread) changes.push(sessionChange({ ...current.sessions[sessionId], ...thread }))
+        if (thread) changes.push(...voidReviews(current, turnIds, 'rewind'), sessionChange({ ...current.sessions[sessionId], ...thread }))
         return changes
       },
     }

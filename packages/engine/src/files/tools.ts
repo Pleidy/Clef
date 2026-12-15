@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { OutputStore } from '@clef/output'
+import { toolUpdates } from '@clef/product'
 import type { Tool } from '@clef/export'
 
 function describe(value: unknown) {
@@ -13,7 +14,7 @@ export async function* frames(directory: string, turnId: string) {
   const name = createHash('sha256').update(turnId).digest('hex') + '.blocks'
   if (!await stat(join(folder, name)).catch(() => null)) return
   const output = new OutputStore(folder, 0)
-  await output.open(turnId)
+  await output.open(turnId, true)
   try {
     for await (const line of output.lines(turnId)) {
       let frame
@@ -26,7 +27,13 @@ export async function* frames(directory: string, turnId: string) {
 }
 
 export async function* archivedCommands(directory: string, turnId: string) {
+  const tools = toolUpdates()
   for await (const frame of frames(directory, turnId)) {
+    for (const update of tools(frame)) {
+      if (update.status === 'completed' && update.aggregatedOutput) {
+        yield { commandId: JSON.stringify([turnId, update.id]), bytes: Buffer.from(update.aggregatedOutput) }
+      }
+    }
     const item = frame?.method === 'item/completed' && frame.params?.item
     if (item?.type === 'commandExecution' && item.aggregatedOutput) {
       yield { commandId: JSON.stringify([turnId, item.id]), bytes: Buffer.from(item.aggregatedOutput) }
@@ -34,10 +41,11 @@ export async function* archivedCommands(directory: string, turnId: string) {
   }
 }
 
-// Select completed tool records only. The same stream contains stderr, handshake
+// Select public tool records only. The same stream contains handshake
 // frames, private reasoning and deltas that don't belong in a transcript.
 export async function toolSteps(directory: string, turnId: string) {
   const steps = new Map<string, Tool>()
+  const tools = toolUpdates()
   for await (const frame of frames(directory, turnId)) {
     const item = frame?.method === 'item/completed' && frame.params?.item
     if (item && ['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall'].includes(item.type)) {
@@ -45,13 +53,9 @@ export async function toolSteps(directory: string, turnId: string) {
         input: describe(item.command ?? item.arguments ?? item.changes),
         output: describe(item.aggregatedOutput ?? item.result ?? item.error) })
     }
-    if (!Array.isArray(frame?.message?.content)) continue
-    for (const block of frame.message.content) {
-      if (block.type === 'tool_use') steps.set(block.id, { name: block.name, input: describe(block.input) })
-      if (block.type === 'tool_result') {
-        const step = steps.get(block.tool_use_id)
-        if (step) Object.assign(step, { status: block.is_error ? 'failed' : 'completed', output: describe(block.content) })
-      }
+    for (const update of tools(frame)) {
+      steps.set(update.id, { name: update.tool ?? update.type, status: update.status,
+        input: describe(update.arguments ?? update.changes), output: describe(update.result) })
     }
   }
   return [...steps.values()]

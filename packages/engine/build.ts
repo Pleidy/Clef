@@ -21,7 +21,15 @@ await build({
 })
 await writeFile('dist/package.json', JSON.stringify({ type: 'module', version: product.version, series: product.series, buildNumber: product.buildNumber }) + '\n')
 await writeFile('dist/' + cliName, `#!/bin/sh
-here=$(dirname "$0")
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+here=$(CDPATH= cd -- "$(dirname "$self")" && pwd)
 exec "$here/../node-runtime/bin/node" "$here/cli.js" "$@"
 `, { mode: 0o755 })
 const pty = dirname(createRequire(host).resolve('node-pty/package.json'))

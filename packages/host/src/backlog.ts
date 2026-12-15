@@ -15,6 +15,8 @@ export class Backlog {
   private next = 0
   private sentOffset = 0
   private acknowledgedOffset = 0
+  outputId?: string
+  stdoutOffset?: number
   sent = 0
   acknowledged = 0
 
@@ -42,8 +44,10 @@ export class Backlog {
     this.entries.push({ ...event, seq: ++this.seq, offset: this.end })
   }
 
-  acknowledge(seq: number, offset: number) {
+  acknowledge(seq: number, offset: number, outputId?: string, stdoutOffset?: number) {
     if (seq <= this.acknowledged || seq > this.sent) return
+    this.outputId = outputId
+    this.stdoutOffset = stdoutOffset
     this.acknowledged = seq
     this.acknowledgedOffset = offset
     while (this.entries.length && this.entries[0]!.seq <= seq) {

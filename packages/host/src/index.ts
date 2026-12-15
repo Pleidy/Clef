@@ -37,6 +37,7 @@ export async function startHost(directory: string, clock = systemClock) {
 
   function close() {
     cancelIdle?.()
+    for (const child of children.values()) child.stop(clock)
     server.close()
     for (const socket of sockets) socket.destroy()
     return closed
@@ -145,7 +146,7 @@ export async function startHost(directory: string, clock = systemClock) {
       case 'ack': {
         const child = children.get(request.id)
         if (!child) return fail('unknownProcess')
-        child.backlog.acknowledge(request.seq, request.offset)
+        child.backlog.acknowledge(request.seq, request.offset, request.outputId, request.stdoutOffset)
         if (child.exited && child.backlog.finished) {
           children.delete(request.id)
           if (!children.size) cancelIdle = clock.after(15_000, close)

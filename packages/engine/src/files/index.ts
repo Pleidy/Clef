@@ -25,7 +25,7 @@ export function fileService(directory: string, store: Store, read: () => State,
   scoped: (id: string, actor: Actor) => string, now: () => number,
   deleting?: Set<string>, track?: (job:Promise<unknown>,sessionId:string)=>void) {
   const search = searchService(store)
-  let paused = false
+  let paused = 0
   const pending = new Map<string, Promise<Receipt | ReceiptError>>()
 
   async function query(request: FileQuery['query']): Promise<FilePage['result']> {
@@ -96,13 +96,17 @@ export function fileService(directory: string, store: Store, read: () => State,
   }
 
   return {
-    async pause() { paused = true; await search.close() },
-    resume() { paused = false },
+    async pause() { paused++; await search.close() },
+    resume() { paused-- },
     pending, close: search.close,
     async storage(reclaim: boolean) {
       if (!reclaim) return store.usage()
-      await search.close()
-      return store.reclaim()
+      if (paused) throw Error('search-busy')
+      paused++
+      try {
+        await search.close()
+        return await store.reclaim()
+      } finally { paused-- }
     },
     handle(frame: WireFrame, by: Actor) {
       if (frame.type === 'files.query') {

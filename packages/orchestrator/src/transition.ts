@@ -104,6 +104,7 @@ export function transition(previous: State, command: Command, now: number): Tran
     const taskOf = ({ attemptId }: TurnRef) => state.tasks[state.attempts[attemptId]!.taskId]!
     const busy = new Set(Object.values(state.turns)
       .filter(turn => occupiesWorkspace(state, turn)).map(turn => checkout(taskOf(turn))))
+    const exclusive = new Set(Object.values(state.turns).filter(t => t.checkpoint === 'pending').map(t => checkout(taskOf(t))))
     const applying = new Set<string>()
     for (const effect of Object.values(state.effects)) {
       if (effect.status !== 'unclaimed' && !inFlight(effect)) continue
@@ -111,6 +112,8 @@ export function transition(previous: State, command: Command, now: number): Tran
         const task = taskOf(effect)
         busy.add(task.checkoutRoot ?? task.worktree!.project)
         busy.add(checkout(task))
+        exclusive.add(task.checkoutRoot ?? task.worktree!.project)
+        exclusive.add(checkout(task))
         applying.add(effect.turnId)
       }
       if (effect.intent.kind === 'stop'
@@ -127,16 +130,19 @@ export function transition(previous: State, command: Command, now: number): Tran
       const { requestId, attemptId, revision } = decision.request
       busy.add(project)
       busy.add(checkout(task))
+      exclusive.add(project)
+      exclusive.add(checkout(task))
       enqueue(turn, { kind: 'respond', key: { requestId, attemptId, revision }, response: decision.resolution!.response })
     }
     for (const id of state.queue) {
-      const turn = state.turns[id]!
+      const turn = state.turns[id]
+      if (turn?.status !== 'queued') continue
       const task = state.tasks[state.attempts[turn.attemptId]!.taskId]!
       const session = state.sessions[turn.sessionId]!
       const { access } = session
       if (task.dependsOn.some(dep => !turn.skippedDependencies?.includes(dep) && taskStatus(state, dep) !== 'succeeded')) continue
       if (access === 'full' && !session.analysis) {
-        if (!session.shared && busy.has(checkout(task))) continue
+        if ((session.shared ? exclusive : busy).has(checkout(task))) continue
         busy.add(checkout(task))
       }
       if (session.process === 'dead') putSession({ ...session, process: 'unknown' })
@@ -315,10 +321,10 @@ export function transition(previous: State, command: Command, now: number): Tran
       case 'skipDependency': {
         const turn = currentTurn(state, cmd)
         const dependency = state.attempts[cmd.dependencyAttemptId]
-        if (turn?.status !== 'queued' || !dependency || dependency.archived ||
+        if (turn?.status !== 'queued' || !dependency ||
             state.tasks[dependency.taskId]?.currentAttemptId !== cmd.dependencyAttemptId ||
             !state.tasks[state.attempts[turn.attemptId]!.taskId]!.dependsOn.includes(dependency.taskId) ||
-            !['failed', 'interrupted', 'stopped'].includes(taskStatus(state, dependency.taskId)) ||
+            (!dependency.archived && !['failed', 'interrupted', 'stopped', 'archived'].includes(taskStatus(state, dependency.taskId))) ||
             turn.skippedDependencies?.includes(dependency.taskId)) return reject('stale-dependency')
         putTurn({ ...turn, skippedDependencies: [...(turn.skippedDependencies ?? []), dependency.taskId] })
         schedule()
@@ -450,14 +456,15 @@ export function transition(previous: State, command: Command, now: number): Tran
       }
       case 'processDied': {
         const session = state.sessions[cmd.sessionId]
-        if (!session || session.process === 'dead') return reject('inactive-session')
+        if (!session) return reject('inactive-session')
         const turn = state.turns[state.attempts[session.attemptId]!.currentTurnId]!
+        if (session.process === 'dead' && (session.status !== 'open' || turn.endedAt !== undefined)) return reject('inactive-session')
         invalidate(turn, cmd.reason, true)
         putSession({ ...session, process: 'dead' })
-        if (session.status === 'open' && turn.status !== 'ended') {
+        if (session.status === 'open' && turn.endedAt === undefined) {
           putTurn({ ...turn, status: 'interrupted', endedAt: now, interruptionReason: cmd.reason })
         }
-        schedule()
+        if (!cmd.recovering) schedule()
         return accepted
       }
       case 'sent':

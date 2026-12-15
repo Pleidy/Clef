@@ -48,6 +48,9 @@ it("serves stdio JSON-RPC, keeps heartbeats out of results and cancels only the 
     await vi.advanceTimersByTimeAsync(0);
     expect(stopped).toHaveBeenCalledOnce();
     expect(engine.call).not.toHaveBeenCalled();
+    const invalid = next();
+    send("tools/call", { name: "missing", arguments: { json: true } }, 4);
+    expect(JSON.parse((await invalid).result.content[0].text)).toMatchObject({ state: "error", code: "invalid-arguments" });
   } finally {
     await server.close();
     vi.useRealTimers();

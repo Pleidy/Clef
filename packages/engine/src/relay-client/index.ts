@@ -46,7 +46,7 @@ export function relayClient(directory: string, listener: Listener, chain = macKe
   const links = new Map<string, Link>()
   const health = new Map<string, Health>()
   const probeId = randomUUID()
-  let registry: Registry
+  let registry: Registry = { roomId: randomUUID(), devices: [] }
   let config: { address: string; root: string } | undefined
   let state: Status = { status: 'unconfigured' }
   let stopped = false

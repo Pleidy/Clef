@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { type Driver, type ProviderInspection, type QuotaWindow } from '@clef/contracts'
 import { claude, codex } from '@clef/providers'
 import {
-  AdminError, authEnvironment, cliCatalog, endpointCatalog, environmentConfigured, gatewayGrant, installSource,
+  AdminError, authEnvironment, launchAuth, cliCatalog, endpointCatalog, environmentConfigured, gatewayGrant, installSource,
   nativeRoot, providerNetwork, readConfig, type AuthMode,
 } from '@clef/provider-admin'
 import { agyQuota } from '@clef/usage'
@@ -26,6 +26,7 @@ const quote = (word: string) => "'" + word.replaceAll("'", "'\\''") + "'"
 export function cliAdmin(directory: string, home: string, settings: ReturnType<typeof adminSettings>) {
   const cli = createProviderEnvironment()
   const agyEnv = { ...process.env, AGY_LLM_GATEWAY_API_KEY: agyGatewayKey }
+  let openCodeVersion: string | undefined
   const quotas = new Map<Driver, QuotaWindow[]>()
   function root(driver: Driver, mode: AuthMode, native = false) {
     return native || mode === 'native_env' || !['codex', 'claude'].includes(driver)
@@ -35,8 +36,8 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
     const { network, authMode } = settings.profile(driver)
     const stateDir = root(driver, authMode, native)
     const net = await providerNetwork(network ?? { mode: 'system' })
-    const env = await authEnvironment(driver, authMode, stateDir, home, driver === 'agy' ? agyEnv : process.env)
-    return { env: { ...net, ...env }, stateDir, authMode }
+    const { env, secretEnvKey } = await launchAuth(driver, authMode, stateDir, home, driver === 'agy' ? agyEnv : process.env)
+    return { env: { ...net, ...env }, stateDir, authMode, secretEnvKey }
   }
   async function run(file: string, args: string[], env: Record<string, string>) {
     const output = await cli.probe(file, args, env)
@@ -51,6 +52,10 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
     const source = resolved ? await installSource(resolved.file) : null
     return { env, source, run: (file: string, args: string[]) => run(file, args, env) }
   }
+  async function versionOf(resolved: { file: string; env: Record<string, string> }) {
+    const version = await cli.probe(resolved.file, ['--version'], resolved.env)
+    return version?.stdout.match(/\d+\.\d+(?:\.\d+)?(?:-[\w.-]+)?/)?.[0]
+  }
   async function inspect(driver: Driver, refresh = true): Promise<ProviderInspection> {
     const { authMode, network } = settings.profile(driver)
     const resolved = await cli.resolve(directory, driver, refresh)
@@ -59,9 +64,9 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
       authorized: null, modelUsable: null, updatedAt: Date.now() }
     if (resolved) {
       status.source = await installSource(resolved.file)
-      const version = await cli.probe(resolved.file, ['--version'], resolved.env)
-      status.version = version?.stdout.match(/\d+\.\d+(?:\.\d+)?(?:-[\w.-]+)?/)?.[0] ?? null
+      status.version = await versionOf(resolved) ?? null
     }
+    if (driver === 'opencode') openCodeVersion = status.version ?? undefined
     if (authMode === 'gateway') {
       const grant = await gatewayGrant(home)
       status.environmentConfigured = !!grant
@@ -95,6 +100,13 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
   }
   return {
     launch, inspect, installEnv, quotas,
+    async openCodeVersion() {
+      if (!openCodeVersion) {
+        const resolved = await cli.resolve(directory, 'opencode')
+        if (resolved) openCodeVersion = await versionOf(resolved)
+      }
+      return openCodeVersion
+    },
     async login(driver: Driver) {
       const resolved = await cli.resolve(directory, driver)
       if (!resolved) throw new AdminError('missing-cli')

@@ -152,7 +152,7 @@ function createSession(driver: Driver, options: Options, send: Send) {
       throw new Error("ACP 未确认所选配置");
     }
     pending = undefined;
-    if (profile?.effort && !combinedEffort && id !== "effort") {
+    if (profile?.effort && !combinedEffort && id !== "effort" && (driver !== "dsh" || effortConfig())) {
       const effort = effortConfig();
       if (!effort || !values(effort.options).includes(profile.effort)) throw new Error("ACP 未提供所选思考强度");
       if (effort.currentValue !== profile.effort) {
@@ -194,13 +194,20 @@ function createSession(driver: Driver, options: Options, send: Send) {
   }
   async function receive(frame: AcpFrame): Promise<ProviderEvent[]> {
     const { method, id, params, result, error } = frame;
-    if (!method) {
+    if (method === undefined) {
       if (turn && id === "prompt:" + turn.turnId) return finish(result, error?.message);
       if (id === "initialize" || id === "open" || id === "resume" || id === "select" || id === "effort") {
         if (error) throw Object.assign(new Error(error.message), { code: error.code });
         if (id === "initialize") await open(result!);
         else return configure(id, result!);
       }
+      return [];
+    }
+    if (id !== undefined && (method !== "session/request_permission" || !params?.toolCall || !turn ||
+        (sessionId && params.sessionId !== sessionId))) {
+      const error = method === "session/request_permission" ? { code: -32602, message: "Invalid params" }
+        : { code: -32601, message: "Method not found" };
+      await send({ jsonrpc: "2.0", id, error });
       return [];
     }
     if (!params || (sessionId && params.sessionId !== sessionId)) return [];
@@ -226,6 +233,7 @@ function createSession(driver: Driver, options: Options, send: Send) {
       const { toolCallId, title, rawInput, toolName } = update;
       const last = tools.get(toolCallId);
       tools.set(toolCallId, { title: title ?? last?.title, rawInput: rawInput ?? last?.rawInput, toolName: toolName ?? last?.toolName });
+      return begin();
     }
     if (sessionUpdate === "config_option_update") config = update.configOptions ?? [];
     if (sessionUpdate === "available_commands_update") {
@@ -280,8 +288,9 @@ function createSession(driver: Driver, options: Options, send: Send) {
     async approve(id: number | string, decision: "once" | "session" | "deny") {
       const kind = { once: "allow_once", session: "allow_always", deny: "reject_once" }[decision];
       const option = requests.get(id)?.find(o => o.kind === kind);
-      if (!option || !turn) throw new Error("当前请求未提供该权限选项");
-      await send({ jsonrpc: "2.0", id, result: { outcome: { outcome: "selected", optionId: option.optionId } } });
+      if (!turn || !requests.has(id) || (!option && decision !== "deny")) throw new Error("当前请求未提供该权限选项");
+      const outcome = option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
+      await send({ jsonrpc: "2.0", id, result: { outcome } });
       requests.delete(id);
       return { ...turn, type: "decision.closed", requestId: id, revision: 1 } as const;
     },

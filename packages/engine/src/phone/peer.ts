@@ -95,7 +95,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     prefs.listeners.delete(announceList)
     closed = true
     // A submitted photo can still be awaiting the ledger commit.
-    void ledger.serial(async () => photos.close(device.status === 'active' && device.access === 'control'))
+    void ledger.serial(async () => photos.close(device.status === 'active' && device.access === 'control')).catch(() => {})
     ledger.listeners.delete(update)
     detail?.stop?.()
     detail?.leave()
@@ -131,9 +131,16 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         if (turn.startedAt) created.set(turn.sessionId, Math.min(created.get(turn.sessionId) ?? Infinity, turn.startedAt))
       }
       for (const row of Object.values(state.sessions)) {
+        if (state.attempts[row.attemptId].archived) continue
         const tags = readLabel(row.name)
         const id = tags.master_session_id
-        if (id && !row.parentSessionId && !state.sessions[id] && !parents.has(id) && tags.master_source !== 'Mobile' && tags.master_source !== 'Clef')
+        const borrowed = continuation(state.tasks[state.attempts[row.attemptId].taskId].runId)
+        if (borrowed) {
+          external.set(borrowed, tags.master_source && tags.master_source !== 'Clef' ? tags.master_source :
+            row.execution?.routeId === 'codex' ? 'Codex' : 'Claude Code')
+          continue
+        }
+        if (id && !external.has(id) && !row.parentSessionId && !state.sessions[id] && !parents.has(id) && tags.master_source !== 'Mobile' && tags.master_source !== 'Clef')
           external.set(id, tags.master_source || 'CLI')
       }
     }
@@ -156,7 +163,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
           ...row, provider: owner(config,row.provider)?.id ?? row.provider,
           parentSessionId: parent && parent !== row.session ? parent : undefined,
           closed: source.status !== 'open', temporary: !!project && temporary(directory,project),
-          taskId: task.taskId, dependencies: task.dependsOn, currentTurn: turn?.turnId,
+          taskId: task.taskId, dependencies: task.dependsOn.filter(dep => !turn?.skippedDependencies?.includes(dep)), currentTurn: turn?.turnId,
           ...(!project || temporary(directory,project) ? { repositoryKnown: true } : repository(project)),
           createdAt: created.get(row.session), updatedAt: projection?.updatedAt ?? turn?.endedAt ?? turn?.startedAt,
           startedAt: turn?.startedAt, endedAt: turn?.endedAt ?? (row.state === 'waiting' ? projection?.updatedAt : undefined),
@@ -172,7 +179,6 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
           title: projection?.title || tags.title || row.provider,
           isolation: task.worktree ? 'worktree' : state.sessions[row.session].shared ? 'shared' : 'project',
         }
-        if (borrowed && !external.has(borrowed)) external.set(borrowed,tags.master_source || 'CLI')
         if (parent && (master === parent || borrowed) && !state.sessions[parent] && !masters.has(parent)) {
           const provider = external.get(parent) ?? tags.master_source ?? 'Clef'
           masters.set(parent, { session: parent, attempt: row.attempt, provider, state: 'succeeded', run: row.run,

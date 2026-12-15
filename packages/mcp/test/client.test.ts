@@ -45,6 +45,7 @@ it("consumes FIFO per consumer, deduplicates by result ID and acknowledges only 
   expect(received.next.ack).toEqual([[3, "o3"], [4, "o4"]]);
   expect(received.items).toEqual(peek.items.map((item: object) => ({ ...item, result: undefined })));
   expect(engine.acknowledge).not.toHaveBeenCalled();
+  expect(await wait()).toEqual(received);
   const reconnect = new Orchestrator(engine);
   expect(JSON.parse(await reconnect.invoke("agent_wait", { consumer: "c", json: true }))).toEqual(received);
   await wait({ cursor: received.next, peek: true });
@@ -54,6 +55,7 @@ it("consumes FIFO per consumer, deduplicates by result ID and acknowledges only 
   expect(engine.acknowledge).toHaveBeenCalledTimes(2);
   expect(engine.acknowledge).toHaveBeenNthCalledWith(1, "c", "o3", at(3), expect.any(AbortSignal));
   expect(engine.acknowledge).toHaveBeenNthCalledWith(2, "c", "o4", at(4), expect.any(AbortSignal));
+  expect(await wait({ peek: true })).toEqual(peek);
   expect(await wait({ consumer: "other" })).toEqual(received);
   expect(engine.call).not.toHaveBeenCalled();
 });
@@ -67,8 +69,8 @@ it("returns pending without waiting for an answer and wakes on a blocking failur
   expect(await client.invoke("agent_reply", args)).toBe("attempt=a state=pending");
   expect(engine.subscribe).not.toHaveBeenCalled();
   expect(engine.call.mock.calls[0][1]).toEqual({ ...args, background: true });
-  expect(await client.invoke("agent_run", { prompt: "work" })).toContain("state=failure");
-  expect(engine.subscribe.mock.calls[0][0]).toMatchObject({ attempt_id: "a" });
+  expect(await client.invoke("agent_run", { prompt: "work", master_session_id: "master" })).toContain("state=failure");
+  expect(engine.subscribe.mock.calls[0][0]).toMatchObject({ attempt_id: "a", consumer: "master" });
 });
 
 it.each([true, false])("budgets UTF-8 start, completion, batch and indivisible decisions (json=%s)", async json => {
@@ -79,7 +81,7 @@ it.each([true, false])("budgets UTF-8 start, completion, batch and indivisible d
   expect(Buffer.byteLength(ack)).toBeLessThanOrEqual(512);
   expect(ack).toContain(run);
   expect(ack).toContain("a".repeat(23));
-  expect(ack).toMatch(/cursor|--after 7/);
+  expect(ack).toContain("cursor");
   const large = "验证结果🙂".repeat(500);
   const args = { json, prompt: large };
   const receipt = fixture({ run: "r", attempt: "a", state: "started", ref: "o", summary: large });
@@ -218,4 +220,11 @@ it.each([false, true])("drains FIFO pages immediately and confirms only their ex
   if (!peek) await invoke(cursor);
   expect(engine.acknowledge.mock.calls.map(([, id, c]) => [id, c.seq])).toEqual(peek ? [] :
     rows.map(row => [row.delivery!.resultId, row.cursor.seq]));
+});
+
+it("advances past one oversized queue entry and retains the requested page limit", async () => {
+  const { client } = fixture({ session: "s", queue: [{ message_id: "first", prompt: "长".repeat(2000) }, { message_id: "second", prompt: "ok" }] });
+  const page = JSON.parse(await client.invoke("agent_queue", { session_id: "s", action: "list", limit: 2, json: true }));
+  expect(page.next).toMatchObject({ session_id: "s", offset: 1, limit: 2 });
+  expect(page.queue).toEqual([{ message_id: "first", truncated: true }]);
 });
