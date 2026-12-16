@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { dataVariable } from '@clef/product'
 import { expect, it, vi } from 'vitest'
+import type { TurnActivity } from '../src/ports'
+import { checkoutRoot } from '../src/main/task-ipc'
+import { fileResolver, turnFile } from '../src/renderer/turn-files'
 import { activity, archiveMetrics } from '../src/main/task-activity'
 
 it('indexes one completed archive once for simultaneous readers and reads zero bytes on reopen', async () => {
@@ -36,6 +39,10 @@ it('indexes one completed archive once for simultaneous readers and reads zero b
     const messages = await new Promise(resolve => activity(home.path, 'test-turn', false, v => resolve(v.messages)))
     expect(messages).toEqual([{ id: 'msg', at: 42, index: 0, questions: [{ options: ['yes', 'no'] }] }])
     expect(archiveMetrics).toEqual(indexed)
+    const image = join(home.path, 'shell.png')
+    writeFileSync(image, 'shell')
+    const refreshed = await new Promise<TurnActivity>(resolve => activity(home.path, 'test-turn', false, resolve, [image]))
+    expect(refreshed.images.map(i => i.localPath)).toEqual(['shell.png'])
   } finally { vi.unstubAllEnvs() }
 })
 
@@ -59,4 +66,53 @@ it('watches a live Pi turn before the first block exists', async () => {
       steps: [expect.objectContaining({ status: 'success', changes: [{ path: 'result.md' }] })],
     })))
   } finally { close(); vi.unstubAllEnvs() }
+})
+
+it('collects changed workspace images once across Codex, Claude and checkpoint paths', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-images-')
+  vi.stubEnv(dataVariable, home.path)
+  try {
+    const root = join(home.path, 'app')
+    mkdirSync(root)
+    mkdirSync(join(home.path, 'outputs'))
+    for (const file of ['view.png', 'edit.jpg', 'claude.webp']) writeFileSync(join(root, file), file)
+    writeFileSync(join(home.path, 'outside.gif'), 'private')
+    symlinkSync(join(home.path, 'outside.gif'), join(root, 'link.gif'))
+    const frames = [
+      { method: 'item/completed', params: { item: { type: 'imageView', id: 'a', path: join(root, 'view.png') } } },
+      { method: 'item/completed', params: { item: { type: 'fileChange', id: 'b',
+        changes: ['view.png', 'edit.jpg', 'link.gif'].map(path => ({ path })) } } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c', name: 'Write', input: { file_path: 'claude.webp' } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'c' }] } },
+    ].map(frame => JSON.stringify(frame) + '\n').join('')
+    const content = gzipSync(frames)
+    const header = Buffer.alloc(8)
+    header.writeUInt32BE(Buffer.byteLength(frames))
+    header.writeUInt32BE(content.length, 4)
+    writeFileSync(join(home.path, 'outputs', createHash('sha256').update('images').digest('hex') + '.blocks'), Buffer.concat([header, content]))
+    const value = await new Promise<TurnActivity>(resolve => activity(root, 'images', false, resolve, [join(root, 'view.png')]))
+    expect(value.images.map(image => image.localPath).sort()).toEqual(['claude.webp', 'edit.jpg', 'view.png'])
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('resolves checkout paths and live paths against a nested worktree workspace', () => {
+  using home = mkdtempDisposableSync('/tmp/clef-checkout-')
+  const workspace = join(home.path, 'app')
+  mkdirSync(workspace)
+  expect(checkoutRoot(workspace)).toBe(workspace)
+  writeFileSync(join(home.path, '.git'), 'gitdir: elsewhere')
+  const root = checkoutRoot(workspace)
+  expect(root).toBe(home.path)
+  const path = '图 #%.png'
+  expect(turnFile(workspace, 'app/' + path, root)).toEqual({
+    absolute: join(workspace, path), relative: path, href: 'file://' + workspace + '/%E5%9B%BE%20%23%25.png',
+  })
+  expect(turnFile(workspace, path)).toEqual(turnFile(workspace, 'app/' + path, root))
+  expect(turnFile(workspace, 'app2/index.html', root).relative).toBeUndefined()
+  const lookup = fileResolver(workspace, root, [{ path: 'app/out/index.html' }, { path: 'app/a.png' },
+    { path: 'app/other/a.png' }], [{ localPath: 'out/index.html' }])
+  for (const token of ['index.html', './out/index.html', 'app/out/index.html']) {
+    expect(lookup(token)).toBe('file://' + workspace + '/out/index.html')
+  }
+  expect(lookup('a.png')).toBeUndefined()
 })

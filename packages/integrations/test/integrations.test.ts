@@ -76,14 +76,21 @@ it('upgrades the legacy Clef MCP entry for agy', () => {
   expect(parse(readFileSync(file, 'utf8')).mcpServers.clef.args).toEqual([join(dir.path, 'mcp.js')])
 })
 
-it('installs and removes the agy orchestration skill', () => {
+it('keeps the orchestration skill exclusive to agy during Gemini setup, removal and undo', () => {
   using dir = mkdtempDisposableSync('/tmp/integration-')
   const manager = make(dir.path)
   const file = join(dir.path, '.gemini/skills/clef-orchestration/SKILL.md')
   manager.apply('agy', true, manager.preview('agy', true).revision)
+  const preview = manager.preview('gemini', true)
+  expect(preview.changes).toEqual([{ entry: 'mcp', action: 'add', path: join(dir.path, '.gemini/settings.json') }])
+  manager.apply('gemini', true, preview.revision)
+  const off = manager.apply('gemini', false, manager.preview('gemini', false).revision)
+  expect(readFileSync(file, 'utf8')).toBe('test skill')
+  manager.undo(off.transactionId!)
   expect(readFileSync(file, 'utf8')).toBe('test skill')
   manager.apply('agy', false, manager.preview('agy', false).revision)
   expect(existsSync(file)).toBe(false)
+  expect(parse(readFileSync(preview.changes[0].path, 'utf8')).mcpServers.clef.env.CLEF_CALLER).toBe('gemini')
 })
 
 it('isolates invalid configs and upgrades Clef entries after a bundle move', () => {
@@ -96,7 +103,8 @@ it('isolates invalid configs and upgrades Clef entries after a bundle move', () 
   const path = manager.preview('codex', true).changes[0].path
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, '[broken')
-  expect(manager.list()).toHaveLength(6)
+  expect(manager.list()).toHaveLength(Driver.options.length)
+  expect(manager.list()).toContainEqual(expect.objectContaining({ driver: 'gemini', mcp: false, skill: false }))
   const update = manager.preview('claude', true)
   expect(update.changes.map(c => c.action)).toEqual(['add', 'add', 'add'])
   manager.apply('claude', true, update.revision)

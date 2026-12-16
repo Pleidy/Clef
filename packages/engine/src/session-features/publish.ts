@@ -1,5 +1,5 @@
 import type { FeatureProgress, GitAction } from '@clef/contracts'
-import { commitTurn, prepareCommit, pullRequest, pushCommit, turnDiff } from '@clef/workspace'
+import { commitTurn, prepareCommit, pullRequest, pushCommit, turnDiff, withRepository } from '@clef/workspace'
 import type { Save, Update } from './jobs.ts'
 import type { NativeRuntime } from './native.ts'
 import { turnChange, type Published, type SessionData, type TurnData } from './state.ts'
@@ -29,7 +29,7 @@ function persist(turnId: string, published: Published): Update {
 
 export async function publish(native: NativeRuntime, session: SessionData, turn: TurnData, git: GitAction, save: Save) {
   const { workspaceId: cwd, turnId, shadow } = turn
-  const changes = turn.changes!
+  const changes = { ...turn.changes!, files: turn.changes!.files.filter(file => !file.possible) }
   const { action } = git
   if (action === 'prepare') return { progress: { state: 'completed' as const, ...await prepareCommit(cwd) } }
   if (action === 'generate') {
@@ -48,7 +48,7 @@ export async function publish(native: NativeRuntime, session: SessionData, turn:
     if (!published) {
       if (git.action !== 'submit') throw new Error('no-commit')
       const branch = git.branch.trim()
-      const hash = await commitTurn(cwd, { changes, shadow }, branch, git.message)
+      const hash = await withRepository(cwd, () => commitTurn(cwd, { changes, shadow }, branch, git.message))
       published = { branch, hash, push: !!(git.push || git.pr), pr: !!git.pr }
       await save(progress('pending'), persist(turnId, published))
     } else if (action === 'push' || action === 'pr') {
@@ -58,13 +58,13 @@ export async function publish(native: NativeRuntime, session: SessionData, turn:
     const { hash, branch } = published
     if (published.push && !published.pushed) {
       step = 'push'
-      await pushCommit(cwd, hash, branch)
+      await withRepository(cwd, () => pushCommit(cwd, hash, branch))
       published = { ...published, pushed: true }
       await save(progress('pending'), persist(turnId, published))
     }
     if (published.pr && !published.prUrl) {
       step = 'pr'
-      const prUrl = await pullRequest(cwd, hash, branch)
+      const prUrl = await withRepository(cwd, () => pullRequest(cwd, hash, branch))
       published = { ...published, prUrl }
     }
     return { progress: progress('completed'), update: persist(turnId, published) }

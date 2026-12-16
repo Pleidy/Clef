@@ -100,18 +100,21 @@ it('masks declared credentials before replay and drains inherited pipes after di
   await peer.confirm()
   const secret = 'custom"credential'
   peer.send({ type: 'spawn', id: 'pipes', generation: peer.generation, mode: 'pipe', file: process.execPath,
-    cwd: dir, secretEnvKey: 'CUSTOM_AUTH', env: { ...env(), CUSTOM_AUTH: secret },
+    cwd: dir, secretEnvKey: 'CUSTOM_AUTH', env: { ...env(), CUSTOM_AUTH: secret,
+      GOOGLE_API_KEY: 'google-key', GOOGLE_GENAI_USE_VERTEXAI: 'true', GOOGLE_CLOUD_PROJECT: 'demo' },
     args: ['-e', `
       const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'],
         { detached: true, stdio: ['ignore', 'inherit', 'inherit'] })
       child.unref()
-      console.log(JSON.stringify({ pid: child.pid, secret: process.env.CUSTOM_AUTH }))
+      console.log(JSON.stringify({ pid: child.pid, secret: process.env.CUSTOM_AUTH, google: process.env.GOOGLE_API_KEY,
+        vertex: process.env.GOOGLE_GENAI_USE_VERTEXAI, project: process.env.GOOGLE_CLOUD_PROJECT }))
       process.exitCode = 7
     `] })
   await peer.wait('data')
   await vi.waitFor(() => expect(output(peer.messages, 'stdout').toString()).toContain('}'))
   const row = JSON.parse(output(peer.messages, 'stdout').toString())
   registry.registerDetached(row.pid)
+  expect(row).toMatchObject({ google: '*'.repeat('google-key'.length), vertex: 'true', project: 'demo' })
   expect(row.secret).toBe('*'.repeat(secret.length + 1))
   const exit = await peer.wait('exit')
   expect(exit).toMatchObject({ code: 7, signal: null })

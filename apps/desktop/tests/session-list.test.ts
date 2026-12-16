@@ -1,6 +1,9 @@
 import { mkdirSync, mkdtempDisposableSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { attentionFor, reminderId, type DesktopNotice, type QuickNotice } from '@clef/contracts'
+import { quickKey } from '../src/ports'
+import { collectNeeds } from '../src/renderer/home/parts'
 import type { SessionRow } from '../src/ports'
 import { projectRepositories } from '../src/main/repositories'
 import { Overview } from '../src/renderer/model'
@@ -32,7 +35,7 @@ it('groups by the local calendar once per day range and keeps pinned chats separ
 
 it('uses current workspaces, shared Git roots and activity without duplicating active chats', () => {
   const list = roots([row('active', 0, { state: 'running' }),
-    row('linked', 1, { projectRoot: '/work/Clef', branch: 'fix', projectId: '/tmp/checkout', pending: 1 }),
+    row('linked', 1, { projectRoot: '/work/Clef', branch: 'fix', projectId: '/tmp/checkout', state: 'waiting', pending: 1 }),
     row('sibling', 2, { projectId: '/work/Other' }), row('temp', 3, { projectId: '/data/scratch/a' }),
     row('hidden')])
   const groups = (mode: Mode) => sections(list, view(mode), { hidden: { archived: true } }, repos, now)
@@ -70,4 +73,34 @@ it('finds a common repository for subprojects and linked worktrees without group
   const found = new Map(await projectRepositories(projects))
   expect(found.size).toBe(3)
   for (const project of projects.slice(0,3)) expect(found.get(project.projectId)).toBe(join(root,'repo'))
+})
+
+it('groups only blocking requests under waiting', () => {
+  const chats = roots([row('approval', 0, { state: 'waiting', pending: 1 }),
+    // The desktop normally projects an interrupted turn as unknown or failed.
+    row('interrupted', 0, { state: 'interrupted' as SessionRow['state'] }), row('unknown', 0, { state: 'unknown' }),
+    row('ready', 0, { merge: 'ready' }), row('conflict', 0, { merge: 'conflict' }),
+    row('failed', 0, { state: 'failed' }), row('quick', 0, { state: 'running' })])
+  const grouped = new Map(sections(chats, view('status'), {}, repos, now).groups)
+  expect(grouped.get('waiting')?.map(r => r.id)).toEqual(['approval'])
+  expect(grouped.get('running')?.map(r => r.id)).toEqual(['quick'])
+  expect(grouped.get('idle')?.map(r => r.id).sort()).toEqual(['conflict', 'failed', 'interrupted', 'ready', 'unknown'])
+})
+
+it('counts the same five attention categories across the badge, overview and inbox', () => {
+  const decision = (kind: 'approval' | 'worktree') => ({
+    decision: { requestId: kind, attemptId: 'a', revision: 1, prompt: { kind } },
+  } as DesktopNotice)
+  const activity = (kind: string) => ({ delivery: { payload: { kind } } } as DesktopNotice)
+  const approval = decision('approval')
+  const merge = decision('worktree')
+  const notices = [approval, merge, activity('failed'), activity('escalation'), activity('completed')]
+  const rows = [row('conflict', 0, { merge: 'conflict' }), row('old', 0, { merge: 'conflict', reused: true })]
+  const quick = [{ id: 'q' } as QuickNotice]
+  const needs = collectNeeds(notices, rows, quick, [])
+  expect(needs.count).toBe(6)
+  expect(needs.pendingCount).toBe(4)
+  expect(needs.alerts).toEqual(notices.slice(2, 4))
+  const noted = [reminderId(approval.decision!), reminderId(merge.decision!), quickKey('q'), attentionFor(rows[0]).key!]
+  expect(collectNeeds(notices, rows, quick, noted)).toMatchObject({ count: 2, pendingCount: 0 })
 })

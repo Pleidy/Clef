@@ -1,10 +1,14 @@
 .attachment-strip { display:flex; align-items:center; gap:9px; max-width:100%; overflow-x:auto; padding:4px 4px 8px; scrollbar-width:thin }
+.du-entry .attachment-strip { padding:2px 2px 7px; margin-bottom:5px; border-bottom:1px solid var(--line); gap:7px }
+.turn-input .attachment-strip { padding:0 0 6px }
 .attachment-strip > div { position:relative; flex:none }
-.attachment-strip .attachment-name { padding:7px 26px 7px 10px; gap:6px; display:flex; align-items:center; font-size:12px; background:var(--clef-rail); border-radius:10px }
+.attachment-strip .attachment-name { height:28px; padding:0 22px 0 8px; gap:6px; display:flex; align-items:center; font-size:12px; background:var(--clef-rail); border-radius:7px }
 .attachment-strip .attachment-name small { color:var(--clef-muted) }
-.attachment-strip button.attachment-open { width:120px; height:120px; padding:0; border:1px solid var(--clef-line); border-radius:11px; overflow:hidden; cursor:zoom-in }
-.attachment-strip .attachment-open img { display:block; width:100%; height:100%; object-fit:contain }
-.attachment-strip button.attachment-remove { position:absolute; top:2px; right:2px; padding:0; display:grid; place-items:center; width:20px; height:20px; border-radius:50%; color:white; background:#222a }
+.attachment-strip button.attachment-open { width:44px; height:44px; padding:0; border:1px solid var(--clef-line); border-radius:8px; overflow:hidden; cursor:zoom-in }
+.turn-input .attachment-strip button.attachment-open { width:56px; height:56px }
+.attachment-strip .attachment-open img { display:block; width:100%; height:100%; object-fit:cover }
+.attachment-strip button.attachment-remove { position:absolute; top:-2px; right:-2px; padding:0; display:grid; place-items:center; width:16px; height:16px; border:1px solid #0002; border-radius:50%; color:#42454b; background:white }
+.attachment-strip button.attachment-remove svg { width:12px; height:12px }
 .image-viewer:modal { margin:auto; width:90vw; height:88vh; padding:0; background:var(--clef-surface); color:var(--clef-ink); border:none; border-radius:16px; display:flex; flex-direction:column }
 .image-viewer::backdrop { background:#0206179c }
 .image-viewer > div { display:flex; justify-content:center; align-items:center; gap:10px; padding:10px }

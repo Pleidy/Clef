@@ -1,4 +1,4 @@
-import { createElement, lazy, memo, Suspense, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, createElement, lazy, memo, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react'
 import { marked, type MarkedToken, type Token } from 'marked'
 import { Lines } from './lines.tsx'
@@ -7,7 +7,11 @@ import { labels, type Appearance } from './ui.tsx'
 import './markdown.css'
 
 const Highlight = lazy(() => import('./highlight.tsx'))
-type Options = Pick<Appearance, 'locale'> & { onLink?: (href: string) => void }
+type Options = Pick<Appearance, 'locale'> & {
+  onLink?: (href: string) => void
+  renderImage?: (src: string, alt: string) => ReactNode
+  resolveFile?: (token: string) => string | undefined
+}
 
 function Code({ text, language, locale }: Options & { text: string; language: string }) {
   const t = labels(locale)
@@ -44,10 +48,29 @@ function Code({ text, language, locale }: Options & { text: string; language: st
 function tokens(nodes: Token[], options: Options): ReactNode {
   const nested = (children: Token[]) => tokens(children, options)
   return (nodes as MarkedToken[]).map((node, i): ReactNode => {
+    function file(href: string, label: ReactNode) {
+      const path = href.split(/[?#]/)[0]
+      const ext = /\.([a-z0-9]{1,6})$/i.exec(path)?.[1]
+      return <button className="du-file" key={i} title={href} onClick={() => options.onLink?.(href)}>
+        <b>{ext?.toUpperCase() || '▤'}</b><span className="du-cut">{label || path.split('/').at(-1)}</span>
+      </button>
+    }
     switch (node.type) {
-      case 'code': return <Code key={i} {...options} language={node.lang?.split(/\s/)[0].toLowerCase() ?? ''} text={node.text} />
+      case 'code':
+        if (node.lang === 'carousel') return <div key={i} className="du-carousel">
+          {node.text.split(/<!--\s*slide\s*-->/).map((slide, index) =>
+            <section key={index}>{nested(marked.lexer(slide, { gfm: true, breaks: true }))}</section>)}
+        </div>
+        return <Code key={i} {...options} language={node.lang?.split(/\s/)[0].toLowerCase() ?? ''} text={node.text} />
       case 'heading': return createElement('h' + node.depth, { key: i }, nested(node.tokens))
-      case 'blockquote': case 'strong': case 'em': case 'del': case 'paragraph':
+      case 'blockquote': {
+        const alert = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i.exec(node.text)
+        return <blockquote key={i} data-alert={alert?.[1].toUpperCase()}>
+          {alert && <strong>{alert[1].toUpperCase()}</strong>}
+          {nested(alert ? marked.lexer(node.text.slice(alert[0].length), { gfm: true, breaks: true }) : node.tokens)}
+        </blockquote>
+      }
+      case 'strong': case 'em': case 'del': case 'paragraph':
         return createElement(node.type === 'paragraph' ? 'p' : node.type, { key: i }, nested(node.tokens))
       case 'list': return createElement(node.ordered ? 'ol' : 'ul', { key: i, start: node.start || undefined },
         node.items.map((item, index) => <li key={index}>{nested(item.tokens)}</li>))
@@ -59,19 +82,30 @@ function tokens(nodes: Token[], options: Options): ReactNode {
           <tbody>{node.rows.map((row: { tokens: Token[] }[], j: number) =>
             <tr key={j}>{cells(row, 'td')}</tr>)}</tbody></table></div>
       }
-      case 'codespan': return <code key={i}>{node.text}</code>
-      case 'link': {
-        const body = nested(node.tokens)
+      case 'codespan': {
+        const href = options.resolveFile?.(node.text)
+        return href ? file(href, node.text) : <code key={i}>{node.text}</code>
+      }
+      case 'image': case 'link': {
+        if (node.type === 'image' && options.renderImage)
+          return <Fragment key={i}>{options.renderImage(node.href, node.text)}</Fragment>
+        const body = node.type === 'image' ? node.text || node.href : nested(node.tokens)
         if (/^https?:\/\//i.test(node.href)) return <a key={i} href={node.href} target="_blank" rel="noreferrer"
           onClick={options.onLink ? e => { e.preventDefault(); options.onLink!(node.href) } : undefined}>{body}</a>
-        return options.onLink && !/^[a-z][\w+.-]*:/i.test(node.href)
-          ? <button key={i} onClick={() => options.onLink!(node.href)}>{body}</button> : body
+        if (/^file:\/\//i.test(node.href)) return file(node.href, node.text && body)
+        if (node.type === 'image') {
+          const href = options.resolveFile?.(node.href)
+          return href ? file(href, body) : body
+        }
+        if (/^clef:\/\//i.test(node.href)) return <button className="du-route" key={i}
+          onClick={() => options.onLink?.(node.href)}>{body}</button>
+        return body
       }
       case 'br': return <br key={i} />
       case 'hr': return <hr key={i} />
       case 'def': case 'space': return null
       case 'text': return node.tokens ? nested(node.tokens) : node.text
-      case 'image': case 'html': case 'escape': case 'list_item': return node.text
+      case 'html': case 'escape': case 'list_item': return node.text
     }
   })
 }

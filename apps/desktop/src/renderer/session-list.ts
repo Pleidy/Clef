@@ -92,8 +92,8 @@ function groupKey(item: Root, mode: Mode, repos: Map<string, string>, now: Date)
     case 'none': return ''
   }
 }
-export function sections(roots: Root[], view: ListView, flags: Record<string, Flags>, repos: Map<string, string>, now: Date, groupProject = projectOf) {
-  const list = roots.filter(item => !flags[item.id]?.archived)
+export function sections(roots: Root[], view: ListView, flags: Record<string, Flags>, repos: Map<string, string>, now: Date, groupProject = projectOf, showArchived = false) {
+  const list = roots.filter(item => showArchived || !flags[item.id]?.archived)
   switch (effectiveSort(view)) {
     case 'manual': {
       const order = new Map(view.order.map((id, i) => [id, i]))

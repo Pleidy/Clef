@@ -1,4 +1,4 @@
-import { splitAgyModel } from "@clef/product";
+import { editTarget, splitAgyModel } from "@clef/product";
 import { orderedEfforts } from "../efforts.ts";
 import type { Capability, ProviderCapabilities } from "@clef/contracts";
 import { Blocks, type JsonObject, type ProviderEvent, type Turn } from "../events.ts";
@@ -6,12 +6,17 @@ import { cliRoute } from "../direct/routes.ts";
 import { proxyName, type DriverOptions } from "../exec/launch.ts";
 import { checkImages, failure, tokens, type ImageInput, type Send, type SessionOptions } from "../exec/turn.ts";
 
-type Driver = "agy" | "opencode" | "dsh";
+export const geminiUpgrade = "请升级 Gemini CLI 以恢复会话";
+
+export const geminiInitialize = { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } } };
+export const geminiAuthError = "Gemini ACP 认证失败";
+
+type Driver = "gemini" | "agy" | "opencode" | "dsh";
 type Options = SessionOptions & DriverOptions & { mcpServers?: JsonObject[] };
 type Choice = { value: string } | { options: Choice[] };
 type Config = { id: string; category?: string; currentValue: string; options?: Choice[] };
 type Permission = { kind: string; optionId: string };
-type ToolCall = { toolCallId?: string; title?: string; toolName?: string; rawInput?: JsonObject };
+type ToolCall = { locations?: { path: string }[]; kind?: string; status?: string; content?: JsonObject[]; toolCallId?: string; title?: string; toolName?: string; rawInput?: JsonObject };
 interface Agent {
   loadSession?: boolean;
   promptCapabilities?: { image?: boolean };
@@ -23,13 +28,13 @@ interface AcpFrame {
   error?: { code?: number; message: string };
   params?: {
     sessionId: string;
-    update?: ToolCall & { sessionUpdate: string; messageId?: string; content?: { type: string; text: string };
+    update?: Omit<ToolCall, "content"> & { sessionUpdate: string; messageId?: string; content?: { type: string; text: string } | JsonObject[];
       configOptions?: Config[]; availableCommands?: { name: string }[]; used?: number; size?: number };
     toolCall?: ToolCall;
     options?: Permission[];
   };
   result?: {
-    protocolVersion?: number; agentInfo?: { version: string }; agentCapabilities?: Agent;
+    authMethods?: { id: string }[]; protocolVersion?: number; agentInfo?: { version: string }; agentCapabilities?: Agent;
     sessionId?: string; configOptions?: Config[]; stopReason?: string;
     models?: { currentModelId: string; availableModels: { modelId: string }[] };
     usage?: { inputTokens: number; outputTokens: number; totalTokens: number; thoughtTokens?: number;
@@ -53,7 +58,10 @@ function createSession(driver: Driver, options: Options, send: Send) {
   let legacyModels: string[] = [];
   let legacyCurrent: string | undefined;
   let combinedEffort = false;
-  let version = "";
+  let version: string | undefined;
+  let loading = false;
+  const permissions = (choices: Permission[]) => driver === "gemini"
+    ? choices.filter(o => o.kind === "allow_once" || o.kind === "reject_once" || o.kind === "reject") : choices;
   let pending: { id: string; value: string } | undefined;
   let turn: Turn | undefined;
   let started = false;
@@ -75,40 +83,64 @@ function createSession(driver: Driver, options: Options, send: Send) {
       models: variants.length ? [...new Set(variants.map(v => v.model))] : choices,
       efforts: orderedEfforts(levels.length ? levels : values(effortConfig()?.options)),
       ...(sessionId && { streaming: driver === "dsh" ? "block" : "token" }),
-      permissionModes: driver === "agy" ? ["full-access", "ask"] : ["full-access", "ask", "read-only"] };
+      permissionModes: driver === "agy" || driver === "gemini" ? ["full-access", "ask"] : ["full-access", "ask", "read-only"] };
   }
 
   async function open(result: NonNullable<AcpFrame["result"]>) {
-    if (result.protocolVersion !== 1 || !result.agentInfo || !result.agentCapabilities) {
+    if (result.protocolVersion !== 1 || (!result.agentInfo && driver !== "gemini") || !result.agentCapabilities) {
       throw new Error("ACP 握手缺少版本或能力声明");
     }
     agent = result.agentCapabilities;
-    version = result.agentInfo.version;
+    version = result.agentInfo?.version;
     if (driver === "dsh") features.add("authStatus");
     const caps = agent.sessionCapabilities;
-    if (caps?.resume || agent.loadSession) features.add("resume");
+    const resume = driver !== "gemini" && caps?.resume;
+    if (resume || agent.loadSession) features.add("resume");
+    if (driver === "gemini") {
+      if (agent.loadSession) features.add("takeover");
+      features.add("toolEvents");
+      features.add("commandOutput");
+      features.add("fileChanges");
+    }
     if (caps?.fork) features.add("fork");
     if (imageInput()) features.add("imageInput");
     if (fork && (!resumeSessionId || !caps?.fork)) throw new Error("ACP 未声明分叉能力或缺少原会话");
-    if (resumeSessionId && !fork && !features.has("resume")) throw new Error("ACP 未声明续接能力");
+    if (resumeSessionId && !fork && !features.has("resume")) throw new Error(
+      driver === "gemini" ? geminiUpgrade : "ACP 未声明续接能力");
+    if (driver === "gemini" && resumeSessionId && !fork && (options.apiKeyRef || options.geminiAuth)) {
+      const methodId = options.geminiAuth ?? "gemini-api-key";
+      if (!result.authMethods?.some(m => m.id === methodId)) throw new Error(geminiAuthError);
+      await rpc("authenticate", "authenticate", { methodId });
+      return;
+    }
+    await openSession();
+  }
+
+  async function openSession() {
+    const resume = driver !== "gemini" && agent?.sessionCapabilities?.resume;
     const method = fork ? "session/fork" : !resumeSessionId ? "session/new"
-      : caps?.resume ? "session/resume" : "session/load";
+      : resume ? "session/resume" : "session/load";
+    loading = method === "session/load";
     await rpc(resumeSessionId && !fork ? "resume" : "open", method,
       { cwd, mcpServers, ...(resumeSessionId && { sessionId: resumeSessionId }) });
   }
 
   async function configure(id: string, result: NonNullable<AcpFrame["result"]>): Promise<ProviderEvent[]> {
     if (id === "open" || id === "resume") {
+      loading = false;
       sessionId = result.sessionId ?? (id === "resume" ? resumeSessionId! : "");
+      if (driver === "gemini" && id === "resume" && sessionId !== resumeSessionId) throw new Error("Gemini 会话 ID 不匹配");
       if (!sessionId) throw new Error("ACP 未返回会话 ID");
     }
     if (result.configOptions) config = result.configOptions;
     const model = modelConfig();
     let selected = proxy ? proxyName(proxy) + "/" + proxy.model : profile?.model;
     if (id === "open" || id === "resume") {
-      if (driver === "agy") {
+      if (driver === "agy" || driver === "gemini") {
         legacyModels = result.models?.availableModels.map(m => m.modelId) ?? [];
-        legacyCurrent = result.models?.currentModelId;
+        legacyCurrent = result.models?.currentModelId ?? (driver === "gemini" ? selected : undefined);
+      }
+      if (driver === "agy") {
         const choices = model ? values(model.options) : legacyModels;
         const current = model?.currentValue ?? legacyCurrent;
         const requested = splitAgyModel(selected ?? current ?? "");
@@ -140,9 +172,9 @@ function createSession(driver: Driver, options: Options, send: Send) {
           await rpc("select", "session/set_config_option", { sessionId, configId: model.id, value });
           return [];
         }
-      } else if (selected && result.models?.currentModelId !== selected) {
+      } else if (selected && (result.models?.currentModelId ?? legacyCurrent) !== selected) {
         if (!result.models?.availableModels.some(m => m.modelId === selected)) throw new Error("ACP 未提供所选模型");
-        if (driver === "agy") legacyCurrent = selected;
+        if (driver === "agy" || driver === "gemini") legacyCurrent = selected;
         await rpc("select", "session/set_model", { sessionId, modelId: selected });
         return [];
       }
@@ -196,7 +228,10 @@ function createSession(driver: Driver, options: Options, send: Send) {
     const { method, id, params, result, error } = frame;
     if (method === undefined) {
       if (turn && id === "prompt:" + turn.turnId) return finish(result, error?.message);
-      if (id === "initialize" || id === "open" || id === "resume" || id === "select" || id === "effort") {
+      if (id === "authenticate" && driver === "gemini") {
+        if (error) throw new Error(geminiAuthError);
+        await openSession();
+      } else if (id === "initialize" || id === "open" || id === "resume" || id === "select" || id === "effort") {
         if (error) throw Object.assign(new Error(error.message), { code: error.code });
         if (id === "initialize") await open(result!);
         else return configure(id, result!);
@@ -213,7 +248,7 @@ function createSession(driver: Driver, options: Options, send: Send) {
     if (!params || (sessionId && params.sessionId !== sessionId)) return [];
     const { update, toolCall } = params;
     if (method === "session/request_permission" && turn && id !== undefined && toolCall) {
-      const choices = params.options ?? [];
+      const choices = permissions(params.options ?? []);
       const tool = { ...tools.get(toolCall.toolCallId ?? ""), ...toolCall };
       requests.set(id, choices);
       features.add("approval");
@@ -221,18 +256,28 @@ function createSession(driver: Driver, options: Options, send: Send) {
       // Only a structured tool name and an unambiguous one-time choice can
       // identify a plain file read. A display title alone proves nothing.
       const raw = tool.rawInput;
+      const { path, edit } = editTarget(tool.kind, tool.toolName ?? tool.title, raw);
+      const paths = new Set<string>();
+      if (edit) {
+        if (typeof path === "string") paths.add(path);
+        for (const file of tool.locations ?? []) paths.add(file.path);
+      }
+      for (const block of tool.content ?? []) {
+        if (block.type === "diff" && typeof block.path === "string") paths.add(block.path);
+      }
       const readPath = raw && Object.keys(raw).length === 1 && choices.some(c => c.kind === "allow_once" && c.optionId) &&
         (tool.toolName === "read" ? raw.filePath : tool.toolName === "read_file" ? raw.path : undefined);
       return [...begin(), { ...turn, type: "decision.requested", requestId: id, revision: 1, kind: "approval",
+        ...(paths.size && { writePaths: [...paths] }),
         ...(typeof readPath === "string" && { readPath }),
         tool: tool.toolName ?? tool.title ?? "Tool", input: { rawInput: tool.rawInput ?? {}, options: choices } }];
     }
-    if (method !== "session/update" || !update) return [];
+    if (method !== "session/update" || !update || loading) return [];
     const { sessionUpdate, content, used, size } = update;
     if (turn && update.toolCallId && (sessionUpdate === "tool_call" || sessionUpdate === "tool_call_update")) {
-      const { toolCallId, title, rawInput, toolName } = update;
+      const { toolCallId } = update;
       const last = tools.get(toolCallId);
-      tools.set(toolCallId, { title: title ?? last?.title, rawInput: rawInput ?? last?.rawInput, toolName: toolName ?? last?.toolName });
+      tools.set(toolCallId, { ...last, ...update, content: Array.isArray(content) ? content : last?.content });
       return begin();
     }
     if (sessionUpdate === "config_option_update") config = update.configOptions ?? [];
@@ -245,7 +290,7 @@ function createSession(driver: Driver, options: Options, send: Send) {
       contextUsage = { used, limit: size };
       features.add("contextUsage");
     }
-    if (!turn || content?.type !== "text" ||
+    if (!turn || Array.isArray(content) || content?.type !== "text" ||
         (sessionUpdate !== "agent_message_chunk" && sessionUpdate !== "agent_thought_chunk")) return [];
     const kind = sessionUpdate === "agent_message_chunk" ? "text" : "thinking";
     const messageId = update.messageId ?? turn.turnId;
@@ -267,13 +312,13 @@ function createSession(driver: Driver, options: Options, send: Send) {
   }
 
   return {
-    initialize: () => rpc("initialize", "initialize", { protocolVersion: 1, clientCapabilities: { session: { compaction: {} } } }),
+    initialize: () => rpc("initialize", "initialize", driver === "gemini" ? geminiInitialize : { protocolVersion: 1, clientCapabilities: { session: { compaction: {} } } }),
     receive, startTurn, capabilities,
     restore(active: Turn, id: string | number, options: Permission[]) {
       turn = active;
       sessionId = active.sessionId;
       started = true;
-      requests.set(id, options);
+      requests.set(id, permissions(options));
     },
     get model() {
       const value = modelConfig()?.currentValue ?? legacyCurrent;
@@ -287,7 +332,7 @@ function createSession(driver: Driver, options: Options, send: Send) {
     },
     async approve(id: number | string, decision: "once" | "session" | "deny") {
       const kind = { once: "allow_once", session: "allow_always", deny: "reject_once" }[decision];
-      const option = requests.get(id)?.find(o => o.kind === kind);
+      const option = requests.get(id)?.find(o => o.kind === kind || (driver === "gemini" && decision === "deny" && o.kind === "reject"));
       if (!turn || !requests.has(id) || (!option && decision !== "deny")) throw new Error("当前请求未提供该权限选项");
       const outcome = option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
       await send({ jsonrpc: "2.0", id, result: { outcome } });

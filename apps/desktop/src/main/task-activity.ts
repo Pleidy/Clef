@@ -25,7 +25,7 @@ async function image(root: string, path: string, id: string) {
   const info = await stat(file)
   if (!info.isFile() || info.size > 64 * 1024 * 1024) return
   const data = await readFile(file, 'base64')
-  return { artifactId: id, ref, summary: basename(ref), src: 'data:image/' + format + ';base64,' + data }
+  return { artifactId: id, ref, localPath: ref, summary: basename(ref), src: 'data:image/' + format + ';base64,' + data }
 }
 
 const completed = new Map<string, TurnActivity>()
@@ -45,11 +45,11 @@ function schedule(run: () => Promise<void>) {
   if (scans < 2) start()
   else queue.push(start)
 }
-export function activity(root: string, turnId: string, live: boolean, publish: (value: TurnActivity) => void) {
+export function activity(root: string, turnId: string, live: boolean, publish: (value: TurnActivity) => void, extraImages: string[] = []) {
   const name = createHash('sha256').update(turnId).digest('hex') + '.blocks'
   const path = join(dirname(localSocketPath()), 'outputs', name)
-  if (live) return scan(root, path, true, publish)
-  const key = JSON.stringify([root, path])
+  if (live) return scan(root, path, true, extraImages, publish)
+  const key = JSON.stringify([root, path, extraImages])
   const cached = completed.get(key)
   if (cached) {
     let active = true
@@ -63,7 +63,7 @@ export function activity(root: string, turnId: string, live: boolean, publish: (
     pendingReads.set(key, job)
     schedule(() => new Promise<void>(resolve => {
       if (!job.listeners.size) return resolve()
-      job.cancel = scan(root, path, false, value => {
+      job.cancel = scan(root, path, false, extraImages, value => {
         for (const listener of job.listeners) listener(value)
       }, () => {
         if (pendingReads.get(key) === job) pendingReads.delete(key)
@@ -81,17 +81,23 @@ export function activity(root: string, turnId: string, live: boolean, publish: (
   }
 }
 
-function scan(root: string, path: string, live: boolean, publish: (value: TurnActivity) => void, done?: () => void) {
+function scan(root: string, path: string, live: boolean, extraImages: string[], publish: (value: TurnActivity) => void, done?: () => void) {
   const tools = toolUpdates()
   const steps = new Map<string, Step>()
   const messages = new Map<string, TurnActivity['messages'][number]>()
   const images = new Map<string, TurnActivity['images'][number]>()
+  const pendingImages = new Map(extraImages.map(path => [path, 'changes/' + path]))
+  function changedImages(step: Step) {
+    for (const { path } of step.changes ?? []) {
+      if (formats[extname(path).toLowerCase()]) pendingImages.set(resolve(root, path), step.id + '/' + path)
+    }
+  }
   function plan(items: Plan[]) {
     const title = items.map(item => (item.status === 'completed' ? '- [x] ' :
       item.status === 'pending' ? '- [ ] ' : '- **进行中** ') + (item.step ?? item.content)).join('\n')
     steps.set('plan', { id: 'plan', kind: 'plan', title, status: 'success' })
   }
-  async function accept(line: string) {
+  function accept(line: string) {
     let frame
     try { frame = JSON.parse(line) } catch { return }
     if (!Array.isArray(frame?.message?.content)) {
@@ -133,8 +139,7 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
           effort: typeof item.reasoningEffort === 'string' ? item.reasoningEffort : prior?.effort,
           startedAt: prior?.startedAt ?? startedAtMs, endedAt: status === 'running' ? undefined : completedAtMs })
       } else if (type === 'imageView' && done && item.path) {
-        const value = await image(root, item.path, id).catch(() => undefined)
-        if (value) images.set(id, value)
+        pendingImages.set(resolve(root, item.path), id)
       } else if (type === 'imageGeneration' && done && item.result) {
         images.set(id, { artifactId: id, ref: id, summary: '生成图片', src: 'data:image/png;base64,' + item.result })
       } else if (type === 'plan' && done) {
@@ -151,6 +156,7 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
           prompt: agent ? item.prompt : undefined,
           output: type === 'mcpToolCall' && item.result?.content ? textContent(item.result.content) : undefined,
           changes: type === 'fileChange' ? item.changes?.map(({ path, diff }: { path: string; diff?: string }) => ({ path, diff })) : undefined })
+        if (type === 'fileChange' && done && !failed) changedImages(steps.get(id)!)
       } else return
     } else if (Array.isArray(frame?.message?.content)) {
       let changed = false
@@ -164,9 +170,11 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
           steps.set(b.id, { id: b.id, title: b.input?.description ?? b.input?.command ?? b.name,
             changes: ['Write', 'Edit', 'MultiEdit'].includes(b.name) && b.input?.file_path ? [{ path: b.input.file_path }] : undefined,
             kind: agent ? 'agent' : 'tool', model: agent && typeof b.input?.model === 'string' ? b.input.model : undefined, status: 'running', prompt: agent ? b.input?.prompt : undefined })
+          if (!live) changedImages(steps.get(b.id)!)
         } else if (b.type === 'tool_result' && steps.has(b.tool_use_id)) {
           const step = steps.get(b.tool_use_id)!
           step.status = b.is_error ? 'failed' : 'success'
+          if (live && !b.is_error) changedImages(step)
           if (typeof b.content === 'string') step.output = b.content
           else if (Array.isArray(b.content)) step.output = textContent(b.content)
         } else continue
@@ -182,10 +190,10 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
   const decoder = new TextDecoder()
   async function drain() {
     if (closed) return
-    await using file = await open(path, 'r')
+    let changed = pendingImages.size > 0
+    await using file = existsSync(path) ? await open(path, 'r') : undefined
     const header = Buffer.alloc(8)
-    let changed = false
-    while (!closed && (await file.read(header, 0, 8, position)).bytesRead === 8) {
+    while (file && !closed && (await file.read(header, 0, 8, position)).bytesRead === 8) {
       const size = header.readUInt32BE(4)
       const bytes = new Uint8Array(size)
       if ((await file.read(bytes, 0, size, position + 8)).bytesRead !== size) break
@@ -195,15 +203,20 @@ function scan(root: string, path: string, live: boolean, publish: (value: TurnAc
       const lines = (tail + decoder.decode(raw, { stream: true })).split('\n')
       tail = lines.pop()!
       position += 8 + size
-      for (const line of lines) if (await accept(line)) changed = true
+      for (const line of lines) if (accept(line)) changed = true
     }
+    for (const [path, id] of pendingImages) {
+      const value = await image(root, path, id).catch(() => undefined)
+      if (value) images.set(value.ref, value)
+    }
+    pendingImages.clear()
     if (changed && !closed) {
       if (!live) for (const step of steps.values()) {
         if (step.kind === 'agent' && step.status === 'running') step.status = 'failed'
       }
       const value = { steps: [...steps.values()], messages: [...messages.values()], images: [...images.values()] }
       if (!live && !images.size && decodedBytes < 2 * 1024 * 1024) {
-        completed.set(JSON.stringify([root, path]), value)
+        completed.set(JSON.stringify([root, path, extraImages]), value)
         if (completed.size > 12) completed.delete(completed.keys().next().value!)
       }
       publish(value)

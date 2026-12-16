@@ -1,7 +1,7 @@
 {
   "provider": "codex",
   "version": "0.173.0",
-  "source": "ocgo / deepseek-v4.1-flash",
+  "source": "my-relay / deepseek-v4.1-flash",
   "userMessages": 4,
   "frames": [
     {

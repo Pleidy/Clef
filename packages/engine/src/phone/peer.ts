@@ -11,7 +11,7 @@ import { externalReader } from './external.ts'
 import type { ListPatch } from '@clef/contracts'
 import { randomUUID } from 'node:crypto'
 import { normalizeAgyExecution } from '@clef/product'
-import { owner, route, settings } from '../provider-env/settings.ts'
+import { nativeDriver, owner, route, settings } from '../provider-env/settings.ts'
 import { Decision, WireFrame, type Cursor, type MessageBlock } from '@clef/contracts'
 import { encodeFrame, localHost, readLabel, versions, type Json, type WireSession } from '@clef/wire'
 import { PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
@@ -47,7 +47,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   credential: () => PhoneCredential, revoke: () => void, catalog: LocalCatalog = { projects: [], profiles: [] }, paired?: (deviceName?: string) => void,
   publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
   remote?: () => Extract<import('@clef/contracts').PhoneFrame, {type:'phone.remote'}>) {
-  function updateRemote() { if (greeted && remote) send(remote()) }
+  function updateRemote() { if (version && remote) send(remote()) }
   const photos = uploads(directory, device)
   const by = actor('mobile', device.deviceId)
   const lookup = async (id: string) => await ledger.lookup(id, by) ?? ledger.lookup(id, launcher(device.deviceId))
@@ -72,11 +72,14 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     return normalizeAgyExecution({ ...execution, routeId, ...(binding && { serviceId: binding.serviceId }), profile: profile?.alias || execution.profile,
       model: execution.model || profile?.model || info?.defaultModel })
   }
-  let greeted = false, closed = false
+  let version = 0, closed = false
   let detail: Detail | undefined
   let previous = ''
   const sessions = new Map<string, PhoneSummary['sessions'][number]>()
   function send(value: WireFrame | PhoneFrame) {
+    if (version === 21 && value.type === 'phone.external' && value.driver === 'gemini') {
+      value = { type: 'phone.external', request: value.request, session: value.session, state: 'readonly', messages: [], next: null }
+    }
     if (!closed && device.status === 'active') link.send(value, compress(value))
   }
   const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles)
@@ -137,7 +140,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         const borrowed = continuation(state.tasks[state.attempts[row.attemptId].taskId].runId)
         if (borrowed) {
           external.set(borrowed, tags.master_source && tags.master_source !== 'Clef' ? tags.master_source :
-            row.execution?.routeId === 'codex' ? 'Codex' : 'Claude Code')
+            nativeDriver(config, row.execution?.routeId ?? '') === 'gemini' ? 'Gemini CLI' : row.execution?.routeId === 'codex' ? 'Codex' : 'Claude Code')
           continue
         }
         if (id && !external.has(id) && !row.parentSessionId && !state.sessions[id] && !parents.has(id) && tags.master_source !== 'Mobile' && tags.master_source !== 'Clef')
@@ -183,7 +186,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
           const provider = external.get(parent) ?? tags.master_source ?? 'Clef'
           masters.set(parent, { session: parent, attempt: row.attempt, provider, state: 'succeeded', run: row.run,
             title: tags.master_title || tags.run_title || provider + ' · ' + parent.slice(0, 8),
-            external: external.has(parent), closed: true, projectId: item.projectId, isolation: item.isolation,
+            external: external.has(parent) && !(version === 21 && provider === 'Gemini CLI'), closed: true, projectId: item.projectId, isolation: item.isolation,
             repoId: item.repoId, repoName: item.repoName, repositoryKnown: item.repositoryKnown, createdAt: item.createdAt })
         }
         sessions.set(row.session, item)
@@ -444,7 +447,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       catalog = { ...value, routes, profiles: profiles.map(normalizeAgyExecution) }
     }
     announce()
-    if (greeted) update()
+    if (version) update()
   }
   function loadModels(routeId: string) {
     const info = catalog.routes?.find(r => r.id === routeId)
@@ -492,14 +495,15 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   function announce() {
     clearTimeout(announceTimer)
     announceTimer=undefined
-    if (greeted) send({ type: 'phone.catalog', routes: catalog.routes?.map(route => ({ ...route,
+    if (version) send({ type: 'phone.catalog', routes: catalog.routes?.map(route => ({ ...route,
+        driver: version === 21 && route.driver === 'gemini' ? undefined : route.driver,
         models: route.models?.map(m => ({ ...m, serviceName: config.modelServices?.find(s => s.id === m.serviceId)?.name })) })), profiles: catalog.profiles,
       projects: catalog.projects.map(({ id, name, isolation, conflictPolicy }) => ({ id, name, isolation, conflictPolicy })) })
   }
 
   async function receive(raw: Json, refreshed = false) {
     if (closed || device.status !== 'active') return
-    if (greeted && typeof raw === 'object' && raw && 'type' in raw && String(raw.type).startsWith('phone.')) {
+    if (version && typeof raw === 'object' && raw && 'type' in raw && String(raw.type).startsWith('phone.')) {
       const message = PhoneFrame.parse(raw)
       if (message.type === 'phone.action') {
         void actions(message).catch(() => link.close())
@@ -563,7 +567,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       return link.close()
     }
     const frame = WireFrame.parse(raw)
-    if (!greeted) {
+    if (!version) {
       if (frame.type !== 'hello' || frame.client !== 'mobile') return link.close()
       const supported = { min: PHONE_MIN_VERSION, max: versions.max }
       if (frame.versions.min > supported.max || frame.versions.max < supported.min) {
@@ -571,8 +575,8 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         return link.close()
       }
       prefs.listeners.add(announceList)
-      greeted = true
-      send({ type: 'welcome', host: device.host, versions: supported, version: Math.min(frame.versions.max, supported.max) })
+      version = Math.min(frame.versions.max, supported.max)
+      send({ type: 'welcome', host: device.host, versions: supported, version })
       send({ type: 'phone.access', device: { ...device, name: frame.deviceName ?? device.name }, credential: credential() })
       updateRemote()
       updateCatalog(catalog)

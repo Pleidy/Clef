@@ -2,9 +2,6 @@
 .settings-body { overflow: auto; padding: 32px clamp(24px, 5vw, 76px) 48px }
 .settings-body > div { max-width: 810px; margin: auto }
 .settings-body h1 { margin-bottom: 20px }
-.settings .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 12px }
-.settings .metrics > div { padding: 14px; background: var(--clef-panel); border-radius: 8px }
-.settings .metrics strong { display: block; font-size: 18px; font-variant-numeric: tabular-nums }
 
 .settings-location { position: relative; display: flex; gap: 6px; align-items: center; -webkit-app-region: no-drag }
 .settings-location select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
@@ -216,7 +213,10 @@ button.pref-item:hover { color: var(--clef-accent) }
 .welcome-project code, .welcome-project p { display: block; margin-top: 5px; color: var(--clef-soft) }
 .welcome-project > p { padding: 12px 0 }
 .welcome-providers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 30px }
-.welcome-providers button { height: 46px; padding-inline: 5px; gap: 8px }
+.welcome-providers button { min-height: 46px; padding: 10px 5px; gap: 8px; flex-wrap: wrap }
+.provider-diagnostic { display: block; width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; color: var(--clef-soft); font-size: 12px; line-height: 18px }
+.provider-diagnostic code { display: block; user-select: text; color: var(--clef-ink) }
+.providers-page .cf-table td:has(.provider-diagnostic) { height: auto; padding-bottom: 10px; cursor: text }
 .welcome-providers button:hover { color: var(--clef-accent) }
 .welcome-providers button:nth-child(n+3) { border-top: 1px solid var(--clef-line) }
 .welcome-providers button > svg { color: var(--clef-soft) }
@@ -242,7 +242,7 @@ button.pref-item:hover { color: var(--clef-accent) }
 .update-engine svg { color: var(--clef-soft) }
 .updates-page .pref-action { margin-top: 28px }
 @media (max-width: 1080px) {
-  .welcome-note, .welcome-providers button:not([data-first=true]), .welcome-page .welcome-project .pref-row + .pref-row p { display: none }
+  .welcome-note, .welcome-providers button:not([data-first=true]):not(:has(.provider-diagnostic)), .welcome-page .welcome-project .pref-row + .pref-row p { display: none }
   .welcome-intro { min-height: 54px; gap: 13px }
   .welcome-intro > svg { width: 39px; height: 39px }
   .welcome-page .pref-head, .welcome-page .welcome-intro + .pref-head { margin-top: 19px }
@@ -250,9 +250,9 @@ button.pref-item:hover { color: var(--clef-accent) }
   .welcome-page .welcome-project > .pref-row { min-height: 66px; padding-block: 8px }
   .welcome-page .welcome-project > .pref-row + .pref-row { min-height: 53px }
   .welcome-providers { display: block }
-  .welcome-providers button[data-first=true] { width: 100%; border: none; padding-inline: 0 }
+  .welcome-providers button { width: 100%; border: none; padding-inline: 0 }
   .welcome-providers button .stretch { flex: 0 }
-  .welcome-providers .all-providers { display: block; margin-left: auto; font-weight: 500; color: var(--clef-accent) }
+  .welcome-providers [data-first=true] .all-providers { display: block; margin-left: auto; font-weight: 500; color: var(--clef-accent) }
   .welcome-dispatch { margin-top: 14px; flex-direction: column; align-items: flex-start; gap: 8px }
   .welcome-page footer { margin-top: 14px; padding-top: 12px }
 }

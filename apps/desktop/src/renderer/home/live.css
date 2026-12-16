@@ -1,46 +1,42 @@
-.home-board { padding: 28px 24px 24px; container-type: inline-size }
-.home-board .home-title nav, .home-board nav button, .home-board nav label { display: flex; align-items: center; gap: 12px; color: var(--clef-soft); font-size: 12px }
-.home-board nav button { height: 28px; justify-content: center }
-.home-board nav button:hover { color: var(--clef-accent) }
-.home-board nav label { position: relative; gap: 10px }
-.home-board nav select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
-.home-board nav label:focus-within { outline: 2px solid var(--clef-accent) }
-.pane-square { width: 13px; height: 13px; border-radius: 2px; border: 1.5px solid }
-.pane-strip { flex: 1; display: flex; min-height: 0; overflow: auto hidden; scroll-snap-type: x mandatory; margin: -3px -8px; scrollbar-width: none }
-.pane-slot { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; padding: 3px 8px }
+.home-board { padding-inline:24px }
+.home-board .stage-heading { margin-bottom:18px; gap:10px }
+.home-board nav { margin-left:auto }
+.home-board .home-segment button { padding:0 10px }
+.home-board .stage-status { background:var(--home-tint); border-radius:14px; padding:4px 10px; font-size:11.5px }
+.pane-pages { height:28px; border-radius:16px; background:var(--home-paper); border:1px solid var(--home-edge); box-shadow:var(--home-key-shadow); gap:4px; font:11px var(--mono); color:var(--clef-soft) }
+.pane-pages button { width:26px; height:26px; display:grid; place-items:center }
+.pane-pages button:enabled:hover { color:var(--clef-accent) }
+.pane-strip { flex: 1; display: flex; min-height: 0; overflow: auto hidden; scroll-snap-type: x mandatory; margin: -8px -8px -20px; scrollbar-width: none }
+.pane-slot { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; padding: 8px 8px 20px }
 @container (min-width: 750px) { .pane-strip[data-single=false] .pane-slot:not(:only-child) { flex-basis: 50% } }
 @container (min-width: 1170px) { .pane-strip[data-single=false]:has(:nth-child(3)) .pane-slot { flex-basis: calc(100% / 3) } }
-.pane-slot .pane { border-radius: 12px }
-.pane-slot[data-current=true] .pane { border-color: color-mix(in srgb,var(--clef-accent) 58%,var(--clef-line)); box-shadow: 0 0 0 2px color-mix(in srgb,var(--clef-accent) 8%,transparent) }
-.pane-slot .pane-heading { padding: 16px; border-bottom: 1px solid var(--clef-line); display: grid; gap: 7px; background: transparent; line-height: 20px }
+.pane-slot .pane { --clef-surface: var(--home-paper) }
+.pane-slot[data-current=true] .pane { border-color: color-mix(in srgb,var(--clef-accent) 58%,var(--clef-line)); box-shadow: 0 0 0 3px var(--home-rim), var(--home-shadow) }
+.pane-slot .pane-heading { position:relative; padding: 14px 16px; border-bottom: 1px solid var(--clef-line); display: grid; gap: 7px; background: transparent; line-height: 20px }
 .pane-heading button { display: flex; align-items: center; color: var(--clef-soft) }
 .pane-heading button:hover { color: var(--clef-accent) }
 .pane-heading .home-line { gap: 9px; white-space: nowrap }
-.pane-heading .home-line b { color: var(--clef-ink); font-size: 17px; line-height: 24px; font-weight: 600 }
+.pane-heading .home-line b { color: var(--clef-ink); font-size: 15px; line-height: 24px; font-weight: 600 }
 .pane-heading .home-line b:hover { color: inherit }
-.pane-heading small { gap: 7px; font-size: 12px }
+.pane-heading small.home-line { gap:6px; font:11px/18px var(--mono) }
+.pane-heading small time { font:inherit }
+.pane-heading > div.home-line { gap:5px }
+.pane-heading > div > button:not(.home-path) { width:26px; height:26px; padding:0; flex:none; justify-content:center; border-radius:7px; background:var(--home-tint); box-shadow:var(--home-key-shadow); border:1px solid var(--home-line) }
+.pane-heading .home-state.pill { height:22px; font-size:11px; padding:0 9px }
 .pane-heading .home-divider { margin: 0 2px }
 .pane-slot .pane .live { padding-inline: 16px; padding-bottom: 16px }
 .pane-slot .pane .task-editor { padding-bottom: 0 }
 .pane-slot .pane .task-info { gap: 4px; max-width: 64% }
 .pane-slot .pane .task-info .clip { margin-right: 0 }
-.pane-slot .pane .task-info svg { margin-left: 3px }
-.pane-slot .pane .du-toolbar { gap: 2px }
 .pane-slot .pane .timeline { padding-bottom: 6px; scrollbar-width: none }
 .pane .requests { order: 1; margin-top: 8px }
 .pane .turn-input { line-height: 22px; padding: 9px 14px; font-size: 14px }
 .pane .turn-activity { font-size: 12px; margin-top: 8px }
-.pane-slot .pane .du-entry { padding: 10px 12px; border-color: var(--clef-dim) }
-.pane-slot .pane .du-entry:focus-within { border-color: var(--clef-accent) }
-.pane-slot .pane .du-entry textarea { min-height: 36px; line-height: 20px; padding: 2px }
 .pane-slot .pane .du-messages { padding: 0 }
 @media (max-width: 1080px) {
   .home-board { padding-block: 14px 20px }
   .pane-slot .pane-heading { padding: 8px 16px; gap: 4px }
-  .pane-slot .pane-heading .home-line b { font-size: 16px }
   .pane-slot .pane .live { padding-bottom: 12px }
-  .pane-slot .pane .du-entry { padding-block: 8px }
-  .pane-slot .pane .du-entry textarea { height: 32px; min-height: 32px }
   .pane-slot .pane .turn-input { margin-top: 12px }
 }
 

@@ -1,9 +1,11 @@
+import { FileViewer, useFileViewer } from './file-viewer'
+import { PanelResizer } from './layout'
 import { Acknowledgement } from './Acknowledgement'
 import { attentionFor, reminderId } from '@clef/contracts'
 import { lazy, Suspense, useState } from 'react'
 import { ArrowUpRight, Button, CircleCheck, FileCode, GitBranch, GitMerge, Inbox, SquareTerminal, StatusDot, Tabs, Tag } from '@clef/desktop-ui'
 import type { DesktopNotice, MergePreview, TurnChanges } from '@clef/contracts'
-import { noticeRoute, type SessionRow } from '../ports'
+import { noticeRoute, type SessionRow, type TaskInfo } from '../ports'
 import { t } from './language'
 import { checkLabel, mergeLabel, status, type Master, type TreeRun } from './model'
 import { dot, MergeTag, sessionRoute } from './tree'
@@ -37,10 +39,12 @@ function FileRows({ files }: { files?: File[] }) {
   </span>)
 }
 
-function Summary({ row, notices, visible }: { row: SessionRow; notices: DesktopNotice[]; visible: boolean }) {
+export function Summary({ row, notices, visible = false, detail }: {
+  row: SessionRow; notices: DesktopNotice[]; visible?: boolean; detail?: TaskInfo
+}) {
   const notice = notices.find(n => n.turnId === row.turnId && ['completed', 'failed'].includes(n.delivery.payload.kind))
-  const { detail } = useInfo(row, visible && !notice)
-  const text = notice?.delivery.summary ?? detail?.info.turns.find(t => t.turnId === row.turnId)?.outcome?.summary ?? row.failure
+  const info = useInfo(row, visible && !notice)
+  const text = notice?.delivery.summary ?? (detail ?? info.detail)?.info.turns.find(t => t.turnId === row.turnId)?.outcome?.summary ?? row.failure
   return text && <span className="m-summary">{text}</span>
 }
 
@@ -195,17 +199,20 @@ export function MasterPanel({ page, setPage, master, source, start, root, run, u
   usage: ReturnType<typeof runUsage>; files: RunFiles; requests: Need[]; merges: Need[]; visible: boolean; navigate: Navigate
   notices: DesktopNotice[]; latest?: SessionRow; selected?: RunNode
 }) {
+  const viewer = useFileViewer()
   const count = new Set([...files.values()].flatMap(list => list.map(f => f.path))).size
   const target = selected?.row ?? root
   const list = selected ? requests.filter(n => n.row === selected.row || selected.before.includes(n.row)) : requests.filter(n => n.notice?.decision)
   const id = master.id
   return <aside className="right-panel master-panel">
-    <Tabs value={page} onChange={setPage} items={[
+    <PanelResizer side="right"/>
+    <Tabs value={page} onChange={page => { viewer.select(undefined); setPage(page) }} items={[
       { id: 'run', label: t('子会话', 'Child sessions'), count: childrenOf(master).length }, { id: 'changes', label: t('变更', 'Changes'), count: count || undefined },
       { id: 'files', label: t('文件', 'Files') }
     ]}/>
+    <FileViewer viewer={viewer}>
     {page === 'files' && <div className="panel-body management"><Suspense>
-      <Files key={target.turnId} row={target} target={{ sessionId: target.session, turnId: target.turnId }}/>
+      <Files openFile={viewer.open} key={target.turnId} row={target} target={{ sessionId: target.session, turnId: target.turnId }}/>
     </Suspense></div>}
     {page === 'changes' && <MergeAll {...{ run, merges, navigate, files }}/>}
     {page === 'run' && <div className="panel-body" key={selected?.row.session}>
@@ -238,5 +245,6 @@ export function MasterPanel({ page, setPage, master, source, start, root, run, u
       </section>}
       </details>}
     </div>}
+    </FileViewer>
   </aside>
 }

@@ -1,5 +1,5 @@
 import { attentionFor, reminderId } from '@clef/contracts'
-import { useEffect, useReducer, useState, useMemo } from 'react'
+import { useCallback, useEffect, useReducer, useState, useMemo } from 'react'
 import { Alert, AppState, Image, KeyboardAvoidingView, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { RemoteControl } from './RemoteControl'
@@ -190,7 +190,7 @@ function Screens() {
     ...client.summary.decisions.filter(d => !client.local.noted?.includes(reminderId(d.decision))).map(d => d.sessionId),
     ...client.summary.sessions.filter(r => attentionFor(r, client.local.noted).phase === 'waiting').map(r => r.session)
   ]).size
-  const navigate = (next: Page, session?: string, turn?:string) => {
+  const navigate = useCallback((next: Page, session?: string, turn?:string) => {
     openTools(undefined)
     show(false)
     setTrail([])
@@ -198,7 +198,8 @@ function Screens() {
     setSearch('')
     setPage(next)
     client.view(session,turn)
-  }
+  }, [client])
+  const onLink = useCallback((id: string, turn?: string) => navigate('首页', id, turn), [navigate])
   const home = !pairing && !selected && page === '首页' && !!client.current
   const review = selected && client.summary.decisions.some(r => r.sessionId === selected.session && r.decision.prompt.kind === 'worktree')
   return <View style={{flex:1}}>
@@ -238,8 +239,8 @@ function Screens() {
           <Text style={s.kicker}>重试</Text></Pressable>}
       </View>}
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-      {!home && (selected?.external && !pairing ? <ExternalChat key={selected.session} client={client} session={selected}/> :
-        selected && !pairing && client.timeline ? <Task key={selected.session} client={client} session={selected} tools={openTools}/> :
+      {!home && (selected?.external && !pairing ? <ExternalChat onLink={onLink} key={selected.session} client={client} session={selected}/> :
+        selected && !pairing && client.timeline ? <Task onLink={onLink} key={selected.session} client={client} session={selected} tools={openTools}/> :
         <ScrollView key={page} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
           {pairing ? <Pair client={client}/> : page === '设置' ? <>
             <Text style={s.heading}>设备与连接</Text>

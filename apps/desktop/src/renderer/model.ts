@@ -23,6 +23,15 @@ export function stateCount(state: Status) {
   return t(' 个' + label, ' ' + label.toLowerCase())
 }
 
+export function sessionStateLabel(row: Pick<SessionRow, 'state' | 'stalled'>) {
+  if (row.stalled) return t('可能卡住', 'Possibly stuck')
+  if (row.state === 'unknown') return t('结果待核对', 'Result needs review')
+  if (row.state === 'starting') return t('启动中', 'Starting')
+  if (row.state === 'responding') return t('正在发送决定', 'Sending decision')
+  const phase = status(row.state)
+  return stateLabel(phase, states[phase])
+}
+
 export function timing(row: SessionRow) {
   return row.startedAt !== undefined && row.providerEndedAt === undefined &&
     (status(row.state) === 'running' || row.state === 'waiting')
@@ -51,17 +60,18 @@ export function mergeLabel(value: string) {
 }
 
 export function activityLabel(row: SessionRow) {
+  if (row.stalled) return sessionStateLabel(row)
   const steps: Record<string, string> = {
     commandExecution: t('执行命令', 'Executing command'), fileChange: t('修改文件', 'Editing files'),
     reasoning: t('思考中', 'Reasoning'), agentMessage: t('生成回复', 'Writing reply'),
     webSearch: t('搜索网页', 'Searching the web'), plan: t('更新计划', 'Updating plan'),
     queued: t('等待执行', 'Queued'), starting: t('正在启动', 'Starting'), running: t('正在执行', 'In progress'),
     waiting: t('等待回答', 'Awaiting response'), responding: t('正在发送决定', 'Sending decision'),
-    stopped: stateLabel('stopped', states.stopped), unknown: t('待核对', 'Review')
+    stopped: stateLabel('stopped', states.stopped)
   }
   if (row.checkpoint === 'pending') return t('正在整理变更', 'Saving changes')
   if (row.checkpoint === 'failed') return t('检查点失败', 'Checkpoint failed')
-  if (row.state === 'unknown') return steps.unknown
+  if (row.state === 'unknown') return sessionStateLabel(row)
   if (row.activity) return steps[row.activity] ?? row.activity
   return row.failure || steps[row.state] || mergeLabel(row.merge) || '—'
 }

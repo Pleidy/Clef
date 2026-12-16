@@ -1,3 +1,6 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import Markdown from '../src/markdown.tsx'
 import { describe, expect, it } from 'vitest'
 import type { MessageBlock } from '@clef/contracts'
 import { BlockStream, blockKey, sections } from '../src/blocks.ts'
@@ -28,6 +31,14 @@ describe('v3 messages', () => {
     expect(stream.snapshot().map(b => b.text)).toEqual(['你好', '好'])
   })
 
+  it('merges adjacent summaries across message IDs within one turn', () => {
+    const first: MessageBlock = { ...text, kind: 'reasoningSummary', text: '一', mode: 'final' }
+    const next = { ...first, messageId: 'next', text: '二' }
+    const other = { ...next, turnId: 'other' }
+    expect(sections([first, next, other])).toEqual([{ ...first, text: '一\n\n二' }, other])
+    expect(sections([first, { ...next, mode: 'replace' }])[0].mode).toBe('replace')
+  })
+
   it('joins split delimiters without treating identical text from other messages as replay', () => {
     const [first, second] = sections([
       { ...text, text: '``' }, { ...text, blockId: 'c', text: '`ts\nconst a = 1\n```' },
@@ -36,6 +47,20 @@ describe('v3 messages', () => {
     expect(first.text).toBe(second.text)
     expect(blockKey(first)).not.toBe(blockKey(second))
   })
+})
+
+it('links turn files in inline code and images and keeps unknown code inline', () => {
+  const html = renderToStaticMarkup(createElement(Markdown, {
+    text: '`index.html` `other` ![图](plot.png) ![外链](https://example.org/a) ![说明](missing.png)',
+    resolveFile: (name: string) => ['index.html', 'plot.png'].includes(name) ? 'file:///work/' + name : undefined,
+  }))
+  expect(html.match(/class="du-file"/g)).toHaveLength(2)
+  expect(html).toContain('title="file:///work/index.html"><b>HTML</b>')
+  expect(html).toContain('title="file:///work/plot.png"><b>PNG</b>')
+  expect(html).toContain('<code>other</code>')
+  expect(html).toContain('href="https://example.org/a"')
+  expect(html).toContain('说明')
+  expect(html).not.toContain('![')
 })
 
 describe('unified patch', () => {
@@ -70,7 +95,7 @@ describe('composer', () => {
     expect(['a.ts', 'src/a b', '../a', '/home/x', 'a/../x', 'C:\\temp'].filter(projectPath)).toEqual(['a.ts', 'src/a b'])
   })
   it('defaults all chat routes to full access when available and keeps a manual choice', () => {
-    for (const routeId of ['codex', 'claude', 'ocgo', 'agy', 'opencode', 'pi', 'dsh', 'direct']) {
+    for (const routeId of ['codex', 'claude', 'my-relay', 'agy', 'opencode', 'pi', 'dsh', 'direct']) {
       const caps = { ...capabilities(), routeId, permissionModes: ['ask', 'assisted', 'full-access'] }
       expect(allowedExecution(caps).permissionMode).toBe('full-access')
       expect(allowedExecution(caps, { routeId, permissionMode: 'assisted' }).permissionMode).toBe('assisted')
@@ -148,4 +173,16 @@ describe('session management', () => {
     expect(deletionBlock(sessions[1])).toBe('busy')
     expect(deletionBlock(sessions[3])).toBeUndefined()
   })
+})
+
+it('renders Markdown and inline images for each carousel slide', () => {
+  const html = renderToStaticMarkup(createElement(Markdown, {
+    text: '```carousel\n**Before**\n\n![one](a.png)\n<!-- slide -->\n![two](file:///b.png)\n```',
+    renderImage: (src, alt) => createElement('span', { title: src }, alt),
+  }))
+  expect(html.match(/<section>/g)).toHaveLength(2)
+  expect(html).toContain('<strong>Before</strong>')
+  expect(html).toContain('<span title="a.png">one</span>')
+  expect(html).toContain('<span title="file:///b.png">two</span>')
+  expect(html).not.toContain('du-code')
 })

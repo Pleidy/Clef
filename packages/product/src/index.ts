@@ -2,7 +2,7 @@ import { join } from 'node:path'
 
 import version from './version.json' with { type: 'json' }
 
-export { toolUpdates } from './tools.ts'
+export { editTarget, toolUpdates } from './tools.ts'
 
 export const releaseSeries = version.series
 export const buildNumber = version.buildNumber
@@ -33,6 +33,15 @@ export function normalizeAgyExecution<T extends { routeId: string; model?: strin
   if (value.routeId !== 'agy' || !value.model) return value
   const { model, effort } = splitAgyModel(value.model)
   return effort ? { ...value, model, effort: value.effort || effort } : value
+}
+
+export const geminiEnvironment = ['GEMINI_CLI_HOME', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_MODEL',
+  'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS']
+
+// Existing custom routes keep their IDs when a native driver gains the same name.
+export function hasGeminiRoute(routes?: { id: string; name?: string; bindings?: { routeId: string }[] }[]) {
+  return routes?.some(p => [p.id, p.name, ...p.bindings?.map(b => b.routeId) ?? []]
+    .some(value => value?.replace(/\s/g, '').toLowerCase() === 'gemini'))
 }
 
 type Provider = { modelProfiles?: { id: string; model?: string; effort?: string }[] }

@@ -144,7 +144,13 @@ export function Activity({ value, summary, passed, onMore }: { onMore?:(event:Ge
     return () => clearInterval(id)
   }, [running])
   const elapsed = value.startedAt && Math.max(0, Math.round(((value.endedAt ?? Date.now()) - value.startedAt) / 1000))
-  const steps = value.steps
+  const steps: PhoneActivity['steps'] = []
+  for (const step of value.steps) {
+    const last = steps.at(-1)
+    if (open && last?.title === '思考摘要' && step.title === '思考摘要') {
+      steps[steps.length - 1] = { ...last, state: step.state, detail: [last.detail, step.detail].filter(Boolean).join('\n\n') }
+    } else steps.push(step)
+  }
   const count = steps.filter(step => step.title !== '思考摘要').length
   const latest = running && steps.findLast(step => step.state === 'running' && step.title !== '思考摘要')
   const details = !!(steps.length || summary || passed)
@@ -162,7 +168,7 @@ export function Activity({ value, summary, passed, onMore }: { onMore?:(event:Ge
       {latest.title}{latest.detail ? ' · ' + latest.detail : ''}
     </Text>}
     {open && passed && <Text style={s.caption}>检查通过</Text>}
-    {open && !!summary && !steps.some(step => step.detail === summary) && <Text selectable style={s.muted}>{summary}</Text>}
+    {open && !!summary && !value.steps.some(step => step.detail === summary) && <Text selectable style={s.muted}>{summary}</Text>}
     {open && steps.map(step => <View key={step.id} style={[s.row, { alignItems: 'flex-start', paddingLeft: 3 }]}>
       <Icon name={step.state === 'failed' ? 'exclamationmark.circle' : step.state === 'running' && running ? 'ellipsis' : 'checkmark'} size={14}
         color={step.state === 'failed' ? colors.red : colors.muted}/>

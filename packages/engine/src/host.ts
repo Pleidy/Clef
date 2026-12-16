@@ -23,7 +23,7 @@ interface Channel {
   stdoutOffset: number
   archived: number
   stdout: PassThrough
-  spawned: PromiseWithResolvers<void>
+  spawned: PromiseWithResolvers<number>
   inputs: Map<number, PromiseWithResolvers<void>>
   exited: PromiseWithResolvers<number | null>
 }
@@ -66,7 +66,7 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
         else {
           const outputId = restoredOutputs?.get(mark.id) ?? mark.outputId ?? mark.id
           restored.set(mark.id, await start(mark.id, undefined, mark.inputSeq, outputId,
-            mark.outputId === outputId ? mark.stdoutOffset : 0))
+            mark.outputId === outputId ? mark.stdoutOffset : 0, mark.pid))
         }
       }
       send({ type: 'confirm', generation })
@@ -83,7 +83,7 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
     const { id } = message
     const channel = channels.get(id)
     if (!channel) return
-    if (message.type === 'spawned') return channel.spawned.resolve()
+    if (message.type === 'spawned') return channel.spawned.resolve(message.pid)
     if (message.type === 'inputAccepted') {
       channel.inputs.get(message.inputSeq)!.resolve()
       channel.inputs.delete(message.inputSeq)
@@ -161,7 +161,7 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
     throw error
   }
 
-  async function start(id: string, command?: Command, inputSeq = 0, outputId = id, stdoutOffset?: number) {
+  async function start(id: string, command?: Command, inputSeq = 0, outputId = id, stdoutOffset?: number, restoredPid?: number) {
     const launch = command && await providerEnvironment.launch(dataDirectory, command)
     const archived = await output.open(outputId)
     const stdout = new PassThrough().setEncoding('utf8')
@@ -171,10 +171,10 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
       stderr: Buffer.alloc(0), spawned: Promise.withResolvers(), inputs: new Map(), exited: Promise.withResolvers() }
     channels.set(id, channel)
     if (launch) send({ type: 'spawn', generation, id, mode: 'pipe', ...launch })
-    else channel.spawned.resolve()
-    await channel.spawned.promise
+    else channel.spawned.resolve(restoredPid!)
+    const pid = await channel.spawned.promise
     return {
-      stdout, exit: channel.exited.promise,
+      pid, stdout, exit: channel.exited.promise,
       get stderr() { return channel.stderr.toString().trim() },
       closeInput() { return input() },
       writeStdin: input,

@@ -1,4 +1,4 @@
-import type { Execution, TurnChanges } from '@clef/contracts'
+import type { Execution, FileConflict, TurnChanges } from '@clef/contracts'
 import type {
   Access, Artifact, DecisionKey, Delivery, Dispatch, Effect, OperationId, Outcome, Receipt, Request,
   Resolution, TurnRef,
@@ -44,6 +44,8 @@ export type Session = {
 
 export type Turn = TurnRef & {
   skippedDependencies?: string[]
+  workspaceOwnerTurnId?: string
+  waitForNative?: true
   sessionId: string
   workspaceId: string
   input: string
@@ -54,6 +56,12 @@ export type Turn = TurnRef & {
   interruptionReason?: string
   outcome?: Outcome
   base?: string
+  concurrent?: string[]
+  writtenFiles?: string[]
+  writtenAt?: Record<string, number>
+  writerTitle?: string
+  fileConflicts?: FileConflict[]
+  checkpointError?: string
   changes?: TurnChanges
   checkpoint: 'none' | 'pending' | 'committed' | 'failed'
   merge: 'unavailable' | 'ready' | 'merged' | 'conflict' | 'discarded'
@@ -173,7 +181,7 @@ export function runStatus(state: State, runId: string) {
   const statuses = state.runs[runId]!.taskIds.map(id => taskStatus(state, id))
   if (statuses.every(s => s === 'succeeded')) return 'succeeded'
   if (statuses.includes('failed')) return 'failed'
-  if (statuses.includes('waiting')) return 'waiting'
+  if (statuses.includes('waiting') || statuses.includes('unknown')) return 'waiting'
   if (statuses.every(s => s === 'archived' || s === 'stopped' || s === 'succeeded')) return 'stopped'
   return 'active'
 }

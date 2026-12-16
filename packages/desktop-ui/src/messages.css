@@ -7,6 +7,12 @@
 .du-messages .du-step-title { justify-content: flex-start; width: 100%; text-align: left; padding: 9px 12px; overflow-wrap: anywhere }
 .du-messages .du-step-title .du-fill { font: 12px/22px var(--mono); color: var(--clef-soft) }
 .du-messages .du-step-title svg:first-child { color: var(--accent) }
+.du-messages .du-thinking { border:0; border-radius:0 }
+.du-messages .du-thinking .du-step-title { width:fit-content; max-width:100%; padding:0; gap:6px; color:var(--muted); font-size:13px; line-height:22px }
+.du-messages .du-thinking .du-step-title .du-fill { flex:auto; font:inherit; color:inherit; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.du-messages .du-thinking .du-step-title svg { color:inherit; width:14px; height:14px }
+.du-messages .du-thinking .du-step-title:hover { color:var(--ink); background:none }
+.du-messages .du-thinking .du-step-body { padding:4px 0 4px 20px }
 .du-messages .du-step-title:disabled { opacity: 1 }
 .du-messages .du-step-title[aria-expanded=true] svg:last-child { transform: rotate(90deg) }
 .du-messages .du-step-body { padding: 2px 14px 11px 36px; font-size: 13px; overflow-wrap: anywhere }
@@ -25,11 +31,10 @@
 .du-thumb img { display:block; width:auto; height:auto; max-width:100%; max-height:148px; object-fit:contain }
 .du-gallery[data-multiple=true] .du-thumb > button { max-width:min(142px,100%) }
 .du-gallery[data-multiple=true] .du-thumb img { max-height:112px }
-.du-image-tools { display:flex; align-items:center; gap:2px; height:27px; color:var(--muted); opacity:0; transition:opacity .12s }
+.du-image-tools { display:flex; align-items:center; gap:2px; width:220px; max-width:100%; color:var(--muted); font-size:12px; flex-wrap:wrap }
+.du .du-image-tools .du-cut { flex-basis:100% }
 .du-image-tools :is(button,a) { color:inherit; display:inline-flex; justify-content:center; align-items:center; padding:0; width:26px; height:24px; border-radius:6px }
 .du-image-tools a:hover { background:var(--wash) }
-.du-thumb:is(:hover,:focus-within) .du-image-tools { opacity:1 }
-@media (hover:none) { .du-image-tools { opacity:1 } }
 .du-gallery dialog { color: var(--ink); background: var(--paper); border: none; padding: 12px; border-radius: 14px }
 .du-gallery dialog::backdrop { background: #0f172ab3 }
 .du-gallery dialog img { width: min(80vw, 860px); max-height: 78vh; object-fit: contain; display: block }

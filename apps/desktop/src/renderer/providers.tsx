@@ -1,11 +1,11 @@
 import { canLeaveProfile } from './profile-guard'
-import { type ReactNode, useEffect, useState } from 'react'
-import type { AdminResult, InstallJob, ProviderInspection, ProviderNetwork, UsageReport } from '@clef/contracts'
+import { Fragment, type ReactNode, useEffect, useState } from 'react'
+import type { AdminResult, InstallJob, ProviderInspection, ProviderNetwork } from '@clef/contracts'
 import {
   ArrowLeft, Button, ChevronDown, ChevronRight, Download, Globe, KeyRound,
   Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Table, Tag,
 } from '@clef/desktop-ui'
-import { ProviderState, useProviders } from './onboarding'
+import { ProviderDiagnostic, ProviderState, useProviders } from './onboarding'
 import type { ModelEdit, ModelSettings } from '../ports'
 import { admin, useTask } from './actions'
 import { names, Profiles, type List } from './models'
@@ -40,14 +40,15 @@ function Native({ provider, info, inspected, visible, children }: {
   return <>
     <div className="pref-head">
       <SquareTerminal size={18}/><h2>{driver}</h2>{info?.version && <Tag>{info.version}</Tag>}<span className="stretch"/>
-      {info?.source ? <small>{info.source}</small> :
+      {driver === 'gemini' && info?.runnable && <small>{t('若无法恢复原会话，请更新 Gemini CLI。', 'Update Gemini CLI if session resume is unavailable.')}</small>}
+      {methods.length > 0 && <>{info?.source ? <small>{info.source}</small> :
         <select aria-label={t('安装方式', 'Installation method')} value={method} disabled={active} onChange={e => {
           choose(e.target.value as typeof method)
           setPlan(undefined)
         }}>{methods.map(m => <option key={m}>{m}</option>)}</select>}
       <Button disabled={active || busy || !info} onClick={() => run(async () => {
         setPlan(await admin({ kind: 'plan', driver, action, method: info?.source ?? method }, 'plan'))
-      })}><Download size={14}/>{info?.installed ? t('预览更新', 'Preview update') : t('预览安装', 'Preview install')}</Button>
+      })}><Download size={14}/>{info?.installed ? t('预览更新', 'Preview update') : t('预览安装', 'Preview install')}</Button></>}
     </div>
     <div className="management">
     {plan && <div className="inset"><code>{plan.command}</code>
@@ -111,6 +112,7 @@ function Network({ routeId, provider, network, credential, reload, info, inspect
         {info?.authorized != null && <small>{info.authorized ? t('已登录', 'Signed in') : t('未登录', 'Signed out')}</small>}
         {provider.driver !== 'pi' && <button disabled={!info?.installed} onClick={() => run(async () => {
           await admin({ kind: 'login', driver: provider.driver }, 'ok')
+          if (provider.driver === 'gemini') return t('在终端使用 /auth 选择登录方式，完成后重新检测。', 'Use /auth in Terminal to sign in, then refresh.')
           return t('在终端完成登录后，请重新检测。', 'Finish signing in from Terminal, then refresh.')
         })}>{t('登录', 'Sign in')}</button>}
       </div>}
@@ -166,63 +168,6 @@ function Network({ routeId, provider, network, credential, reload, info, inspect
     </div>
     <output>{message}</output>
   </fieldset>
-}
-
-export function Usage() {
-  const [usage, set] = useState<UsageReport>()
-  const [list, load] = useState<List>()
-  const [route, select] = useState('')
-  const { run, message, busy } = useTask()
-  const refresh = () => run(async () => {
-    if (!list) load(await admin({ kind: 'list' }, 'list'))
-    set(await admin({ kind: 'usage', routeId: route || undefined }, 'usage'))
-  })
-  useEffect(() => { void refresh() }, [route])
-  const metrics = [
-    ['input', t('输入', 'Input')], ['output', t('输出', 'Output')], ['reasoning', t('推理', 'Reasoning')],
-    ['cacheRead', t('缓存读取', 'Cache read')], ['cacheWrite', t('缓存写入', 'Cache write')],
-    ['durationMs', t('用时 (ms)', 'Time (ms)')], ['estimatedUsd', t('估算费用 ($)', 'Estimate ($)')], ['billedUsd', t('账单 ($)', 'Billed ($)')]
-  ] as const
-  return <>
-    <div className="row">
-      <select aria-label={t('执行端', 'Provider')} value={route} onChange={e => select(e.target.value)}>
-        <option value="">{t('全部执行端', 'All providers')}</option>
-        {list?.providers.map(p => <option key={p.driver} value={p.driver}>{names[p.driver]}</option>)}
-        {list?.routes.map(p => <option key={p.routeId}>{p.routeId}</option>)}
-      </select>
-      <button onClick={refresh} disabled={busy}>{t('刷新', 'Refresh')}</button>
-    </div>
-    <output>{message}</output>
-    {usage && <>
-      <section><h2>{usage.turns.length} {t('轮用量', 'turns')}</h2>
-        <p>{t('仅合计已上报的轮次。覆盖不全时，完整总量未知。', 'Only reported values are summed. Partial coverage means the full total is unknown.')}</p>
-        <div className="metrics">{metrics.map(([key, name]) => {
-          const sum = usage.totals[key]
-          return <div key={key}><small>{name}</small>
-            <strong>{sum !== null ? sum.toLocaleString(document.documentElement.lang, { maximumFractionDigits: 8 }) : t('未知', 'Unknown')}</strong>
-            <small>{t('覆盖', 'Coverage')} {usage.coverage[key]} / {usage.turns.length} {t('轮', 'turns')}</small>
-          </div>
-        })}</div>
-        <p>{t('报告时间', 'Report time')} · {new Date(usage.asOf).toLocaleString(document.documentElement.lang)}</p>
-        {[...Map.groupBy(usage.turns, turn => turn.source)].map(([source, turns]) => {
-          const last = turns.reduce((at, turn) => Math.max(at, turn.updatedAt ?? 0), 0)
-          return <div className="entry row" key={source}>
-            <strong>{source === 'unknown' ? t('未上报', 'Unreported') : source}</strong>
-            <small>{turns.length} {t('轮', 'turns')}</small><span className="stretch"/>
-            <small>{t('更新于', 'Updated')} {last ? new Date(last).toLocaleString(document.documentElement.lang) : '—'}</small>
-          </div>
-        })}
-      </section>
-      <section><h2>{t('额度与重置时间', 'Quotas and resets')}</h2>
-        {!usage.quotas.length && <p>{t('暂无执行端上报的额度。', 'Providers have not reported quotas yet.')}</p>}
-        {usage.quotas.map((q, i) => <div className="entry row" key={i}>
-          <strong>{q.routeId} · {q.family} · {q.window}</strong>
-          {q.usedPercent !== null && <span>{q.usedPercent}% {t('已用', 'used')}</span>}
-          <span>{q.resetsAt ? new Date(q.resetsAt).toLocaleString() : '—'}</span>{q.stale && <small>{t('已过期', 'Stale')}</small>}
-        </div>)}
-      </section>
-    </>}
-  </>
 }
 
 function LocalModel({ info }: { info: ProviderInspection }) {
@@ -298,13 +243,15 @@ export default function Providers({ routeId, select, profiles: services, visible
       <tbody>{list?.providers.map(({driver,enabled,hasCredential})=>{
         const item=health[driver]
         const model=models.profiles[driver]?.find(p=>p.id==='default')?.model
-        return <tr key={driver} onClick={()=>go('basic',driver)}>
+        return <Fragment key={driver}><tr onClick={()=>go('basic',driver)}>
           <td><button className="pref-row"><SquareTerminal size={16}/><b>{names[driver]}</b><small>{item?.version}</small></button></td>
-          <td className="clip" title={model}>{model??(item?.installed?<LocalModel info={item}/>:'—')}</td>
+          <td className="clip" title={model}>{model??(item?.runnable?<LocalModel info={item}/>:'—')}</td>
           <td><ProviderState info={item} credential={hasCredential}/></td><td>{shortcut(driver)}</td>
           <td>{item&&!item.installed?'—':<input type="checkbox" className="switch" aria-label={t('启用 ','Enable ')+driver} disabled={busy} checked={enabled}
             onClick={e=>e.stopPropagation()} onChange={e=>{const enabled=e.target.checked;void run(async()=>setList(await admin({kind:'configure',driver,enabled},'list')))}}/>}</td>
           <td><ChevronRight size={14}/></td></tr>
+          {(item?.reason || item?.repairCommand) && <tr><td colSpan={6}><ProviderDiagnostic info={item}/></td></tr>}
+        </Fragment>
       })}</tbody></Table>
     <div className="pref-head"><h2>{t('自定义执行端','Custom providers')}</h2></div>
     {!models.endpoints.length&&<p className="svc-help">{t('新增执行端，选择执行工具并绑定模型服务。','Create a provider and select its model services.')}</p>}

@@ -2,6 +2,7 @@ import { service, modelSettings } from './model-config'
 import { keychainServices } from '../resources'
 import { Answer, DecisionKey, MergePreview } from '@clef/contracts'
 import { taskActions, taskRequest } from './task-ipc'
+import { unauthorized, type localFiles } from './local-file'
 import type { Sessions } from './sessions'
 import { z } from 'zod'
 import { shellRequest, type ShellCall } from './shell'
@@ -15,6 +16,9 @@ const relayAddress = z.url({ protocol: /^wss$/ }).pipe(z.string().refine(value =
 
 const session = z.string().min(1)
 const request = z.discriminatedUnion('method', [
+  z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile']), href: z.string(), externalId: session.optional() }),
+  z.strictObject({ method: z.literal('previewExternalImage'), nativeId: z.guid(), file: z.string().min(1), original: z.boolean() }),
+  z.strictObject({ method: z.literal('watchExternal'), nativeId: z.guid().nullable() }),
   z.strictObject({ method: z.literal('watchSessions') }),
   z.strictObject({ method: z.literal('showTree'), turns: z.array(session).nullable() }),
   z.strictObject({ method: z.literal('showSession'), session: z.union([session, z.array(session)]).nullable(), reset: session.optional() }),
@@ -25,6 +29,9 @@ const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.literal('diff'), session, turn: session }),
   z.strictObject({ method: z.literal('subscribeCounts') }),
   z.strictObject({ method: z.literal('testModels'), service, key: z.string().optional() }),
+  z.strictObject({ method: z.literal('triggerSettings'), config: z.unknown().optional() }),
+  z.strictObject({ method: z.literal('triggerEvents') }),
+  z.strictObject({ method: z.literal('triggerDecide'), triggerId: session, revision: z.int(), decision: z.enum(['approve', 'reject']) }),
   z.strictObject({ method: z.literal('getSettings') }),
   z.strictObject({ method: z.literal('preparePairing') }),
   z.strictObject({ method: z.literal('saveRelay'), address: relayAddress, password: z.string().min(1) }),
@@ -46,11 +53,15 @@ interface Frame {
 }
 
 interface Services {
+  triggers?(call: object): Promise<unknown>
+  files?: ReturnType<typeof localFiles>
   sessions: Pick<Sessions, 'connect' | 'showTree' | 'show' | 'answer' | 'worktree' | 'diff' | 'readOutput' | 'moreHistory'>
   store: SettingsStore
   keychain: Keychain
   engine: Engine
   copyRelayInstructions?(): void
+  previewExternalImage?(nativeId: string, file: string, original: boolean): Promise<string>
+  watchExternal?(nativeId: string | null): void
   subscribeCounts(): void
   shell?(call: ShellCall): Promise<unknown>
 }
@@ -58,6 +69,15 @@ interface Services {
 async function dispatch(call: DesktopRequest, services: Services) {
   const { store, keychain, engine } = services
   switch (call.method) {
+    case 'triggerSettings': return services.triggers!(call.config === undefined
+      ? { op: 'config.get' } : { op: 'config.set', config: call.config })
+    case 'triggerEvents': return services.triggers!({ op: 'events.list' })
+    case 'triggerDecide': return services.triggers!({ op: 'events.decide', triggerId: call.triggerId, revision: call.revision, decision: call.decision })
+    case 'readLocalFile':
+    case 'revealLocalFile':
+      return services.files!.open(call, call.method === 'revealLocalFile').catch(() => { throw Error(unauthorized) })
+    case 'previewExternalImage': return services.previewExternalImage?.(call.nativeId, call.file, call.original)
+    case 'watchExternal': return services.watchExternal?.(call.nativeId)
     case 'watchSessions':
       return services.sessions.connect()
     case 'showTree':
@@ -125,7 +145,7 @@ async function dispatch(call: DesktopRequest, services: Services) {
 export function desktopHandler(owner: { mainFrame: Frame; once?(event: 'destroyed', listener: () => void): unknown }, page: string, services: Services) {
   const task = taskActions(services.store, (token, value) => {
     if (owner.mainFrame.url === page) owner.mainFrame.send?.('activity/' + token, JSON.stringify(value))
-  })
+  }, services.files?.confirm)
   owner.once?.('destroyed', task.close)
   return async (event: { sender: object; senderFrame: Frame | null }, raw: string) => {
     const frame = event.senderFrame
@@ -144,7 +164,8 @@ export function desktopHandler(owner: { mainFrame: Frame; once?(event: 'destroye
       if (!parsed.success) return JSON.stringify({ error: '请检查输入内容' })
       if (parsed.data.method === 'showSession' && !parsed.data.session) task.close()
       return JSON.stringify({ value: await dispatch(parsed.data, services) })
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === unauthorized) return JSON.stringify({ error: unauthorized })
       // Electron otherwise logs thrown errors, which may contain a URL or a secret.
       return JSON.stringify({ error: '操作失败，请检查设置' })
     }

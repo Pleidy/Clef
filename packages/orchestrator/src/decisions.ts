@@ -6,7 +6,10 @@ export function validResponse(request: Request, answer: Response): boolean {
   const { detail } = request
   switch (request.kind) {
     case 'approval':
-      return answer.kind === 'reject' || (answer.kind === 'approve' &&
+      if (detail?.kind === 'approval' && detail.conflicts?.length) {
+        return answer.kind === 'reject' || (answer.kind === 'approve' && answer.scope === 'once' && !!answer.conflict)
+      }
+      return answer.kind === 'reject' || (answer.kind === 'approve' && !answer.conflict &&
         (answer.scope !== 'session' || (detail?.kind === 'approval' && detail.sessionApproval)))
     case 'question':
       return answer.kind === 'answer' && answer.text.length > 0

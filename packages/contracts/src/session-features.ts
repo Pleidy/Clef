@@ -1,8 +1,14 @@
 import { z } from 'zod'
 import { id } from './common.ts'
+import { FileConflict } from './checkpoints.ts'
+import { SessionOwnership } from './provider.ts'
 
 const session = { sessionId: id }
 const turn = { ...session, turnId: id }
+const restore = {
+  ...turn, previewRef: id.optional(), includePossible: z.array(id).optional(),
+  conflicts: z.array(z.strictObject({ path: id, action: z.enum(['overwrite', 'skip']) })).optional(),
+}
 const queued = { ...session, messageId: id }
 
 export const GitAction = z.discriminatedUnion('action', [
@@ -20,8 +26,10 @@ export const SessionCommands = [
   z.strictObject({ kind: z.literal('sessionCommand'), ...session, command: id, args: z.string().optional() }),
   z.strictObject({ kind: z.literal('fork'), ...session, turnId: id.optional(), title: id.optional() }),
   z.strictObject({ kind: z.literal('compact'), ...session }),
-  z.strictObject({ kind: z.enum(['undo', 'rewind']), ...turn, previewRef: id.optional() }),
-  z.strictObject({ kind: z.literal('isolate'), ...session, attemptId: id }),
+  z.strictObject({ kind: z.literal('retryCheckpoint'), ...turn }),
+  z.strictObject({ kind: z.literal('undo'), ...restore }),
+  z.strictObject({ kind: z.literal('rewind'), revertFiles: z.boolean().optional(), ...restore }),
+  z.strictObject({ kind: z.literal('isolate'), ...session, attemptId: id, turnId: id.optional() }),
   z.strictObject({ kind: z.literal('mergePlan'), ...session }),
   z.strictObject({ kind: z.literal('archiveSession'), ...session }),
   z.strictObject({ kind: z.literal('cleanupWorktree'), ...session }),
@@ -42,6 +50,8 @@ export const FeatureProgress = z.strictObject({
   sessionId: id.optional(),
   turnIds: z.array(id).optional(),
   files: z.array(id).optional(),
+  possibleFiles: z.array(id).optional(),
+  conflicts: z.array(id).optional(),
   projectId: id.optional(),
   branch: z.string().optional(),
   identityMissing: z.boolean().optional(),
@@ -58,12 +68,15 @@ export const SessionInfo = z.strictObject({
   sessionId: id, attemptId: id, runId: id, workspaceId: id, projectId: id.optional(),
   status: z.enum(['open', 'stopped', 'archived']),
   providerSessionId: id.optional(),
+  ownership: SessionOwnership.optional(),
   forkedFrom: z.strictObject(turn).optional(),
   worktree: z.strictObject({ project: id, path: id, branch: id }).optional(),
   queue: z.array(message),
   capabilities: z.strictObject({ commands: z.array(id), compact: z.boolean(), steer: z.boolean(), fork: z.boolean() }),
   artifacts: z.array(z.strictObject({ attemptId: id, turnId: id, kind: id, ref: id })),
   turns: z.array(z.strictObject({
+    fileConflicts: z.array(FileConflict).optional(),
+    checkpointError: z.string().optional(), canRetryCheckpoint: z.boolean().optional(),
     turnId: id, canUndo: z.boolean().optional(), input: z.string(), status: id, checkpoint: id, merge: id, restored: z.boolean().optional(),
     outcome: z.strictObject({ work: id, checks: id, summary: z.string() }).optional(),
     steers: z.array(message).optional(),

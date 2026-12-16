@@ -1,0 +1,52 @@
+{
+  "version": "0.20.0",
+  "args": [
+    "--experimental-acp"
+  ],
+  "help": [
+    "      --experimental-acp          Starts the agent in ACP mode  [boolean]"
+  ],
+  "init": [
+    {
+      "jsonrpc": "2.0",
+      "id": "initialize",
+      "result": {
+        "protocolVersion": 1,
+        "authMethods": [
+          {
+            "id": "oauth-personal",
+            "name": "Log in with Google",
+            "description": null
+          },
+          {
+            "id": "gemini-api-key",
+            "name": "Use Gemini API key",
+            "description": "Requires setting the `GEMINI_API_KEY` environment variable"
+          },
+          {
+            "id": "vertex-ai",
+            "name": "Vertex AI",
+            "description": null
+          }
+        ],
+        "agentCapabilities": {
+          "loadSession": false,
+          "promptCapabilities": {
+            "image": true,
+            "audio": true,
+            "embeddedContext": true
+          }
+        }
+      }
+    }
+  ],
+  "open": [
+    {
+      "jsonrpc": "2.0",
+      "id": "open",
+      "result": {
+        "sessionId": "a58e5c91-c332-4262-97e5-ddd5c23f6d8f"
+      }
+    }
+  ]
+}

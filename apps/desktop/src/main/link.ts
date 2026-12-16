@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { FilePage, ProviderAdminResult, ItemPage, type FileQuery, type ProviderAdminRequest, type ItemRequest,
-  ProviderHealth, ShellMessage, Welcome, type DesktopNotice, type ShellRequest, type TerminalCommand,
+  ProviderHealth, ShellMessage, Welcome, type DesktopNotice, type QuickNotice, type ShellRequest, type TerminalCommand,
   type TerminalEvent, type TerminalTab } from '@clef/contracts'
 import { connectUnix, localHost, desktopSocketPath, versions, type WireSession } from '@clef/wire'
 import { bundleId } from '../resources'
 
 export const consumerId = bundleId + '.notifications'
 
-export function shellLink(directory: string, notices: (items: DesktopNotice[]) => void,
+export function shellLink(directory: string, notices: (items: DesktopNotice[], quickReplies: QuickNotice[]) => void,
   output: (event: TerminalEvent) => void, preferences?: (value:import('@clef/contracts').ListPatch)=>void,
   settings?:()=>void, devices?:(event:Extract<ShellMessage,{type:'desktop.phoneDevicesSnapshot'|'desktop.phoneDevicesChanged'}>)=>void,
   disconnected?:()=>void) {
@@ -64,7 +64,7 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[]) =
             return
           case 'desktop.preferences': return preferences?.(message.value)
           case 'desktop.settings': return settings?.()
-          case 'desktop.notices': return notices(message.items)
+          case 'desktop.notices': return notices(message.items, message.quickReplies ?? [])
           case 'desktop.terminal': return output(message.event)
           case 'desktop.reply': {
             const request = pending.get(message.requestId)

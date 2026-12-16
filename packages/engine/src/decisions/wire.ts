@@ -20,7 +20,7 @@ export function decisionAction(body: Command['body'], by: Actor): Action | undef
 
 export function resultOf({ by, at, response }: Resolution): DecisionResult {
   const choice = response.kind === 'answer' ? { kind: 'reply' as const, text: response.text }
-    : response.kind === 'approve' ? { kind: response.kind, scope: response.scope ?? 'once' } : response
+    : response.kind === 'approve' ? { ...response, scope: response.scope ?? 'once' } : response
   const handledBy = by.source === 'phone' ? 'phone' : by.name === 'mcp' || by.name === 'cli' ? by.name : 'desktop'
   return { actorId: by.name, handledBy, decidedAt: at, choice }
 }

@@ -106,6 +106,11 @@ export function idleSessions(directory: string, read: () => State, clock: Clock 
   return {
     take, stop, refresh, has: (sessionId: string) => idle.has(sessionId),
     park(sessionId: string, entry: Resident) { idle.set(sessionId, entry) },
+    async releaseOther(driver: Driver, thread: string, sessionId: string) {
+      for (const [id, entry] of idle) {
+        if (id !== sessionId && entry.driver === driver && entry.thread === thread) await stop(id)
+      }
+    },
     exited(sessionId: string, entry: Resident) {
       if (idle.get(sessionId) === entry) released(take(sessionId)!)
     },

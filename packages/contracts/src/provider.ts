@@ -6,11 +6,29 @@ export const CHAT_APPROVAL_MODES = ['ask', 'assisted', 'full-access'] as const
 export type ChatApprovalMode = typeof CHAT_APPROVAL_MODES[number]
 export const DEFAULT_CHAT_APPROVAL: ChatApprovalMode = 'full-access'
 
-export const Driver = z.enum(["codex", "claude", "agy", "opencode", "pi", "dsh"])
+export const Driver = z.enum(["codex", "claude", "agy", "opencode", "pi", "dsh", "gemini"])
 export type Driver = z.infer<typeof Driver>
+
+export const SessionOwnership = z.strictObject({
+  detectable: z.boolean(), fork: z.boolean(),
+  holder: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("clef"), sessionId: id, title: id, stalled: z.boolean().optional() }),
+    z.strictObject({ kind: z.literal("external"), pid: z.int(), name: id }),
+  ]).optional(),
+})
+export type SessionOwnership = z.infer<typeof SessionOwnership>
 
 export const ApiProtocol = z.enum(["openai-responses", "openai-chat", "anthropic"])
 export type ApiProtocol = z.infer<typeof ApiProtocol>
+
+export const driverProtocols = {
+  codex: ["openai-responses"], claude: ["anthropic"], agy: [], gemini: [],
+  opencode: ApiProtocol.options, pi: ApiProtocol.options, dsh: ApiProtocol.options,
+} as const satisfies Record<Driver, readonly ApiProtocol[]>
+
+export function supportsProtocol(driver: Driver | "direct", protocol: ApiProtocol) {
+  return driver === "direct" || (driverProtocols[driver] as readonly ApiProtocol[]).includes(protocol)
+}
 
 const transport = z.enum(["app-server", "stream-json", "acp", "rpc", "exec"])
 export const ProviderRoute = z.discriminatedUnion("kind", [

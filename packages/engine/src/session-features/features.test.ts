@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { LocalEngine } from '@clef/client-runtime/local'
-import { FeatureProgress, ProjectList, SessionInfo, type Command } from '@clef/contracts'
+import { connectUnix, versions } from '@clef/wire'
+import { ShellMessage, type QuickNotice, FeatureProgress, ProjectList, SessionInfo, type Command } from '@clef/contracts'
 import { ProcessRegistry } from '@clef/host/ownership'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as workspace from '@clef/workspace'
 import * as projects from '../projects/index.ts'
 import { startEngine } from '../server.ts'
 
@@ -31,7 +33,7 @@ async function fixture(root: string, queue = false, source: 'desktop' | 'cli' = 
   git(cwd, 'commit', '-qm', 'base')
   const driver = join(root, 'codex')
   const baseUrl = 'https://example.invalid/v1'
-  writeFileSync(join(data, 'settings.json'), JSON.stringify({ workspaceConflictPolicy: queue ? 'queue' : undefined,
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ settingsVersion: 2, workspaceConflictPolicy: queue ? 'queue' : undefined,
     providerPaths: { codex: driver, claude: join(root, 'claude') },
     customProviders: [{ id: 'responses', driver: 'codex', protocol: 'openai-responses', baseUrl },
       { id: 'messages', driver: 'claude', protocol: 'anthropic', baseUrl }] }))
@@ -67,6 +69,17 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     if (prompt.startsWith('请根据')) return finish(prompt.includes('+commit') ? 'Add change' : 'Wrong patch')
     if (prompt === 'interrupt') return process.exit(0)
     if (prompt.startsWith('hold')) {
+      if (prompt === 'hold-quick') {
+        const ask = (id, text) => notify('item/completed', { item: { type: 'agentMessage', id, text,
+          questions: [{ title: 'Choice', options: ['A', 'B'] }] } })
+        const timer = setInterval(() => {
+          if (existsSync(root + '/finish')) { clearInterval(timer); return finish('done') }
+          if (!existsSync(root + '/ask')) return
+          require('node:fs').unlinkSync(root + '/ask')
+          ask('one', 'First')
+          ask('two', 'Second')
+        }, 15)
+      }
       if (prompt === 'hold-dirty') writeFileSync('dirty', 'preserved')
       return
     }
@@ -76,6 +89,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (method === 'turn/steer') {
     if (p.input[0].text === 'reject-steer' || p.expectedTurnId !== turn || p.threadId !== thread) return send({ id, error: { message: 'wrong turn' } })
     send({ id, result: { turnId: turn } })
+    if (p.input[0].text.startsWith('write ')) {
+      const path = p.input[0].text.slice(6)
+      writeFileSync(path, 'written by ' + thread)
+      notify('item/completed', { item: { id: path, type: 'fileChange', status: 'completed',
+        changes: [{ path: process.cwd() + '/' + path, kind: { type: 'add' } }] } })
+    }
     if (p.input[0].text === 'release') finish('steered')
   }
   if (method === 'thread/compact/start') {
@@ -166,7 +185,7 @@ if (args[0] === 'pr') {
   }, wait)
   const start = async (prompt: string, options: Partial<Extract<Body, { kind: 'dispatch' }>> = {}) => {
     const result = await send({ kind: 'dispatch', runId: 'r', taskId: randomUUID(), prompt,
-      projectId: cwd, execution: { routeId: 'codex', model: 'unit-model' }, isolation: queue ? 'auto' : 'shared', ...options })
+      projectId: cwd, execution: { routeId: 'codex', model: 'unit-model' }, ...options })
     return { sessionId: result.sessionId!, attemptId: result.attemptId!, turnId: result.turnId!, state: result.state }
   }
   const running = (sessionId: string) => vi.waitFor(async () => {
@@ -177,7 +196,7 @@ if (args[0] === 'pr') {
   const release = ({ sessionId, attemptId }: { sessionId: string; attemptId: string }) =>
     run({ kind: 'resume', sessionId, attemptId, mode: 'steer', prompt: 'release' })
   return {
-    cwd, client, send, request, start, ready, running, release, item, info, progress, run,
+    desktopPath: engine.desktopPath, cwd, client, send, request, start, ready, running, release, item, info, progress, run,
     async restart() {
       await engine.close()
       engine = await startEngine(data, undefined, keys)
@@ -195,14 +214,62 @@ if (args[0] === 'pr') {
   }
 }
 
-it('resumes an interrupted turn past the old failure, including for a new consumer', async () => {
+it('pushes quick questions to desktop and clears them on queue, steer, send-now and finish', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-quick-')
+  await using f = await fixture(dir.path)
+  let quick: QuickNotice[] | undefined
+  const link = await connectUnix(f.desktopPath, {
+    onMessage(value, peer) {
+      if (value && typeof value === 'object' && 'type' in value && value.type === 'welcome') {
+        peer.send({ type: 'desktop.shell', requestId: randomUUID(), action: { kind: 'notices', consumerId: 'test' } })
+        return
+      }
+      const message = ShellMessage.parse(value)
+      if (message.type === 'desktop.notices') quick = message.quickReplies
+    },
+  })
+  link.send({ type: 'hello', client: 'desktop', versions })
+  try {
+    const cleared = () => vi.waitFor(() => expect(quick).toEqual([]), wait)
+    await cleared()
+    const { sessionId, attemptId, turnId } = await f.start('hold-quick')
+    await f.running(sessionId)
+    const ask = async () => {
+      writeFileSync(join(dir.path, 'ask'), '')
+      await vi.waitFor(() => expect(quick).toMatchObject(['First', 'Second'].map(body => ({
+        sessionId, attemptId, turnId, runId: 'r', heading: 'Choice', body, options: ['A', 'B'],
+      }))), wait)
+    }
+    await ask()
+    const queued = await f.send({ kind: 'resume', sessionId, attemptId, prompt: 'later', mode: 'queue' })
+    await cleared()
+    await ask()
+    const steer = { kind: 'resume', sessionId, attemptId, mode: 'steer' } as const
+    expect((await f.run({ ...steer, prompt: 'reject-steer' })).state).toBe('failed')
+    expect(quick).toHaveLength(2)
+    expect((await f.run({ ...steer, prompt: 'A' })).state).toBe('completed')
+    await cleared()
+    await ask()
+    expect((await f.run({ kind: 'queueSendNow', sessionId, messageId: queued.ref! })).state).toBe('completed')
+    await cleared()
+    await ask()
+    writeFileSync(join(dir.path, 'finish'), '')
+    await cleared()
+    await f.ready(turnId)
+  } finally { link.close() }
+}, 30000)
+
+it('resumes past a provider exit without a terminal event, including for a new consumer', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-resume-')
   await using f = await fixture(dir.path)
-  const { sessionId, attemptId } = await f.start('interrupt')
-  await vi.waitFor(async () => expect((await f.info(sessionId)).turns[0].status).toBe('interrupted'), wait)
+  const { sessionId, attemptId, turnId } = await f.start('interrupt')
+  await f.ready(turnId)
+  expect((await f.info(sessionId)).turns[0]).toMatchObject({
+    status: 'ended', outcome: { work: 'failed', summary: expect.stringContaining('退出码 0') },
+  })
   const receipt = await f.send({ kind: 'resume', sessionId, attemptId, prompt: 'again' })
-  expect(receipt).toMatchObject({ runId: 'r', state: 'started', cursor: { stream: 'inbox', generation: 1, seq: 1 } })
-  const events = f.client.subscribe({ consumer: 'new', run_id: receipt.runId, cursor: receipt.cursor }, AbortSignal.timeout(8000))
+  expect(receipt).toMatchObject({ runId: 'r', state: 'started', cursor: { stream: 'inbox/attempt/' + attemptId, generation: 1, seq: 1 } })
+  const events = f.client.subscribe({ consumer: 'new', cursor: receipt.cursor }, AbortSignal.timeout(8000))
   try {
     expect((await events.next()).value?.delivery).toMatchObject({ kind: 'done', summary: 'done' })
   } finally {
@@ -296,6 +363,126 @@ it('edits, retracts and steers on Wire, then drains the FIFO on the original thr
   expect((await f.info(claude.sessionId)).turns[0].outcome?.summary).toBe('coalesced')
 }, 30000)
 
+it('starts a second writer immediately by default, records and undoes each turn independently', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-writes-')
+  await using f = await fixture(dir.path)
+  const a = await f.start('hold')
+  await f.running(a.sessionId)
+  const b = await f.start('hold')
+  expect(b.state).toBe('started')
+  await f.running(b.sessionId)
+  for (const [i, { sessionId, attemptId }] of [a, b].entries()) {
+    await f.run({ kind: 'resume', sessionId, attemptId, mode: 'steer', prompt: 'write ' + i + '.txt' })
+  }
+  const kept = read(join(f.cwd, '1.txt'))
+  await Promise.all([f.release(a), f.release(b)])
+  for (const [i, target] of [a, b].entries()) {
+    const { changes } = await f.ready(target.turnId)
+    expect(changes.files).toEqual([{ path: i + '.txt', additions: 1, deletions: 0 }])
+    const diff = await f.item(changes.diffRef)
+    expect(diff).toContain('+' + read(join(f.cwd, i + '.txt')))
+    expect(diff).not.toContain((1 - i) + '.txt')
+  }
+  const undo = { kind: 'undo', sessionId: a.sessionId, turnId: a.turnId } as const
+  const preview = await f.send(undo)
+  expect(await f.progress(preview.ref!)).toMatchObject({ files: ['0.txt'] })
+  expect((await f.run({ ...undo, previewRef: preview.ref })).state).toBe('completed')
+  expect(existsSync(join(f.cwd, '0.txt'))).toBe(false)
+  expect(read(join(f.cwd, '1.txt'))).toBe(kept)
+}, 20000)
+
+it('shows both writers the same file conflict even when the first has already finished', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-conflict-')
+  await using f = await fixture(dir.path)
+  const a = await f.start('hold', { label: '甲' })
+  const b = await f.start('hold', { label: '乙' })
+  for (const { sessionId } of [a, b]) await f.running(sessionId)
+  for (const { sessionId, attemptId } of [a, b]) {
+    await f.run({ kind: 'resume', sessionId, attemptId, mode: 'steer', prompt: 'write file' })
+    if (sessionId === a.sessionId) {
+      await f.release(a)
+      await f.ready(a.turnId)
+    }
+  }
+  await vi.waitFor(async () => expect((await f.info(b.sessionId)).turns[0].fileConflicts).toHaveLength(1), wait)
+  for (const [own, other, title] of [[a, b, '乙'], [b, a, '甲']] as const) {
+    const expected = [{ path: 'file', sessionId: other.sessionId, turnId: other.turnId, runId: 'r', title }]
+    expect((await f.info(own.sessionId)).turns[0].fileConflicts).toEqual(expected)
+    expect(JSON.parse(await f.item('changes/' + own.turnId)).fileConflicts).toEqual(expected)
+  }
+  const original = read(join(f.cwd, 'file'))
+  await f.send({ kind: 'isolate', sessionId: b.sessionId, attemptId: b.attemptId, turnId: b.turnId })
+  const moved = await f.running(b.sessionId)
+  expect(moved.worktree?.project).toBe(f.cwd)
+  expect(moved.turns[0].canUndo).toBe(true)
+  expect(read(join(f.cwd, 'file'))).toBe(original)
+  await f.release(b)
+  await f.ready(moved.turns.at(-1)!.turnId)
+}, 20000)
+
+it('waits for a Clef commit before starting a new write in the repository', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-git-lock-')
+  await using f = await fixture(dir.path)
+  const { sessionId, turnId } = await f.start('first')
+  await f.ready(turnId)
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const commit = workspace.commitTurn
+  using pending = vi.spyOn(workspace, 'commitTurn').mockImplementationOnce(async (...args) => {
+    entered.resolve()
+    await release.promise
+    return commit(...args)
+  })
+  const job = await f.send({ kind: 'turnGit', sessionId, turnId, git: { action: 'submit', branch: 'main', message: 'first' } })
+  await entered.promise
+  const next = await f.start('second')
+  try {
+    expect((await f.info(next.sessionId)).turns[0].status).toBe('starting')
+    expect(read(join(f.cwd, 'file'))).toBe('first\n')
+  } finally { release.resolve() }
+  expect((await f.progress(job.ref!)).state).toBe('completed')
+  await f.ready(next.turnId)
+  expect(git(f.cwd, 'show', 'HEAD:file')).toBe('first')
+  expect(read(join(f.cwd, 'file'))).toBe('second\n')
+}, 20000)
+
+it('leaves unreported concurrent changes in place unless explicitly selected', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-mixed-')
+  await using f = await fixture(dir.path)
+  const a = await f.start('hold')
+  const b = await f.start('hold')
+  for (const { sessionId } of [a, b]) await f.running(sessionId)
+  writeFileSync(join(f.cwd, 'file'), 'shell')
+  for (const target of [a, b]) {
+    await f.release(target)
+    expect((await f.ready(target.turnId)).changes.files).toMatchObject([{ path: 'file', possible: true }])
+  }
+  for (const { sessionId, turnId } of [a, b]) {
+    const undo = { kind: 'undo', sessionId, turnId } as const
+    const preview = await f.send(undo)
+    expect(await f.progress(preview.ref!)).toMatchObject({ files: [], possibleFiles: ['file'] })
+    const includePossible = sessionId === b.sessionId ? ['file'] : undefined
+    expect((await f.run({ ...undo, previewRef: preview.ref, includePossible })).state).toBe('completed')
+    expect(read(join(f.cwd, 'file'))).toBe(includePossible ? 'initial\n' : 'shell')
+  }
+}, 20000)
+
+it('detects edits after the preview and requires a conflict choice before overwriting', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-overwrite-')
+  await using f = await fixture(dir.path)
+  const { sessionId, turnId } = await f.start('change')
+  await f.ready(turnId)
+  const undo = { kind: 'undo', sessionId, turnId } as const
+  const preview = await f.send(undo)
+  expect(await f.progress(preview.ref!)).toMatchObject({ conflicts: [] })
+  writeFileSync(join(f.cwd, 'file'), 'independent edit\nchange\n')
+  const apply = { ...undo, previewRef: preview.ref }
+  expect(await f.run(apply)).toMatchObject({ state: 'failed', reason: 'file-conflict', conflicts: ['file'] })
+  expect(read(join(f.cwd, 'file'))).toBe('independent edit\nchange\n')
+  expect((await f.run({ ...apply, conflicts: [{ path: 'file', action: 'overwrite' }] })).state).toBe('completed')
+  expect(read(join(f.cwd, 'file'))).toBe('initial\n')
+}, 20000)
+
 it('previews a file-only undo and rewinds files plus context from the selected turn', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-r-')
   await using f = await fixture(dir.path)
@@ -324,6 +511,62 @@ it('previews a file-only undo and rewinds files plus context from the selected t
   await next('after')
   expect(read(join(dir.path, 'log'))).toContain('"last":"native-' + one.turnId + '"')
 }, 30000)
+
+it('binds previews to file policy and permits conversation-only rewind after a file conflict', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-conflict-')
+  await using f = await fixture(dir.path)
+  const { sessionId, turnId } = await f.start('change')
+  await f.ready(turnId)
+  const rewind = { kind: 'rewind', sessionId, turnId } as const
+  const preview = await f.send(rewind)
+  expect(await f.progress(preview.ref!)).toMatchObject({ files: ['file'] })
+  const chat = { ...rewind, revertFiles: false }
+  expect(await f.request({ ...chat, previewRef: preview.ref })).toMatchObject({ status: 'rejected', reason: 'stale-preview' })
+  writeFileSync(join(f.cwd, 'file'), 'local edit')
+  expect(await f.run(rewind)).toMatchObject({ state: 'completed', conflicts: ['file'] })
+  expect((await f.info(sessionId)).turns).toHaveLength(1)
+  const plan = await f.send(chat)
+  expect(await f.progress(plan.ref!)).toMatchObject({ files: [], turnIds: [turnId] })
+  expect((await f.run({ ...chat, previewRef: plan.ref })).state).toBe('completed')
+  expect(read(join(f.cwd, 'file'))).toBe('local edit')
+  expect((await f.info(sessionId)).turns).toEqual([])
+}, 20000)
+
+it('rewinds a pure conversation without a checkpoint and keeps undo file-only', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-chat-')
+  await using f = await fixture(dir.path)
+  const review = await f.client.call('agent_review', {
+    operationId: randomUUID(), prompt: '/status', provider: 'codex', cwd: f.cwd,
+  }, AbortSignal.timeout(8000))
+  const target = { sessionId: review.session!, turnId: review.turn! }
+  await vi.waitFor(async () => expect((await f.info(target.sessionId)).turns[0]).toMatchObject({
+    status: 'ended', checkpoint: 'none',
+  }), wait)
+  expect(await f.request({ kind: 'undo', ...target })).toMatchObject({ reason: 'checkpoint-unavailable' })
+  const preview = await f.send({ kind: 'rewind', ...target })
+  expect(await f.progress(preview.ref!)).toMatchObject({ files: [] })
+  expect((await f.run({ kind: 'rewind', ...target, previewRef: preview.ref })).state).toBe('completed')
+  expect((await f.info(target.sessionId)).turns).toEqual([])
+}, 20000)
+
+it('reports a failed checkpoint and regenerates it from its retained base', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-failed-')
+  await using f = await fixture(dir.path)
+  const { sessionId, turnId } = await f.start('one')
+  await f.ready(turnId)
+  using failure = vi.spyOn(workspace, 'checkpoint').mockRejectedValueOnce(new Error('capture failed'))
+  const next = await f.send({ kind: 'continue', sessionId, prompt: 'two' })
+  await vi.waitFor(async () => expect(JSON.parse(await f.item('changes/' + next.turnId)).checkpoint).toBe('failed'), wait)
+  expect(failure).toHaveBeenCalledOnce()
+  expect((await f.info(sessionId)).turns.at(-1)).toMatchObject({ checkpointError: 'capture failed', canRetryCheckpoint: true })
+  const rewind = { kind: 'rewind', sessionId, turnId } as const
+  expect(await f.request(rewind)).toMatchObject({ status: 'rejected', reason: 'checkpoint-unavailable' })
+  expect(await f.run({ ...rewind, revertFiles: false })).toMatchObject({ files: [], turnIds: [turnId, next.turnId] })
+  expect(read(join(f.cwd, 'file'))).toBe('two\n')
+  await f.send({ kind: 'retryCheckpoint', sessionId, turnId: next.turnId! })
+  expect((await f.ready(next.turnId!)).changes.files).toMatchObject([{ path: 'file' }])
+  expect((await f.info(sessionId)).turns.at(-1)?.checkpointError).toBeUndefined()
+}, 20000)
 
 it('forks at a native turn, advertises handshake commands, waits for compaction completion', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-f-')

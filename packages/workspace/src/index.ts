@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, mkdtempDisposable, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { branch, existingCommit, git, rev } from './git.ts'
+import { branch, existingCommit, git, pathsOf, rev } from './git.ts'
 import type { MergePreview, TurnChanges, WorktreeDecision } from '@clef/contracts'
 
 export * from './restore.ts'
@@ -81,6 +81,33 @@ export async function repository(cwd: string) {
   }
 }
 
+// Linked worktrees have different indexes but share refs and repository operations.
+const writers = new Map<string, Promise<void>>()
+async function repositoryKey(cwd: string) {
+  const root = await repository(cwd)
+  return root ? rev(root, '--path-format=absolute', '--git-common-dir') : cwd
+}
+
+export async function withRepository<T>(cwd: string, run: () => Promise<T>) {
+  const key = await repositoryKey(cwd)
+  const before = writers.get(key)
+  const done = Promise.withResolvers<void>()
+  writers.set(key, done.promise)
+  try {
+    await before
+    return await run()
+  } finally {
+    if (writers.get(key) === done.promise) writers.delete(key)
+    done.resolve()
+  }
+}
+
+export async function waitForRepository(cwd: string) {
+  if (!writers.size) return
+  const key = await repositoryKey(cwd)
+  while (writers.has(key)) await writers.get(key)
+}
+
 // Non-Git workspaces keep their object store outside the user's directory.
 export async function shadowRepository(cwd: string, directory: string) {
   if (await repository(cwd)) return
@@ -103,6 +130,10 @@ export async function beginTurn(cwd: string, turnId: string, shadow?: string) {
   if (shadow || await repository(cwd)) return snapshot(cwd, 'refs/clef/bases/' + turnId, shadow)
 }
 
+export function hasSnapshot(cwd: string, base: string, shadow?: string) {
+  return git(cwd, ['cat-file', '-e', base], undefined, shadow).then(() => true, () => false)
+}
+
 function fileStats(raw: string): TurnChanges['files'] {
   const parts = raw.split('\0')
   const files: TurnChanges['files'] = []
@@ -118,7 +149,7 @@ function fileStats(raw: string): TurnChanges['files'] {
   return files
 }
 
-export async function checkpoint(cwd: string, turn: Pick<TurnChanges, 'attemptId' | 'turnId' | 'base'>,
+export async function checkpoint(cwd: string, { concurrent, ...turn }: Pick<TurnChanges, 'attemptId' | 'turnId' | 'base'> & { concurrent?: boolean },
   worktree?: Worktree, shadow?: string): Promise<TurnChanges> {
   const ref = 'refs/clef/checkpoints/' + turn.turnId
   let commit = await existingCommit(cwd, ref, shadow)
@@ -132,12 +163,17 @@ export async function checkpoint(cwd: string, turn: Pick<TurnChanges, 'attemptId
     await git(cwd, ['update-ref', ref, commit], undefined, shadow)
   }
   if (!commit) commit = await snapshot(cwd, ref, shadow)
-  const files = fileStats(await git(cwd, ['diff', '--numstat', '-z', turn.base, commit], undefined, shadow))
+  // Git can pair a deletion in one session with an addition in another as a rename.
+  const renames = concurrent ? ['--no-renames'] : []
+  const files = fileStats(await git(cwd, ['diff', '--numstat', '-z', ...renames, turn.base, commit], undefined, shadow))
   return { ...turn, commit, files, diffRef: 'diff/' + turn.turnId }
 }
 
-export function turnDiff(cwd: string, { base, commit }: TurnChanges, shadow?: string) {
-  return git(cwd, ['diff', '--no-ext-diff', '--no-color', base, commit], undefined, shadow)
+export async function turnDiff(cwd: string, { base, commit, files }: TurnChanges, shadow?: string) {
+  if (!files.length) return ''
+  const root = shadow ? cwd : await rev(cwd, '--show-toplevel')
+  const renames = files.some(f => f.from) ? [] : ['--no-renames']
+  return git(root, ['diff', '--no-ext-diff', '--no-color', ...renames, base, commit, '--', ...pathsOf(files)], undefined, shadow)
 }
 
 export async function preview({ path, project }: Worktree, artifactId: string): Promise<MergePreview> {
@@ -204,13 +240,15 @@ export async function applyDecision(worktree: Worktree, artifactId: string, choi
   }
 }
 
-export async function removeWorktree({ project, path, branch: expected }: Worktree) {
-  if (await branch(path) !== expected || await git(path, ['status', '--porcelain', '--ignored'])) {
-    throw new Error('worktree-changed')
-  }
-  await git(project, ['worktree', 'remove', path])
+export function removeWorktree({ project, path, branch: expected }: Worktree) {
+  return withRepository(project, async () => {
+    if (await branch(path) !== expected || await git(path, ['status', '--porcelain', '--ignored'])) {
+      throw new Error('worktree-changed')
+    }
+    await git(project, ['worktree', 'remove', path])
+  })
 }
 
 export async function initProject(path: string) {
-  await git(path, ['init', '--quiet'])
+  await withRepository(path, () => git(path, ['init', '--quiet']))
 }

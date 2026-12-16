@@ -31,10 +31,10 @@
         "configOptions": [
           {
             "id": "model",
-            "currentValue": "clef-ocgo/m1",
+            "currentValue": "clef-verify/m1",
             "options": [
               {
-                "value": "clef-ocgo/m1"
+                "value": "clef-verify/m1"
               },
               {
                 "value": "opencode/m1-free"
@@ -92,10 +92,10 @@
         "configOptions": [
           {
             "id": "model",
-            "currentValue": "clef-ocgo/m1",
+            "currentValue": "clef-verify/m1",
             "options": [
               {
-                "value": "clef-ocgo/m1"
+                "value": "clef-verify/m1"
               },
               {
                 "value": "opencode/m1-free"

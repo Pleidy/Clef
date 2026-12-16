@@ -1,3 +1,4 @@
+import { PanelResizer } from './layout'
 import { useEffect, useState } from 'react'
 import {
   ChevronRight, CornerUpLeft, GitBranch, GitFork, Layers, LockKeyhole, ShieldCheck, SquareTerminal, StatusDot, Tag, TreeNode,
@@ -55,6 +56,7 @@ export function WelcomeTree({ visible }: { visible: boolean }) {
 
 export function WelcomePanel() {
   return <aside className="right-panel">
+    <PanelResizer side="right"/>
     <div className="settings-nav-title"><b>{t('会话示例', 'Session example')}</b><span className="stretch"/><Layers size={16}/></div>
     <div className="panel-body example-panel">
       <section>

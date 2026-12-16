@@ -72,7 +72,7 @@ describe('operation receipts', () => {
 })
 
 describe('runs, tasks, attempts and turns', () => {
-  it('allows skipping an archived dependency and blocks shared writes during capture', () => {
+  it('allows skipping an archived dependency and starting a parallel writer during capture', () => {
     const s = scenario()
     s.start()
     s.send(dispatch('2', { dependsOn: ['task1'] }))
@@ -82,8 +82,28 @@ describe('runs, tasks, attempts and turns', () => {
     const writer = scenario()
     writer.start()
     const capture = writer.send(finish)
-    expect(writer.send(dispatch('2', { workspaceId: 'w1', shared: true })).receipt.status).toBe('queued')
-    expect(writer.confirm(capture, 0, 'commit').effects[0]).toMatchObject({ turnId: 't2' })
+    expect(writer.send(dispatch('2', { workspaceId: 'w1' })).receipt.status).toBe('accepted')
+    expect(writer.confirm(capture, 0, 'commit').effects).toEqual([])
+  })
+  it('holds a conflicting edit approval until the other writer ends', () => {
+    const s = scenario()
+    s.start()
+    s.start(dispatch('2', { workspaceId: 'w1' }))
+    const other = { turnId: 't2', attemptId: 'a2' }
+    s.send({ type: 'filesWritten', ...other, paths: ['a.ts'] })
+    const held = s.send({ ...ask, request: { ...request, writePaths: ['a.ts'],
+      detail: { kind: 'approval', text: 'Edit', sessionApproval: true } } })
+    expect(held.state.decisions[decisionId(key)]!.request.detail).toMatchObject({
+      sessionApproval: false, conflicts: [{ path: 'a.ts', sessionId: 's2', title: '审查2' }],
+    })
+    expect(s.send(approve).receipt.status).toBe('rejected')
+    const wait = s.send({ ...approve, response: { kind: 'approve', scope: 'once', conflict: 'wait' } })
+    expect(wait.receipt.status).toBe('accepted')
+    expect(wait.effects).toEqual([])
+    const ended = s.send({ ...finish, ...other })
+    expect(ended.effects[1]).toMatchObject({ turnId: 't1', intent: { kind: 'respond', key } })
+    s.confirm(ended, 1)
+    expect(s.state.turns.t1!.status).toBe('running')
   })
   it('only skips the failed predecessor explicitly selected for this queued turn', () => {
     const s = scenario()
@@ -103,7 +123,7 @@ describe('runs, tasks, attempts and turns', () => {
     expect(started.state.sessions.s1!.access).toBe('full')
     const dependency = { dependsOn: ['task1'] }
     expect(s.send(dispatch('2', dependency)).receipt.status).toBe('queued')
-    expect(s.send(dispatch('3', { ...dependency, workspaceId: 'w1' })).effects).toEqual([])
+    expect(s.send(dispatch('3', { ...dependency, workspaceId: 'w1', shared: false })).effects).toEqual([])
     const ended = s.send({ ...finish, artifacts: [{ kind: 'verification', ref: 'report' }] })
     expect(ended.state.turns.t1).toMatchObject({
       status: 'ended', startedAt: 3, endedAt: 6, checkpoint: 'pending', merge: 'unavailable',
@@ -134,7 +154,7 @@ describe('runs, tasks, attempts and turns', () => {
       type: 'nextTurn', attemptId: 'a1', previousTurnId: 't1', turnId: 'next', input: '修复',
     })
     expect(next.receipt.status).toBe('queued')
-    expect(s.send(dispatch('2', { workspaceId: 'w1' })).receipt.status).toBe('queued')
+    expect(s.send(dispatch('2', { workspaceId: 'w1', shared: false })).receipt.status).toBe('queued')
     expect(s.state.queue).toEqual(['next', 't2'])
     const released = s.confirm(ended)
     expect(released.effects).toHaveLength(1)
@@ -189,7 +209,7 @@ describe('runs, tasks, attempts and turns', () => {
     s.start(dispatch('0'))
     s.start(dispatch('1', { parentSessionId: 's0' }))
     s.send(ask)
-    s.send(dispatch('2', { parentSessionId: 's1', workspaceId: 'w1' }))
+    s.send(dispatch('2', { parentSessionId: 's1', workspaceId: 'w1', shared: false }))
     s.start(dispatch('3'))
     const stopped = s.send({ type: 'stop', sessionId: 's0' })
     expect(stopped.effects.map(e => e.intent.kind)).toEqual(['stop', 'stop'])

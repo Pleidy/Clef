@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { projectRepositories } from './repositories'
-import { keychainServices } from '../resources'
+import { hasGeminiRoute, keychainServices } from '../resources'
 import { powerMonitor } from 'electron'
 import { z } from 'zod'
 import {
@@ -45,7 +45,7 @@ export const managementRequests = [
 type ManagementRequest = z.infer<typeof managementRequests[number]>
 
 function routes(settings: Settings) {
-  return [...Driver.options.map(id => ({ id, ...settings.providers?.[id] })), ...settings.customProviders ?? []]
+  return [...Driver.options.filter(id => id !== 'gemini' || !hasGeminiRoute(settings.customProviders)).map(id => ({ id, ...settings.providers?.[id] })), ...settings.customProviders ?? []]
 }
 
 export function phoneCatalog(settings: Settings, projects: ProjectList): LocalCatalog {
@@ -55,7 +55,7 @@ export function phoneCatalog(settings: Settings, projects: ProjectList): LocalCa
   }
   return {
     projects: list.map(p => ({ ...p, id: createHash('sha256').update(p.path).digest('base64url'),
-      isolation: 'auto', conflictPolicy: settings.workspaceConflictPolicy ?? 'worktree' })),
+      isolation: 'auto', conflictPolicy: settings.workspaceConflictPolicy ?? 'parallel' })),
     profiles: routes(settings).filter(p => p.enabled !== false).flatMap(p => {
       const choices = (p.modelProfiles ?? []).map(({ id, alias, model, serviceId, effort, fast, permissionMode }) =>
         ({ routeId: p.id, profile: alias || id, model, serviceId, effort, fast, permissionMode }))

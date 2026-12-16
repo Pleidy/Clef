@@ -14,14 +14,16 @@ import { t } from './language'
 import './management.css'
 import './settings.css'
 import './preferences.css'
+import './settings-pages.css'
 import { canLeaveProfile } from './profile-guard'
 
 const api = window.clef
 const NativeHistory = lazy(() => import('./native-history'))
 const Providers = lazy(() => import('./providers'))
-const Usage = lazy(() => import('./providers').then(m => ({ default: m.Usage })))
+const Usage = lazy(() => import('./usage'))
 const Integrations = lazy(() => import('./integrations'))
 const Remote = lazy(() => import('./remote-settings'))
+const Triggers = lazy(() => import('./triggers'))
 const Phone = lazy(() => import('./phone-settings'))
 
 function Projects() {
@@ -79,6 +81,7 @@ function directory() {
       ['storage', HardDrive, t('存储', 'Storage')],
     ]],
     [t('应用', 'Application'), [
+      ['triggers', Activity, t('事件监听', 'Triggers')],
       ['notifications', Bell, t('通知', 'Notifications')], ['updates', Download, t('更新', 'Updates')],
       ['diagnostics', Activity, t('诊断', 'Diagnostics')],
     ]],
@@ -144,7 +147,7 @@ export default function Settings({ close, counts, service, online, route, open, 
     </div></main>
   }
   const groups = directory()
-  const extra = groups[3][1].find(([id]) => id === page)
+  const extra = (page === 'appearance' || page === 'general') && groups[3][1].find(([id]) => id === page)
   const results = groups.map(([name, items]) => ({name, items: items.filter(([id,,title]) =>
     !filter || [id, title, name, keywords[id]].join(' ').toLowerCase().includes(filter))})).filter(g => g.items.length)
   const content = <main className="settings prefs">
@@ -164,17 +167,17 @@ export default function Settings({ close, counts, service, online, route, open, 
       </button>
     </aside>}
     <div className="pref-scroll" key={first ? 'welcome' : page}>
-      <div className="pref-page">
+      <div className="pref-page" data-page={page}>
         <Suspense fallback={<p>{t('正在载入…', 'Loading…')}</p>}>
           {first ? <ShellPage route={route} online={online} open={open} configure={configure}/> : <>
             {extra && <div className="management">
               <h1>{extra[2]}</h1>
               {page === 'appearance' && <Appearance languageChanged={languageChanged}/>}
               {page === 'general' && <ShellPage route={route} online={online} open={open} configure={configure}/>}
-              {page === 'usage' && <Usage/>}
-              {page === 'integrations' && <Integrations/>}
             </div>}
-            {page === 'history' && <NativeHistory open={(runId, sessionId) => open({ panel: 'session', runId, sessionId })}/>}
+            {page === 'usage' && <Usage/>}
+            {page === 'integrations' && <Integrations/>}
+            {page === 'history' && <NativeHistory upgrade={() => configure('gemini')} open={(runId, sessionId) => open({ panel: 'session', runId, sessionId })}/>}
             {(page === 'providers' || page === 'models') &&
               <Providers routeId={provider} select={choose} profiles={page === 'models'} visible={visible}
                 tryProfile={prompt => open({ panel:'new', query:prompt })}/>}
@@ -182,6 +185,7 @@ export default function Settings({ close, counts, service, online, route, open, 
             {page === 'remote' && <Remote phone={()=>select('phone')}/>}
             {page === 'power' && <Power running={counts.running} visible={visible} records={records} masters={masters} open={open}/>}
             {page === 'storage' && <Storage/>}
+            {page === 'triggers' && <Triggers/>}
             {page === 'notifications' && <Notifications records={records} masters={masters} notices={notices} open={open}/>}
             {page === 'updates' && <ShellPage route={{ panel: 'updates' }} online={online} service={service} open={open} configure={configure}/>}
             {page === 'diagnostics' && <Diagnostics online={online} counts={counts} service={service} records={records} masters={masters} open={open}/>}

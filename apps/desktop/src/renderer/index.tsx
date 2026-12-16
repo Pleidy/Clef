@@ -1,23 +1,22 @@
 import { attentionFor } from '@clef/contracts'
-import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { forgetDraft } from '@clef/desktop-ui'
 import { queuedChats, externalDrafts, forgetChats, organize, useListSync, useNoted } from './list-sync'
 import { preloadModels, refreshModels } from './model-catalog'
-import type { DesktopNotice, ServiceStatus } from '@clef/contracts'
+import type { DesktopNotice, QuickNotice, ServiceStatus } from '@clef/contracts'
 import type { Counts, DesktopApi, Route, TaskInfo } from '../ports'
-import { groups, isLive, matches, Overview, rowKey, states, status } from './model'
-import { Icon } from './ui'
+import { Overview, rowKey, status } from './model'
 import type { SessionProps } from './session'
 import type { Flags, Tool } from './workspace'
-import { t, stateLabel } from './language'
+import { t } from './language'
 import './style.css'
 import { descendants, sessionRoute } from './tree'
 import { external } from './child-model'
 import { Shell, useCompact } from './shell'
 import './panel.css'
-import SessionList from './home/overview'
-import { decisions, type Away } from './home/parts'
+import Workbench from './home/overview'
+import { collectNeeds, type Away } from './home/parts'
 import { Empty, Loading } from './states'
 import type { FileLocation } from './files'
 
@@ -40,11 +39,6 @@ const GlobalSearch = lazy(() => import('./search'))
 const loadSession = () => import('./session')
 const api = window.clef
 const Tray = lazy(() => import('./onboarding').then(m => ({ default: m.TrayMenu })))
-const filters = [
-  ['grid', '全部会话'], ['running', states.running], ['waiting', states.waiting],
-  ['review', '待核对'], ['completed', '已完成'], ['failed', states.failed], ['box', '已归档']
-] as const
-
 function Session(props: SessionProps) {
   const { row, visible, pane } = props
   const [page, setPage] = useState<typeof import('./session')>()
@@ -74,7 +68,6 @@ function showPage(node: HTMLDialogElement | null) {
 
 function App() {
   const [reading] = useState(() => JSON.parse(localStorage.reading ?? '{}'))
-  const position = useRef({ scroll: reading.scroll ?? 0, tab: reading.tab, expanded: new Map<string, boolean>(reading.expanded) })
   const livePosition = useRef({ left: reading.left ?? 0, manualUntil: 0 })
   const [preferences, setPreferences] = useState<Route>()
   const [history, changeHistory] = useState<{ entries: Route[]; index: number }>(() => {
@@ -99,13 +92,14 @@ function App() {
   const [file, setFile] = useState<FileLocation>()
   function browse(file?: FileLocation) {
     setFile(file)
-    if (file) setPanel(!compact || !file.path)
+    if (file) setPanel(true)
   }
   function resetPanels() {
     setPanel(undefined)
     setFile(undefined)
     setTerminal(false)
   }
+  const [quickNotices, setQuickNotices] = useState<QuickNotice[]>([])
   const [notices, setNotices] = useState<DesktopNotice[]>([])
   const [away, setAway] = useState<Away>()
   const [awayError, setAwayError] = useState(false)
@@ -133,12 +127,31 @@ function App() {
     window.dispatchEvent(new Event('clef:settings-closed'))
   }),[])
   const [syncError, setSyncError] = useState(false)
-  const [filter, setFilter] = useState<string>('grid')
-  const [group, setGroup] = useState('run')
-  const [provider, setProvider] = useState('')
-  const [search, setSearch] = useState('')
-  const [runId, setRunId] = useState<string>()
+  const [showArchived, setShowArchived] = useState(false)
   const [visible, setVisible] = useState(!document.hidden)
+  const [activeExternalIds, setActiveExternalIds] = useState(new Set<string>())
+  const externalActivity = useCallback((id: string, active: boolean) => {
+    setActiveExternalIds(previous => {
+      if (previous.has(id) === active) return previous
+      const next = new Set(previous)
+      if (active) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+  useEffect(() => {
+    const others = [...activeExternalIds].filter(id => route.panel !== 'master' || route.summary || route.masterSessionId !== id)
+    if (!visible || !others.length) return
+    let cancelled = false
+    const timer = window.setInterval(() => {
+      for (const nativeId of others) void api.providerAdmin({ kind: 'detail', driver: 'agy', nativeId, limit: 1 }).then(page => {
+        if (!cancelled && (page.kind !== 'detail' || !page.live?.active)) externalActivity(nativeId, false)
+      }).catch(() => {
+        if (!cancelled) externalActivity(nativeId, false)
+      })
+    }, 10000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [visible, activeExternalIds, route, externalActivity])
   function show(tool?: Tool) {
     if (tool?.page === 'search') navigate({ panel: 'search', query: tool.query, sessionId: tool.searchSession })
     else setTool(tool)
@@ -166,8 +179,10 @@ function App() {
     const service = api.onService(setService)
     const counts = api.onCounts(setCounts)
     const notices = api.onNotices(setNotices)
+    const quick = api.onQuickNotices(setQuickNotices)
+    void api.quickNotices().then(setQuickNotices)
     void api.notices().then(setNotices)
-    return () => { counts(); service(); notices() }
+    return () => { counts(); service(); notices(); quick() }
   }, [visible])
   const showAway = (route.panel === 'home' || inbox) && visible
   useEffect(() => {
@@ -231,21 +246,7 @@ function App() {
   function rowFlags(id: string) {
     return inherited.has(id) ? { ...flags[id], archived: true } : flags[id]
   }
-  const rows = useMemo(() => records.filter(r => {
-    const f = rowFlags(r.session)
-    if (filter === 'waiting') return attentionFor(r, noted).phase === 'waiting'
-    return filter === 'box' ? f?.archived : !f?.archived
-  }), [records, flags, filter, inherited, noted])
-  const all = useMemo(() => {
-    const pinned = rows.filter(r => flags[r.session]?.pinned)
-    const rest = rows.filter(r => !flags[r.session]?.pinned)
-    if (group !== 'run') rest.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-    const list = groups(rest, group === 'project' ? r => r.projectRoot ?? r.projectId :
-      group === 'time' ? r => r.updatedAt ? new Date(r.updatedAt).toLocaleDateString(document.documentElement.lang) : '—' : undefined)
-    if (group === 'project') for (const g of list) g.title = projects.get(g.run) ?? g.run
-    if (pinned.length) list.unshift({ run: '', title: t('置顶', 'Pinned'), rows: pinned.map(row => ({ ...row, depth: 0 })) })
-    return list
-  }, [rows, flags, group, projects])
+  const rows = useMemo(() => records.filter(r => !rowFlags(r.session)?.archived), [records, flags, inherited])
   function change(id: string, value: Flags) {
     const next = { ...flags, [id]: { ...value } }
     // An external master has no standalone overview row. Restoring one of
@@ -267,7 +268,6 @@ function App() {
     setFlags(next)
     show(undefined)
     if (flags[id]?.archived !== value.archived) home()
-    setRunId(undefined)
   }
   function forget(ids:Set<string>) {
     forgetChats(ids)
@@ -311,15 +311,15 @@ function App() {
     (!target.runId || row.run === target.runId || (!reading.route && route === history.entries[0] && target.runId === row.masterSessionId)) && (!target.attemptId || row.attempt === target.attemptId))
   const tree = useMemo(() => model.tree(records.filter(row => {
     const f = flags[row.session]
-    return !f?.archived || attentionFor(row,noted).phase==='waiting' || row.session === current?.session
-  })), [model, records, flags, current?.session, noted])
+    return showArchived || !f?.archived || attentionFor(row,noted).phase==='waiting' || row.session === current?.session
+  })), [model, records, flags, current?.session, noted, showArchived])
   const selectedMaster = tree.masters.get(route.masterSessionId ?? current?.masterSessionId ?? current?.session ?? '')
   const master = selectedMaster && !selectedMaster.row && flags[selectedMaster.id]?.name ?
     { ...selectedMaster, title: flags[selectedMaster.id].name! } : selectedMaster
   const run = master?.runs.find(r => r.run === (route.runId ?? current?.run)) ?? (creating ? undefined : master?.runs[0])
   useEffect(() => setPanel(undefined), [compact])
-  const right = panel ?? (!compact && (current ? !!master || !!current.agentCount || !!target?.agentId || !!target?.preview || !!current.pending || ['ready','conflict'].includes(current.merge)
-    : !creating && (hasSessions || searching || !!settings)))
+  const right = !live && (panel ?? (!compact && (current ? !!master || !!current.agentCount || !!target?.agentId || !!target?.preview || !!current.pending || ['ready','conflict'].includes(current.merge)
+    : !creating)))
   const narrowPanel = compact && right && !!(current || master)
   const key = current && rowKey(current)
   useEffect(() => {
@@ -327,49 +327,35 @@ function App() {
     function remember() {
       if (route.panel === 'tray') return
       localStorage.reading = JSON.stringify({ route: settings ? undefined : { ...route, preview: undefined }, key, session: current?.session, offset: current && model.view(current.session).scroll,
-        scroll: position.current.scroll, tab: position.current.tab, expanded: [...position.current.expanded], live, left: livePosition.current.left })
+        live, left: livePosition.current.left })
     }
     window.addEventListener('pagehide', remember)
     return () => window.removeEventListener('pagehide', remember)
   }, [key, live, model, route])
   const managed = tool?.row && records.find(row => rowKey(row) === rowKey(tool.row!))
-  const query = search.toLowerCase().trim()
-  const runs = useMemo(() => {
-    if (filter === 'grid' && !provider && !query && runId === undefined) return all
-    return all.filter(g => runId === undefined || g.run === runId).map(g => ({
-      ...g, rows: g.rows.filter(r => (!provider || r.provider === provider) && (filter === 'box' || filter === 'waiting' || matches(r, filter)) &&
-        [g.title, r.title, r.provider, r.model, r.projectId, r.branch, projects.get(r.projectRoot ?? r.projectId)].some(s => s?.toLowerCase().includes(query)))
-    })).filter(g => g.rows.length)
-  }, [all, filter, provider, query, runId, projects])
-  const grouped = group !== 'run' || runs !== all
-  const filteredTree = useMemo(() => grouped || rows.length === records.length
-    ? tree : model.tree(rows), [grouped, tree, rows, records, model])
   const panes = useMemo(() => {
-    const rows = runs.flatMap(g => g.rows.filter(r => runs === all
-      ? status(r.state) === 'running' || r.state === 'waiting' : isLive(r)))
-    const groups = [...Map.groupBy(rows, r => r.masterSessionId).values()]
-    return [...groups.map(g => g[0]), ...groups.flatMap(g => g.slice(1))]
-  }, [runs, all])
-  const board = !settings && !current && live && panes.length > 0
+    const active = rows.filter(r => status(r.state) === 'running' || r.state === 'waiting')
+    const groups = [...Map.groupBy(active, r => r.masterSessionId).values()]
+    return groups.flatMap(group => group.map((row, index) => ({ row, index })))
+      .sort((a, b) => a.index - b.index).map(item => item.row)
+  }, [rows])
   const active = visible && !settings ? ((inbox || route.away) && right ? inspected : searching && right ? previewSession : current?.session) ?? null : null
   useEffect(() => {
-    if (!board) {
+    if (!live) {
       subscriptions.current = active
       void api.showSession(active)
     }
-  }, [active, board])
+  }, [active, live])
   function openTask(run: string, session: string) {
     navigate({ panel: 'session', sessionId: session, runId: run })
   }
   function home() { navigate({ panel: 'home' }) }
-  const last = current ?? master?.row ?? run?.rows[0] ?? rows.find(row => rowKey(row) === lastSelected.current) ?? panes[0] ?? runs[0]?.rows[0]
+  const last = current ?? master?.row ?? run?.rows[0] ?? rows.find(row => rowKey(row) === lastSelected.current) ?? panes[0] ?? rows[0]
   const title = creating ? t('新聊天', 'New chat') : searching ? (route.sessionId ? t('搜索当前会话', 'Search this session') : t('全局搜索', 'Global search')) :
     route.away ? t('离开期间', 'While you were away') : route.panel === 'inbox' ? t('需要你', 'Needs you') : route.panel === 'terminal' ? t('终端', 'Terminal') :
-    settings ? t('设置', 'Settings') : current?.title ?? master?.title ?? (live ? t('全局实时', 'Live view') : t('总览', 'Overview'))
-  const labelOf = (key: string, zh: string) => stateLabel(key, t(zh, ({ grid: 'All sessions', box: 'Archived' } as Record<string, string>)[key] ?? zh))
-  const homeData = { records, tree, notices, navigate }
-  const heading = runId !== undefined ? all.find(g => g.run === runId)?.title ?? title :
-    filter === 'grid' ? live ? title : t('会话总览', 'Session overview') : labelOf(filter, filters.find(f => f[0] === filter)![1])
+    settings ? t('设置', 'Settings') : current?.title ?? master?.title ?? t('总览', 'Overview')
+  const needs = useMemo(() => collectNeeds(notices, rows, quickNotices, noted), [notices, rows, quickNotices, noted])
+  const homeData = { records, tree, notices, navigate, needs }
   function create() {
     navigate({ panel: 'new' })
   }
@@ -403,43 +389,18 @@ function App() {
     {tool && <Suspense><Workspace remove={remove} key={tool.row?.session} tool={managed ? { ...tool, row: managed } : tool} rows={records}
       flags={rowFlags(tool.row?.session ?? '') ?? {}} change={f => change(tool.row!.session, f)}
       close={() => show(undefined)} openTask={openTask}/></Suspense>}
-    <Shell remove={remove} {...{ model, projects, tree, current, route, master, run, navigate, title, collapsed: collapsed || narrowPanel, right, notices, visible, flags, change }}
-      needs={decisions(notices, noted, true).length} sync={syncError ? syncProjects : undefined}
+    <Shell activeExternalIds={activeExternalIds} remove={remove} {...{ model, projects, tree, current, route, master, run, navigate, title, collapsed: collapsed || narrowPanel, right, notices, visible, flags, change, showArchived, setShowArchived }}
+      needs={needs.count} sync={syncError ? syncProjects : undefined}
       back={history.index ? () => move(-1) : undefined} forward={history.index < history.entries.length - 1 ? () => move(1) : undefined}
-      collapse={() => { if (narrowPanel) { setPanel(false); collapse(false) } else collapse(v => !v) }} toggleRight={() => { if (right && !file?.path) setFile(undefined); setPanel(!right) }}
-      create={() => create()} search={() => show({ page: 'search', query: search })}
+      collapse={() => { if (narrowPanel) { setPanel(false); collapse(false) } else collapse(v => !v) }} toggleRight={live ? undefined : () => { if (right) setFile(undefined); setPanel(!right) }}
+      create={create} search={() => show({ page: 'search' })}
       terminal={terminal} browsing={!!file}
       files={current ? () => {
         if (compact && file) setPanel(false)
         browse(file ? undefined : {})
-      } : last && (() => show({ page: 'files', row: last }))} manage={row => show({ page: 'manage', row })}
-      filters={<>
-          <select aria-label={t('执行端筛选', 'Filter by provider')} value={provider} onChange={e => setProvider(e.target.value)}>
-            <option value="">{t('全部执行端', 'All providers')}</option>
-            {[...new Set(records.map(r => r.provider))].map(id => <option key={id}>{id}</option>)}
-          </select>
-          <label className="search"><Icon name="search"/><input type="search" placeholder={t('搜索会话或工作区', 'Filter sessions or folders')} value={search}
-            onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') show({ page: 'search', query: search }) }}/></label>
-            {filters.map(([key, label]) => <button key={key} className="side-row" aria-current={runId === undefined && filter === key}
-              onClick={() => { home(); setFilter(key); setRunId(undefined); setSearch('') }}>
-              <Icon name={key} size={17}/>{labelOf(key, label)}<small>{key === 'waiting' ? records.filter(r=>attentionFor(r,noted).phase==='waiting').length : records.filter(r => {
-                const f = rowFlags(r.session)
-                return key === 'box' ? f?.archived : !f?.archived && matches(r, key)
-              }).length}</small>
-            </button>)}
-            <hr/>
-            <select className="side-row" aria-label={t('分组方式', 'Group by')} value={group}
-              onChange={e => { setGroup(e.target.value); setRunId(undefined) }}>
-              <option value="run">{t('运行分组', 'Runs')}</option>
-              <option value="time">{t('时间', 'Date')}</option>
-              <option value="project">{t('项目', 'Project')}</option>
-            </select>
-            {all.map(g => <button key={g.run} className="side-row" aria-current={runId === g.run} title={g.title}
-              onClick={() => { home(); setRunId(g.run); if (filter !== 'box') setFilter('grid') }}>
-              <Icon name="layers"/><span className="clip">{g.title}</span><small>{g.rows.length}</small>
-            </button>)}
-      </>}>
+      } : last && (() => show({ page: 'files', row: last }))} manage={row => show({ page: 'manage', row })}>
       {creating || searching ? <dialog className="work-page" ref={showPage} aria-label={title} onCancel={e => {
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         if (history.index) move(-1)
         else home()
@@ -452,14 +413,14 @@ function App() {
               browse({ path: hit.path, line: hit.line, turnId: hit.turnId })
             }}/>}
       </Suspense></dialog> :
-      inbox ? <Suspense><Inbox key={route.resultId} {...homeData} {...{ route, model, right, visible, inspect, away, awayError }}/></Suspense> :
+      inbox ? <Suspense><Inbox key={history.index} {...homeData} {...{ route, model, right, visible, inspect, away, awayError }}/></Suspense> :
       route.away ? <Suspense><AwaySummary {...homeData} {...{ right, visible, inspect, model, away, awayError }}/></Suspense> :
       settings ? <div className="settings-wrap"><Suspense><Settings key={settingsVersion} route={settings} open={navigate}
         records={records} masters={tree.masters} last={last} notices={notices} visible={visible}
         previous={history.entries.slice(0, history.index).findLast(r => r.panel === 'master' || r.panel === 'session')}
         online={model.online} counts={counts} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense></div> :
       route.panel === 'master' && master && run && external(master) && !route.summary ?
-        <Suspense><ExternalChat key={master.id} {...{ master, run, navigate, visible, right, notices, records }} panel={setPanel} offline={model.online === false}/></Suspense> :
+        <Suspense><ExternalChat externalActivity={externalActivity} key={master.id} {...{ master, run, navigate, visible, right, notices, records }} panel={setPanel} offline={model.online === false}/></Suspense> :
       route.panel === 'master' && master && run ? MasterPage && <MasterPage key={JSON.stringify([master.id, run.run])}
         {...{ master, run, navigate, notices, right, visible }} showPanel={() => setPanel(true)} open={openTask}
         create={create}/> :
@@ -469,19 +430,14 @@ function App() {
         tool={page => page === 'files' ? browse({}) : show({ page, row: current })}
         pendingChildren={descendants(tree, current.session).filter(r => r.pending && attentionFor(r, noted).phase === 'waiting')}
         view={model.view(current.session)} visible={visible}/> :
-      board ? <Suspense><Live {...homeData} title={heading} model={model} rows={panes} right={right} position={livePosition.current}
+      live ? <Suspense><Live navigate={navigate} create={create} rows={panes} position={livePosition.current}
         visible={visible} subscriptions={subscriptions} render={row =>
           <Session row={row} view={model.view(row.session)} visible={visible} pane open={openTask}
             selection={{ master: tree.masters.get(row.masterSessionId ?? ''), navigate }}
             tool={page => show({ page, row })}/>}/></Suspense> :
-      live && model.online ? <main className="home-board"><h1>{heading}</h1><div className="loading">{t('当前没有实时会话', 'No live sessions')}</div></main> :
-      !hasSessions && model.online ? <Suspense><NewTask sessions={rows} visible={visible} open={openTask}/></Suspense> :
-      !hasSessions ? <Empty online={model.online} create={() => create()}/> :
-      <SessionList {...homeData} tree={filteredTree} runs={runs} {...{ grouped, flags, projects, compact, away }} title={heading}
-        create={() => create()} position={position.current} manage={row => show({ page: 'manage', row })}>
-        <div className="loading">{t('没有匹配的会话', 'No matching sessions')}</div>
-      </SessionList>}
-      {hasSessions && !creating && !searching && !settings && !current && !master && !inbox && !route.away && !board && right && <Suspense><HomePanel {...homeData} away={away}/></Suspense>}
+      !hasSessions && !model.online ? <Empty online={model.online} create={create}/> :
+      <Workbench {...{ rows, needs, notices, projects, navigate, away, create }} manage={row => show({ page: 'manage', row })}/>}
+      {route.panel === 'home' && !route.away && right && <Suspense><HomePanel {...homeData} records={rows} visible={visible} online={model.online}/></Suspense>}
     </Shell>
   </>
 }

@@ -5,9 +5,9 @@ import { startEngine } from "../../engine/src/server.ts";
 const clock = {
   now: () => 1000,
   schedule(ms, callback) {
-    let cancelled = false;
-    queueMicrotask(() => { if (!cancelled) callback(); });
-    return () => { cancelled = true; };
+    // Only accelerate the explicit ten-second agent_wait in the fixture.
+    const timer = setTimeout(callback, ms === 10_000 ? 0 : ms);
+    return () => clearTimeout(timer);
   },
 };
 const engine = await startEngine(join(process.cwd(), "data"), undefined, undefined, {

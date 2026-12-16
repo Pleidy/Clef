@@ -14,7 +14,7 @@ it('shows a single main chat, newest assignment per child, and only nonempty gro
   const model = new Overview()
   for (const run of ['first', 'second']) model.runs.set(JSON.stringify(['main',run]),
     { masterSessionId:'main', run, total:2, completed:0, source:'CLI' })
-  const rows: SessionRow[] = [ { ...base, reused:true }, { ...base, session:'two', pending:1 },
+  const rows: SessionRow[] = [ { ...base, reused:true }, { ...base, session:'two', state:'waiting', pending:1 },
     { ...base, run:'second', state:'running' }, { ...base, run:'second', session:'other' } ]
   const roots = navigationRoots(model.tree(rows))
   expect(roots).toHaveLength(1)
@@ -38,6 +38,7 @@ it('keeps external continuations out of numbered runs and child totals', () => {
   const run = 'clef-external/main/' + crypto.randomUUID()
   model.runs.set(JSON.stringify(['main',base.run]), { masterSessionId:'main', run:base.run, total:1, completed:1, source:'Codex' })
   model.runs.set(JSON.stringify(['main',run]), { masterSessionId:'main', run, total:1, completed:0, source:'Clef' })
+  expect(activity(navigationRoots(model.tree([base]), [], new Set(['main']))[0])).toBe('running')
   const [root] = navigationRoots(model.tree([base, { ...base, run, session:'reply', state:'running' }]))
   expect(root.master?.source).toBe('Codex')
   expect(root.master?.runs).toHaveLength(1)
@@ -74,7 +75,7 @@ it('reads all history pages without presenting tool output or environment envelo
   const result = await dialogue(record, async command => command.kind === 'detail' && command.offset === 0 ?
     { kind:'detail',session:record, next:3, messages:[{role:'tool',text:'output'}, {role:'user',text:'<environment_context>info'}, {role:'user',text:'hello'}] } :
     { kind:'detail',session:record, next:null,messages:[{role:'assistant',text:'hi'}] })
-  expect(result.map(message=>message.text)).toEqual(['hello','hi'])
+  expect(result.messages.map(message=>message.text)).toEqual(['hello','hi'])
 })
 
 it('shows an Antigravity master launched by CLI without offering takeover', async () => {
@@ -82,4 +83,15 @@ it('shows an Antigravity master launched by CLI without offering takeover', asyn
   const current=await findHistory(master,query)
   expect(current.driver).toBe('agy')
   await expect(sendExternal(master,current,'no',query)).rejects.toThrow('busy')
+})
+
+it('resolves a unique Gemini CLI master and retains tool-only responses', async () => {
+  const session = { ...record, driver: 'gemini' as const }
+  const query = async (c: ProviderAdminCommand) => c.kind === 'detail' && c.driver === 'gemini' ? detail(session) : missing
+  expect(await findHistory(master, query)).toEqual(session)
+  const tools = [{ name: 'list', summary: 'list', status: 'done' as const }]
+  expect((await dialogue(session, async () => ({ kind: 'detail', session, next: null,
+    messages: [{ role: 'assistant', text: '', meta: { tools } }] }))).messages).toEqual([
+    { role: 'assistant', text: '', meta: { tools } },
+  ])
 })

@@ -11,7 +11,7 @@ const route = { id: 'codex', name: 'Codex', defaultModel: 'quick', models: [slow
 const catalog = { projects: [], profiles: [
   { routeId: 'dsh' }, { routeId: 'custom', model: 'one' }, { routeId: 'claude' },
   { ...plain, profile: '编排' }, plain,
-], routes: [route, { id: 'custom', name: 'ocgo' }] }
+], routes: [route, { id: 'custom', name: 'my-relay' }] }
 
 it('lists each provider once and uses the plain execution even if a preset comes first', () => {
   expect(modelProviders(catalog)).toEqual(['codex', 'claude', 'custom', 'dsh'])
@@ -56,8 +56,8 @@ it('preserves the current session and requested permission when switching models
 })
 
 it('restores a missing bound default without replacing a draft choice or leaking it to another service', () => {
-  const execution = { routeId: 'ocgo', model: 'same', serviceId: 'a' }
-  const menu = { projects: [], profiles: [{ ...execution, effort: 'high' }], routes: [{ id: 'ocgo', name: 'ocgo',
+  const execution = { routeId: 'my-relay', model: 'same', serviceId: 'a' }
+  const menu = { projects: [], profiles: [{ ...execution, effort: 'high' }], routes: [{ id: 'my-relay', name: 'my-relay',
     models: ['a', 'b'].map(serviceId => ({ id: 'same', label: serviceId, serviceId, efforts: ['medium', 'high', 'max'] })) }] }
   expect(composerExecution(menu, { text: '', execution })?.effort).toBe('high')
   expect(composerExecution(menu, { text: '', execution: { ...execution, effort: 'max' } })?.effort).toBe('max')

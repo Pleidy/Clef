@@ -2,7 +2,7 @@
 
 **面向 Apple 芯片 Mac 的本地优先 AI Agent 编排器、iPhone 协同端与原生低延迟远程控制工具。**
 
-`v1.0.0` · `Build 10025` · `Wire v20` · [English](README.md)
+`v1.0.0` · `Build 10028` · `Wire v22` · [English](README.md)
 
 ---
 
@@ -25,7 +25,7 @@ Clef 将多执行端编程 Agent 统一托管在本地后台引擎（`clefd`）�
 ```text
 ┌───────────────────────────── macOS (Apple silicon) ─────────────────────────────┐
 │                                                                                 │
-│  Clef.app (Electron 桌面壳)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v20)   │
+│  Clef.app (Electron 桌面壳)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v22)   │
 │       │                                          ├── 执行端适配 (Codex/Claude…) │
 │       │ stdio JSON-RPC                           ├── SQLite 账本与输出归档      │
 │       ▼                                          ├── CLI 与 MCP 服务            │
@@ -44,11 +44,11 @@ Clef 将多执行端编程 Agent 统一托管在本地后台引擎（`clefd`）�
 | --- | --- |
 | `apps/desktop` | macOS Electron 桌面端壳、渲染层界面、设置页与远控桥接 |
 | `apps/mobile` | iPhone 客户端（Expo / React Native）及原生 `clef-remote` 模块 |
-| `packages/contracts` | 共享 Zod 契约、通信协议（`PROTOCOL_VERSION = 20`）与快照 |
+| `packages/contracts` | 共享 Zod 契约、通信协议（`PROTOCOL_VERSION = 21`）与快照 |
 | `packages/engine` | 本地后台引擎（`clefd`）、账本存储、状态投影、手机网关与文件工具 |
 | `packages/providers` | 多执行端协议适配器与流式解析器（Codex、Claude Code、Antigravity 等） |
 | `packages/mcp` | 内置 stdio MCP 服务与编排技能说明 |
-| `packages/relay` | 自建零知识 WSS 中继（`/relay` 与 `/clef-remote` 二进制房间） |
+| `packages/relay` | 自建零知识 WSS 中继（`/clef` 与 `/clef-remote` 二进制房间） |
 | `packages/remote-kit` | 跨端共享 Swift 加密、帧协议、手势引擎、视频抗丢包与码率控制 |
 | `packages/remote-host` | macOS ARM64 原生远程控制服务进程（`clef-remote-host`） |
 | `packages/remote-bridge` | 远控进程生命周期管理与局域网 / Tailscale 候选地址探测 |
@@ -65,7 +65,7 @@ codesign --verify --deep --strict "$PWD/Clef.app"
 "$res/node-runtime/bin/node" "$res/clefd/install.mjs"
 ```
 
-安装脚本会将应用部署至 `/Applications/Clef.app`，注册当前用户的 LaunchAgent `com.clef.clefd.v20` 并启动应用。应用内已完整打包 Node `24.23.0`、`clefd`、`clef-remote-host`、`clef` CLI 与 MCP 服务。
+安装脚本会将应用部署至 `/Applications/Clef.app`，注册当前用户的 LaunchAgent `com.clef.clefd.v22` 并启动应用。应用内已完整打包 Node `24.23.0`、`clefd`、`clef-remote-host`、`clef` CLI 与 MCP 服务。
 
 后续版本可通过应用内更新器升级（选择本地更新包时需保留同级 `Clef.app.sig`）。更新器会校验签名、等待活跃任务排空，并保留回滚快照直至新版本激活成功。
 
@@ -79,7 +79,7 @@ codesign --verify --deep --strict "$PWD/Clef.app"
 
 ### 2. 配对 iPhone、局域网网页与自建中继
 
-1. 安装匹配 **Wire v20** 的 [iPhone 客户端](apps/mobile/README.md)。
+1. 安装匹配 **Wire v22** 的 [iPhone 客户端](apps/mobile/README.md)。
 2. 确保设备位于同一局域网或 Tailscale 网络，在 Mac 打开 **设置 → 手机与中继** 生成邀请，2 分钟内扫码并核对 6 位验证码完成双向确认。
 3. 局域网浏览器控制可参考 [apps/mobile/README.md](apps/mobile/README.md) 配置 `phone-https.json` 与受信任 HTTPS 证书。
 4. 首次直连配对完成后，如需公网远程使用，可部署 [自建中继](deploy/relay/README.md) 并在 Mac 端填写 WSS 地址与部署密钥。

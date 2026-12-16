@@ -1,4 +1,4 @@
-import type { DesktopActivity, DesktopNotice, ShellMessage, ShellRequest, TerminalEvent } from '@clef/contracts'
+import type { DesktopActivity, DesktopNotice, QuickNotice, ShellMessage, ShellRequest, TerminalEvent } from '@clef/contracts'
 import { readLabel, type WireSession } from '@clef/wire'
 import type { openLedger } from '../ledger.ts'
 import { decisionItem, resultOf } from '../decisions/wire.ts'
@@ -18,6 +18,11 @@ export function desktopPeer(ledger: Ledger, session: WireSession, phones?: Await
   const settings = () => send({type:'desktop.settings'})
   let last: string | undefined
   let previous: Pick<ReturnType<Ledger['desktopState']>, 'deliveries' | 'decisions' | 'turns' | 'sessions'> | undefined
+  const output = ledger.desktop.output
+  const quickChanged = () => {
+    previous = undefined
+    update()
+  }
   async function refresh() {
     const { deliveries, decisions, turns, sessions } = ledger.desktopState()
     if (previous?.deliveries === deliveries && previous.decisions === decisions && previous.turns === turns && previous.sessions === sessions) return
@@ -28,7 +33,18 @@ export function desktopPeer(ledger: Ledger, session: WireSession, phones?: Await
       const record = ledger.deliveryBySeq.get(d.seq)
       return record && state.sessions[record.sessionId] && !(state.turns[record.turnId] as import('../session-features/state.ts').TurnData)?.hidden
     })
-    const cursor = JSON.stringify(visible.map(value => [value.seq, value.sessionId && sessions[value.sessionId]?.name]))
+    const quickReplies: QuickNotice[] = []
+    for (const { messageId: _messageId, ...q } of output.activeQuick()) {
+      const turn = state.turns[q.turnId] as import('../session-features/state.ts').TurnData
+      const owner = state.sessions[q.sessionId]
+      const attempt = state.attempts[q.attemptId]
+      if (!turn || turn.hidden || turn.endedAt != null || !['running', 'waiting', 'responding'].includes(turn.status) ||
+          owner?.status !== 'open' || attempt?.currentTurnId !== q.turnId) continue
+      const task = state.tasks[attempt.taskId]
+      quickReplies.push({ ...q, runId: task.runId, title: readLabel(owner.name).title!,
+        project: task.worktree?.project ?? task.workspaceId })
+    }
+    const cursor = JSON.stringify([visible.map(value => [value.seq, value.sessionId && sessions[value.sessionId]?.name]), quickReplies])
     if (last === cursor) return
     last = cursor
     const items = visible.map((delivery): DesktopNotice => {
@@ -40,7 +56,7 @@ export function desktopPeer(ledger: Ledger, session: WireSession, phones?: Await
         project: task.worktree?.project ?? task.workspaceId,
         decision: key && decisionItem(state.decisions[decisionId(key)]) }
     })
-    send({ type: 'desktop.notices', items })
+    send({ type: 'desktop.notices', items, quickReplies })
   }
   async function readActivity(requestId: string, away?: { from: number; to: number }) {
     const unread = away ? undefined : new Set((await ledger.unread({ consumerId })).map(d => d.seq))
@@ -74,6 +90,7 @@ export function desktopPeer(ledger: Ledger, session: WireSession, phones?: Await
     closed = true
     phones?.watchers.delete(send)
     ledger.listeners.delete(update)
+    output.quickListeners.delete(quickChanged)
     ledger.prefs.listeners.delete(preferences)
     ledger.settingsListeners.delete(settings)
     pool?.detach(push)
@@ -91,6 +108,7 @@ export function desktopPeer(ledger: Ledger, session: WireSession, phones?: Await
       ledger.settingsListeners.add(settings)
       preferences(ledger.prefs.read())
       ledger.listeners.add(update)
+      output.quickListeners.add(quickChanged)
       update()
       return
     }

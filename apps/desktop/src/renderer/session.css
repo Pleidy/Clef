@@ -9,17 +9,17 @@
 .session-title .shell-pop { right: 0; width: 164px; font-size: 13px }
 .session-title .badge { border-radius: 14px; padding: 3px 10px; margin-left: 3px; gap: 8px; line-height: 18px }
 .split { display: flex; flex: 1; min-height: 0 }
-.live { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; padding: 0 24px; max-width: calc(var(--clef-layout-reading) + 48px); margin: auto; height: 100% }
+.live { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; padding: 0 20px; max-width: calc(var(--clef-layout-reading) + 40px); margin: auto; height: 100% }
 @media (max-width: 1080px) {
   .session-title { padding-top: 17px }
   .session-title h1 { font-size: 20px; line-height: 26px }
 }
-.timeline { padding: 21px 0 8px; scrollbar-width: none }
+.timeline { padding: 14px 0 18px; scrollbar-width: none }
 .step { padding: var(--clef-space-md) 0; font-size: var(--clef-font-small) }
 .step strong { font-weight: 540 }
 .step:not(.failed) .flex { color: var(--clef-soft) }
 .step:not(.failed) svg { color: var(--clef-accent) }
-.step p { padding: 9px 0 0 25px; line-height: 1.8; font-size: var(--clef-font-body); white-space: pre-wrap; overflow-wrap: anywhere }
+.step > p, .step > .rich-text { padding: 9px 0 0 25px; line-height: 1.8; font-size: var(--clef-font-body); white-space: pre-wrap; overflow-wrap: anywhere }
 .inspector { overflow: auto; font-size: var(--clef-font-small); overflow-wrap: anywhere }
 .inspector section { padding: 23px; border-bottom: 1px solid var(--clef-line) }
 .inspector dl { display: grid; grid-template-columns: 65px 1fr; gap: 15px; margin: var(--clef-space-xl) 0 0 }
@@ -57,23 +57,22 @@
 .pane-heading > span { min-width: 0 }
 .pane-heading > span > small { white-space: nowrap }
 .turn-menu { display: flex; align-items: center; justify-content: end; gap: 8px; color: var(--clef-accent); font-size: 12px; flex-wrap: wrap }
-.turn-menu button[popovertarget] { display: grid; place-items: center; color: var(--clef-soft); border-radius: 8px; width: 30px; height: 30px }
-.turn-menu button[popovertarget]:hover, .turn-menu:has(:popover-open) button[popovertarget] { background: var(--clef-panel); color: var(--clef-ink) }
-.turn-options { position-area: bottom span-left; position-try-fallbacks: flip-block; margin: 8px 0; padding: 6px; width: 264px; max-height: 80vh; border-radius: 12px; border: 1px solid var(--clef-line); color: var(--clef-ink); background: var(--clef-surface); box-shadow: var(--clef-shadow-overlay) }
-.turn-options:lang(en) { width: 334px }
-.turn-options button { display: flex; gap: 10px; align-items: start; width: 100%; min-height: 34px; padding: 7px 10px; font: 500 13px/20px -apple-system, "PingFang SC", sans-serif; border-radius: 7px }
-.turn-options svg { width: 15px; height: 15px; margin-top: 2px; color: var(--clef-soft); stroke-width: 1.75 }
-.turn-options small { display: block; font-weight: 400; color: var(--clef-soft); line-height: 19px }
-.turn-options hr { margin: 5px }
-.turn-options hr:last-child { display: none }
-.turn-options button:is(:hover,:focus-visible) { color: var(--clef-accent); background: var(--clef-active) }
-.turn-options button:is(:hover,:focus-visible) svg { color: inherit }
+.turn-input:has(+ .prompt-actions) { margin-bottom:4px }
+.prompt-actions { display:flex; justify-content:flex-end; gap:2px; margin-bottom:10px; color:var(--clef-soft) }
+.prompt-actions button { display:grid; place-items:center; position:relative; width:28px; height:28px; border-radius:9px; opacity:.62; transition:opacity .15s, background .15s }
+.turn-input:hover + .prompt-actions button, .prompt-actions:is(:hover,:focus-within) button { opacity:1 }
+.prompt-actions button:is(:hover,:focus-visible) { color:var(--clef-ink); background:var(--clef-panel) }
+.prompt-actions button:is(:hover,:focus-visible)::after { content:attr(aria-label); position:absolute; bottom:calc(100% + 5px); right:0; z-index:2; pointer-events:none; white-space:nowrap; font-size:12px; line-height:18px; padding:4px 8px; border-radius:7px; background:var(--clef-ink); color:var(--clef-surface); box-shadow:0 3px 10px #0002 }
 .turn-menu output { width: 100%; text-align: end }
 
 .dispatch-origin { justify-content: end; gap: 7px; line-height: 20px }
 .dispatch-origin time { margin-left: 4px }
-.turn-input { background: var(--clef-panel); border-radius: 16px 16px 4px 16px; padding: 11px 16px; line-height: 23px; white-space: pre-wrap; overflow-wrap: anywhere; width: fit-content; max-width: 92%; margin: 7px 0 16px auto }
-.turn-response { position: relative; padding-bottom: 14px }
+.turn-input {
+  --bubble:light-dark(#e8f2ff,#1a3658); background:var(--bubble); color:light-dark(#142f51,#e8f4ff); border:0; box-shadow:none;
+  border-radius:16px 16px 4px 16px; padding:9px 14px; font-size:14px; line-height:1.6;
+  margin:24px 0 18px auto; white-space:pre-wrap; overflow-wrap:anywhere; width:fit-content; max-width:84%;
+}
+.turn-response { position: relative; padding-bottom: 8px }
 .turn-head { gap: 7px; font-size: 13px; line-height: 20px; margin-bottom: 6px }
 .turn-head b { font-weight: 600 }
 .turn-activity { color: var(--clef-soft); padding: 3px; font-size: 13px; gap: 11px }
@@ -88,13 +87,13 @@
 .turn-response .du-usage details[open] summary { margin-bottom: 10px }
 .turn-response:not(:hover,:has(:focus-visible)) :is(.du-usage:not(:has([open])),.du-messages > header) { opacity: 0 }
 .live .turn-response .du-messages .du-block { padding: 0 }
-.turn-response .du .du-md { line-height: 24px }
-.turn-response .du-md code { font-size: 13px }
 .turn-response .du-block + .du-block, .turn-response > .cf-review, .turn-response > .du-step, .turn-response .cf-review + .cf-review { margin-top: 10px }
 .turn-response .du-block:has(.native-agents), .turn-response .du-block:has(.native-agents) + .du-block { margin-top: 15px }
 .turn-response .du-block + .du-block:has(> .du-md) { margin-top: 14px }
 .turn-response .du-block:has(> .du-md) + .du-block:has(> .cf-review) { margin-top: 15px }
 .turn-response .du-block:has(> .du-step > .cf-card) .du-step { border: none; color: inherit; background: none }
+.turn-response .du-block:has(> .du-thinking) + .du-block:has(> .chat-actions),
+.turn-response .du-block:has(> .chat-actions) + .du-block:has(> .du-thinking) { margin-top:3px }
 .turn-response .du-step .du-step-error { padding: 6px 14px }
 .turn-response .cf-review { border: 1px solid var(--clef-line); border-radius: 12px }
 .turn-response .cf-review summary svg:last-child { height: 13px; width: 13px; color: var(--clef-muted) }
@@ -124,25 +123,23 @@
 .agent-thread > summary b { font-weight: 600 }
 .agent-thread::before, .agent-thread:not(:last-child)::after { content: ''; position: absolute; top: 0; left: 7px; width: 15px; height: 30px; border: solid var(--clef-dim); border-width: 0 0 1px 1px; border-radius: 0 0 0 5px }
 .agent-thread:not(:last-child)::after { border-width: 0 0 0 1px; height: 100%; border-radius: 0 }
-.native-agents .agent-thread p { padding-top: 10px; font: 14px/24px -apple-system, "PingFang SC", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere }
+.native-agents .agent-thread > p, .native-agents .agent-thread > .rich-text { padding-top: 10px; font: 14px/24px -apple-system, "PingFang SC", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere }
 .agent-thread .agent-read { margin-top: 10px }
 .agent-thread .cf-command > span { color: var(--clef-muted) }
 .agent-thread .agent-read summary { font-size: 13px }
-.handoff { margin-top: 16px; padding: 14px 16px; overflow-wrap: anywhere }
-.handoff > button { width: 100%; white-space: nowrap }
-.handoff > button svg:first-child, .handoff > button:hover { color: var(--clef-accent) }
-.handoff > button svg:not(:first-child) { color: var(--clef-muted) }
-.handoff p { margin: 8px 0; color: var(--clef-soft); white-space: pre-wrap }
-.handoff > div { color: var(--clef-muted); font-size: 12px; white-space: nowrap }
+.cf-card.handoff { width:100%; border-radius:10px; margin-top:8px; padding:7px 12px; overflow-wrap:anywhere }
+.handoff .flex { gap:6px; white-space:nowrap }
+.handoff-link { flex:1; min-width:0 }
+.handoff-link b { font-weight:600 }
+.handoff-link svg:first-child, .handoff button:hover { color:var(--clef-accent) }
+.handoff-row { color:var(--clef-muted) }
+.handoff-link b, .handoff-link .clip { color:var(--clef-ink) }
+.handoff .handoff-toggle { font-size:12px; gap:2px }
+.handoff-toggle[aria-expanded=true] svg { transform:rotate(90deg) }
+.handoff-meta { margin-top:5px; padding-top:5px; border-top:1px solid var(--clef-line); font-size:12px; color:var(--clef-muted) }
+.handoff > p, .handoff > .rich-text { margin:6px 0 0; padding-top:6px; border-top:1px solid var(--clef-line); font-size:12.5px; line-height:1.5; color:var(--clef-soft); white-space:pre-wrap }
 
 .session .live .task-editor { padding-block: 10px 0 }
-.live .du-composer .du-entry { padding: 10px 12px; border-color: var(--clef-dim) }
-.session .live .du-composer .du-entry:focus-within { border-color: var(--clef-dim); box-shadow: var(--clef-shadow-composer) }
-.live .du-composer .du-entry textarea { min-height: 46px; caret-color: var(--clef-accent) }
-.live .du-composer .du-toolbar { gap: 6px; margin-top: 8px }
-.live .du-composer .du-icon:first-child svg { width: 18px; height: 18px }
-.live .du-composer .du-icon.du-danger svg { width: 14px; height: 14px }
-.live .du-composer .du-icon.du-send { background: var(--clef-primary); color: var(--clef-on-primary) }
 .live .task-info { display: flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--clef-soft); min-width: 0; max-width: calc(100% - 80px) }
 .live .task-info button { font-size: 12px; padding-inline: 7px; gap: 5px }
 .live .task-info button:not(:first-child) { flex: none }
@@ -180,16 +177,12 @@
 .session .panel-body.management .results button { width: 100%; justify-content: start; overflow: hidden; border: none; white-space: normal }
 @media (max-width: 1080px) {
   .session-title > small { margin-top: 5px }
-  .live .timeline { padding-top: 9px; padding-bottom: 0 }
-  .live .turn-input { margin-bottom: 14px }
+  .live .timeline { padding-top: 9px }
   .live .tools-only:has(.du-step:last-child) { padding-bottom: 18px }
-  .live .du-composer .du-entry { padding: 9px 10px }
-  .live .du-composer .du-entry textarea { min-height: 34px }
-  .live .du-composer .du-toolbar { margin-top: 4px }
   .live .session-footer { height: 37px }
   .live .agent-thread { padding-top: 15px }
   .live .agent-thread::before { height: 26px }
-  .live .agent-thread p { padding-top: 7px }
+  .live .agent-thread > p, .live .agent-thread > .rich-text { padding-top: 7px }
   .live .tools-only .turn-head { position: absolute; right: 110px; top: 11px; z-index: 1; max-width: calc(100% - 110px); border-radius: 7px }
   .live .tools-only .turn-head > :not(.turn-menu) { display: none }
   .live .tools-only .turn-menu { background: var(--clef-surface) }
@@ -203,11 +196,8 @@
 .session-title { padding:10px 0 5px }
 .session-title h1 { font-size:16px; line-height:24px }
 .session-title > small { font-size:11px; margin-top:2px }
-.turn-input { background:light-dark(#e7f2ff,#173557); color:light-dark(#142f51,#e8f4ff); border-radius:22px; padding:10px 17px; margin:18px 0 32px auto; max-width:84%; }
 .turn-response .du-messages > header { display:none }
-.turn-response .du .du-md { font-size:15px; line-height:1.7; }
-.turn-response .du-md p { margin:0 0 10px }
-.turn-response .du-messages .du-block { padding:5px 0 }
+.turn-response .du-messages .du-block { padding:0 }
 .turn-head, .chat-actions, .chat-duration { color:var(--clef-soft); font-size:13px }
 .chat-actions summary, .chat-duration summary { display:flex; align-items:center; gap:6px; cursor:pointer; width:fit-content; list-style:none; line-height:22px; }
 :is(.chat-actions,.chat-duration) > summary::after { content:'⌄'; transform:translateY(-2px); }
@@ -216,14 +206,10 @@
 .chat-actions[open] > div { margin-top:6px; color:var(--clef-ink); }
 .chat-actions summary:hover, .chat-duration summary:hover { color:var(--clef-ink) }
 .session .live .task-editor { padding-bottom:15px }
-.app-shell { --clef-layout-reading:736px }
+.app-shell { --clef-layout-reading:780px }
 .session .live .session-title { padding:8px 0 0; min-height:28px }
-.turn-response .du .du-md { line-height:1.82 }
-.live .timeline .turn-input { margin-block:22px 28px; padding:10px 16px; line-height:1.65 }
 .live .timeline .turn-input:has(.attachment-strip) { width:fit-content; white-space:pre-wrap }
 .turn-head .turn-menu > small { display:none }
-.turn-head .turn-menu:not(:focus-within,:has(:popover-open)) { opacity:.55 }
-.turn-head .turn-menu:hover { opacity:1 }
 .turn-response .du-usage:not(:has(details[open])) { right:39px }
 .live .turn-response .cf-card:has(.file-totals) { width:fit-content; max-width:100% }
 .live .turn-response .cf-card:has(.file-totals):is([open],:has([open])) { width:100% }
@@ -233,22 +219,62 @@
 .past-change { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px }
 .past-change b { flex:1; min-width:90px; font-weight:500 }
 
-.turn-files { box-sizing:border-box; width:min(100%, 560px); min-width:0; margin:12px 0; border:1px solid var(--clef-line); border-radius:13px; overflow:hidden; color:var(--clef-ink); font-size:14px }
-.turn-files header, .turn-files footer, .turn-files footer button { display:flex; gap:9px; align-items:center }
-.turn-files header { justify-content:space-between; padding:10px 16px; margin-bottom:4px; border-bottom:1px solid var(--clef-line) }
-.turn-files header button, .turn-files .show-files { color:var(--clef-muted) }
-.turn-files .show-files { padding:5px 16px 4px 41px }
-.turn-files footer { padding:6px 16px 11px }
+.turn-response .turn-files { box-sizing:border-box; width:100%; min-width:0; margin:8px 0; border:1px solid var(--clef-line); border-radius:10px; overflow:hidden; color:var(--clef-ink); font-size:13px }
+.turn-response .turn-files > header { display:flex; gap:9px; align-items:center; padding:6px 12px; line-height:20px; white-space:nowrap; border-bottom:1px solid var(--clef-line) }
+.turn-files header button { padding:0; font-size:12.5px; color:var(--clef-muted) }
+.turn-files header button:first-of-type { margin-left:auto }
+.turn-files .show-files { padding:4px 12px 6px 34px; font-size:12px; color:var(--clef-muted) }
 .turn-files button:hover { color:var(--clef-accent) }
 .turn-files .cf-card.cf-review { border:0; margin:0; width:100%; border-radius:0; box-shadow:none }
-.turn-files .cf-review summary { height:31px; padding:0 16px; gap:9px }
-.turn-files .cf-review summary .cf-name { font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.turn-files .cf-review:not([open]) summary:not(:hover) svg:last-child { visibility:hidden }
+.turn-files .cf-review summary { height:26px; padding:0 12px; gap:7px; font-size:12.5px }
+.turn-files .cf-review summary .cf-name { font-size:inherit; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.turn-files .cf-review:not([open]) summary:not(:hover) > svg:last-child { visibility:hidden }
+.cf-review summary .file-actions { display:inline-flex; gap:2px }
+.cf-review summary .file-actions button { display:grid; place-items:center; width:22px; height:22px; padding:0 }
+.cf-review[open] summary .file-actions button svg { transform:none }
 .turn-files .cf-review summary:hover { background:var(--clef-rail) }
 .turn-files small { display:block; padding:6px 16px; color:var(--clef-muted) }
 
-.turn-quick { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:9px 0; font-size:13px; line-height:19px }
-.turn-quick > small { color:var(--clef-muted); overflow-wrap:anywhere }
-.turn-quick > button { padding:5px 11px; border:1px solid var(--clef-line); border-radius:14px; background:var(--clef-rail); white-space:normal; overflow-wrap:anywhere; max-width:100% }
-.turn-quick > button:is(:hover:enabled,[aria-pressed=true]) { color:var(--clef-accent); background:var(--clef-active); border-color:currentColor; opacity:1 }
-.turn-quick > [role=alert] { color:var(--clef-red) }
+
+.rich-text { white-space: pre-wrap; overflow-wrap: anywhere }
+.rich-text .du, .turn-input .du {
+  background: transparent; color: inherit; white-space: normal; font-size: inherit; line-height: inherit;
+}
+.turn-input .du .du-md h1 { font-size: 15.5px }
+.turn-input .du .du-md h2 { font-size: 15px }
+.turn-input .du .du-md h3 { font-size: 14.5px }
+.turn-input .du .du-md :is(p,ul,ol):not(:last-child) { margin-bottom: 4px }
+.turn-input .du .du-md li + li { margin-top: 1px }
+.turn-input .du .du-md code:not(.du-code code) { background: light-dark(rgb(20 47 81 / .08), rgb(255 255 255 / .11)) }
+.rich-fold { position: relative; max-height: 160px; overflow: clip }
+.rich-fold::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 36px; pointer-events: none;
+  background: linear-gradient(transparent, var(--bubble, var(--clef-surface)));
+}
+.rich-actions { display: flex; gap: 14px; margin-top: 5px; font-size: 12px; color: var(--clef-accent) }
+
+.restore-files { list-style:none; padding:6px 12px; margin:10px 0 16px; background:var(--clef-rail); border-radius:10px }
+.restore-files li, .restore-files label { display:flex; align-items:center; gap:8px; min-width:0 }
+.restore-files li { padding:6px 0; font:13px/1.5 var(--mono) }
+.restore-files li + li { border-top:1px solid var(--clef-line) }
+.restore-files strong { color:var(--clef-red); font:inherit; white-space:nowrap }
+.restore-files select { color:var(--clef-ink); background:var(--clef-surface); padding:4px; border:1px solid var(--clef-line); border-radius:6px }
+.restore-files input { accent-color:var(--clef-accent) }
+.modal.rewind { width:min(432px,90vw); padding:22px 24px; border-radius:20px; border:1px solid var(--clef-line); background:var(--clef-surface); box-shadow:inset 0 1px #ffffff14,0 4px 12px #0001,0 24px 75px #0003 }
+.rewind::backdrop { background:light-dark(#19203b38,#07081180); backdrop-filter:blur(3px) }
+.rewind :is(header,footer,label,button) { display:flex; align-items:center; gap:8px }
+.rewind header { justify-content:space-between }
+.modal.rewind h2 { margin:0; font-size:18px; font-weight:600 }
+.rewind header button { padding:6px; border-radius:50%; color:var(--clef-muted) }
+.modal.rewind p { margin:12px 0 18px; color:var(--clef-soft); font-size:14px; line-height:1.65 }
+.rewind label { width:fit-content; font-size:14px; cursor:pointer }
+.rewind input { width:16px; height:16px; margin:0; accent-color:var(--clef-accent) }
+.rewind ul { max-height:26vh; overflow:auto; font:12px/1.6 var(--mono) }
+.rewind li { padding:4px 0 }
+.rewind output { display:block; margin-top:12px; color:var(--clef-soft); font-size:13px }
+.rewind footer { justify-content:flex-end; margin-top:24px }
+.rewind footer button { padding:9px 17px; border-radius:999px; font-size:14px }
+.rewind button:is(:hover,:focus-visible) { background:var(--clef-panel); color:var(--clef-ink) }
+.rewind footer button:last-child { background:light-dark(#453acc,#6354dc); color:white; box-shadow:inset 0 1px #ffffff29,0 2px 5px #31259926 }
+.rewind footer button:last-child:enabled:hover { filter:brightness(1.1) }
+.rewind footer button:disabled { opacity:.5 }

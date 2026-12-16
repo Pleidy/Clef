@@ -4,7 +4,8 @@ import { copyFile, mkdtemp, readdir, readFile, rename, rm, stat, statfs, unlink,
 import { basename, dirname, join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
-import { manifest, verifyPackage } from './sign.ts'
+import type { TriggerUpdate } from './client.ts'
+import { verifyInstall } from './sign.ts'
 
 const run = promisify(execFile)
 const pending = (data: string) => join(data, 'pending-update.json')
@@ -46,14 +47,23 @@ async function dispose(data: string, directory: string) {
   }
 }
 
-export async function stageUpdate(app: string, data: string, source: string) {
+export async function stageUpdate(app: string, data: string, source: string, trigger?: TriggerUpdate) {
+  // A local socket client cannot grant itself approval by selecting localVerified.
+  if (trigger) {
+    using db = new DatabaseSync(database(data), { readOnly: true })
+    const approved = db.prepare(`SELECT id FROM trigger_events WHERE id=? AND action='app.install_local'
+      AND status='running' AND decided_by='desktop' AND json_extract(summary_json,'$.mode')=?
+      AND json_extract(summary_json,'$.cdHash')=?`).get(trigger.triggerId, trigger.mode, trigger.cdHash)
+    if (!approved) throw Error('安装请求未经审批')
+  }
   await checkSpace(app, data, source)
   const directory = await mkdtemp(join(dirname(app), '.com.clef.app-'))
   const candidate = join(directory, 'candidate.app')
   try {
     await run('/usr/bin/ditto', [source, candidate])
-    const version = await verifyPackage(app, candidate, await readFile(source + '.sig'))
-    const { series, buildNumber } = await manifest(candidate)
+    const info = await verifyInstall(app, candidate, trigger?.mode ?? 'signed', source)
+    if (trigger && info.cdHash !== trigger.cdHash) throw Error('暂存签名已变化')
+    const { version, series, buildNumber } = info
     const record = JSON.stringify({ version, series, buildNumber, stage: basename(directory) })
     await writeFile(pending(data) + '.part', record, { mode: 0o600 })
     await rename(pending(data) + '.part', pending(data))
@@ -89,7 +99,8 @@ export async function rollback(app: string, data: string) {
   if (!/^\.com\.clef\.app-[A-Za-z0-9]{6}$/.test(stage)) throw new Error('无效的更新记录')
   const directory = join(dirname(app), stage)
   const previous = join(directory, 'previous.app')
-  if (existsSync(previous)) {
+  const restored = existsSync(previous)
+  if (restored) {
     if (existsSync(app)) await rename(app, join(directory, 'candidate.app'))
     await rename(previous, app)
   }
@@ -104,5 +115,5 @@ export async function rollback(app: string, data: string) {
   }
   await dispose(data, directory)
   await unlink(pending(data))
-  return true
+  return restored
 }

@@ -1,4 +1,4 @@
-import { taskLabel } from '@clef/wire'
+import { readLabel, taskLabel } from '@clef/wire'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -6,23 +6,25 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import {
   Driver, ProviderAdminResult, type AdminResult, type Command, type NativeHistorySession,
-  type ProviderAdminRequest, type Receipt, type ReceiptError,
+  type ProviderAdminRequest, type Receipt, type ReceiptError, type SessionOwnership, type SessionSummary,
 } from '@clef/contracts'
 import { IntegrationError, integrations } from '@clef/integrations'
 import { MissingKey, keychainServices } from '@clef/keychain'
 import type { State, Transition, Turn } from '@clef/orchestrator'
 import {
-  AdminError, checkExit, endpointCatalog, installers, installPlan, nativeHistory, nativeRoot, networkEnv, providerNetwork,
+  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, networkEnv, providerNetwork,
 } from '@clef/provider-admin'
 import type { Command as Launch, ProviderKeys } from '@clef/providers'
 import { turnUsage, usageReport, type UsageSample } from '@clef/usage'
 import type { SessionData } from '../session-features/state.ts'
-import { owner } from '../provider-env/settings.ts'
+import { hasGeminiRoute } from '@clef/product'
+import { owner, route } from '../provider-env/settings.ts'
 import { providerKeys } from '../lifecycle/keys.ts'
 import { cliAdmin } from './cli.ts'
 import { adminSettings } from './settings.ts'
 
-type Dispatch = (command: Command, target: NativeHistorySession) => Promise<Receipt | ReceiptError>
+export type Takeover = NativeHistorySession & { rollout?: string; fork?: boolean }
+type Dispatch = (command: Command, target: Takeover) => Promise<Receipt | ReceiptError>
 type Serial = <T>(callback: () => Promise<T>) => Promise<T>
 type Measured = Turn & { usage?: UsageSample }
 declare const __ORCHESTRATION_SKILL__: string
@@ -36,11 +38,12 @@ function assets(directory: string, home: string) {
 }
 
 export function providerAdmin(directory: string, read: () => State, serial: Serial, dispatch: Dispatch,
-  keys: ProviderKeys = providerKeys(directory), now = Date.now) {
+  keys: ProviderKeys = providerKeys(directory), now = Date.now, summary?: (id: string) => SessionSummary | undefined) {
   const home = process.env.HOME ?? homedir()
   const settings = adminSettings(directory)
-  const cli = cliAdmin(directory, home, settings)
+  const cli = cliAdmin(directory, home, settings, keys)
   const jobs = installers(cli.inspect, driver => settings.configure(driver, { enabled: true }))
+  const managed = new Set<number>()
   const meters = new Map<string, ReturnType<typeof turnUsage>>()
   type Catalog = Extract<AdminResult, { kind: 'catalog' }>
   const catalogs = new Map<string, { scope: string; result?: Catalog; pending?: Promise<AdminResult> }>()
@@ -61,27 +64,59 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
   function readCatalog(frame: ProviderAdminRequest, routeId: string) {
     const entry = catalogEntry(routeId)
     return entry.pending ??= perform(frame).then(result => {
-      if (result.kind === 'catalog' && result.models.length && (result.httpStatus ?? 200) < 300) {
+      if (result.kind === 'catalog' && (result.models.length || routeId === 'gemini' && !result.httpStatus) && (result.httpStatus ?? 200) < 300) {
         const parsed = ProviderAdminResult.parse({ type: 'provider.admin.result', requestId: frame.requestId, result })
         if (parsed.result.kind === 'catalog') entry.result = parsed.result
       }
       return result
     }).finally(() => { entry.pending = undefined })
   }
+  async function ownership(driver: Driver, id: string, root: string, exclude?: string): Promise<SessionOwnership> {
+    const { detectable, evidence, fork } = await cli.ownership(driver)
+    const state = read()
+    const config = settings.read()
+    for (const session of Object.values(state.sessions) as SessionData[]) {
+      const { sessionId, attemptId } = session
+      if (sessionId === exclude || session.forkAt || session.forkNative) continue
+      if (session.providerSessionId !== id) continue
+      if (route(config, session.execution!.routeId)?.driver !== driver) continue
+      const turn = state.turns[state.attempts[attemptId].currentTurnId]
+      if (!['starting', 'running', 'waiting', 'responding'].includes(turn.status)) continue
+      const row = summary?.(sessionId)
+      return { detectable, fork, holder: { kind: 'clef', sessionId, title: row?.title || readLabel(session.name).title || sessionId,
+        stalled: row?.stalled } }
+    }
+    const roots = new Set([root])
+    if (driver === 'codex' || driver === 'claude') {
+      roots.add(cli.root(driver, 'native_env'))
+      roots.add(join(directory, 'providers', driver))
+    }
+    for (const dir of roots) {
+      const holder = await externalOwner(driver, dir, id, managed, evidence)
+      if (holder) return { detectable, fork, holder }
+    }
+    // An explicit CLI argument proves a match. An interactive selection leaves no ID in argv.
+    return { detectable: detectable && !Array.isArray(evidence), fork }
+  }
+  async function sessionOwnership(session: SessionData) {
+    if (!session.providerSessionId || session.forkAt || session.forkNative) return
+    const routeId = session.execution!.routeId
+    const driver = route(settings.read(), routeId)?.driver
+    if (!driver) return
+    const root = driver === routeId ? cli.root(driver, settings.profile(driver).authMode, !!session.nativeHistory)
+      : join(directory, 'providers', routeId)
+    return ownership(driver, session.providerSessionId, root, session.sessionId)
+  }
   function history(driver: NativeHistorySession['driver'], exclude?: string) {
-    return nativeHistory(driver === 'agy' ? join(home,'.gemini','antigravity','brain') : nativeRoot(driver, home), driver, id => {
-      const state = read()
-      for (const session of Object.values(state.sessions) as SessionData[]) {
-        if (session.execution?.routeId !== driver || session.sessionId === exclude) continue
-        const source = session.nativeHistory
-        if (session.providerSessionId !== id && !(typeof source === 'object' && source.nativeId === id)) continue
-        const turn = state.turns[state.attempts[session.attemptId].currentTurnId]
-        if (turn.endedAt === undefined || turn.checkpoint === 'pending' || session.process === 'alive') {
-          return { writer: 'headless', sessionId: session.sessionId }
-        }
-      }
-      return { writer: null }
-    }, undefined, settings.read().codexHistoryRoots)
+    const config = settings.read()
+    const roots = driver === 'gemini' ? [config.project, ...Object.values(read().tasks)
+      .flatMap(task => [task.workspaceId, task.checkoutRoot, task.worktree?.path])].filter((path): path is string => !!path)
+      : config.codexHistoryRoots
+    return nativeHistory(driver === 'agy' ? join(home,'.gemini','antigravity','brain') : cli.root(driver, 'native_env'), driver, async (id, root) => {
+      const info = await ownership(driver, id, root, exclude)
+      const { holder } = info
+      return { ownership: info, writer: holder?.kind === 'clef' ? 'headless' : holder ? 'unknown' : null, sessionId: holder?.kind === 'clef' ? holder.sessionId : undefined }
+    }, roots)
   }
   function usage(command: Extract<ProviderAdminRequest['command'], { kind: 'usage' }>) {
     const state = read()
@@ -157,33 +192,52 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
           if (ref && ref.service !== keychainServices.provider) throw new MissingKey()
           const env = await providerNetwork(endpoint.network ?? { mode: 'system' })
           const target = service ? { ...service, defaultModel:binding?.models[0] } : endpoint
-          return endpointCatalog(routeId, target, ref && await keys.resolveSecret(ref.account), env, model)
+          const fallback = endpoint.driver === 'claude' || (endpoint.runMode !== 'direct' && target.protocol === 'anthropic')
+            ? ['low', 'medium', 'high', 'max']
+            : endpoint.driver === 'codex' ? ['low', 'medium', 'high', 'xhigh', 'max'] : undefined
+          return endpointCatalog(routeId, target, ref && await keys.resolveSecret(ref.account), env, model, undefined, fallback)
         }
         const driver = Driver.parse(routeId)
+        const inspection = c.kind === 'check' && settings.profile(driver).authMode !== 'gateway' ? await cli.inspect(driver) : undefined
         const result = await cli.catalog(driver, model)
-        if (c.kind === 'check' && !result.httpStatus) result.authorized = (await cli.inspect(driver)).authorized
+        if (inspection) result.authorized = inspection.authorized
         return result
       }
-      case 'history': return history(c.driver).list(c.offset, c.limit)
-      case 'detail': return history(c.driver).detail(c.nativeId, c.offset, c.limit)
+      case 'history': {
+        const page = await history(c.driver).list(c.offset, c.limit)
+        if (c.driver === 'gemini' && page.sessions.length) {
+          const loadSession = await cli.geminiLoadSession()
+          for (const session of page.sessions) session.loadSession = loadSession
+        }
+        return page
+      }
+      case 'detail': {
+        const page = await history(c.driver).detail(c.nativeId, c.offset, c.limit)
+        if (c.driver === 'gemini') page.session.loadSession = await cli.geminiLoadSession()
+        return page
+      }
       case 'takeover': return serial(async () => {
+        if (c.driver === 'gemini' && hasGeminiRoute(settings.read().customProviders)) throw new AdminError('ambiguous-native-session')
+        if (c.driver === 'gemini' && !await cli.geminiLoadSession()) throw new AdminError('gemini-upgrade-required')
         // Continuing a master must never silently fork an archive or select another source.
         if (c.runId.startsWith('clef-external/')) {
-          for (const other of [c.driver === 'codex' ? 'claude' : 'codex', 'agy'] as const) try {
+          for (const other of ['codex', 'claude', 'agy', 'gemini'] as const) try {
+            if (other === c.driver) continue
             await history(other).detail(c.nativeId, 0, 0)
             throw new AdminError('ambiguous-native-session')
           } catch (error) {
             if (!(error instanceof AdminError && error.message === 'unknown-native-session')) throw error
           }
         }
-        const target = await history(c.driver).available(c.nativeId)
+        const target = await history(c.driver).available(c.nativeId, c.mode)
+        if (c.mode === 'fork' && !target.ownership?.fork) throw new AdminError('context-unavailable')
         if (target.rollout && c.runId.startsWith('clef-external/')) throw new AdminError('archive-read-only')
         if (verify && !verify(target)) throw new AdminError('stale-session')
         const receipt = await dispatch({ type: 'command', operationId: requestId, body: {
           kind: 'dispatch', runId: c.runId, taskId: JSON.stringify([c.driver, c.nativeId, requestId]),
-          label: c.runId.startsWith('clef-external/') ? taskLabel({ master_source: target.driver === 'codex' ? 'Codex' : 'Claude Code' }) : undefined,
+          label: c.runId.startsWith('clef-external/') && c.driver !== 'gemini' ? taskLabel({ master_source: target.driver === 'codex' ? 'Codex' : 'Claude Code' }) : undefined,
           projectId: target.cwd, prompt: c.prompt, isolation: 'shared', execution: { routeId: c.driver },
-        } }, target)
+        } }, { ...target, fork: c.mode === 'fork' })
         return { kind: 'takeover' as const, receipt }
       })
       case 'usage': return usage(c)
@@ -241,6 +295,18 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       }
       return true
     },
+    async checkGemini(sessionId: string, nativeId: string) {
+      if (!await cli.geminiLoadSession()) return 'gemini-upgrade-required'
+      try { await history('gemini', sessionId).available(nativeId) }
+      catch (error) {
+        if (error instanceof AdminError) return error.message
+        throw error
+      }
+    },
+    managed, sessionOwnership, recordOwnership: cli.ownership,
+    geminiLaunch: cli.geminiLaunch,
+    geminiResult: cli.geminiResult,
+    geminiAuth: cli.geminiAuth,
     openCodeVersion: cli.openCodeVersion,
     keyReference(routeId: string) {
       if (!settings.profile(routeId).authMode) return keys.reference(settings.keyId(routeId))
@@ -252,7 +318,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       const routeId = session.execution!.routeId
       if (!settings.enabled(routeId)) throw new AdminError('disabled')
       const driver = command.bin
-      if (session.nativeHistory && session.providerSessionId && (driver === 'codex' || driver === 'claude')) {
+      if (session.providerSessionId && !session.forkAt && !session.forkNative && (driver === 'gemini' || session.nativeHistory && (driver === 'codex' || driver === 'claude'))) {
         await history(driver, sessionId).available(session.providerSessionId)
       }
       const native = routeId === driver ? await cli.launch(driver, !!session.nativeHistory) : undefined
@@ -268,12 +334,13 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       if (!meters.has(turnId)) meters.set(turnId, turnUsage(now))
       meters.get(turnId)!.observe(frame)
     },
-    journal(next: Transition, target?: NativeHistorySession & { rollout?: string }) {
+    journal(next: Transition, target?: Takeover) {
       for (const event of next.events) {
         if (event.type === 'sessionChanged') {
           const session: SessionData = event.session
           if (target) {
             session.providerSessionId = target.nativeId
+            if (target.fork) session.forkNative = true
             session.nativeHistory = target.rollout ? { nativeId: target.nativeId, path: target.rollout } : true
           } else {
             const previous: SessionData | undefined = read().sessions[session.sessionId]

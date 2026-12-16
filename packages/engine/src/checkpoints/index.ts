@@ -3,24 +3,30 @@ import { temporary } from '../projects/index.ts'
 import type { TurnData } from '../session-features/state.ts'
 import type { WorktreeDecision } from '@clef/contracts'
 import type { Action, Dispatch, Effect, State, Turn } from '@clef/orchestrator'
-import { beginTurn, checkpoint, mergeReview, openWorktree, preview, shadowRepository, turnDiff } from '@clef/workspace'
+import { beginTurn, checkpoint, mergeReview, openWorktree, preview, shadowRepository, turnDiff, withRepository } from '@clef/workspace'
 import type { Workspace } from '../commands/workspace.ts'
 
 type Submit = (action: Action) => Promise<boolean>
 
-function tree(state: State, turn: Pick<Turn, 'attemptId'>): Dispatch['worktree'] {
-  return state.tasks[state.attempts[turn.attemptId].taskId].worktree
+function tree(state: State, turn: Pick<Turn, 'attemptId' | 'workspaceId'>): Dispatch['worktree'] {
+  const task = state.tasks[state.attempts[turn.attemptId].taskId]
+  return turn.workspaceId === task.workspaceId ? task.worktree : undefined
 }
 
 export async function prepare(state: State, effect: Effect, directory: string) {
   const worktree = tree(state, effect)
-  if (worktree) await openWorktree(worktree)
+  if (worktree) await withRepository(worktree.project, () => openWorktree(worktree))
   const cwd = effect.workspaceId
   if (temporary(directory, cwd)) await mkdir(cwd, { recursive: true, mode: 0o700 })
   const session = state.sessions[effect.sessionId]
-  if (session.access === 'full' && !session.analysis) {
-    const shadow = await shadowRepository(cwd, directory)
-    return { shadow, base: await beginTurn(cwd, effect.turnId, shadow) }
+  if (session.access === 'full') {
+    try {
+      const shadow = await shadowRepository(cwd, directory)
+      const base = await beginTurn(cwd, effect.turnId, shadow)
+      return base ? { shadow, base } : { checkpointError: '无法创建轮前快照' }
+    } catch (error) {
+      return { checkpointError: (error as Error).message }
+    }
   }
 }
 
@@ -36,15 +42,22 @@ export async function capture(state: State, effect: Effect, submit: Submit) {
   const turn: TurnData = state.turns[turnId]
   const { base } = turn
   if (!base) return submit({ type: 'confirmed', effectId, checkpoint: 'none' })
-  const changes = await checkpoint(workspaceId, { attemptId, turnId, base }, tree(state, turn), turn.shadow).catch(() => null)
-  if (!changes) return submit({ type: 'confirmed', effectId, checkpoint: 'failed' })
+  let changes
+  try {
+    const worktree = tree(state, turn)
+    const save = () => checkpoint(workspaceId, { attemptId, turnId, base, concurrent: !!turn.concurrent }, worktree, turn.shadow)
+    changes = worktree ? await withRepository(worktree.project, save) : await save()
+  } catch (error) {
+    return submit({ type: 'confirmed', effectId, checkpoint: 'failed', checkpointError: (error as Error).message })
+  }
   if (await submit({ type: 'confirmed', effectId, changes })) await mergeReady(state, turn, submit)
 }
 
 export async function applyWorktree(state: State, effect: Effect, choice: WorktreeDecision, submit: Submit, workspace: Workspace) {
   const { attemptId, workspaceId, turnId, effectId } = effect
-  const result = await workspace[choice.kind]({ attemptId, workspaceId, turnId, worktree: tree(state, effect)!,
-    operationId: effectId, preview: choice.preview })
+  const worktree = tree(state, effect)!
+  const result = await withRepository(worktree.project, () => workspace[choice.kind]({
+    attemptId, workspaceId, turnId, worktree, operationId: effectId, preview: choice.preview }))
   await submit({ type: 'confirmed', effectId: effect.effectId, merge: result.status, preview: result.preview })
 }
 
@@ -53,7 +66,7 @@ export function changeItem(state: State, ref: string) {
   const turn: TurnData = state.turns[id]
   if (!turn) return
   if (kind === 'changes') {
-    return JSON.stringify({ checkpoint: turn.checkpoint, merge: turn.merge, providerEndedAt: turn.endedAt, changes: turn.changes })
+    return JSON.stringify({ checkpoint: turn.checkpoint, fileConflicts: turn.fileConflicts, checkpointError: turn.checkpointError, merge: turn.merge, providerEndedAt: turn.endedAt, changes: turn.changes })
   }
   if (kind === 'diff' && turn.changes) return turnDiff(tree(state, turn)?.project ?? turn.workspaceId, turn.changes, turn.shadow)
   if (kind === 'merge-review') {

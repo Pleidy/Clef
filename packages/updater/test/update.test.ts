@@ -1,12 +1,16 @@
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, unlinkSync, watch, writeFileSync } from 'node:fs'
+import { createConnection } from 'node:net'
+import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { ProcessRegistry } from '@clef/host/ownership'
-import { localSocketPath } from '@clef/wire'
-import { expect, it, onTestFinished } from 'vitest'
+import { connectUnix, desktopSocketPath, localSocketPath, versions } from '@clef/wire'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { requestInstall } from '../src/client.ts'
 import { activateUpdate } from '../src/index.ts'
+import { verifyPackage } from '../src/sign.ts'
 import { rollback } from '../src/transaction.ts'
 import { launch, provider, signingIdentity } from './fixtures.ts'
 
@@ -28,7 +32,9 @@ it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unre
   const build = signingIdentity(cwd)
   const app = await build('Installed', '1.0.0')
   const candidate = await build('Candidate', '1.0.1')
-  const broken = await build('Broken', '1.0.1', true)
+  const broken = await build('Broken', '1.0.1', 'writer')
+  const incompatible = await build('Incompatible', '1.0.1', 'protocol')
+  await expect(verifyPackage(app, incompatible, readFileSync(incompatible + '.sig'))).rejects.toThrow('协议版本不一致')
   provider(cwd)
   const engine = new LocalEngine(localSocketPath(data), 'mcp')
   const receipt = () => engine.request({ type: 'receipt.get', operationId: 'active' })
@@ -36,6 +42,15 @@ it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unre
   try {
     service = await launch(cwd, app, registry)
     expect(await service.wait('ready')).toMatchObject({ version: '1.0.0', tasks: 0 })
+    const info = Promise.withResolvers<unknown>()
+    const desktop = await connectUnix(desktopSocketPath(data), { onMessage(frame) {
+      if (typeof frame !== 'object' || !frame || !('type' in frame)) return
+      if (frame.type === 'welcome') desktop.send({ type: 'provider.admin', requestId: 'gemini', command: { kind: 'inspect', driver: 'gemini' } })
+      if (frame.type === 'provider.admin.result') info.resolve(frame)
+    } })
+    desktop.send({ type: 'hello', versions, client: 'desktop' })
+    expect(await info.promise).toMatchObject({ result: { environmentConfigured: true } })
+    desktop.close()
     const signature = readFileSync(candidate + '.sig')
     writeFileSync(candidate + '.sig', readFileSync(app + '.sig'))
     service.update(candidate)
@@ -46,6 +61,7 @@ it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unre
     writeFileSync(join(data, 'settings.json'), '{"onboarded":true}')
     service.update(broken)
     expect(await service.wait('waiting')).toMatchObject({ pending: '1.0.1', oldHostDraining: true })
+    expect(await requestInstall(data, candidate, { triggerId: 'request1', mode: 'signed', cdHash: 'abc' })).toBe('busy')
     expect(await receipt()).toEqual(active)
     await engine.request({ type: 'command', operationId: 'stop', body: { kind: 'stop', target: { runId: 'active' } } })
     expect(await service.wait('trial')).toMatchObject({ oldHostDraining: false })
@@ -57,10 +73,30 @@ it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unre
       using db = new DatabaseSync(join(data, 'clef.sqlite'), { readOnly: true })
       expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(1)
     }
-    service.update(candidate)
+    const socket = createConnection(join(data, 'com.clef.triggers.v1.sock'))
+    const lines = createInterface({ input: socket })
+    async function call(op: string, fields = {}) {
+      socket.write(JSON.stringify({ op, ...fields }) + '\n')
+      const [line] = await once(lines, 'line')
+      return JSON.parse(line).value
+    }
+    const config = await call('config.get')
+    await call('config.set', { config: { ...config, enabled: true } })
+    const root = join(data, 'triggers')
+    const result = () => JSON.parse(readFileSync(join(root, 'outbox/install1.result.json'), 'utf8'))
+    writeFileSync(join(root, 'inbox/install1.json'), JSON.stringify({
+      version: 1, id: 'install1', source: 'test', createdAt: Date.now(),
+      action: 'app.install_local', payload: { appPath: candidate },
+    }))
+    await vi.waitFor(() => expect(result().status).toBe('pending_approval'), { timeout: 5000 })
+    expect((await call('events.decide', { triggerId: 'install1', revision: 1, decision: 'approve' })).status).toBe('running')
+    socket.end()
     expect(await service.wait('updated')).toMatchObject({ version: '1.0.1', series: 'r2', buildNumber: 10001, tasks: 1, oldHostDraining: false })
     expect(await receipt()).toEqual(active)
     expect(existsSync(join(data, 'pending-update.json'))).toBe(false)
+    expect(result()).toMatchObject({ status: 'succeeded', result: { buildNumber: 10001 } })
+    expect(existsSync(join(root, 'install-handover.json'))).toBe(false)
+    expect(existsSync(join(root, 'staged/install1'))).toBe(false)
   } finally {
     await service?.close()
   }
@@ -117,6 +153,22 @@ it.runIf(process.platform === 'darwin')('reports a lost host and reconciles unfi
     expect(readFileSync(join(cwd, 'fixture.pids'), 'utf8').trim().split('\n')).toHaveLength(2)
   } finally {
     await service?.close()
+  }
+}, 15000)
+
+it.runIf(process.platform === 'darwin')('rejects a failed trial before promotion', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-trial-')
+  const build = signingIdentity(dir.path)
+  const app = await build('Installed', '1.0.0')
+  const candidate = await build('Candidate', '1.0.1', 'trial')
+  const service = await launch(dir.path, app, ownership('failed-trial'))
+  try {
+    await service.wait('ready')
+    service.update(candidate)
+    await service.wait('trial')
+    expect(await service.wait('rejected')).toMatchObject({ version: '1.0.0', oldHostDraining: false })
+  } finally {
+    await service.close()
   }
 }, 15000)
 

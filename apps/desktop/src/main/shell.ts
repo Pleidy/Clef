@@ -1,11 +1,12 @@
 import { Answer, Driver, ListPatch, PhoneCatalog, TerminalCommand } from '@clef/contracts'
 import type { LocalEngine } from '@clef/client-runtime/local'
-import { app, dialog, globalShortcut, Menu } from 'electron'
-import { stat } from 'node:fs/promises'
+import { localFile, parseRoute } from './routes'
+import { app, dialog, globalShortcut, Menu, shell } from 'electron'
+import { lstat, stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 import type { Preferences, Route, SettingsStore } from '../ports'
-import { productName } from '../resources'
+import { cliName, productName } from '../resources'
 import { management, managementRequests } from './management'
 import { registerProjectMcp } from './integrations'
 import type { shellLink } from './link'
@@ -16,6 +17,7 @@ const id = z.string().min(1)
 const driver = z.enum(['claude', 'codex'])
 export const shellRequest = z.discriminatedUnion('method', [
   ...managementRequests,
+  z.strictObject({ method: z.literal('openLink'), href: z.url({ protocol: /^(clef|file|https?)$/ }) }),
   z.strictObject({method:z.enum(['remoteStatus','remoteDisconnect','remoteSendFiles'])}),
   z.strictObject({method:z.literal('remoteAuthorize'),deviceId:id,allowed:z.boolean()}),
   z.strictObject({method:z.literal('remoteRequestPermission'),permission:z.enum(['accessibility','screen','speech']).optional()}),
@@ -23,11 +25,11 @@ export const shellRequest = z.discriminatedUnion('method', [
     enabled:z.boolean().optional(),stayAwake:z.boolean().optional(),qualityPreset:z.enum(['auto','high','balanced','saver']).optional()
   })}),
   z.strictObject({ method: z.literal('codexHistoryRoots'), edit: z.union([z.literal('add'), z.strictObject({ remove: id })]).optional() }),
-  z.strictObject({ method: z.literal('preferences'), worktrees: z.enum(['choose','default']).optional(), policy: z.enum(['queue', 'worktree']).optional() }),
+  z.strictObject({ method: z.literal('preferences'), worktrees: z.enum(['choose','default']).optional(), policy: z.enum(['parallel', 'queue', 'worktree']).optional() }),
   z.strictObject({ method: z.literal('selectProject'), path: id.refine(isAbsolute).optional() }),
   z.strictObject({ method: z.literal('providerPath'), driver: Driver, path: z.string().optional() }),
-  z.strictObject({ method: z.enum(['readActivity', 'quit', 'finishWelcome', 'storage', 'reclaim', 'awayActivity', 'dictate',
-    'cancelPair', 'notices', 'checkUpdate', 'installUpdate']) }),
+  z.strictObject({ method: z.enum(['integrationPaths', 'readActivity', 'quit', 'finishWelcome', 'storage', 'reclaim', 'awayActivity', 'dictate',
+    'cancelPair', 'notices', 'quickNotices', 'checkUpdate', 'installUpdate']) }),
   z.strictObject({ method: z.literal('showPanel'), panel: z.enum(['home', 'welcome', 'settings', 'terminal', 'inbox', 'phone', 'updates', 'session']) }),
   z.strictObject({ method: z.literal('detect'), driver }),
   z.strictObject({ method: z.literal('registerMcp'), driver }),
@@ -49,6 +51,16 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
   link: ReturnType<typeof shellLink>, center: ReturnType<typeof notificationCenter>, phone: ReturnType<typeof phonePairing>,
   navigate: (route: Route) => void, update: (path: string) => void, t: (zh: string, en: string) => string, keychain: import('../ports').Keychain, remote: ReturnType<typeof import('./remote').remoteController>) {
   const manage = management(store, local, link, phone, keychain)
+  function integrationPaths() {
+    const resourcesDir = app.isPackaged ? process.resourcesPath : join(import.meta.dirname, '../../../../packages/engine/dist')
+    const engine = app.isPackaged ? join(resourcesDir, 'clefd') : resourcesDir
+    return {
+      resourcesDir, dataDir: directory,
+      cliPath: join(engine, app.isPackaged ? cliName : 'cli.js'),
+      nodePath: app.isPackaged ? join(resourcesDir, 'node-runtime/bin/node') : 'node',
+      mcpPath: join(engine, 'mcp.js'),
+    }
+  }
   let shortcut = ''
   function register(value: string) {
     if (value === shortcut) return true
@@ -61,6 +73,14 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
     register,
     async dispatch(call: ShellCall, away?: { from: number; to: number }) {
       switch (call.method) {
+        case 'openLink': {
+          const route = parseRoute(call.href)
+          if (route) return navigate(route)
+          if (/^https?:\/\//i.test(call.href)) return shell.openExternal(call.href)
+          const path = localFile(call.href)
+          if (path && (await lstat(path).catch(() => undefined))?.isFile()) shell.showItemInFolder(path)
+          return
+        }
         case 'remoteStatus': return remote.status()
         case 'remoteDisconnect': return remote.disconnect()
         case 'remoteRequestPermission': return remote.permissions(call.permission)
@@ -86,7 +106,7 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
             await store.write(settings)
             await manage.dispatch({ method: 'projects' })
           }
-          const { project, muted = [], workspaceConflictPolicy = 'worktree' } = settings
+          const { project, muted = [], workspaceConflictPolicy = 'parallel' } = settings
           return { project, shortcut, muted, worktreeRoot: settings.worktreeRoot, workspaceConflictPolicy, login: app.getLoginItemSettings().openAtLogin } satisfies Preferences
         }
         case 'providerPath': {
@@ -135,13 +155,12 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
           await store.write({ ...settings, muted: [...muted] })
           return
         }
+        case 'integrationPaths': return integrationPaths()
         case 'registerMcp': {
           const { project } = await store.read()
           if (!project) throw new Error('请选择项目')
-          const node = app.isPackaged ? join(process.resourcesPath, 'node-runtime/bin/node') : 'node'
-          const entry = app.isPackaged ? join(process.resourcesPath, 'clefd/mcp.js')
-            : join(import.meta.dirname, '../../../../packages/engine/dist/mcp.js')
-          return registerProjectMcp(project, call.driver, node, entry, directory)
+          const { nodePath, mcpPath } = integrationPaths()
+          return registerProjectMcp(project, call.driver, nodePath, mcpPath, directory)
         }
         case 'detect': return link.detect(call.driver)
         case 'listPreferences': return phone.preferences(call.patch, call.seed)
@@ -150,6 +169,7 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
         case 'confirmPair': return phone.confirm(call.code)
         case 'cancelPair': return phone.cancel()
         case 'terminal': return link.terminal(call.action, call.action.kind === 'open' ? (await store.read()).project : undefined)
+        case 'quickNotices': return center.quickList()
         case 'notices': return center.list()
         case 'answer': return center.answer(call.resultId, call.answer)
         case 'markRead': return center.markRead(call.resultId)

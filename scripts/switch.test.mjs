@@ -287,6 +287,9 @@ it.runIf(process.platform === 'darwin')('replaces the v7 bundle and LaunchAgent 
   writeFileSync(join(data, '.migrated-v4'), '4\n')
   const calls = []
   let oldLoaded = true
+  await expect(install({ applications, source: app, agents, data }, {
+    verify() {}, loaded: name => name === old, drain() { throw Error('unexpected drain') },
+  })).rejects.toThrow('跨协议安装必须替换应用')
   await install({ applications, source, agents, data }, {
     verify() {}, loaded: name => name === old && oldLoaded,
     verifyRuntime() { expect(readdirSync(agents)).toContain(old + '.plist') },

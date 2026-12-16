@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { acp } from "../antigravity/acp.ts";
+import { acp } from "../acp/session.ts";
 import { cliRoute } from "../direct/routes.ts";
 import { configFile, keyEnv, piEndpoint, proxyName, type DriverLaunch, type DriverOptions } from "../exec/launch.ts";
 

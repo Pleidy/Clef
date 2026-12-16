@@ -121,7 +121,9 @@ function createSession(options: DriverOptions & SessionOptions, send: Send) {
       if (input?.clefApproval) {
         features.add("approval");
         const readPath = input.toolName === "read" && input.input && Object.keys(input.input).length === 1 && input.input.path;
+        const file = (input.toolName === "edit" || input.toolName === "write") && input.input.path;
         return [{ ...key, kind: "approval", tool: input.toolName, input: input.input,
+          ...(typeof file === "string" && { writePaths: [file] }),
           ...(typeof readPath === "string" && { readPath }) }];
       }
       features.add("question");

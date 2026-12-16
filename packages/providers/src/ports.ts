@@ -9,6 +9,7 @@ export interface Command {
 }
 
 export interface ProcessPort {
+  readonly pid?: number;
   readonly stderr?: string;
   readonly exit?: Promise<number | null>;
   writeStdin(jsonLine: string): Promise<void>;

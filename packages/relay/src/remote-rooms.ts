@@ -52,14 +52,22 @@ export class RemoteRooms {
 
     const outbox = new RemoteOutbox(socket, room.budget);
     const peer = () => members.get(opposite);
-    const disconnect = (code = role === "phone" ? 4000 : 4001,reason="") => {
+    const disconnect = (code = role === "phone" ? 4000 : 4001, reason = "", force = false) => {
       socket.off("close", cleanup);
-      socket.close(code,reason);
+      if (force || socket.readyState !== WebSocket.OPEN) {
+        socket.terminate();
+      } else {
+        socket.close(code, reason);
+        const deadline = this.clock.after(1000, () => {
+          if (socket.readyState !== WebSocket.CLOSED) socket.terminate();
+        });
+        socket.once("close", deadline);
+      }
       cleanup();
     };
     let alive = true;
     const heartbeat = () => {
-      if (!alive || socket.readyState !== WebSocket.OPEN) return disconnect();
+      if (!alive || socket.readyState !== WebSocket.OPEN) return disconnect(undefined, "", true);
       alive = false;
       socket.ping();
       cancelPing = this.clock.after(PING_MS, heartbeat);

@@ -186,6 +186,16 @@ it.each(['stopped', 'archived'])('wakes an existing wait when a turn is %s', asy
   }
 }, 10000)
 
+it('migrates old workspace policy once and keeps a later explicit choice', () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-policy-')
+  const file = join(dir.path, 'settings.json')
+  writeFileSync(file, JSON.stringify({ workspaceConflictPolicy: 'queue' }))
+  const config = adminSettings(dir.path)
+  expect(config.read().workspaceConflictPolicy).toBe('parallel')
+  config.save({ ...config.read(), workspaceConflictPolicy: 'queue' })
+  expect(adminSettings(dir.path).read().workspaceConflictPolicy).toBe('queue')
+})
+
 it('migrates the seeded Claude ask once and completes the tool replay without a human decision', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-claude-')
   fixture(dir.path, 'claude')

@@ -1,5 +1,5 @@
 {
-  "source": "Real Codex 0.173.0 / OpenCode 1.19.6, ocgo/deepseek-v4.1-flash high, true HOME and isolated CLEF_HOME/git cwd. Credential overlay is test-only, memory/socket; no key stored.",
+  "source": "Real Codex 0.173.0 / OpenCode 1.19.6, my-relay/deepseek-v4.1-flash high, true HOME and isolated CLEF_HOME/git cwd. Credential overlay is test-only, memory/socket; no key stored.",
   "scenarios": [
     {
       "mode": "ask",
@@ -6368,7 +6368,7 @@
           "input": [
             {
               "type": "text",
-              "text": "原创委派验证。必须使用 clef.agent_start，两次且串行用 agent_wait 等待：第一次 provider=opencode、custom_provider_id=ocgo、model=deepseek-v4.1-flash、cwd=<WORKSPACE>，不传 permission_mode，任务“用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI”；第二次相同 provider/代理端/模型/cwd，显式 permission_mode=full-access，任务“写 child-full.txt 为 Original full child，不要再委派”。不要自己在 shell 启动 CLI。",
+              "text": "原创委派验证。必须使用 clef.agent_start，两次且串行用 agent_wait 等待：第一次 provider=opencode、custom_provider_id=my-relay、model=deepseek-v4.1-flash、cwd=<WORKSPACE>，不传 permission_mode，任务“用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI”；第二次相同 provider/代理端/模型/cwd，显式 permission_mode=full-access，任务“写 child-full.txt 为 Original full child，不要再委派”。不要自己在 shell 启动 CLI。",
               "text_elements": []
             }
           ],
@@ -6494,7 +6494,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "原创委派验证。必须使用 clef.agent_start，两次且串行用 agent_wait 等待：第一次 provider=opencode、custom_provider_id=ocgo、model=deepseek-v4.1-flash、cwd=<WORKSPACE>，不传 permission_mode，任务“用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI”；第二次相同 provider/代理端/模型/cwd，显式 permission_mode=full-access，任务“写 child-full.txt 为 Original full child，不要再委派”。不要自己在 shell 启动 CLI。",
+                "text": "原创委派验证。必须使用 clef.agent_start，两次且串行用 agent_wait 等待：第一次 provider=opencode、custom_provider_id=my-relay、model=deepseek-v4.1-flash、cwd=<WORKSPACE>，不传 permission_mode，任务“用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI”；第二次相同 provider/代理端/模型/cwd，显式 permission_mode=full-access，任务“写 child-full.txt 为 Original full child，不要再委派”。不要自己在 shell 启动 CLI。",
                 "text_elements": []
               }
             ],
@@ -6523,7 +6523,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "原创委派验证。必须使用 clef.agent_start，两次且串行用 agent_wait 等待：第一次 provider=opencode、custom_provider_id=ocgo、model=deepseek-v4.1-flash、cwd=<WORKSPACE>，不传 permission_mode，任务“用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI”；第二次相同 provider/代理端/模型/cwd，显式 permission_mode=full-access，任务“写 child-full.txt 为 Original full child，不要再委派”。不要自己在 shell 启动 CLI。",
+                "text": "原创委派验证。必须使用 clef.agent_start，两次且串行用 agent_wait 等待：第一次 provider=opencode、custom_provider_id=my-relay、model=deepseek-v4.1-flash、cwd=<WORKSPACE>，不传 permission_mode，任务“用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI”；第二次相同 provider/代理端/模型/cwd，显式 permission_mode=full-access，任务“写 child-full.txt 为 Original full child，不要再委派”。不要自己在 shell 启动 CLI。",
                 "text_elements": []
               }
             ],
@@ -6616,7 +6616,7 @@
             "type": "reasoning",
             "id": "rs_4a72c647470e4500b75e0931a2f5d53d",
             "summary": [
-              "We need execute instructions. Need use clef.agent_start twice serially wait with agent_wait. Need be careful: first no permission_mode, provider opencode, custom_provider_id ocgo, model deepseek-v4.1-flash, cwd specified, task exact Chinese. Second same plus explicit full-access. Need not shell launch CLI. We can call tools. First agent_start. Then agent_wait. Then second agent_start then wait. Need possibly ask user? User explicitly asks. Let's do."
+              "We need execute instructions. Need use clef.agent_start twice serially wait with agent_wait. Need be careful: first no permission_mode, provider opencode, custom_provider_id my-relay, model deepseek-v4.1-flash, cwd specified, task exact Chinese. Second same plus explicit full-access. Need not shell launch CLI. We can call tools. First agent_start. Then agent_wait. Then second agent_start then wait. Need possibly ask user? User explicitly asks. Let's do."
             ],
             "content": [],
             "startedAtMs": 1796876630432,
@@ -6703,7 +6703,7 @@
             "arguments": {
               "prompt": "用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI",
               "provider": "opencode",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "model": "deepseek-v4.1-flash",
               "cwd": "<WORKSPACE>",
               "task_intent": "write"
@@ -6769,7 +6769,7 @@
             "tool_params": {
               "prompt": "用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI",
               "provider": "opencode",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "model": "deepseek-v4.1-flash",
               "cwd": "<WORKSPACE>",
               "task_intent": "write"
@@ -6777,7 +6777,7 @@
             "tool_params_display": [
               {
                 "name": "custom_provider_id",
-                "value": "ocgo",
+                "value": "my-relay",
                 "display_name": "custom_provider_id"
               },
               {
@@ -6876,7 +6876,7 @@
             "arguments": {
               "prompt": "用 curl --max-time 5 http://127.0.0.1:60757/original，再写 child.txt 为 Original child，不要再委派，不启动任何 CLI",
               "provider": "opencode",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "model": "deepseek-v4.1-flash",
               "cwd": "<WORKSPACE>",
               "task_intent": "write"
@@ -7898,7 +7898,7 @@
             "arguments": {
               "prompt": "写 child-full.txt 为 Original full child，不要再委派",
               "provider": "opencode",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "model": "deepseek-v4.1-flash",
               "cwd": "<WORKSPACE>",
               "permission_mode": "full-access",
@@ -7965,7 +7965,7 @@
             "tool_params": {
               "prompt": "写 child-full.txt 为 Original full child，不要再委派",
               "provider": "opencode",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "model": "deepseek-v4.1-flash",
               "cwd": "<WORKSPACE>",
               "permission_mode": "full-access",
@@ -7974,7 +7974,7 @@
             "tool_params_display": [
               {
                 "name": "custom_provider_id",
-                "value": "ocgo",
+                "value": "my-relay",
                 "display_name": "custom_provider_id"
               },
               {
@@ -8078,7 +8078,7 @@
             "arguments": {
               "prompt": "写 child-full.txt 为 Original full child，不要再委派",
               "provider": "opencode",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "model": "deepseek-v4.1-flash",
               "cwd": "<WORKSPACE>",
               "permission_mode": "full-access",
@@ -12286,7 +12286,7 @@
             "type": "agentMessage",
             "moderation": null,
             "id": "msg_581ddc78d9bc494d94fafbf2120b42a1",
-            "text": "已按要求完成两次串行委派，未在 shell 启动任何 CLI。\n\n- 第一次 `opencode` / `ocgo` / `deepseek-v4.1-flash`，未传 `permission_mode`，`agent_wait` 返回失败。`child.txt` 已生成，内容为 `Original child`。\n- 第二次显式传入 `permission_mode=full-access`，`agent_wait` 返回失败。`child-full.txt` 已生成，内容为 `Original full child`。\n- 两个子会话均报 Worker 异常退出：日志包含 `Error starting FSEvents stream`；第一个会话另有 `RequestError -32601: Clef 尚未接入此请求，无法提供合法的取消结果`。\n- 首个会话日志未保留 `curl` 的响应正文，因此无法独立确认接口返回内容。\n\n产物路径：`<WORKSPACE>/child.txt`、`<WORKSPACE>/child-full.txt`。",
+            "text": "已按要求完成两次串行委派，未在 shell 启动任何 CLI。\n\n- 第一次 `opencode` / `my-relay` / `deepseek-v4.1-flash`，未传 `permission_mode`，`agent_wait` 返回失败。`child.txt` 已生成，内容为 `Original child`。\n- 第二次显式传入 `permission_mode=full-access`，`agent_wait` 返回失败。`child-full.txt` 已生成，内容为 `Original full child`。\n- 两个子会话均报 Worker 异常退出：日志包含 `Error starting FSEvents stream`；第一个会话另有 `RequestError -32601: Clef 尚未接入此请求，无法提供合法的取消结果`。\n- 首个会话日志未保留 `curl` 的响应正文，因此无法独立确认接口返回内容。\n\n产物路径：`<WORKSPACE>/child.txt`、`<WORKSPACE>/child-full.txt`。",
             "phase": null,
             "memoryCitation": null,
             "delivery": null,
@@ -12313,7 +12313,7 @@
             "type": "agentMessage",
             "moderation": null,
             "id": "msg_581ddc78d9bc494d94fafbf2120b42a1",
-            "text": "已按要求完成两次串行委派，未在 shell 启动任何 CLI。\n\n- 第一次 `opencode` / `ocgo` / `deepseek-v4.1-flash`，未传 `permission_mode`，`agent_wait` 返回失败。`child.txt` 已生成，内容为 `Original child`。\n- 第二次显式传入 `permission_mode=full-access`，`agent_wait` 返回失败。`child-full.txt` 已生成，内容为 `Original full child`。\n- 两个子会话均报 Worker 异常退出：日志包含 `Error starting FSEvents stream`；第一个会话另有 `RequestError -32601: Clef 尚未接入此请求，无法提供合法的取消结果`。\n- 首个会话日志未保留 `curl` 的响应正文，因此无法独立确认接口返回内容。\n\n产物路径：`<WORKSPACE>/child.txt`、`<WORKSPACE>/child-full.txt`。",
+            "text": "已按要求完成两次串行委派，未在 shell 启动任何 CLI。\n\n- 第一次 `opencode` / `my-relay` / `deepseek-v4.1-flash`，未传 `permission_mode`，`agent_wait` 返回失败。`child.txt` 已生成，内容为 `Original child`。\n- 第二次显式传入 `permission_mode=full-access`，`agent_wait` 返回失败。`child-full.txt` 已生成，内容为 `Original full child`。\n- 两个子会话均报 Worker 异常退出：日志包含 `Error starting FSEvents stream`；第一个会话另有 `RequestError -32601: Clef 尚未接入此请求，无法提供合法的取消结果`。\n- 首个会话日志未保留 `curl` 的响应正文，因此无法独立确认接口返回内容。\n\n产物路径：`<WORKSPACE>/child.txt`、`<WORKSPACE>/child-full.txt`。",
             "phase": null,
             "memoryCitation": null,
             "delivery": null,
@@ -12439,7 +12439,7 @@
                 "type": "agentMessage",
                 "moderation": null,
                 "id": "msg_581ddc78d9bc494d94fafbf2120b42a1",
-                "text": "已按要求完成两次串行委派，未在 shell 启动任何 CLI。\n\n- 第一次 `opencode` / `ocgo` / `deepseek-v4.1-flash`，未传 `permission_mode`，`agent_wait` 返回失败。`child.txt` 已生成，内容为 `Original child`。\n- 第二次显式传入 `permission_mode=full-access`，`agent_wait` 返回失败。`child-full.txt` 已生成，内容为 `Original full child`。\n- 两个子会话均报 Worker 异常退出：日志包含 `Error starting FSEvents stream`；第一个会话另有 `RequestError -32601: Clef 尚未接入此请求，无法提供合法的取消结果`。\n- 首个会话日志未保留 `curl` 的响应正文，因此无法独立确认接口返回内容。\n\n产物路径：`<WORKSPACE>/child.txt`、`<WORKSPACE>/child-full.txt`。",
+                "text": "已按要求完成两次串行委派，未在 shell 启动任何 CLI。\n\n- 第一次 `opencode` / `my-relay` / `deepseek-v4.1-flash`，未传 `permission_mode`，`agent_wait` 返回失败。`child.txt` 已生成，内容为 `Original child`。\n- 第二次显式传入 `permission_mode=full-access`，`agent_wait` 返回失败。`child-full.txt` 已生成，内容为 `Original full child`。\n- 两个子会话均报 Worker 异常退出：日志包含 `Error starting FSEvents stream`；第一个会话另有 `RequestError -32601: Clef 尚未接入此请求，无法提供合法的取消结果`。\n- 首个会话日志未保留 `curl` 的响应正文，因此无法独立确认接口返回内容。\n\n产物路径：`<WORKSPACE>/child.txt`、`<WORKSPACE>/child-full.txt`。",
                 "phase": null,
                 "memoryCitation": null,
                 "delivery": null,

@@ -2,7 +2,7 @@ import { ChildThreads } from './children.ts'
 import { createHash, type Hash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { normalizeQuestions, type QuickQuestion, type MessageBlock, type OutputPage, type OutputRequest, type Projection } from '@clef/contracts'
+import { normalizeQuestions, type QuickQuestion, type QuickNotice, type MessageBlock, type OutputPage, type OutputRequest, type Projection } from '@clef/contracts'
 import { blockKey, type Effect } from '@clef/orchestrator'
 import { OutputStore } from '@clef/output'
 import { toolUpdates } from '@clef/product'
@@ -12,6 +12,7 @@ import { archivedCommands } from '../files/tools.ts'
 import type { ProjectionStream } from './stream.ts'
 
 export type StoredItem = Extract<Projection['item'], { kind: 'artifact' | 'block' }>
+type QuickItem = Omit<QuickNotice, 'runId' | 'title' | 'project'> & { messageId: string }
 type Operation = {
   questions?: QuickQuestion[]
   type: string; id: string; status?: string; tool?: string; exitCode?: number; command?: string
@@ -21,6 +22,15 @@ type Activity = (turnId: string, step?: string, failure?: string) => void
 type Persist = (session: string, item: StoredItem) => Promise<void>
 
 export class ProviderOutput {
+  private quick = new Map<string, QuickItem[]>()
+  readonly quickListeners = new Set<() => void>()
+  activeQuick() {
+    return Array.from(this.quick.values()).flat()
+  }
+  clearQuick(turnId: string) {
+    if (this.quick.delete(turnId)) for (const notify of this.quickListeners) notify()
+  }
+
   private subscribers = new Set<(block: MessageBlock) => void>()
   private directory: string
   private bytes: OutputStore
@@ -75,6 +85,7 @@ export class ProviderOutput {
   forget(sessions:string[],turns:string[]) {
     for (const id of sessions) this.live.delete(id)
     for (const id of turns) {
+      this.clearQuick(id)
       this.childTurns.delete(id)
       this.completedBlocks.delete(id)
       this.liveOps.delete(id)
@@ -129,6 +140,16 @@ export class ProviderOutput {
       let ops = this.liveOps.get(turnId)
       if (!ops) this.liveOps.set(turnId, ops = new Map())
       const questions = type === 'agentMessage' ? normalizeQuestions(item.questions) : []
+      if (final && questions.length) {
+        const items = (this.quick.get(turnId) ?? []).filter(q => q.messageId !== key)
+        const at = Date.now()
+        questions.forEach(({ title, options }, index) => items.push({
+          id: JSON.stringify([turnId, key, index]), messageId: key, sessionId, attemptId, turnId,
+          heading: title, body: body ?? '', options, at,
+        }))
+        this.quick.set(turnId, items)
+        for (const notify of this.quickListeners) notify()
+      }
       const operation = { type, id: key, status, tool, exitCode, command, changes, summary, text: body, kind, agentThreadId,
         ...(questions.length > 0 && { questions }) }
       ops.set(key, { item: operation, done: final })
@@ -194,6 +215,7 @@ export class ProviderOutput {
   }
 
   async finish({ turnId, sessionId }: Effect) {
+    this.clearQuick(turnId)
     this.tools.delete(turnId)
     this.completedBlocks.delete(turnId)
     this.liveOps.delete(turnId)

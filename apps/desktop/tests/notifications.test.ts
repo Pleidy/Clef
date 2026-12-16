@@ -1,0 +1,53 @@
+import { mkdtempDisposableSync } from 'node:fs'
+import { expect, it, vi } from 'vitest'
+import type { LocalEngine } from '@clef/client-runtime/local'
+import type { DesktopNotice, QuickNotice } from '@clef/contracts'
+import { quickKey } from '../src/ports'
+import { notificationCenter } from '../src/main/notifications'
+
+const { badge, shown, closed, clicked } = vi.hoisted(() => ({
+  badge: vi.fn(), shown: vi.fn(), closed: vi.fn(), clicked: new Map<string, () => void>(),
+}))
+vi.mock('electron', () => ({
+  app: { dock: { setBadge: badge } },
+  Notification: class {
+    static isSupported() { return true }
+    constructor(readonly options: { id: string }) {}
+    on(name: string, listener: () => void) {
+      if (name === 'click') clicked.set(this.options.id, listener)
+    }
+    show() { shown(this.options) }
+    close() { closed(this.options.id) }
+  },
+}))
+
+it('deduplicates native quick notices, respects mute, navigates and closes dismissed or expired items', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-notice-')
+  const navigate = vi.fn()
+  const publish = vi.fn()
+  const read = vi.fn(async () => ({ muted: ['quiet'], providerKeys: {}, preventSleep: false, idleSleep: false }))
+  const center = notificationCenter(dir.path, { read, write: vi.fn() }, {} as LocalEngine,
+    navigate, publish, zh => zh, () => '')
+  const q: QuickNotice = { id: 'q', sessionId: 's', runId: 'r', turnId: 't', attemptId: 'a',
+    title: 'Test', project: 'project', heading: 'Choice', body: 'Pick', options: ['A'], at: 1 }
+  const other = { ...q, id: 'other' }
+  const items = [q, other, { ...q, id: 'mute', project: 'quiet' }]
+  const unread = [{ project: 'quiet', delivery: { resultId: 'done', seq: 1, payload: { kind: 'completed' } } } as DesktopNotice]
+  center.receive(unread, items)
+  center.receive(unread, items)
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  expect(shown).toHaveBeenCalledTimes(2)
+  expect(shown).toHaveBeenCalledWith({ id: quickKey(q.id), title: '需要你 · Test', body: 'Choice · Pick' })
+  clicked.get(quickKey(q.id))!()
+  expect(navigate).toHaveBeenCalledWith({ panel: 'session', sessionId: 's', runId: 'r', turnId: 't' })
+  expect(badge).toHaveBeenLastCalledWith('4')
+  center.setNoted([quickKey(q.id)])
+  expect(center.quickList()).toEqual(items.slice(1))
+  expect(closed).toHaveBeenCalledWith(quickKey(q.id))
+  center.receive(unread, [])
+  expect(closed).toHaveBeenCalledWith(quickKey(other.id))
+  expect(publish).toHaveBeenLastCalledWith(unread, [])
+  expect(badge).toHaveBeenLastCalledWith('1')
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+  center.close()
+})

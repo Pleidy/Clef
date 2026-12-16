@@ -1,5 +1,5 @@
 import { continuation, parentOf, nativeParents } from '../delete.ts'
-import { readLabel } from '@clef/wire'
+import { readLabel, systemClock, type Clock } from '@clef/wire'
 import { randomUUID } from 'node:crypto'
 import type { NativeAgent, OrchestrationRun, SessionSummary, SessionTurn, Subscription, WireFrame } from '@clef/contracts'
 import { blockKey, decisionId, type Event, type State, type Turn } from '@clef/orchestrator'
@@ -9,7 +9,7 @@ import { ProviderOutput, type StoredItem } from './provider.ts'
 import { ProjectionStream } from './stream.ts'
 
 function phase(turn: Turn): SessionSummary['state'] {
-  if (turn.outcome) return turn.outcome.work === 'succeeded' ? 'completed' : 'failed'
+  if (turn.outcome) return turn.outcome.work === 'succeeded' ? 'completed' : turn.outcome.work
   switch (turn.status) {
     case 'interrupted': case 'ended': return 'unknown'
     case 'archived': return 'stopped'
@@ -23,7 +23,9 @@ export function displayTopic(input: string) {
   return line && Array.from(line.replace(/\s+/g,' ')).slice(0,48).join('')
 }
 
-export function projections(store: Store, directory: string, read: () => State) {
+const silenceMs = 5 * 60_000
+
+export function projections(store: Store, directory: string, read: () => State, clock: Clock = systemClock) {
   let overview = new ProjectionStream()
   const overviewWatchers = new Set<()=>void>()
   const sessions = new Map<string, ProjectionStream>()
@@ -31,6 +33,21 @@ export function projections(store: Store, directory: string, read: () => State) 
   const agents = new Map<string, ProjectionStream>()
   const latest = new Map<string, string>()
   const topics = new Map<string, string>()
+  // Only running turns have a timer. A null entry means the warning is visible.
+  const silence = new Map<string, (() => void) | null>()
+  function resetSilence(turnId: string) {
+    const cancel = silence.get(turnId)
+    cancel?.()
+    silence.set(turnId, clock.schedule(silenceMs, () => {
+      silence.set(turnId, null)
+      const state = read()
+      summarize(state, state.turns[turnId], clock.now())
+    }))
+    if (cancel === null) {
+      const state = read()
+      summarize(state, state.turns[turnId], clock.now())
+    }
+  }
   function remember(turn: Turn) {
     if (topics.has(turn.sessionId)) return
     const topic = displayTopic(turn.input)
@@ -133,6 +150,8 @@ export function projections(store: Store, directory: string, read: () => State) 
     const prior = overview.current.get(key)?.item
     const last = prior?.kind === 'sessionSummary' && prior.value.turnId === turnId ? prior.value : undefined
     const activity = tool ? tool.step : last?.activity
+    const holder = turn.status === 'queued' && turn.workspaceOwnerTurnId && state.turns[turn.workspaceOwnerTurnId]
+    const owner = holder && sessionSummary(holder.sessionId)
     const failure = turn.interruptionReason || (turn.outcome?.work === 'failed' ? turn.outcome.summary :
       tool?.failure ?? last?.failure)
     const value: SessionSummary = {
@@ -140,6 +159,9 @@ export function projections(store: Store, directory: string, read: () => State) 
       permissionMode: access === 'read-only' ? 'read-only' : execution.permissionMode,
       masterSessionId, taskId, dependsOn: dependsOn.filter(dep => !turn.skippedDependencies?.includes(dep)), reused: current ? undefined : true, agentCount: agents.get(turnId)?.current.size,
       run, session: sessionId, attempt: attemptId, turnId, title,
+      stalled: turn.status === 'running' && silence.get(turnId) === null ? true : undefined,
+      workspaceOwner: owner ? { session: owner.session, run: owner.run, title: owner.title, provider: owner.provider,
+        state: owner.state, stalled: owner.stalled, startedAt: owner.startedAt } : undefined,
       provider: execution.routeId, model: execution.model || undefined, parentSessionId,
       origin: masterSessionId ? 'delegated' : 'main', projectId: workspaceId,
       projectRoot: worktree?.project, branch: worktree?.branch, checks: turn.outcome?.checks, updatedAt,
@@ -167,6 +189,12 @@ export function projections(store: Store, directory: string, read: () => State) 
       }
     }
     overview.publish(key, { kind: 'sessionSummary', value })
+    if (turn.status !== 'queued' && (!last || last.state !== value.state || last.stalled !== value.stalled || last.title !== title)) {
+      for (const id of state.queue) {
+        const queued = state.turns[id]
+        if (queued.workspaceOwnerTurnId === turnId) summarize(state, queued, sessionSummary(queued.sessionId)?.updatedAt)
+      }
+    }
   }
 
   function restore(state: State, nativeAgents: NativeAgent[] = []) {
@@ -192,7 +220,7 @@ export function projections(store: Store, directory: string, read: () => State) 
     const steps = old?.kind === 'sessionTurn' ? old.value.progress : []
     const status = phase(turn)
     const value: SessionTurn = {
-      sessionId, turnId, attemptId, checkpoint, merge: mergeState(turn), changes, providerEndedAt: turn.endedAt,
+      sessionId, turnId, attemptId, checkpoint, fileConflicts: turn.fileConflicts, checkpointError: turn.checkpointError, merge: mergeState(turn), changes, providerEndedAt: turn.endedAt,
       progress: steps.at(-1) === status ? steps : [...steps, status],
       checks: outcome?.checks, result: outcome?.summary ?? turn.interruptionReason,
     }
@@ -219,6 +247,13 @@ export function projections(store: Store, directory: string, read: () => State) 
       if (stream && decision.request.kind === 'worktree') publishTurn(stream, turn)
       summarize(state, turn, event.at)
     } else if (event.type === 'turnChanged') {
+      const { turnId, status } = event.turn
+      if (status === 'running') {
+        if (!silence.has(turnId)) resetSilence(turnId)
+      } else {
+        silence.get(turnId)?.()
+        silence.delete(turnId)
+      }
       if (event.turn.endedAt !== undefined) {
         for (const { item } of agents.get(event.turn.turnId)?.current.values() ?? []) {
           if (item.kind === 'nativeAgent' && item.value.state === 'running') publishAgent(item.value, event.turn)
@@ -285,11 +320,18 @@ export function projections(store: Store, directory: string, read: () => State) 
     for (const map of [pending,latest,topics,firstRun,tasks,created]) map.clear()
     if (p) {
       for (const id of p.sessions) sessions.delete(id)
-      for (const id of p.turns) agents.delete(id)
+      for (const id of p.turns) {
+        agents.delete(id)
+        silence.get(id)?.()
+        silence.delete(id)
+      }
       output.forget(p.sessions,p.turns)
     }
     restore(state)
     for (const restart of overviewWatchers) restart()
   }
-  return { reset, output, append, restore, watch, owns, sessionSummary }
+  return { reset, output, append, restore, watch, owns, sessionSummary,
+    received(turnId: string) { if (silence.has(turnId)) resetSilence(turnId) },
+    close() { for (const cancel of silence.values()) cancel?.() },
+  }
 }

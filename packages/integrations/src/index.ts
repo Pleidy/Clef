@@ -136,6 +136,9 @@ function prepare(options: Options, driver: Driver, enabled: boolean) {
         'export default function (pi) {\n  pi.registerMcpServer(' + JSON.stringify(id) + ', ' + JSON.stringify(pi) + ')\n}\n')
       break
     }
+    case 'gemini':
+      json(join(env.GEMINI_CLI_HOME || home, '.gemini/settings.json'), ['mcpServers', id], launcher)
+      break
     case 'agy': {
       const root = env.GEMINI_HOME || join(home, '.gemini')
       json(join(root, 'config/mcp_config.json'), ['mcpServers', id], launcher)

@@ -1,5 +1,5 @@
 import { forTurn, voidReviews } from '../session-features/state.ts'
-import { executionFor, owner, supportsPermission, type Settings } from '../provider-env/settings.ts'
+import { executionFor, owner, nativeDriver, supportsPermission, type Settings } from '../provider-env/settings.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { SNAPSHOT_PAGE_SIZE, type AgentTask, type Command, type Receipt } from '@clef/contracts'
 import {
@@ -50,14 +50,21 @@ function stage(state: State, cmd: InternalCommand, now: number, changes: Changes
 
 export async function planCommand(initial: State, store: Store, workspace: Workspace, body: Body, by: Actor,
   operationId: string, now: number, changes: Changes, actionFor: (state: State, body: Body) => Action | undefined,
-  config: Settings): Promise<Plan> {
-  function resume(state: State, sessionId: string, prompt: string, id: string, runId?: string, runTitle?: string, execution?: AgentTask['execution'], access?: 'full' | 'read-only') {
+  config: Settings, checkGemini?: (sessionId: string, nativeId: string) => Promise<string | undefined>,
+  held?: (session: NativeSession) => Promise<boolean>, waitForNative?: boolean): Promise<Plan> {
+  async function resume(state: State, sessionId: string, prompt: string, id: string, runId?: string, runTitle?: string, execution?: AgentTask['execution'], access?: 'full' | 'read-only') {
     const session: NativeSession = state.sessions[sessionId]
     if (!session) return reject('unknown-session')
     const { attemptId } = session
     const attempt = state.attempts[attemptId]
     const task = state.tasks[attempt.taskId]
     const previous = state.turns[attempt.currentTurnId]
+    const waiting = (!execution || execution.routeId === session.execution?.routeId) && await held?.(session)
+    if (waiting && !(body.kind === 'resume' && body.mode === 'queue')) return reject('native-busy')
+    if (!waiting && previous.status === 'ended' && session.providerSessionId && nativeDriver(config, session.execution?.routeId ?? '') === 'gemini') {
+      const reason = await checkGemini?.(sessionId, session.providerSessionId)
+      if (reason) return reject(reason)
+    }
     if (runId && runId !== task.runId) {
       if (previous.status !== 'ended' || session.status !== 'open') return reject('inactive-turn')
       // Only the session carries over. Prior turns and their attempts stay in the original run.
@@ -87,7 +94,7 @@ export async function planCommand(initial: State, store: Store, workspace: Works
       const changed = forTurn(session, { execution, messageId: turnId, prompt })
       state = { ...state, sessions: { ...state.sessions, [sessionId]: changed } }
     }
-    return stage(state, { type: 'nextTurn', ...(access && { access }), ...(execution && { execution }), operationId: id, attemptId, previousTurnId: previous.turnId,
+    return stage(state, { type: 'nextTurn', waitForNative: waiting, ...(access && { access }), ...(execution && { execution }), operationId: id, attemptId, previousTurnId: previous.turnId,
       turnId, input: prompt }, now, changes, sessionId)
   }
 
@@ -130,8 +137,8 @@ export async function planCommand(initial: State, store: Store, workspace: Works
     action.runTitle = tags.run_title
     action.name = taskLabel({ ...tags, title: title ?? action.name, ...(title === action.name && { named: true }) })!
     const policy = !conflict_policy || conflict_policy === 'auto'
-      ? (body.kind === 'batch' ? 'worktree' : config.workspaceConflictPolicy ?? 'worktree') : conflict_policy
-    action.shared = task.isolation === 'shared' || (task.isolation !== 'worktree' && policy === 'shared')
+      ? config.workspaceConflictPolicy ?? 'parallel' : conflict_policy
+    action.shared = task.isolation === 'shared' || policy === 'parallel' || policy === 'shared'
     action.analysis = task.taskIntent === 'analysis' || (task.taskIntent === 'review' && action.access === 'read-only')
     const writer = action.access !== 'read-only' && !action.analysis
     if (task.projectId) action.checkoutRoot = await repository(action.workspaceId)
@@ -146,7 +153,7 @@ export async function planCommand(initial: State, store: Store, workspace: Works
       action.workspaceId = location.cwd
       action.worktree = location.tree
     }
-    return stage(state, { ...action, operationId: id }, now, changes, action.sessionId)
+    return stage(state, { ...action, waitForNative, operationId: id }, now, changes, action.sessionId)
   }
 
   switch (body.kind) {
@@ -220,6 +227,7 @@ export async function planCommand(initial: State, store: Store, workspace: Works
     case 'retry': {
       const attempt = initial.attempts[body.attemptId]
       if (!attempt) return reject('unknown-attempt')
+      if (await held?.(initial.sessions[attempt.sessionId])) return reject('native-busy')
       const sessionId = randomUUID()
       return stage(initial, { type: 'retry', previousAttemptId: body.attemptId, attemptId: randomUUID(), sessionId,
         turnId: randomUUID(), input: initial.turns[attempt.currentTurnId].input, operationId }, now, changes, sessionId)

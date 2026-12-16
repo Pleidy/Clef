@@ -1,5 +1,5 @@
 {
-  "source": "Real ocgo / deepseek-v4.1-flash; original Node-generated geometry PNG, main MCP delegation and direct @ocgo, child completion and live reasoning; true HOME, isolated CLEF_HOME and git cwd; memory-only credentials; no official image generation.",
+  "source": "Real my-relay / deepseek-v4.1-flash; original Node-generated geometry PNG, main MCP delegation and direct @my-relay, child completion and live reasoning; true HOME, isolated CLEF_HOME and git cwd; memory-only credentials; no official image generation.",
   "frames": [
     {
       "atMs": 1796891278481,
@@ -13,7 +13,7 @@
           "input": [
             {
               "type": "text",
-              "text": "让代理端 ocgo 执行（agent_start 必须传 provider:\"codex\"、custom_provider_id:\"ocgo\"，禁止官方账号）：用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
+              "text": "让代理端 my-relay 执行（agent_start 必须传 provider:\"codex\"、custom_provider_id:\"my-relay\"，禁止官方账号）：用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
               "text_elements": []
             }
           ],
@@ -66,7 +66,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "让代理端 ocgo 执行（agent_start 必须传 provider:\"codex\"、custom_provider_id:\"ocgo\"，禁止官方账号）：用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
+                "text": "让代理端 my-relay 执行（agent_start 必须传 provider:\"codex\"、custom_provider_id:\"my-relay\"，禁止官方账号）：用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
                 "text_elements": []
               }
             ],
@@ -94,7 +94,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "让代理端 ocgo 执行（agent_start 必须传 provider:\"codex\"、custom_provider_id:\"ocgo\"，禁止官方账号）：用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
+                "text": "让代理端 my-relay 执行（agent_start 必须传 provider:\"codex\"、custom_provider_id:\"my-relay\"，禁止官方账号）：用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
                 "text_elements": []
               }
             ],
@@ -126,7 +126,7 @@
             "arguments": {
               "prompt": "用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
               "provider": "codex",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "cwd": "<ISOLATED>/original-geometry"
             },
             "appContext": null,
@@ -170,13 +170,13 @@
             "tool_params": {
               "prompt": "用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
               "provider": "codex",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "cwd": "<ISOLATED>/original-geometry"
             },
             "tool_params_display": [
               {
                 "name": "custom_provider_id",
-                "value": "ocgo",
+                "value": "my-relay",
                 "display_name": "custom_provider_id"
               },
               {
@@ -221,7 +221,7 @@
             "arguments": {
               "prompt": "用 Node.js 内置 fs/zlib 编码一张原创 PNG 几何图形，320×200，米白背景、青蓝圆形、赭色方块，保存为 geometry.png。不使用图片生成服务、不联网下载、不安装依赖。完成后返回图片路径。",
               "provider": "codex",
-              "custom_provider_id": "ocgo",
+              "custom_provider_id": "my-relay",
               "cwd": "<ISOLATED>/original-geometry"
             },
             "appContext": null,
@@ -24412,7 +24412,7 @@
           "threadId": "01a25f10-fc39-7401-9896-51579b391096",
           "turnId": "01a25f10-fc9b-7dd2-ad3a-0f6f83287405",
           "itemId": "msg_818b206ef1884d3ebc046c77b06fa5fa",
-          "delta": "端 ocgo"
+          "delta": "端 my-relay"
         },
         "emittedAtMs": 1796891396742
       }
@@ -24573,7 +24573,7 @@
             "type": "agentMessage",
             "moderation": null,
             "id": "msg_818b206ef1884d3ebc046c77b06fa5fa",
-            "text": "已完成，图片已由代理端 ocgo 生成并核实：\n\n`<ISOLATED>/original-geometry/geometry.png`",
+            "text": "已完成，图片已由代理端 my-relay 生成并核实：\n\n`<ISOLATED>/original-geometry/geometry.png`",
             "phase": null,
             "memoryCitation": null,
             "delivery": null,
@@ -24599,7 +24599,7 @@
             "type": "agentMessage",
             "moderation": null,
             "id": "msg_818b206ef1884d3ebc046c77b06fa5fa",
-            "text": "已完成，图片已由代理端 ocgo 生成并核实：\n\n`<ISOLATED>/original-geometry/geometry.png`",
+            "text": "已完成，图片已由代理端 my-relay 生成并核实：\n\n`<ISOLATED>/original-geometry/geometry.png`",
             "phase": null,
             "memoryCitation": null,
             "delivery": null,
@@ -24631,7 +24631,7 @@
                 "type": "agentMessage",
                 "moderation": null,
                 "id": "msg_818b206ef1884d3ebc046c77b06fa5fa",
-                "text": "已完成，图片已由代理端 ocgo 生成并核实：\n\n`<ISOLATED>/original-geometry/geometry.png`",
+                "text": "已完成，图片已由代理端 my-relay 生成并核实：\n\n`<ISOLATED>/original-geometry/geometry.png`",
                 "phase": null,
                 "memoryCitation": null,
                 "delivery": null,

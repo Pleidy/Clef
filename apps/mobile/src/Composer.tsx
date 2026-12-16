@@ -209,12 +209,12 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
       {transfer && <Button title={'取消上传 · ' + Math.floor(percent) + '%'} quiet onPress={() => client.cancelUpload()}/>}
       <View style={{ borderRadius: 27, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,
         boxShadow: '0 3px 15px rgba(0,0,0,.07)', paddingTop: expanded ? 10 : 3, paddingHorizontal: 4, paddingBottom: 3, minHeight: 52, justifyContent: 'center' }}>
-        {photos.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{ height:65,marginHorizontal:10 }}>
+        {photos.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{ height:52,marginHorizontal:10 }}>
           {photos.map(p => <Pressable key={p.file} disabled={block} accessibilityLabel="移除附件" onPress={() => {
             change({ photos: photos.filter(f => f !== p) }); storage.remove(p)
           }}>
-            {p.name?<View style={[s.inset,{width:128,height:60,paddingRight:24}]}><Text style={s.caption} numberOfLines={2}>{p.name}</Text></View>:
-            <Image source={{ uri: image(p).uri }} style={{ width: 59, height: 59, borderRadius: 12, marginRight: 8 }}/>}
+            {p.name?<View style={[s.inset,{width:128,height:44,paddingRight:24}]}><Text style={s.caption} numberOfLines={2}>{p.name}</Text></View>:
+            <Image source={{ uri: image(p).uri }} style={{ width: 46, height: 46, borderRadius: 9, marginRight: 8 }}/>}
             <View style={{ position: 'absolute', right: 8, backgroundColor: colors.surface, borderRadius: 12 }}><Icon name="xmark.circle.fill"/></View>
           </Pressable>)}
         </ScrollView>}

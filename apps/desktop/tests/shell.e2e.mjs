@@ -23,7 +23,7 @@ const project = join(home, 'Atlas')
 const data = join(home, 'data')
 const executablePath = createRequire(import.meta.url)('electron')
 const engine = new LocalEngine(localSocketPath(data), 'mcp')
-const mobile = new LocalEngine(localSocketPath(data), 'mobile')
+const cli = new LocalEngine(localSocketPath(data), 'cli')
 let app, page, service
 const errors = []
 mkdirSync(project)
@@ -197,14 +197,14 @@ try {
   await page.locator('.home-inbox .cf-tabs button', { hasText: '未读动态' }).click()
   await page.locator('.home-inbox').getByText('已批准', { exact: true }).waitFor()
   await page.locator('.home-inbox').getByText('保留分支', { exact: true }).waitFor()
-  const stale = await mobile.request({ type: 'command', operationId: 'late', body: { kind: 'answer',
+  const stale = await cli.request({ type: 'command', operationId: 'late', body: { kind: 'answer',
     sessionId: 'branch', decision: question.delivery.payload.decision, answer: { kind: 'reply', text: '放弃' } } })
   assert.equal(stale.result.status, 'alreadyDecided')
   assert.deepEqual(readFileSync(join(home, 'answers'), 'utf8').trim().split('\n').sort(), ['8', '9'])
 
   const other = await run('other', '提问', '检查变更')
-  await until(() => app.evaluate(() => fixture.notifications.filter(n => n.hasReply).length === 2), 'mobile race')
-  const taken = await mobile.request({ type: 'command', operationId: 'from-phone', body: { kind: 'answer',
+  await until(() => app.evaluate(() => fixture.notifications.filter(n => n.hasReply).length === 2), 'competing reply')
+  const taken = await cli.request({ type: 'command', operationId: 'from-cli', body: { kind: 'answer',
     sessionId: 'other', decision: other.delivery.payload.decision, answer: { kind: 'reply', text: '保留' } } })
   assert.equal(taken.result.status, 'accepted')
   await until(() => app.evaluate(() => fixture.notifications.filter(n => n.hasReply).every(n => n.dismissed)), 'native dismiss')
@@ -224,7 +224,7 @@ try {
   await boot(product.version)
   await until(async () => (await page.evaluate(() => window.clef.notices())).some(n => n.delivery.runId === 'active'), 'resume')
   assert.equal((await tabs())[0].pid, first.pid)
-  await mobile.request({ type: 'command', operationId: 'after-quit', body: { kind: 'answer',
+  await cli.request({ type: 'command', operationId: 'after-quit', body: { kind: 'answer',
     sessionId: 'active', decision: active.delivery.payload.decision, answer: { kind: 'reply', text: '保留' } } })
   await until(async () => (await page.evaluate(() => window.clef.notices())).some(n => n.delivery.runId === 'active' && !n.decision), 'continued')
   await button('设置').click()

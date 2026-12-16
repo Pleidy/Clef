@@ -1,15 +1,16 @@
+import { PanelResizer, usePanelWidths } from './layout'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderOpen, Inbox, Layers, LayoutGrid, ListFilter, PanelLeft,
-  PanelRight, PanelsTopLeft, Search, Settings, SquarePen, SquareTerminal, StatusDot, Tag
+  ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderOpen, Inbox, Layers, LayoutGrid, PanelLeft,
+  PanelRight, PanelsTopLeft, Search, Settings, SquarePen, SquareTerminal, StatusDot
 } from '@clef/desktop-ui'
 import type { DesktopNotice } from '@clef/contracts'
 import type { Route, SessionRow } from '../ports'
-import { states, status, type Master, type Overview, type TreeRun } from './model'
+import { sessionStateLabel, type Master, type Overview, type TreeRun } from './model'
 import { childrenOf } from './child-model'
 import { dot, mainRoute, MergeTag, newRunNumber, sessionRoute } from './tree'
 import { SessionTree, type ListActions } from './session-tree'
-import { stateLabel, t } from './language'
+import { t } from './language'
 import { Brand } from './ui'
 import './shell.css'
 import './session-list.css'
@@ -32,35 +33,33 @@ export type Selection = {
   master?: Master; run?: TreeRun; navigate(route: Route): void
 }
 
-export function Shell({ children, route, current, master, run, title, navigate, back, forward, collapsed, collapse,
-  right, toggleRight, files, browsing, terminal, create, search, manage, remove, model, projects, tree, visible, notices, needs, filters, flags, change, sync }: Selection & ListActions & {
+export function Shell({ activeExternalIds, children, route, current, master, run, title, navigate, back, forward, collapsed, collapse,
+  right, toggleRight, files, browsing, terminal, create, search, manage, remove, model, projects, tree, visible, notices, needs, showArchived, setShowArchived, flags, change, sync }: Selection & ListActions & {
   children: ReactNode; route: Route; current?: SessionRow; title: string; back?: () => void; forward?: () => void
-  collapsed: boolean; collapse(): void; right: boolean; toggleRight(): void; files?: () => void; browsing: boolean; terminal: boolean
-  projects: Map<string, string>; create(): void; search(): void; filters: ReactNode; sync?: () => void
+  collapsed: boolean; collapse(): void; right: boolean; toggleRight?: () => void; files?: () => void; browsing: boolean; terminal: boolean
+  projects: Map<string, string>; create(): void; search(): void; sync?: () => void
   model: Overview; tree: ReturnType<Overview['tree']>; visible: boolean; notices: DesktopNotice[]; needs: number
 }) {
+  const shell = usePanelWidths(collapsed)
   const siblings = childrenOf(master)
   const sidebar = <button className="shell-icon" aria-label={t('切换侧边栏', 'Toggle sidebar')} onClick={collapse}><PanelLeft/></button>
-  const nav = [
-    [LayoutGrid, 'home', t('总览', 'Overview')], [PanelsTopLeft, 'live', t('全局实时', 'Live view')], [Inbox, 'inbox', t('需要你', 'Needs you')]
-  ] as const
+  const overview = route.panel === 'home' || route.panel === 'live'
+  const inbox = route.panel === 'inbox'
   const creating = route.panel === 'new'
   const searching = route.panel === 'search'
-  const PageIcon = creating ? SquarePen : searching ? Search : nav.find(([, id]) => id === route.panel)?.[0] ?? (route.panel === 'terminal' || current ? SquareTerminal : Settings)
-  const settings = !creating && !searching && !current && !master && !nav.some(([, id]) => route.panel === id) && route.panel !== 'terminal'
-  return <div className={'app-shell' + (collapsed ? ' folded' : '') + (right ? ' with-panel' : '')}>
+  const PageIcon = creating ? SquarePen : searching ? Search : inbox ? Inbox : route.panel === 'live' ? PanelsTopLeft :
+    overview ? LayoutGrid : route.panel === 'terminal' || current ? SquareTerminal : Settings
+  const settings = !overview && !inbox && !creating && !searching && !current && !master && route.panel !== 'terminal'
+  return <div ref={shell} className={'app-shell' + (collapsed ? ' folded' : '') + (right ? ' with-panel' : '')}>
     <aside className="rail">
+      <PanelResizer side="left"/>
       <div className="rail-top"><button className="brand" onClick={() => navigate({ panel: 'home' })}><Brand/>Clef</button>{sidebar}</div>
       <nav className="rail-nav">
         <button className="new-task" aria-current={creating} onClick={create}><SquarePen/>{t('新聊天', 'New chat')}<kbd>⌘ N</kbd></button>
-        <button aria-current={searching} onClick={search}><Search/>{t('搜索', 'Search')}<kbd>⌘ K</kbd></button>
-        {nav.map(([Icon, panel, label]) =>
-          <button key={panel} aria-current={route.panel === panel} onClick={() => navigate({ panel })}>
-            <Icon/>{label}{panel === 'inbox' && !!needs && <Tag tone="amber">{needs}</Tag>}
-          </button>)}
+        <button aria-current={overview} onClick={() => navigate({ panel: 'home' })}><LayoutGrid/>{t('总览', 'Overview')}</button>
       </nav>
       {route.panel === 'welcome' ? <Suspense><WelcomeTree visible={visible}/></Suspense> :
-        <SessionTree {...{ projects, tree, current, route, visible, notices, navigate, manage, remove, flags, change }}/>}
+        <SessionTree {...{ activeExternalIds, projects, tree, current, route, visible, notices, navigate, manage, remove, flags, change, showArchived, setShowArchived }}/>}
       {sync && <button className="side-row failed" onClick={sync}>{t('重试同步手机目录', 'Retry phone sync')}</button>}
       <footer>
         <StatusDot state={model.online === false ? 'waiting' : model.online ? 'completed' : 'stopped'}/>
@@ -104,28 +103,30 @@ export function Shell({ children, route, current, master, run, title, navigate, 
               <span className="clip"><b>{row.title}</b><small className="clip">{[row.provider, row.model].filter(Boolean).join('  ·  ')}</small></span>
               {row.session === current.session ? <Check size={15}/> : row.merge === 'ready' ? <MergeTag/> :
                 row.state === 'waiting' ? <small className="amber">{t('等待你', 'Needs you')}</small> :
-                <small>{stateLabel(status(row.state), states[status(row.state)])}</small>}
+                <small>{sessionStateLabel(row)}</small>}
             </button>)}
           </div>
         </> : route.away ? <>
           <button onClick={() => navigate({ panel: 'home' })}>{t('总览', 'Overview')}</button><ChevronRight size={13}/><b>{title}</b>
         </> : !master && !settings && <b className="clip">{title}</b>}
+        {overview && !route.away && <div className="home-segment">
+          <button aria-pressed={route.panel === 'home'} onClick={() => navigate({ panel: 'home' })}>{t('工作台', 'Workbench')}</button>
+          <button aria-pressed={route.panel === 'live'} onClick={() => navigate({ panel: 'live' })}>{t('实时窗格', 'Live panes')}</button>
+        </div>}
       </nav>
       <div id="chat-origin"/>
       <span className="stretch"/>
-      {route.panel === 'home' && <>
-        <button className="shell-icon overview-filter" aria-label={t('筛选会话','Filter sessions')} title={t('筛选会话','Filter sessions')}
-          popoverTarget="overview-filters"><ListFilter size={17}/></button>
-        <div className="tree-filters" id="overview-filters" popover="auto" onClick={e => {
-          if ((e.target as HTMLElement).closest('button')) e.currentTarget.hidePopover()
-        }}>{filters}</div>
-      </>}
       <div id="chat-actions"/>
+      <button className="top-search" aria-label={t('搜索', 'Search')} aria-pressed={searching} onClick={search}><Search size={16}/><kbd>⌘K</kbd></button>
+      <button className={needs ? 'top-needs' : 'shell-icon'} aria-label={t('需要你', 'Needs you')} aria-pressed={inbox}
+        onClick={() => navigate({ panel: 'inbox' })}>
+        {needs ? <><i/>{t('需要你', 'Needs you')}<b data-needs>{needs}</b></> : <Inbox/>}
+      </button>
       <button className="shell-icon terminal-toggle" aria-label={t('终端', 'Terminal')} aria-pressed={terminal || route.panel === 'terminal'}
         onClick={() => route.panel === 'terminal' && back ? back() : navigate({ panel: 'terminal' })}><SquareTerminal/></button>
       <button className="shell-icon" aria-label={t('项目文件', 'Files')} disabled={!files} aria-pressed={browsing} onClick={files}><FolderOpen/></button>
       <i/>
-      <button className="shell-icon" aria-label={t('切换右栏', 'Toggle right panel')} aria-pressed={right} onClick={toggleRight}><PanelRight/></button>
+      <button className="shell-icon" aria-label={t('切换右栏', 'Toggle right panel')} disabled={!toggleRight} aria-pressed={!!toggleRight && right} onClick={toggleRight}><PanelRight/></button>
     </header>
     <div className="shell-page">{children}</div>
   </div>

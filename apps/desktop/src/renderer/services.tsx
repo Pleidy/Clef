@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowLeft, Box, Button, ChevronRight, Globe, Input, Plus, RefreshCw, Search, Tag, X } from '@clef/desktop-ui'
-import type { ApiProtocol, Driver } from '@clef/contracts'
+import { driverProtocols, supportsProtocol as supports, type ApiProtocol, type Driver } from '@clef/contracts'
 import type { Endpoint, ModelEdit, ModelSettings } from '../ports'
 import { useTask } from './actions'
 import { names, type Save } from './models'
@@ -90,9 +90,6 @@ export function Services({ data, save, back }: { data:ModelSettings; save:Save; 
   </form>
 }
 
-function supports(tool:Runner['tool'],protocol:ApiProtocol) {
-  return tool==='codex'?protocol==='openai-responses':tool==='claude'?protocol==='anthropic':tool!=='agy'
-}
 export function Bindings({ endpoint, data, save, close, profiles }: {
   endpoint?:Endpoint; data:ModelSettings; save:Save; close():void; profiles():void
 }) {
@@ -152,12 +149,12 @@ export function Bindings({ endpoint, data, save, close, profiles }: {
       close()
     })
   }}>
-    <div className="svc-field">{t('执行端名称','Provider name')}<Input aria-label={t('执行端名称','Provider name')} required placeholder="ocgo" value={name} onChange={e=>{rename(e.target.value);mark(true)}}/></div>
+    <div className="svc-field">{t('执行端名称','Provider name')}<Input aria-label={t('执行端名称','Provider name')} required placeholder="my-relay" value={name} onChange={e=>{rename(e.target.value);mark(true)}}/></div>
     <label className="svc-field">{t('执行工具','Driver')}<select value={tool} onChange={e=>{
       const next=e.target.value as Runner['tool']
       if (bindings.some(b=>!supports(next,data.services.find(s=>s.id===b.serviceId)!.protocol))) return setMessage(t('已有服务和该工具不兼容，请先调整绑定。','Check existing bindings first.'))
       choose(next);mark(true);setMessage('')
-    }}>{Object.entries(names).filter(([id])=>id!=='agy').map(([id,n])=><option value={id} key={id}>{id==='codex'?'Codex CLI':n}</option>)}
+    }}>{Object.entries(names).filter(([id])=>driverProtocols[id as Driver].length).map(([id,n])=><option value={id} key={id}>{id==='codex'?'Codex CLI':n}</option>)}
       <option value="direct">{t('直接 API','Direct API')}</option></select></label>
     <div className="pref-head"><h2>{t('绑定模型服务','Bind services')}</h2><Tag>{bindings.length}</Tag><span className="stretch"/>
       <Button tone="plain" onClick={()=>add(true)}><Plus size={14}/>{t('添加服务','Add service')}</Button></div>

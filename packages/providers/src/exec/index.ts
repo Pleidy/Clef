@@ -3,7 +3,7 @@ import type { ParserContext, ProviderEvent } from "../events.ts";
 import { parseNdjson } from "../ndjson.ts";
 import { buildLaunch, capabilities } from "./commands.ts";
 import { startDriver, type DriverLaunch, type DriverOptions } from "./launch.ts";
-import { createParser } from "./parser.ts";
+import { createParser, exitMessage } from "./parser.ts";
 
 export { buildDriverLaunch } from "./commands.ts";
 export { startDriver, type DriverLaunch, type DriverOptions } from "./launch.ts";
@@ -33,4 +33,4 @@ async function* run(driver: Driver, options: DriverOptions & ParserContext, prom
   yield* parser.exit(await process.exit, signal?.aborted, process.stderr);
 }
 
-export const exec = { capabilities, buildLaunch, createParser, run };
+export const exec = { capabilities, buildLaunch, createParser, run, exitMessage };

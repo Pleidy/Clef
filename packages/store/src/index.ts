@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
 import type { Update } from '@clef/search'
-import type { CacheFile, Clock, Commit, Cursor, Decision, EventQuery, OperationId, OutboxItem, Receipt } from './ports.ts'
+import type { TriggerEvent, CacheFile, Clock, Commit, Cursor, Decision, EventQuery, OperationId, OutboxItem, Receipt } from './ports.ts'
 import type { Operations } from './worker.ts'
 
 export type * from './ports.ts'
@@ -91,6 +91,10 @@ export async function openStore(directory: string, clock: Clock = systemClock) {
 
   return {
     commit,
+    trigger: (id: string) => call('trigger', id),
+    triggerEvents: (recover = false) => call('triggerEvents', recover),
+    insertTrigger: (event: TriggerEvent) => call('insertTrigger', event),
+    updateTrigger: (event: TriggerEvent, from: 'pending_approval' | 'running') => call('updateTrigger', event, from),
     metrics: () => ({ ...stats }),
     cleanup: () => call('cleanup'),
     cleaned: (key:string) => call('cleaned',key),

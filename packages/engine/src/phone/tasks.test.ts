@@ -39,7 +39,7 @@ it('uses the published conflict policy for two writes to the same project', asyn
   const existing = transition(initialState(), { type: 'dispatch', taskId: 't', runId: 'r', operationId: 'start',
     attemptId: 'a', sessionId: 's', turnId: 'turn', name: 'first', input: 'write', workspaceId: projectPath }, 1)
   try {
-    for (const conflictPolicy of ['worktree', 'queue'] as const) {
+    for (const conflictPolicy of ['parallel', 'worktree', 'queue'] as const) {
       const project = { id: 'demo', name: 'Demo', path: projectPath, isolation: 'auto' as const, conflictPolicy }
       const request = task({ kind: 'dispatch', taskId: 'ignored', runId: 'ignored', projectId: project.id,
         execution: { routeId: 'codex' }, isolation: 'shared', prompt: 'write' }, [],
@@ -135,12 +135,12 @@ it('preserves the Clef session across approved services without passing native t
   try {
     const modelServices = ['one','two'].map(id => ({ id, baseUrl: 'https://' + id + '.invalid/v1',
       protocol: 'openai-responses' as const, models: ['same', 'other'] }))
-    const bindings = modelServices.map(s => ({ serviceId: s.id, routeId: 'ocgo--' + s.id, models: ['same'] }))
-    const config = { modelServices, customProviders: [{ id: 'ocgo', baseUrl: modelServices[0].baseUrl,
+    const bindings = modelServices.map(s => ({ serviceId: s.id, routeId: 'clef-verify--' + s.id, models: ['same'] }))
+    const config = { modelServices, customProviders: [{ id: 'clef-verify', baseUrl: modelServices[0].baseUrl,
       protocol: modelServices[0].protocol, driver: 'codex' as const, bindings,
       modelProfiles: [{ id: 'default', alias: '默认', serviceId: 'one', model: 'same',
         guardrails: { enabled: true, text: 'must opt in' } }] }] }
-    const execution = { routeId: 'ocgo--one', model: 'same', permissionMode: 'ask' }
+    const execution = { routeId: 'clef-verify--one', model: 'same', permissionMode: 'ask' }
     const start = transition(initialState(), { type: 'dispatch', taskId: 't', runId: 'r', operationId: 'start',
       attemptId: 'a', sessionId: 's', turnId: 'turn', name: 'first', input: 'ask', workspaceId: dir.path, execution }, 1)
     const effectId = start.effects[0].effectId
@@ -149,8 +149,8 @@ it('preserves the Clef session across approved services without passing native t
     const state = transition(ready.state, { type: 'finish', operationId: 'end', turnId: 'turn', attemptId: 'a',
       completed: true, checks: 'passed', summary: 'ok' }, 4).state
     Object.assign(state.sessions.s, { providerSessionId: 'private-thread' })
-    const plain = { routeId: 'ocgo', serviceId: 'one', model: 'same' }
-    const catalog = { projects: [], profiles: [plain], routes: [{ id: 'ocgo', name: 'ocgo',
+    const plain = { routeId: 'clef-verify', serviceId: 'one', model: 'same' }
+    const catalog = { projects: [], profiles: [plain], routes: [{ id: 'clef-verify', name: 'clef-verify',
       models: bindings.map(b => ({ id: 'same', label: b.serviceId, serviceId: b.serviceId, efforts: [] })) }] }
     const change = { kind: 'resume', attemptId: 'a', sessionId: 's', prompt: 'next', execution: plain } as const
     const run = async (serviceId: string, requestedPermission?: 'assisted') => {
@@ -167,7 +167,7 @@ it('preserves the Clef session across approved services without passing native t
     expect(same).toMatchObject({ providerSessionId: 'private-thread', execution: { permissionMode: 'assisted' } })
     expect(same.execution?.profile).toBeUndefined()
     const next = (await run('two')).next!.state.sessions.s
-    expect(next).toMatchObject({ sessionId: 's', execution: { routeId: 'ocgo--two', model: 'same', permissionMode: 'ask' } })
+    expect(next).toMatchObject({ sessionId: 's', execution: { routeId: 'clef-verify--two', model: 'same', permissionMode: 'ask' } })
     expect(next).not.toHaveProperty('providerSessionId')
     expect(next.execution?.profile).toBeUndefined()
     for (const override of [{ serviceId: 'unknown' }, { model: 'other' }]) {

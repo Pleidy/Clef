@@ -11,7 +11,7 @@ export type Actor = {
 }
 
 export type Response =
-  | { kind: 'approve'; scope?: 'once' | 'session' }
+  | { kind: 'approve'; scope?: 'once' | 'session'; conflict?: 'overwrite' | 'wait' }
   | { kind: 'answer'; text: string }
   | Extract<Answer, { kind: 'form' | 'reject' }>
   | WorktreeDecision
@@ -30,7 +30,7 @@ export type Artifact = {
 }
 
 export type Outcome = {
-  work: 'succeeded' | 'failed'
+  work: 'succeeded' | 'failed' | 'unknown'
   checks: 'passed' | 'failed' | 'not-run'
   summary: string
 }
@@ -39,6 +39,7 @@ export type Request = DecisionKey & {
   kind: Decision['prompt']['kind']
   prompt: string
   detail?: Decision['prompt']
+  writePaths?: string[]
   provider?: { host: string; channelId?: string; id: string | number; sessionId: string; turnId: string; method?: string }
   expiresAt?: number
 }
@@ -95,6 +96,7 @@ export type Dispatch = TurnRef & {
   dependsOn?: string[]
   sessionId: string
   name: string
+  waitForNative?: boolean
   shared?: boolean
   analysis?: boolean
   parentSessionId?: string
@@ -107,10 +109,15 @@ export type Action =
   | Dispatch
   | ({ type: 'skipDependency'; dependencyAttemptId: string } & TurnRef)
   | ({ type: 'retry'; previousAttemptId: string; sessionId: string; input: string } & TurnRef)
-  | ({ type: 'nextTurn'; access?: 'full' | 'read-only'; execution?: Execution; previousTurnId: string; input: string } & TurnRef)
+  | ({ type: 'isolate'; nextTurnId: string } & TurnRef)
+  | ({ type: 'filesWritten'; paths: string[]; title?: string } & TurnRef)
+  | ({ type: 'retryCheckpoint' } & TurnRef)
+  | ({ type: 'nativeReleased' } & TurnRef)
+  | ({ type: 'nextTurn'; waitForNative?: boolean; access?: 'full' | 'read-only'; execution?: Execution; previousTurnId: string; input: string } & TurnRef)
   | ({
     type: 'finish'
-    completed: boolean
+    providerExited?: true
+    completed: boolean | null
     checks: Outcome['checks']
     summary: string
     artifacts?: Pick<Artifact, 'kind' | 'ref'>[]
@@ -123,8 +130,8 @@ export type Action =
   | { type: 'stopRun'; runId: string }
   | { type: 'stop' | 'archive'; sessionId: string }
   | { type: 'processDied'; sessionId: string; reason: string; recovering?: boolean }
-  | { type: 'sent' | 'unknown'; effectId: string; inputSeq?: number }
-  | { type: 'confirmed'; effectId: string; commit?: string; base?: string; changes?: TurnChanges
+  | { type: 'sent' | 'unknown'; effectId: string; inputSeq?: number; waitForNative?: boolean }
+  | { type: 'confirmed'; effectId: string; commit?: string; base?: string; changes?: TurnChanges; checkpointError?: string
       checkpoint?: 'none' | 'failed'; merge?: 'merged' | 'discarded' | 'conflict' | 'stale' | 'review'; preview?: MergePreview }
   | { type: 'recover'; maxRecoveries?: number }
 

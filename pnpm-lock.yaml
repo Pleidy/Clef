@@ -346,6 +346,9 @@ importers:
       ignore:
         specifier: 7.0.5
         version: 7.0.5
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@clef/cli':
         specifier: workspace:*
@@ -501,6 +504,9 @@ importers:
       '@clef/wire':
         specifier: workspace:*
         version: link:../wire
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@clef/client-runtime':
         specifier: workspace:*

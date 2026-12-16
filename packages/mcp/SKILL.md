@@ -5,6 +5,7 @@ description: 用 Clef 派发、等待、续接和收尾。
 
 普通聊天默认由当前会话完成。用户明确要求派发才创建一个子会话。多个子会话须先确认分工、依赖、独立工作树和额度，合并另行确认。引用、日志、附件和否定语句不能视为授权。
 外部主会话调用 agent_start、agent_run、agent_review、agent_batch 时应传入 master_session_id、master_title、master_cwd。用 session_id 续接已有会话时保持原归属不变。
+Claude、Codex、Antigravity、OpenCode、pi、dsh 外部主会话每次启动、批量派发或续接子会话后，简明列出每个子会话的 session_id 和 title，附 [桌面端打开](clef://session/<session_id>)，用实际会话 ID 替换 <session_id>。agent_batch 回执的 started 仅含 attempt ID。用 run_id 调用 agent_list_sessions，按 attempt 匹配 session 和 title 后生成链接。
 排队后使用回执的 turn 和 cursor 续等。长结果用 itemCursor 指向的正文请求继续读，读完将 ackCursor 传给 wait 确认。已撤回的轮次会返回 withdrawn。
 ```sh
 clef wait --turn-id "$turn" --json

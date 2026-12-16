@@ -2,6 +2,7 @@ import { splitAgyModel } from "@clef/product";
 import type { Driver, ProviderCapabilities } from "@clef/contracts";
 import { claude, type ClaudeOptions } from "../claude/index.ts";
 import { codex, type CodexOptions } from "../codex/index.ts";
+import { gemini } from "../gemini/index.ts";
 import { agy } from "../antigravity/index.ts";
 import { opencode } from "../opencode/index.ts";
 import { dshLaunch } from "../dsh/index.ts";
@@ -12,6 +13,7 @@ import { proxyName, type DriverLaunch, type DriverOptions } from "./launch.ts";
 export function buildDriverLaunch(driver: Driver, options: DriverOptions): DriverLaunch {
   const { proxy, profile } = options;
   switch (driver) {
+    case "gemini": return gemini.buildLaunch(options);
     case "agy": return agy.buildLaunch(options);
     case "opencode": return opencode.buildLaunch(options);
     case "pi": return piLaunch(options, "rpc");
@@ -39,7 +41,8 @@ export function buildDriverLaunch(driver: Driver, options: DriverOptions): Drive
   }
 }
 
-const modes = {
+const modes: Record<Driver, string[]> = {
+  gemini: [],
   codex: ["full-access", "read-only"], claude: claude.capabilities.permissionModes.filter(mode => mode !== "ask"), agy: ["full-access", "plan"],
   opencode: ["full-access", "read-only"], pi: ["full-access", "read-only"], dsh: ["full-access", "read-only"],
 };
@@ -48,7 +51,7 @@ export function capabilities(routeId: string, driver: Driver, options: DriverOpt
   const { proxy, profile } = options;
   const model = proxy?.model ?? profile?.model;
   return { routeId, route: cliRoute(driver, "exec", proxy),
-    features: ["resume", "interrupt", "usage"],
+    features: driver === "gemini" ? [] : ["resume", "interrupt", "usage"],
     streaming: ["pi", "agy", "claude"].includes(driver) ? "token" : "block",
     permissionModes: modes[driver], ...(model && { models: [model] }) };
 }

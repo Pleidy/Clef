@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { ready } from 'react-native-libsodium'
+import { PHONE_MIN_VERSION } from '@clef/contracts'
 import { versions } from '@clef/wire'
 import { keychainServices } from '../../../packages/keychain/src/index.ts'
 import { createRelay } from '../../../packages/relay/src/server.ts'
@@ -123,11 +124,11 @@ it('round-trips ordinary chats and named shortcuts across the encrypted phone an
     protocol: 'openai-responses', models: ['same', 'hidden'] }))
   const presets = services.map((s, i) => ({ id: i ? 'work' : 'default', alias: i ? '编排' : '默认',
     serviceId: s.id, model: 'same', permissionMode: 'ask', effort: 'high', guardrails: { enabled: true, text: 'fixture only' } }))
-  const routeId = 'ocgo'
+  const routeId = 'my-relay'
   const proxy = { id: routeId, name: 'OC Go', baseUrl: services[0].baseUrl, protocol: services[0].protocol, driver: 'codex',
     runMode: 'proxy', modelProfiles: presets,
     models: [{ id: 'same', label: 'same', efforts: ['low', 'medium', 'high', 'max'] }],
-    bindings: services.map(s => ({ serviceId: s.id, routeId: 'ocgo--' + s.id, models: ['same'] })) }
+    bindings: services.map(s => ({ serviceId: s.id, routeId: 'my-relay--' + s.id, models: ['same'] })) }
   const profiles = presets.map(({ alias, model, permissionMode, effort }) => ({ routeId, profile: alias, model, permissionMode, effort }))
   const save = (file, value) => writeFileSync(join(dir.path, file + '.json'), JSON.stringify(value))
   save('settings', { customProviders: [proxy], modelServices: services })
@@ -142,7 +143,7 @@ it('round-trips ordinary chats and named shortcuts across the encrypted phone an
     const { port } = JSON.parse(readFileSync(join(dir.path, 'phones.json'), 'utf8'))
     const computer = { host, deviceId, key, address: 'ws://127.0.0.1:' + port }
     let saved
-    for (const max of [11, versions.max, versions.max]) {
+    for (const max of [11, PHONE_MIN_VERSION, versions.max]) {
       const updates = []
       const disconnected = Promise.withResolvers()
       const received = Promise.withResolvers(), sessions = new Map(), receipts = new Map()
@@ -159,7 +160,7 @@ it('round-trips ordinary chats and named shortcuts across the encrypted phone an
       try {
         const catalog = await received.promise
         if (max === 11) {
-          expect(catalog).toEqual({ type: 'incompatible', versions })
+          expect(catalog).toEqual({ type: 'incompatible', versions: { min: PHONE_MIN_VERSION, max: versions.max } })
           await disconnected.promise
           expect(updates).toHaveLength(0)
           continue
@@ -192,7 +193,7 @@ it('round-trips ordinary chats and named shortcuts across the encrypted phone an
         expect(calls.sort()).toEqual(['/one/v1/models', '/two/v1/models'])
         const models = updates[1].routes[0].models
         expect(models).toMatchObject([
-          { id: 'same', serviceId: 'one', efforts: ['low', 'medium', 'high', 'max'] },
+          { id: 'same', serviceId: 'one', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
           { id: 'same', serviceId: 'two', efforts: ['medium', 'high'], fast: true },
         ])
         expect(models[0].fast).toBeFalsy()

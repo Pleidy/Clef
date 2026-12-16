@@ -4,18 +4,21 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, Notification } from 'electron'
 import type { LocalEngine } from '@clef/client-runtime/local'
-import type { Answer, DesktopNotice } from '@clef/contracts'
+import type { Answer, DesktopNotice, QuickNotice } from '@clef/contracts'
 import { localHost } from '@clef/wire'
-import { noticeRoute, startupHint, type Route, type SettingsStore } from '../ports'
+import { noticeRoute, quickKey, quickRoute, startupHint, type Route, type SettingsStore } from '../ports'
 import { consumerId } from './link'
 
 export function notificationCenter(directory: string, store: SettingsStore, engine: LocalEngine,
-  navigate: (route: Route) => void, publish: (items: DesktopNotice[]) => void, t: (zh: string, en: string) => string,
+  navigate: (route: Route) => void, publish: (items: DesktopNotice[], quickItems: QuickNotice[]) => void, t: (zh: string, en: string) => string,
   subtitle: (delivery: DesktopNotice['delivery']) => string) {
   const file = join(directory, 'notification-cursor')
   const visible = new Map<string, Notification>()
   const sending = new Set<string>()
   let items: DesktopNotice[] = []
+  const shownQuick = new Map<string, Notification>()
+  let quickItems: QuickNotice[] = []
+  const quickList = () => quickItems.filter(q => !noted.includes(quickKey(q.id)))
   let noted: string[] = []
   const active = (item: DesktopNotice) => item.decision ? !noted.includes(reminderId(item.decision))
     : item.delivery.payload.kind !== 'failed' || !notedTurn(item.turnId, noted)
@@ -52,8 +55,15 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
       notification.close()
       visible.delete(id)
     }
-    app.dock?.setBadge(next.length ? String(next.length) : '')
-    publish(next)
+    const activeQuick = quickList()
+    for (const [id, notification] of shownQuick) {
+      if (activeQuick.some(q => q.id === id)) continue
+      notification.close()
+      shownQuick.delete(id)
+    }
+    const count = next.length + activeQuick.length
+    app.dock?.setBadge(count ? String(count) : '')
+    publish(next, activeQuick)
   }
 
   function show(item: DesktopNotice) {
@@ -62,16 +72,17 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
     const approval = decision?.prompt.kind === 'approval' && JSON.parse(decision.prompt.text) as {
       tool: string; input: { command?: string }
     }
+    const conflict = decision?.prompt.kind === 'approval' && decision.prompt.conflicts?.[0]
     const question = decision?.prompt.kind === 'question'
     const merge = decision?.prompt.kind === 'worktree' && decision.prompt.preview
     const heading = merge ? t('待合并', 'Pending merge') : decision ? t('需要你', 'Needs you') :
       payload.kind === 'failed' ? t('执行失败', 'Failed') : payload.kind === 'completed' ? t('已完成', 'Done') : t('需要关注', 'Needs attention')
     const notification = new Notification({
       id: resultId, groupId: heading, title: heading + ' · ' + title, subtitle: subtitle(delivery),
-      body: merge ? merge.branch + ' → ' + merge.targetBranch : approval ? approval.input.command || approval.tool :
+      body: conflict ? conflict.path + t(' 存在写入冲突，请在 Clef 内处理。', ' has a write conflict. Open Clef to review.') : merge ? merge.branch + ' → ' + merge.targetBranch : approval ? approval.input.command || approval.tool :
         payload.kind === 'failed' ? startupHint(delivery.summary, t) ?? delivery.summary : decision?.prompt.text ?? delivery.summary,
       hasReply: question, replyPlaceholder: t('输入回答', 'Enter a reply'),
-      actions: approval ? [{ type: 'button', text: t('拒绝', 'Deny') }, { type: 'button', text: t('允许一次', 'Allow once') }] : [],
+      actions: approval && !conflict ? [{ type: 'button', text: t('拒绝', 'Deny') }, { type: 'button', text: t('允许一次', 'Allow once') }] : [],
     })
     const open = () => navigate(noticeRoute(item))
     notification.on('click', () => { open(); void markRead(resultId).catch(() => {}) })
@@ -90,7 +101,9 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
   return {
     setNoted(keys: string[]) { noted = keys; display(items) },
     answer, markRead, list: () => items.filter(active),
-    receive(next: DesktopNotice[]) {
+    quickList,
+    receive(next: DesktopNotice[], quickReplies: QuickNotice[] = []) {
+      quickItems = quickReplies
       display(next)
       tail = tail.then(async () => {
         const watermark = Number(await readFile(file, 'utf8').catch(error => {
@@ -98,6 +111,16 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
           return 0
         }))
         const { muted = [] } = await store.read()
+        for (const q of quickList()) {
+          if (closed || shownQuick.has(q.id) || muted.includes(q.project) || !Notification.isSupported()) continue
+          const notification = new Notification({
+            id: quickKey(q.id), title: t('需要你', 'Needs you') + ' · ' + q.title,
+            body: q.heading ? q.heading + ' · ' + q.body : q.body,
+          })
+          notification.on('click', () => navigate(quickRoute(q)))
+          shownQuick.set(q.id, notification)
+          notification.show()
+        }
         let end = watermark
         for (const item of next) {
           const { resultId, seq } = item.delivery
@@ -112,6 +135,8 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
       closed = true
       for (const notification of visible.values()) notification.close()
       visible.clear()
+      for (const notification of shownQuick.values()) notification.close()
+      shownQuick.clear()
       app.dock?.setBadge('')
     },
   }

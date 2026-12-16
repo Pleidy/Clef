@@ -11,6 +11,7 @@ import type { Commit, Decision, OperationId } from './ports.ts'
 import { queries } from './queries.ts'
 import { retention } from './retention.ts'
 import { migrate } from './schema.ts'
+import { triggers } from './triggers.ts'
 import { categories } from './storage.ts'
 
 function open(directory: string, now: number) {
@@ -29,6 +30,7 @@ function open(directory: string, now: number) {
 
   return {
     ...files,
+    ...triggers(writer),
     ...queries(reader, writer),
     writeIndex: index.write,
     reclaim(at: number) {

@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from '@clef/contracts'
 import { bundleId } from '@clef/product'
 import { execFile } from 'node:child_process'
 import { verify, X509Certificate } from 'node:crypto'
@@ -22,16 +23,41 @@ export async function manifest(app: string) {
   const { stderr } = await run('/usr/bin/codesign', ['--display', '--verbose=4', app])
   const hash = /^CDHash=([0-9a-f]+)$/m.exec(stderr)?.[1]
   if (!hash) throw new Error('无法读取代码签名')
-  return { version, series, buildNumber, bytes: Buffer.from(JSON.stringify({ id, version, series, buildNumber, hash })) }
+  const teamId = /^TeamIdentifier=([A-Za-z0-9]+)$/m.exec(stderr)?.[1]
+  return { version, series, buildNumber, cdHash: hash, teamId, adhoc: /^Signature=adhoc$/m.test(stderr),
+    bytes: Buffer.from(JSON.stringify({ id, version, series, buildNumber, hash })) }
+}
+
+async function verifyProtocol(staged: string) {
+  const metadata = JSON.parse(await readFile(join(resources(staged), 'clefd', 'package.json'), 'utf8'))
+  if (metadata.protocolVersion !== PROTOCOL_VERSION) throw Error('协议版本不一致，请使用安装器')
 }
 
 export async function verifyPackage(current: string, staged: string, signature: Buffer) {
   const cert = async (app: string) => new X509Certificate(
     await readFile(join(resources(app), 'clefd', 'update.pem')))
   const trusted = await cert(current)
-  const { version, bytes, buildNumber } = await manifest(staged)
-  if (current !== staged && buildNumber <= (await manifest(current)).buildNumber) throw Error('构建号未递增')
-  if (!verify('sha256', bytes, trusted.publicKey, signature) ||
+  const info = await manifest(staged)
+  if (current !== staged && info.buildNumber <= (await manifest(current)).buildNumber) throw Error('构建号未递增')
+  if (!verify('sha256', info.bytes, trusted.publicKey, signature) ||
     !(await cert(staged)).raw.equals(trusted.raw)) throw new Error('更新签名不匹配')
-  return version
+  await verifyProtocol(staged)
+  return info
+}
+
+export type InstallMode = 'signed' | 'localVerified'
+
+export async function verifyInstall(current: string, staged: string, mode: InstallMode, source = staged) {
+  let info
+  if (mode === 'localVerified') {
+    const installed = await manifest(current)
+    info = await manifest(staged)
+    if (info.adhoc || installed.adhoc || !info.teamId || info.teamId !== installed.teamId) throw Error('签名团队不匹配')
+    if (info.buildNumber <= installed.buildNumber) throw Error('构建号未递增')
+    await verifyProtocol(staged)
+  } else {
+    info = await verifyPackage(current, staged, await readFile(source + '.sig'))
+  }
+  const { buildNumber, cdHash, teamId, series, version } = info
+  return { buildNumber, cdHash, teamId, series, version, mode }
 }

@@ -77,6 +77,10 @@ for (const protocol of ApiProtocol.options) {
 }
 
 for (const id of Driver.options) {
+  if (id === "gemini") {
+    it("keeps Gemini on ACP", () => expect(() => exec.buildLaunch(id, options, "hi")).toThrow());
+    continue;
+  }
   const rows = id === "agy" ? agy.exec : clips[id].frames;
   const context = { ...options };
   const errors = {

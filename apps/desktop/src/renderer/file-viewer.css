@@ -1,0 +1,22 @@
+.viewer-tabs, .viewer-tabs > div, .viewer-tabs span, .viewer-tools, .viewer-tools button {
+  display: flex; align-items: center; gap: 4px
+}
+.viewer-tabs, .viewer-tools { flex: none; padding: 6px 10px; border-bottom: 1px solid var(--clef-line); font-size: 12px }
+.viewer-tabs > div { flex: 1; overflow-x: auto; scrollbar-width: none }
+.viewer-tabs span { flex: none; max-width: 170px; border-radius: 6px; color: var(--clef-muted) }
+.viewer-tabs button, .viewer-tools button, .viewer-tools select { padding: 5px; border-radius: 5px; white-space: nowrap }
+.viewer-tabs button:hover, .viewer-tools button:hover { background: var(--clef-rail) }
+.viewer-tabs span[aria-current=true], .viewer-tools button[aria-pressed=true] { background: var(--clef-active); color: var(--clef-accent) }
+.file-viewer { display: flex; flex-direction: column; flex: 1; min-height: 0 }
+.viewer-tools { flex-wrap: wrap }
+.viewer-tools b { min-width: 42px }
+.file-viewer iframe { border: none; background: white; flex: 1; width: 100% }
+.file-viewer .file-preview { padding: 0 }
+.file-viewer .file-code { border: none; border-radius: 0 }
+.viewer-markdown, .viewer-image { flex: 1; overflow: auto; padding: 18px; user-select: text }
+.viewer-inline { max-width: 100%; cursor: zoom-in }
+.viewer-zoom { padding: 0; border: none; cursor: zoom-out }
+.viewer-zoom img { display: block; max-width: 94vw; max-height: 92vh }
+.viewer-image { display: flex; background: var(--clef-rail) }
+.viewer-image img { flex: none; margin: auto }
+.viewer-note, .file-viewer output { padding: 12px; color: var(--clef-muted) }

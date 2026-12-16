@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clef Desktop · 设置设计稿预览</title>
+<style>
+:root {
+  color-scheme:light;
+  --clef-surface:light-dark(#fff,#1b1b1e);
+  --clef-rail:light-dark(#f7f7f9,#151518);
+  --clef-panel:light-dark(#f2f2f5,#26262b);
+  --clef-line:light-dark(#e5e5ea,#35353c);
+  --clef-dim:light-dark(#d9d9e1,#484850);
+  --clef-muted:light-dark(#70707c,#9d9daa);
+  --clef-soft:light-dark(#575760,#bdbdc6);
+  --clef-ink:light-dark(#202025,#f2f2f5);
+  --clef-primary:#2178da;
+  --clef-green:light-dark(#168361,#5dceaa);
+  --clef-amber:light-dark(#af6606,#f6b960);
+  --clef-red:light-dark(#c83d50,#ff8794);
+  --blue:light-dark(#196fcf,#77b6ff);
+  --tint:color-mix(in srgb,var(--clef-primary) 10%,var(--clef-surface));
+  --shadow:0 1px 4px #15152a1c;
+  font:13px/20px -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;
+  color:var(--clef-ink);
+}
+* {box-sizing:border-box}
+body,h1,h2,p,pre {margin:0}
+body {background:light-dark(#e9ebf0,#101013);min-height:100dvh;display:grid;align-content:center;justify-items:center;gap:18px;padding:14px 0}
+[hidden] {display:none!important}
+svg {flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+button,select,input {font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;min-width:0}
+button,select,summary {cursor:pointer}
+button {display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;border-radius:8px}
+button:hover:enabled,summary:hover {color:var(--blue)}
+button:active:enabled {transform:translateY(1px)}
+button:disabled {cursor:default}
+:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+small,.muted,time {font-size:12px;line-height:18px;color:var(--clef-muted)}
+code,pre {font:12px/19px "SF Mono",Menlo,monospace}
+pre {white-space:pre-wrap;overflow-wrap:anywhere}
+b,strong,h1,h2 {font-weight:600}
+strong,h2 {font-size:14px;line-height:22px}
+h1 {font-size:18px;line-height:28px;letter-spacing:-.2px}
+.row,.pref-head,.pref-title,.pref-item,summary {display:flex;gap:8px;align-items:center;min-width:0}
+.grow,h1 {flex:1;min-width:0}
+.clip {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.green {color:var(--clef-green)} .red {color:var(--clef-red)} .amber {color:var(--clef-amber)} .blue {color:var(--blue)}
+.review,.prefs-dialog {width:min(1040px,100vw - 48px)}
+.review {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;color:var(--clef-soft);font-size:12px}
+.review>div:last-child {justify-self:end}
+.segment {display:inline-flex;padding:3px;border-radius:10px;background:color-mix(in srgb,var(--clef-ink) 6%,transparent);gap:2px}
+.segment button,.language {height:28px;padding-inline:12px;border-radius:7px}
+.segment [aria-pressed=true] {background:var(--clef-surface);color:var(--clef-ink);box-shadow:var(--shadow);font-weight:550}
+.review nav button {padding-inline:16px}
+.prefs-dialog {height:min(746px,100dvh - 80px);display:grid;grid-template-rows:50px minmax(0,1fr);border-radius:20px;overflow:hidden;background:var(--clef-surface);border:1px solid var(--clef-line);box-shadow:0 18px 70px #0003,0 2px 8px #0001;position:relative}
+header {padding:0 14px 0 22px;border-bottom:1px solid var(--clef-line);font-size:15px}
+.icon {width:30px;height:30px;flex:none}
+.icon:hover,.prefs-sidebar button:hover:enabled {background:var(--clef-rail);color:inherit}
+.prefs {display:grid;grid-template-columns:215px minmax(0,1fr);min-height:0}
+.prefs-sidebar {padding:16px 12px 11px;display:flex;flex-direction:column;gap:8px;border-right:1px solid var(--clef-line);min-height:0}
+.rail-search {background:var(--clef-rail);border-radius:8px;color:var(--clef-muted);height:32px;padding:0 10px;margin-bottom:6px;flex:none}
+.rail-search input {width:100%;outline:none;color:var(--clef-ink)}
+.rail-search:focus-within {box-shadow:0 0 0 1px var(--blue)}
+.prefs-sidebar nav {overflow:auto;flex:1;scrollbar-width:thin}
+.prefs-sidebar nav div+div {margin-top:10px;padding-top:10px;border-top:1px solid var(--clef-line)}
+.prefs-sidebar button {height:34px;width:100%;justify-content:flex-start;padding:0 11px;gap:12px}
+.prefs-sidebar button[aria-current=true] {background:color-mix(in srgb,var(--clef-ink) 10%,transparent);font-weight:550}
+.setup {color:var(--clef-soft)}
+.setup svg:last-child {margin-left:auto}
+.pref-scroll {padding:22px 28px;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--clef-dim) transparent}
+.pref-title,.pref-head {flex-wrap:wrap}
+.pref-head {margin:22px 0 8px}
+.pref-summary {color:var(--clef-muted);padding-top:4px;line-height:22px}
+.pref-item {min-height:60px;padding:12px 0;gap:12px}
+.pref-rows>*+* {border-top:1px solid var(--clef-line)}
+.cf-card {border-radius:14px;border:1px solid var(--clef-line);padding-inline:17px}
+.cf-button,.pref-select, .field {background:var(--clef-rail);border-radius:8px;padding:6px 11px;line-height:18px}
+.cf-button:hover:enabled {background:var(--clef-panel);color:inherit}
+.cf-button.primary {color:white;background:var(--clef-primary)}
+.cf-button.primary:hover:enabled {background:#196ac5;color:white}
+.cf-button:disabled {opacity:.48}
+.pref-select {position:relative;padding:0}
+.pref-select select {appearance:none;height:32px;padding:0 32px 0 12px;cursor:pointer;border-radius:8px}
+.pref-select svg {position:absolute;right:10px;top:9px;pointer-events:none}
+.field {border:1px solid var(--clef-line);height:32px}
+.tag {font-size:11.5px;line-height:20px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-weight:500;background:color-mix(in srgb,currentColor 10%,transparent)}
+.tag.neutral {background:var(--clef-panel);color:var(--clef-soft)}
+.dot {display:inline-block;width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
+.pref-icon {display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;flex:none;color:var(--clef-soft);background:var(--clef-panel)}
+summary {list-style:none;cursor:pointer}
+summary::-webkit-details-marker {display:none}
+details[open]>summary svg:first-child {transform:rotate(90deg)}
+.toast {position:absolute;left:50%;transform:translateX(-50%);bottom:24px;color:var(--clef-surface);background:var(--clef-ink);padding:8px 16px;border-radius:10px;box-shadow:var(--shadow);pointer-events:none;z-index:3}
+.toast:empty {display:none}
+
+/* Integrations */
+.hero {background:linear-gradient(112deg,transparent 34%,color-mix(in srgb,var(--clef-primary) 7%,transparent));padding:0 18px}
+.hero-top {padding:17px 0;gap:16px}
+.hero p {margin:4px 0 13px;color:var(--clef-soft)}
+.diagram {width:31%;height:88px;justify-content:center;gap:0;background:radial-gradient(color-mix(in srgb,var(--blue) 22%,transparent) 1px,transparent 1.2px) center/12px 12px}
+.diagram .pref-icon {width:42px;height:42px;border-radius:12px;background:var(--clef-surface);box-shadow:0 2px 6px #172f5912;border:1px solid var(--clef-line)}
+.diagram .center {background:var(--clef-primary);color:white;border:0}
+.diagram i {height:1px;width:28px;background:var(--blue);position:relative}
+.diagram i:after {content:"";position:absolute;width:5px;height:5px;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--blue);box-shadow:0 0 0 2px var(--tint)}
+.hero details {border-top:1px solid var(--clef-line)}
+.hero summary {padding-block:10px;color:var(--clef-soft);font-size:12px}
+.steps {counter-reset:step;padding:5px 0 0}
+.step {counter-increment:step;position:relative;padding:0 0 18px 35px}
+.step:not(:last-child):before {content:"";position:absolute;left:11px;top:20px;bottom:0;border-left:1px solid var(--clef-dim)}
+.step:after {content:counter(step);position:absolute;left:0;top:-1px;display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:var(--tint);color:var(--blue);font-weight:600}
+.step small {display:block;margin-top:5px}
+.step pre,.path {background:var(--clef-rail);border-radius:9px;margin-top:8px;padding:10px 12px}
+.step pre {margin-bottom:8px;color:var(--clef-soft)}
+.path {padding:5px 8px 5px 12px}
+.path code {overflow:auto;white-space:nowrap;scrollbar-width:thin}
+.provider {min-width:0}
+.provider .pref-item {min-height:56px;gap:10px}
+.provider strong {width:114px}
+.preview-btn svg {transition:transform .2s}
+.preview-btn[aria-expanded=true] {color:var(--blue);background:var(--tint)}
+.preview-btn[aria-expanded=true] svg {transform:rotate(180deg)}
+.badges {gap:5px;flex-wrap:wrap}
+.undo {font-size:12px;color:var(--clef-soft);padding:5px}
+.preview {display:grid;grid-template-rows:0fr;transition:grid-template-rows .24s ease}
+.preview>div {overflow:hidden;visibility:hidden;transition:visibility .24s}
+.preview.open {grid-template-rows:1fr}
+.preview.open>div {visibility:visible}
+.changes {background:var(--clef-rail);padding:10px 14px 12px;border-radius:11px;margin:0 0 12px 40px}
+.change {display:grid;grid-template-columns:auto 66px minmax(0,1fr);gap:10px;min-height:31px;align-items:center}
+.change code {color:var(--clef-soft);max-width:400px}
+.changes .row {margin-top:8px}
+.changes .cancel {background:var(--clef-surface)}
+/* Usage */
+.quota {padding:12px 0}
+.quota .pref-icon {width:25px;height:25px}
+.windows {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;margin-top:10px;font-variant-numeric:tabular-nums}
+.meter {background:var(--clef-panel);height:7px;margin:7px 0;border-radius:4px;overflow:hidden}
+.meter i {display:block;height:100%;background:currentColor;border-radius:4px}
+.windows small {display:flex;align-items:center;gap:5px}
+.diagnostic-metrics {display:grid;grid-template-columns:1.05fr 1fr 1fr .85fr;padding:10px 0 6px;font-variant-numeric:tabular-nums}
+.diagnostic-metrics>div+div {padding-left:18px;border-left:1px solid var(--clef-line)}
+.value {font-size:22px;font-weight:600;line-height:30px;margin:3px 0;letter-spacing:-.5px}
+.breakdown {padding:10px 0 2px;color:var(--clef-soft);flex-wrap:wrap;gap:6px 18px}
+.sources .row {padding:9px 0}
+.sources code {width:35%}
+.sources summary {margin:22px 0 4px}
+.sources[open] summary {border-bottom:1px solid var(--clef-line);padding-bottom:8px}
+.spin svg {animation:spin .55s ease}
+@keyframes spin {to {transform:rotate(360deg)}}
+/* Triggers */
+.switch {appearance:none;cursor:pointer;background:light-dark(#c5c5ca,#56565e);width:34px;height:20px;border-radius:12px;padding:2px;transition:background .18s}
+.switch:before {content:"";display:block;width:16px;height:16px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002;transition:transform .18s}
+.switch:checked {background:var(--clef-primary)}
+.switch:checked:before {transform:translateX(14px)}
+.inbox {margin-top:12px;color:var(--clef-soft)}
+.approval {border-color:color-mix(in srgb,var(--clef-amber) 26%,var(--clef-line));background:linear-gradient(90deg,color-mix(in srgb,var(--clef-amber) 5%,transparent),transparent);padding-block:14px;margin-bottom:10px}
+.summary-grid {display:grid;grid-template-columns:1.45fr 1fr;gap:7px 16px;margin-top:13px}
+.summary-grid span {display:inline-block;min-width:74px;color:var(--clef-muted);font-size:12px}
+.approval footer {margin-top:12px;flex-wrap:wrap}
+.approval .red {background:color-mix(in srgb,var(--clef-red) 9%,var(--clef-surface))}
+.policy small {display:block;margin-top:2px}
+.policy .segment button {min-width:60px;font-size:12px}
+.policy [aria-pressed=true] {color:var(--blue)}
+.policy button:disabled {color:var(--clef-muted)}
+.pill {padding:4px 11px;background:var(--clef-panel);border-radius:20px;color:var(--clef-soft);font-size:12px}
+.pill[aria-pressed=true] {color:var(--blue);background:var(--tint);font-weight:550}
+.directories {padding:12px 0}
+.directory {margin-top:6px;padding-left:9px;color:var(--clef-soft);background:var(--clef-rail);border-radius:8px}
+.directory button:hover {color:var(--clef-red)}
+.profiles {flex-wrap:wrap;justify-content:flex-end}
+.profiles .field {width:155px}
+.timeline {margin-left:4px}
+.event {position:relative;padding:0 0 15px 18px}
+.event:not(:last-child):before {content:"";position:absolute;left:0;top:12px;bottom:-10px;border-left:1px solid var(--clef-line)}
+.event .dot {position:absolute;left:-3px;top:7px;box-shadow:0 0 0 3px var(--clef-surface)}
+.event time {width:110px;text-align:right}
+.event code {font-size:11px;color:var(--clef-muted)}
+.error {margin-top:4px;font-size:12px;color:var(--clef-red);padding:6px 10px;border-radius:7px;background:color-mix(in srgb,currentColor 8%,transparent)}
+.actions {position:sticky;bottom:-22px;margin-top:10px;padding:12px 0;border-top:1px solid var(--clef-line);background:var(--clef-surface);z-index:1}
+@media(max-width:960px){
+  .review,.prefs-dialog {width:calc(100vw - 20px)}
+  .prefs {grid-template-columns:166px minmax(0,1fr)}
+  .prefs-sidebar {padding-inline:8px}
+  .pref-scroll {padding-inline:16px}
+  .diagram {display:none}
+  .pref-item,.hero-top,.quota>.row,.event .row {flex-wrap:wrap}
+  .provider strong {width:auto}
+  .review nav button,.segment button,.language {padding-inline:7px}
+  .diagnostic-metrics {grid-template-columns:repeat(2,1fr);gap:14px}
+  .diagnostic-metrics>div:nth-child(3) {padding:0;border:0}
+}
+@media(max-width:760px){
+  .prefs-sidebar,.review>span {display:none}
+  .prefs {grid-template-columns:minmax(0,1fr)}
+  .review {display:flex;justify-content:center;flex-wrap:wrap}
+  .prefs-dialog {height:calc(100dvh - 122px)}
+  .windows,.summary-grid {grid-template-columns:1fr;gap:12px}
+  .changes {margin-left:0}
+  .provider .badges,.policy .grow {flex-basis:50%}
+  .pref-title label,.hero .row,.profiles,.sources .row {flex-wrap:wrap}
+  .sources code {width:auto}
+  .profiles {justify-content:flex-start}
+  .pref-head small {flex-basis:100%}
+}
+</style>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<!--
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2023 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2025.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+
+The MIT License (MIT) (for portions derived from Feather)
+
+Copyright (c) 2013-2023 Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<symbol id="i-panels-top-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></symbol>
+<symbol id="i-languages" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+<symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
+<symbol id="i-boxes" viewBox="0 0 24 24"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/><path d="m7 16.5-4.74-2.85"/><path d="m7 16.5 5-3"/><path d="M7 16.5v5.17"/><path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/><path d="m17 16.5-5-3"/><path d="m17 16.5 4.74-2.85"/><path d="M17 16.5v5.17"/><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/><path d="M12 8 7.26 5.15"/><path d="m12 8 4.74-2.85"/><path d="M12 13.5V8"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+<symbol id="i-smartphone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+<symbol id="i-battery-charging" viewBox="0 0 24 24"><path d="m11 7-3 5h4l-3 5"/><path d="M14.856 6H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.935"/><path d="M22 14v-4"/><path d="M5.14 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.936"/></symbol>
+<symbol id="i-hard-drive" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/></symbol>
+<symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+<symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></symbol>
+<symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+<symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-asterisk" viewBox="0 0 24 24"><path d="M12 6v12"/><path d="M17.196 9 6.804 15"/><path d="m6.804 9 10.392 6"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+<symbol id="i-orbit" viewBox="0 0 24 24"><path d="M20.341 6.484A10 10 0 0 1 10.266 21.85"/><path d="M3.659 17.516A10 10 0 0 1 13.74 2.152"/><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/></symbol>
+<symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="10"/></symbol>
+<symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></symbol>
+<symbol id="i-lock-keyhole" viewBox="0 0 24 24"><circle cx="12" cy="16" r="1"/><rect x="3" y="10" width="18" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+<defs><linearGradient id="spark" x1="0" y1="1" x2=".85" y2="0"><stop stop-color="#397bfc"/><stop offset=".5" stop-color="#6575f0"/><stop offset="1" stop-color="#ec7193"/></linearGradient></defs>
+<symbol id="i-gemini" viewBox="0 0 24 24"><path stroke="none" fill="url(#spark)" d="M12 0Q13.4 10.6 24 12Q13.4 13.4 12 24Q10.6 13.4 0 12Q10.6 10.6 12 0"/></symbol>
+</svg>
+<div class="review"></div>
+<section class="prefs-dialog">
+  <header class="row"></header>
+  <main class="prefs">
+    <aside class="prefs-sidebar"></aside>
+    <div class="pref-scroll"><div class="pref-page"></div></div>
+  </main>
+  <output class="toast" role="status"></output>
+</section>
+<script>
+const $ = selector => document.querySelector(selector)
+let en = false, dark = false, page = 'integrations'
+const t = (zh, english) => en ? english : zh
+const icon = (id, size=16) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24"><use href="#i-${id}"/></svg>`
+const tag = (text, tone='neutral') => `<span class="tag ${tone}">${text}</span>`
+const dot = tone => `<i class="dot ${tone}"></i>`
+const escapeText = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const titles = () => ({integrations:t('集成','Integrations'),usage:t('用量与额度','Usage & quotas'),triggers:t('事件监听','Triggers')})
+const heading = (summary, tools='') => `<div class="pref-title"><h1>${titles()[page]}</h1>${tools}</div><p class="pref-summary">${summary}</p>`
+const head = (label, extra='') => `<div class="pref-head"><h2>${label}</h2>${extra}</div>`
+const selectBox = (label, options, value, action) => `<label class="pref-select"><select aria-label="${label}" onchange="${action}">${options.map((name,i)=>`<option value="${i}" ${i===value?'selected':''}>${name}</option>`).join('')}</select>${icon('chevrons-up-down',14)}</label>`
+const button = (text, action, style='') => `<button class="cf-button ${style}" onclick="${action}">${text}</button>`
+const mini = (symbol, label, action) => `<button class="icon" title="${label}" aria-label="${label}" onclick="${action}">${icon(symbol)}</button>`
+let toastTimer
+function notify(message) {
+  clearTimeout(toastTimer)
+  $('.toast').textContent = message
+  toastTimer = setTimeout(()=>$('.toast').textContent='',1800)
+}
+function review() {
+  $('.review').innerHTML = `<span class="row">${icon('panels-top-left')}${t('设计稿预览 · 待确认','Design preview · Pending review')}</span>
+    <nav class="segment">${Object.entries(titles()).map(([id,label])=>`<button aria-pressed="${page===id}" onclick="go('${id}')">${label}</button>`).join('')}</nav>
+    <div class="row"><button class="language" onclick="en=!en;render()">${icon('languages',15)}${t('English','中文')}</button>
+    <div class="segment">${[t('浅色','Light'),t('深色','Dark')].map((name,i)=>`<button aria-pressed="${dark===!!i}" onclick="theme(${!!i})">${icon(i?'moon':'sun',14)}${name}</button>`).join('')}</div></div>`
+}
+function theme(value) {
+  dark=value
+  document.documentElement.style.colorScheme=dark?'dark':'light'
+  review()
+}
+function sidebar(query='') {
+  const groups = [
+    [['square-terminal','执行端','Providers'],['boxes','模型服务','Model services'],['history','原生历史','Native history']],
+    [['smartphone','手机与中继','Phone & relay'],['monitor','远程控制','Remote control'],['battery-charging','电源与休眠','Power & sleep'],['hard-drive','存储','Storage']],
+    [['activity','事件监听','Triggers','triggers'],['bell','通知','Notifications'],['download','更新','Updates'],['activity','诊断','Diagnostics']],
+    [['layout-grid','外观与项目','Appearance & projects'],['settings','通用','General'],['activity','用量与额度','Usage & quotas','usage'],['layers','集成','Integrations','integrations']]
+  ]
+  $('.prefs-sidebar nav').innerHTML = groups.map(group=>group.filter(item=>item.slice(1).join(' ').toLowerCase().includes(query.trim().toLowerCase())))
+    .filter(group=>group.length).map(group=>`<div>${group.map(([symbol,zh,english,id])=>
+      `<button aria-current="${page===id}" ${id?`onclick="go('${id}')"`:'disabled'}>${icon(symbol)}${t(zh,english)}</button>`).join('')}</div>`).join('') || `<small>${t('没有匹配的设置','No matching settings')}</small>`
+  $('.prefs-sidebar [aria-current=true]')?.scrollIntoView({block:'nearest'})
+}
+function go(id) {
+  page=id
+  $('.prefs-dialog').hidden=false
+  $('.toast').textContent=''
+  render()
+  $('.pref-scroll').scrollTop=0
+}
+function render() {
+  document.documentElement.lang=en?'en':'zh-CN'
+  review()
+  $('header').innerHTML=`<b class="grow">${t('设置','Settings')}</b>${mini('x',t('关闭设置','Close settings'),"$('.prefs-dialog').hidden=true")}`
+  $('.prefs-sidebar').innerHTML=`<label class="rail-search row">${icon('search')}<input type="search" placeholder="${t('搜索设置','Search settings')}" oninput="sidebar(this.value)" onkeydown="if(event.key==='Enter')$('.prefs-sidebar nav button:enabled')?.click()"></label>
+    <nav></nav><button class="setup" disabled>${icon('sparkles')}${t('重新打开引导','Reopen setup')}${icon('arrow-up-right',14)}</button>`
+  sidebar()
+  $('.pref-page').innerHTML=({integrations,usage,triggers})[page]()
+}
+const resources='/Applications/Clef.app/Contents/Resources'
+const dataDir='/Users/lin/Library/Application Support/Clef'
+const inbox='~/Library/Application Support/Clef/triggers/inbox/'
+const launch=`${resources}/node-runtime/bin/node ${resources}/clefd/mcp.js`
+const command=`CLEF_DATA_DIR="${dataDir}" "${resources}/clefd/clef" list-sessions --json`
+function copyTexts() {
+  return {launch,resources,dataDir,inbox,
+    instructions:t(`请通过 Clef 本地 MCP 派发子会话。每次派发都传入 master_session_id（同一主会话沿用固定 ID）、master_title（主会话标题）和 master_cwd（项目目录）。
+如果外部完成事件无法唤醒你，请在派发的同一轮调用 agent_wait 阻塞等待，超时后继续调用，直到所有子会话结束。需要审批时请向我确认。`,
+    `Use the local Clef MCP server to dispatch sub-sessions. Include master_session_id (fixed for this chat), master_title and master_cwd with every dispatch.
+If completion events cannot wake you, call agent_wait in the same turn. Repeat after timeouts until all sub-sessions finish. Ask me for approval when required.`),
+    prompt:t(`请帮我打通本机 Clef 子会话派发能力。
+1. 申请连接以下两个本地目录
+   ${resources}
+   ${dataDir}
+2. 授权后放行本地套接字通信，执行以下命令验证连通性
+   ${command}
+3. 派发子会话时携带 --master-session-id <固定ID> --master-title "<主会话标题>" --master-cwd "<项目目录>" --master-source CLI，让桌面端和手机端都能显示主会话及子会话。
+除非支持外部完成事件唤醒，否则在同一轮持续调用 clef wait --run-id <R> --timeout 1800 --json，直到任务完成或需要审批。`,
+    `Request access to both folders
+${resources}
+${dataDir}
+Allow local socket communication and verify the connection with
+${command}
+Pass --master-session-id <id> --master-title "<title>" --master-cwd "<cwd>" --master-source CLI to clef start or clef batch so that desktop and mobile show the session tree. Unless completion events can wake you, repeat clef wait --run-id <R> --timeout 1800 --json in the same turn until done or approval is required.`)}
+}
+async function copy(key) {
+  await navigator.clipboard.writeText(copyTexts()[key])
+  notify(t('已复制','Copied'))
+}
+const pathBar = key => `<div class="row path"><code class="grow" title="${copyTexts()[key]}">${copyTexts()[key]}</code>${mini('copy',t('复制','Copy'),`copy('${key}')`)}</div>`
+const step = (title,content) => `<div class="step"><b>${title}</b>${content}</div>`
+const promptBlock = (key,title) => `<pre>${escapeText(copyTexts()[key])}</pre>${button(icon('copy',14)+title,`copy('${key}')`)}`
+let guide=false, alternative=false, expanded=3
+const skill='/skills/clef-orchestration/SKILL.md'
+const providers=[
+  {name:'Codex CLI',icon:'square-terminal',on:true,undo:true,files:['.codex/config.toml','.codex'+skill]},
+  {name:'Claude Code',icon:'asterisk',on:true,files:['.claude.json','.claude'+skill,'.claude/settings.json']},
+  {name:'Gemini CLI',icon:'gemini',on:false,files:['.gemini/settings.json']},
+  {name:'OpenCode',icon:'box',on:false,files:['.config/opencode/opencode.json','.config/opencode'+skill],conflict:1},
+  {name:'Agy',icon:'orbit',on:false,files:['.gemini/config/mcp_config.json','.gemini'+skill]}
+]
+const logo = i => `<span class="pref-icon" style="color:${['var(--clef-ink)','#d97550','var(--blue)','var(--clef-ink)','#8673dc'][i]}">${icon(providers[i].icon,19)}</span>`
+function integrations() {
+  return heading(t('连接外部主控助手，管理本机执行端的 MCP 配置与技能。','Connect a lead assistant and manage MCP settings and skills for local providers.'))+
+    head(t('外部主控助手','External assistant'))+
+    `<section class="cf-card hero">
+      <div class="row hero-top"><div class="grow">
+        <div class="row"><strong>${t('Gemini 桌面端 · 本地 MCP','Gemini desktop · Local MCP')}</strong>${tag(t('推荐','Recommended'),'blue')}</div>
+        <p>${t('在 Gemini 中添加 Clef 连接器，即可派发和管理本机子会话。','Add the Clef connector to dispatch and manage local sub-sessions in Gemini.')}</p>
+        <div class="row">${button(icon('copy',14)+t('复制启动命令','Copy launch command'),"copy('launch')",'primary')}
+        <button class="cf-button" aria-expanded="${guide}" onclick="toggleGuide(this)">${guideLabel()}</button></div>
+      </div>
+      <div class="diagram row" aria-hidden="true"><span class="pref-icon">${icon('gemini',26)}</span><i></i><span class="pref-icon center">${icon('layers',23)}</span><i></i><span class="pref-icon">${icon('square-terminal',22)}</span></div></div>
+      <div class="steps" id="guide" ${guide?'':'hidden'}>
+        ${step(t('在 Gemini 桌面端打开「连接器 → + 自定义 → 本地 MCP」','In Gemini desktop, open Connectors → + Custom → Local MCP'),`<small>${t('名称','Name')}　<code>Clef</code>　　 ${t('说明　编排和管理本机 Clef 子会话','Description　Manage local Clef sub-sessions')}</small>`)}
+        ${step(t('粘贴启动命令，勾选「授予完整文件访问权限」并保存','Paste the launch command, select “Grant full file access” and save'),pathBar('launch')+`<small>${t('允许 MCP 进程访问引擎套接字所在目录','Allows MCP to access the engine socket in')} <code>${dataDir}</code></small>`)}
+        ${step(t('复制协作指令并发送给 Gemini','Send the collaboration instructions to Gemini'),promptBlock('instructions',t('复制协作指令','Copy instructions')))}
+      </div>
+      <details ${alternative?'open':''} ontoggle="alternative=this.open"><summary>${icon('chevron-right',14)}${t('备选方式：目录授权 + CLI 派发','Alternative · Folder access + CLI dispatch')}</summary>
+        <div class="steps">
+        ${step(t('确认本机路径','Check local paths'),`<small>${t('Clef 程序目录','Application folder')}</small>${pathBar('resources')}<small>${t('Clef 引擎数据目录','Engine data folder')}</small>${pathBar('dataDir')}`)}
+        ${step(t('复制接入指令并发送给 Gemini','Send setup instructions to Gemini'),promptBlock('prompt',t('复制接入指令','Copy setup instructions')))}
+        ${step(t('在 Gemini 中确认两次授权','Approve both prompts in Gemini'),`<small>${t('先允许连接以上两个目录，再允许沙盒通过本地 Unix 套接字连接 clefd。子会话沿用本机网络和登录状态。首次设置后，可在同一对话中或保存记忆后说“用 Clef 派发 Codex 子会话”。遇到 EPERM 时，请允许本地套接字通信后重试。','Allow access to both folders and sandbox access to clefd via its Unix socket. Sub-sessions use your local network and sign-ins. In this chat or after saving to memory, ask Gemini to start a Codex sub-session with Clef. For EPERM, allow socket communication and retry.')}</small>`)}
+        </div>
+      </details>
+    </section>
+    ${head(t('本机执行端 MCP 自动注入','Automatic MCP setup'),`<span class="grow"></span><small>${t('配置、技能与扩展在重新打开执行端后生效。','Restart the provider to activate settings, skills and extensions.')}</small>`)}
+    <section class="pref-rows" id="providers">${providers.map(providerRow).join('')}</section>`
+}
+function guideLabel() {
+  return (guide?t('收起配置步骤','Hide setup steps'):t('展开配置步骤','Show setup steps'))+icon(guide?'chevron-up':'chevron-down',14)
+}
+function toggleGuide(el) {
+  guide=!guide
+  el.setAttribute('aria-expanded',guide)
+  el.innerHTML=guideLabel()
+  $('#guide').hidden=!guide
+}
+function providerRow(p,i) {
+  const names=['MCP',t('技能','Skill'),t('状态栏','Status line'),t('扩展','Extension')]
+  const badges=p.on?p.files.map((_,j)=>j!==p.conflict?tag(names[j],'green'):'').join(''):tag(t('未启用','Off'))
+  const changes=p.files.map((file,j)=>{
+    const path='/Users/lin/'+file
+    const state=j===p.conflict?tag(t('冲突','Conflict'),'amber'):p.on?tag(t('移除','Remove'),'red'):tag(t('新增','Add'),'green')
+    return `<div class="change">${state}<b>${names[j]}</b><code class="clip" title="${path}">${path}</code></div>`
+  }).join('')
+  return `<div class="provider">
+    <div class="pref-item">${logo(i)}<strong>${p.name}</strong><div class="row grow badges">${badges}</div>
+    ${p.undo?`<button class="undo" onclick="applyChange(${i},true)">${icon('undo-2',14)}${t('撤销变更','Undo changes')}</button>`:''}
+    <button class="cf-button preview-btn" aria-expanded="${expanded===i}" onclick="preview(${i})">${p.on?t('预览移除','Preview removal'):t('预览接入','Preview setup')}${icon('chevron-down',14)}</button></div>
+    <div class="preview ${expanded===i?'open':''}"><div><div class="changes">${changes}
+      <div class="row"><small class="grow">${p.conflict?t('冲突项将保留原文件。','Conflicting files will be preserved.'):''}</small>
+      ${button(t('取消','Cancel'),`preview(${i})`,'cancel')+button(t('应用变更','Apply changes'),`applyChange(${i},false)`,'primary')}</div>
+    </div></div></div></div>`
+}
+function preview(i) {
+  expanded=expanded===i?-1:i
+  document.querySelectorAll('.provider').forEach((row,j)=>{
+    row.querySelector('.preview').classList.toggle('open',j===expanded)
+    row.querySelector('.preview-btn').setAttribute('aria-expanded',j===expanded)
+    if(j===expanded) row.querySelector('.preview').ontransitionend=()=>{
+      if(expanded===j) row.scrollIntoView({block:'nearest',behavior:'smooth'})
+    }
+  })
+}
+function applyChange(i,undo) {
+  const p=providers[i]
+  p.on=!p.on
+  p.undo=!undo
+  expanded=-1
+  $('#providers').innerHTML=providers.map(providerRow).join('')
+  notify(undo?t('已撤销变更','Changes undone'):t('已应用，请重新打开执行端。','Changes applied. Restart the provider.'))
+}
+
+// Local usage snapshot
+let route=0, sourcesOpen=true
+const samples=[
+  {source:'codex.tokenUsage',turns:24,time:'14:42',input:816000,output:124000,reasoning:56000,read:492000,minutes:126},
+  {source:'claude.result',turns:12,time:'14:36',input:205000,output:65000,read:128000,write:24500,minutes:62,estimate:3.48},
+  {source:'acp.usage',turns:4,time:'13:52',minutes:17},
+  {source:'api.usage',turns:2,time:'11:14',input:24000,output:6000,minutes:8}
+]
+function quotaGroup(i) {
+  const windows=[
+    [[64,t('3 小时 18 分后重置 · 今天 18:00','Resets in 3h 18m · Today 18:00')],[82,t('2 天 5 小时后重置 · 周五 19:42','Resets in 2d 5h · Fri 19:42')]],
+    [[94,t('48 分钟后重置 · 今天 15:30','Resets in 48m · Today 15:30')],[38,t('已过期 · 等待下次会话上报','Expired · Awaiting next session')]]
+  ]
+  if(i>1) return `<div class="quota row">${i===2?logo(2):icon('square-terminal')}<b>${i===2?'Gemini CLI':t('自定义','Custom')}</b>
+    <small>${t('尚未上报额度窗口，收到会话数据后会自动显示。','No quotas reported yet. Windows appear when supplied by a session.')}</small></div>`
+  return `<div class="quota">
+    <div class="row">${logo(i)}<b class="grow">${providers[i].name}</b>${tag(t('被动监听 · ','Passive · ')+(i?'claude.rate_limit_event':'codex.rateLimits'))}</div>
+    <div class="windows">${windows[i].map(([percent,reset],j)=>{
+      const tone=percent>90?'red':percent>=70?'amber':'green'
+      const stale=i===1&&j===1
+      return `<div><div class="row">
+        <span class="grow">${j?t('7 天窗口','7-day window'):t('5 小时窗口','5-hour window')}</span>
+        <b class="${tone}">${t('已用 ','')}${percent}%${t('',' used')}</b>
+        <small>${t('剩余 ','')}${100-percent}%${t('',' left')}</small></div>
+        <div class="meter"><i class="${tone}" style="width:${percent}%"></i></div>
+        <small class="${stale?'amber':''}">${icon(stale?'circle-alert':'clock',13)}${reset}</small></div>`
+    }).join('')}</div></div>`
+}
+function usage() {
+  return heading(t('仅统计本机流式会话被动上报的数据，点击刷新只读取本地缓存，不会向厂商发起额外额度轮询。','Only data reported by local streaming sessions is included. Refresh reads the local cache without polling providers.'),
+    selectBox(t('执行端','Provider'),[t('全部执行端','All providers'),'Codex','Claude','Gemini',t('自定义','Custom')],route,"route=+this.value;$('#report').innerHTML=report()")+
+    button(icon('refresh-cw',14)+t('刷新','Refresh'),'refresh(this)'))+`<div id="report">${report()}</div>`
+}
+function refresh(el) {
+  el.classList.add('spin')
+  el.onanimationend=()=>el.classList.remove('spin')
+  $('#report').innerHTML=report()
+  notify(t('已读取本地缓存','Local cache refreshed'))
+}
+function report() {
+  const rows=route?[samples[route-1]]:samples
+  const sum=key=>rows.reduce((v,r)=>v+(r[key]??0),0)
+  const turns=sum('turns')
+  const count=n=>t(n+' 轮',n+' turns')
+  const coverage=key=>t('覆盖 ','Coverage ')+count(rows.reduce((v,r)=>v+(r[key]!=null?r.turns:0),0)+' / '+turns)
+  const num=n=>n.toLocaleString('en-US')
+  const compact=n=>n>=1e6?+(n/1e6).toFixed(3)+'M':n/1000+'K'
+  const metric=(label,value,key,exact)=>`<div><span>${label}</span><div class="value" title="${exact}">${value}</div><small>${coverage(key)}</small></div>`
+  const total=sum('input')+sum('output')
+  const duration=Math.floor(sum('minutes')/60)+'h '+sum('minutes')%60+'m'
+  const metrics=[
+    total&&metric(t('总 Token','Total tokens'),num(total),'input',num(total)),
+    total&&metric(t('输入 / 输出','Input / Output'),compact(sum('input'))+' / '+compact(sum('output')),'input',num(sum('input'))+' / '+num(sum('output'))),
+    sum('read')&&metric(t('缓存命中 · 读取','Cache hits · Read'),compact(sum('read')),'read',num(sum('read'))),
+    metric(t('累计用时','Total time'),duration,'minutes',duration)
+  ].filter(Boolean)
+  const details=[['write',t('缓存写入','Cache write')],['reasoning',t('推理','Reasoning')],['estimate',t('估算费用','Estimate')],['billed',t('账单','Billed')]]
+    .filter(([key])=>sum(key)).map(([key,label])=>`<span>${label} <b>${['estimate','billed'].includes(key)?'$'+sum(key).toFixed(2):compact(sum(key))}</b> <small>· ${coverage(key)}</small></span>`).join('')
+  return head(t('额度窗口与重置倒计时','Quota windows & resets'),`<span class="grow"></span><small>${t('报告时间 · 今天 14:42','Report · Today 14:42')}</small>`)+
+    `<section class="cf-card pref-rows">${(route?[route-1]:[0,1,2]).map(quotaGroup).join('')}</section>
+    ${head(t('Token 与费用概览','Tokens & costs'),tag(count(turns)) + `<span class="grow"></span><small>${t('仅合计已上报的轮次','Reported values only')}</small>`)}
+    <div class="diagnostic-metrics">${metrics.join('')}</div>
+    <div class="breakdown row">${details}${!total?`<small>${t('本次会话仅上报上下文占用，暂无 Token 用量与费用。','Only context usage was reported. Token totals and costs are unavailable.')}</small>`:''}</div>
+    <details class="sources" ${sourcesOpen?'open':''} ontoggle="sourcesOpen=this.open">
+      <summary>${icon('chevron-right',14)}<h2>${t('数据来源明细','Data sources')}</h2></summary>
+      <div class="pref-rows">${rows.map(r=>`<div class="row">${icon('database',15)}<code>${r.source}</code><span class="grow">${count(r.turns)}</span><time>${t('更新于今天 ','Updated today ')}${r.time}</time></div>`).join('')}</div>
+    </details>`
+}
+
+// Trigger review and editable local settings
+let saved={enabled:true,policies:[1,1,2],permission:1,allowed:[true,true,false],dirs:['~/Developer/Clef','~/Developer/Atlas'],profiles:['default','code-review']}
+let draft=structuredClone(saved)
+const pending=[
+  {action:0,source:'build.local',id:'install-20261216-1441',time:'14:41'},
+  {action:1,source:'review-bot',id:'session-20261216-1440',time:'14:40'}
+]
+const events=[
+  {action:2,source:'build.local',id:'notify-20261216-1436',time:'14:36',status:0},
+  {action:1,source:'review-bot',id:'session-20261216-1412',time:'14:12',status:1},
+  {action:0,source:'build.local',id:'install-20261216-1328',time:'13:28',status:3},
+  {action:1,source:'nightly',id:'session-20261216-0720',time:'07:20',status:2}
+]
+const actionName=i=>[t('安装本地应用','Install local app'),t('启动会话','Start session'),t('桌面通知','Desktop notification')][i]
+function approvals() {
+  if(!pending.length) return ''
+  return head(t('待审批队列','Pending approval'),tag(pending.length,'amber'))+pending.map((item,i)=>{
+    const fields=item.action===0?
+      [[t('目标路径','Target'),'/Applications/Clef.app'],[t('版本','Version'),'1.2.0 (124)'],[t('应用路径','App path'),'~/Downloads/Clef.app'],[t('签名摘要','CD hash'),'6b02f0a1…e53a']]:
+      [[t('工作目录','Directory'),'~/Developer/Clef'],[t('执行端','Provider'),'Codex'],[t('模型配置','Profile'),'code-review'],[t('权限','Access'),t('只读','Read only')],[t('任务','Prompt'),t('审查当前分支的未提交变更','Review uncommitted changes')]]
+    return `<article class="cf-card approval">
+      <div class="row">${dot('amber')}${tag(actionName(item.action),'amber')}<b>${item.source}</b><span class="grow"></span><time>${t('今天','Today')} ${item.time}</time></div>
+      <div class="summary-grid">${fields.map(([k,v])=>`<div><span>${k}</span><code>${v}</code></div>`).join('')}</div>
+      <footer class="row"><small class="row amber">${icon('circle-alert',14)}${t('来源由请求方自报，请核对内容','Sources are self-reported. Review the details.')}</small>
+        <span class="grow"></span><small>${item.id}</small>
+        ${button(icon('x',14)+t('拒绝','Reject'),`decide(${i},1)`,'red')}
+        ${button(icon('check',14)+t('批准','Approve'),`decide(${i},0)`,'primary')}
+      </footer></article>`
+  }).join('')
+}
+function decide(index,status) {
+  const [item]=pending.splice(index,1)
+  events.unshift({...item,status,time:'14:42'})
+  $('#queue').innerHTML=approvals()
+  $('#timeline').innerHTML=timeline()
+  notify((status?t('已拒绝','Rejected'):t('已批准','Approved'))+t(' · 已移入最近触发记录',' · Moved to recent triggers'))
+}
+function timeline() {
+  const states=[t('已执行','Executed'),t('已拒绝','Rejected'),t('已过期','Expired'),t('执行失败','Failed')]
+  return events.map(item=>{
+    const tone=['green','red','neutral','red'][item.status]
+    return `<div class="event">
+      <div class="row">${dot(item.status===2?'muted':tone)}<b>${actionName(item.action)}</b>${tag(item.source)}<span class="grow"></span>
+        ${tag(states[item.status],tone)}<time>${t('今天','Today')} ${item.time}</time></div>
+      <code>ID · ${item.id}</code>
+      ${item.status===3?`<div class="error">${t('找不到应用文件 ~/Downloads/Clef.app，安装未完成。','Could not find ~/Downloads/Clef.app. Installation failed.')}</div>`:''}
+    </div>`
+  }).join('')
+}
+function policies() {
+  const labels=[t('禁止','Deny'),t('需审批','Confirm'),t('自动','Auto')]
+  const hints=[t('安装本地 Clef 应用，不能自动批准。','Install a local Clef build. Automatic approval is unavailable.'),
+    t('在允许的目录中启动指定执行端。','Start a provider in an allowed directory.'),
+    t('在这台 Mac 上显示请求中的通知。','Show the requested notification on this Mac.')]
+  return hints.map((hint,i)=>`<div class="pref-item">
+    <span class="pref-icon">${icon(['package','square-terminal','bell'][i],17)}</span>
+    <div class="grow"><b>${actionName(i)}</b><small>${hint}</small></div>
+    <div class="segment" role="group" aria-label="${actionName(i)}">${labels.map((label,j)=>{
+      const locked=i===0&&j===2
+      return `<button ${locked?'disabled':''} aria-pressed="${draft.policies[i]===j}" onclick="draft.policies[${i}]=${j};$('#policies').innerHTML=policies();dirty()">${locked?icon('lock-keyhole',12):''}${label}</button>`
+    }).join('')}</div></div>`).join('')
+}
+function chips() {
+  return ['Codex','Claude','Gemini'].map((name,i)=>`<button class="pill" aria-pressed="${draft.allowed[i]}" onclick="draft.allowed[${i}]=!draft.allowed[${i}];$('#chips').innerHTML=chips();dirty()">${draft.allowed[i]?icon('check',13):''}${name}</button>`).join('')
+}
+function directories() {
+  return draft.dirs.map((dir,i)=>`<div class="row directory">${icon('folder',15)}<code class="clip grow" title="${escapeText(dir)}">${escapeText(dir)}</code>
+    ${mini('minus',t('移除目录','Remove folder'),`draft.dirs.splice(${i},1);$('#dirs').innerHTML=directories();dirty()`)}</div>`).join('') ||
+    `<small class="amber">${t('未添加目录时将禁止通过触发器启动会话','No folders allowed. Triggers cannot start sessions.')}</small>`
+}
+function addDirectory() {
+  const input=$('#folder')
+  if(input.value.trim()) {
+    draft.dirs.push(input.value.trim())
+    $('#dirs').innerHTML=directories()
+    dirty()
+  }
+  input.value=''
+  $('#add-dir').hidden=true
+}
+function profileTags() {
+  return draft.profiles.map((name,i)=>`<span class="tag blue">${escapeText(name)}<button aria-label="${t('移除','Remove')} ${escapeText(name)}" onclick="draft.profiles.splice(${i},1);$('#tags').innerHTML=profileTags();dirty()">${icon('x',12)}</button></span>`).join('') || `<small>${t('不限制','Unrestricted')}</small>`
+}
+function addProfile(input) {
+  if(input.value.trim()) {
+    draft.profiles.push(input.value.trim())
+    input.value=''
+    $('#tags').innerHTML=profileTags()
+    dirty()
+  }
+}
+function listenerStatus() {
+  return draft.enabled?tag(dot('green')+t('监听中','Listening'),'green'):tag(dot('muted')+t('已停用','Off'))
+}
+function dirty() {
+  const changed=JSON.stringify(saved)!==JSON.stringify(draft)
+  $('#save-note').innerHTML=changed?dot('amber')+t('有未保存的更改','Unsaved changes'):icon('check',14)+t('已保存','Saved')
+  document.querySelectorAll('.actions button').forEach(el=>el.disabled=!changed)
+}
+function resetDraft() {
+  draft=structuredClone(saved)
+  $('.pref-page').innerHTML=triggers()
+}
+function saveDraft() {
+  saved=structuredClone(draft)
+  dirty()
+  notify(t('更改已保存','Changes saved'))
+}
+function triggers() {
+  const changed=JSON.stringify(saved)!==JSON.stringify(draft)
+  return heading(t('接收本机投递目录中的请求，按动作策略决定是否执行。','Receive requests from the local inbox and apply the policy for each action.'),
+    `<label class="row">${t('启用本机文件投递监听','Listen for local file requests')}<span id="listener">${listenerStatus()}</span>
+    <input class="switch" type="checkbox" role="switch" ${draft.enabled?'checked':''} onchange="draft.enabled=this.checked;$('#listener').innerHTML=listenerStatus();dirty()"></label>`)+
+    `<div class="path row inbox">${icon('folder')}<code class="grow">${inbox}</code>${button(icon('copy',14)+t('复制路径','Copy path'),"copy('inbox')")}</div>
+    <section id="queue">${approvals()}</section>
+    ${head(t('动作审批策略','Action approval policies'))}
+    <section id="policies" class="cf-card pref-rows policy">${policies()}</section>
+    ${head(t('会话启动安全边界','Session limits'))}
+    <section class="cf-card pref-rows">
+      <div class="pref-item"><b class="grow">${t('会话权限上限','Maximum access')}</b>
+        ${selectBox(t('会话权限上限','Maximum access'),[t('只读','Read only'),t('完全访问（需审批）','Full access (approval required)')],draft.permission,'draft.permission=+this.value;dirty()')}</div>
+      <div class="pref-item"><b class="grow">${t('允许的执行端','Allowed providers')}</b><div class="row" id="chips">${chips()}</div></div>
+      <div class="directories">
+        <div class="row"><b class="grow">${t('允许的工作目录','Allowed directories')}</b>
+        ${button(icon('plus',14)+t('添加目录','Add folder'),"$('#add-dir').hidden=false;$('#folder').focus()")}</div>
+        <div id="dirs">${directories()}</div>
+        <form id="add-dir" hidden class="row" style="margin-top:8px" onsubmit="event.preventDefault();addDirectory()">
+          <input id="folder" class="grow field" placeholder="${t('输入目录路径','Enter folder path')}" onkeydown="if(event.key==='Escape')this.form.hidden=true">
+          <button type="button" class="cf-button" onclick="this.form.hidden=true">${t('取消','Cancel')}</button><button class="cf-button primary">${t('添加','Add')}</button>
+        </form>
+      </div>
+      <div class="pref-item"><b>${t('允许的模型配置','Model profiles')}</b><div class="row grow profiles">
+        <div id="tags" class="profiles row">${profileTags()}</div>
+        <input class="field" placeholder="${t('输入名称后按回车','Name + Enter')}" onkeydown="if(event.key==='Enter'&&!event.isComposing)addProfile(this)"></div></div>
+    </section>
+    ${head(t('最近触发记录','Recent triggers'))}
+    <section class="timeline" id="timeline">${timeline()}</section>
+    <footer class="actions row">
+      <small class="grow row" id="save-note">${changed?dot('amber')+t('有未保存的更改','Unsaved changes'):icon('check',14)+t('已保存','Saved')}</small>
+      <button class="cf-button" onclick="resetDraft()" ${changed?'':'disabled'}>${t('重置','Reset')}</button>
+      <button class="cf-button primary" onclick="saveDraft()" ${changed?'':'disabled'}>${t('保存更改','Save changes')}</button>
+    </footer>`
+}
+render()
+</script>
+</body>
+</html>

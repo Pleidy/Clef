@@ -12,7 +12,9 @@ export function Result({ result }: { result: DecisionResult }) {
   const { actorId, choice, decidedAt } = result
   const actor = result.handledBy === 'phone' || actorId === 'mobile' ? t('手机', 'Phone') :
     actorId === 'desktop' ? t('本机桌面', 'Desktop') : actorId === 'mcp' ? 'MCP' : actorId === 'cli' ? 'CLI' : actorId
-  const text = choice.kind === 'approve' ? (choice.scope === 'session' ? t('批准本会话', 'Approve for session') : t('批准一次', 'Approve once'))
+  const text = choice.kind === 'approve' && choice.conflict === 'wait' ? t('等对方本轮结束后写入', 'Write after the other turn ends')
+    : choice.kind === 'approve' && choice.conflict === 'overwrite' ? t('覆盖', 'Overwrite')
+    : choice.kind === 'approve' ? (choice.scope === 'session' ? t('批准本会话', 'Approve for session') : t('批准一次', 'Approve once'))
     : choice.kind === 'reply' ? choice.text : choice.kind === 'form' ? Object.entries(choice.values).map(([key, value]) => key + ' · ' + value).join(t('，', ', '))
     : choice.kind === 'reject' ? t('拒绝 ', 'Reject ') + (choice.reason ?? '') : choice.kind === 'merge' ? t('合并', 'Merge') : t('放弃', 'Discard')
   return <p>{actor} · {new Date(decidedAt).toLocaleString(t('zh-CN', 'en'))} · {text}</p>
@@ -57,6 +59,7 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
   const content = requestDetails(decision)
   const source = <>{title} · {provider}　/　{(projectRoot ?? projectId).split('/').at(-1)}</>
   const approval = prompt.kind === 'approval'
+  const conflicts = approval && prompt.conflicts
   const receipt = t('回答将发回「', 'Reply to ') + title + t('」', '')
   return <article className={'decision ' + prompt.kind}>
     <fieldset disabled={busy}>
@@ -67,7 +70,17 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
           <time>{new Date(requestedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
           {content.raw ? <details><summary title={t('原始 JSON', 'Raw JSON')}>{source}<ChevronDown size={11}/></summary>{content.raw}</details> : source}
         </>}
-        actions={approval ? <>
+        actions={conflicts && conflicts.length ? <>
+          <Button tone="danger" onClick={() => submit({ kind: 'approve', scope: 'once', conflict: 'overwrite' })}>{t('覆盖', 'Overwrite')}</Button>
+          <Button onClick={() => submit({ kind: 'approve', scope: 'once', conflict: 'wait' })}>{t('等对方本轮结束', 'Wait for the other turn')}</Button>
+          <Button onClick={async () => {
+            setBusy(true)
+            try {
+              const { act } = await import('./task')
+              await act({ kind: 'isolate', sessionId: session, attemptId, turnId: decision.turnId })
+            } catch (error) { setMessage(String(error)); setBusy(false) }
+          }}>{t('转为独立工作树', 'Move to a separate worktree')}</Button>
+        </> : approval ? <>
           <Button tone="danger" popoverTarget={id}>{t('拒绝', 'Deny')}<ChevronDown size={12}/></Button>
           <form id={id} popover="auto" className="decision-deny" onSubmit={e => {
             e.preventDefault()
@@ -86,7 +99,12 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
             {prompt.kind === 'question' ? t('发送回答', 'Send reply') : t('提交回答', 'Submit answers')}<ArrowUp size={14}/>
           </Button>
         </>}>
-        <div className="request-detail">{content.body}
+        <div className="request-detail">
+          {conflicts && <div role="alert">
+            {conflicts.map(c => <p key={c.turnId + c.path} className="amber">{c.path} {t('已被', 'was modified by')} {c.title} {t('修改，已暂停写入。', '· write paused.')}</p>)}
+            <p>{t('转为独立工作树会在新工作树中重新执行本轮请求，原目录已写入的内容保留。', 'Moving reruns this request in a new worktree. Existing writes remain in the original checkout.')}</p>
+          </div>}
+          {content.body}
           {prompt.kind === 'question' && <form id={id} onSubmit={e => { e.preventDefault(); void submit({ kind: 'reply', text }) }}>
             <div className="decision-options">{prompt.options?.map(o =>
               <Button key={o} aria-pressed={text === o} onClick={() => setText(o)}>{o}</Button>)}</div>

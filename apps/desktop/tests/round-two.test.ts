@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createElement } from 'react'
@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { ProviderCapabilities, SessionSummary } from '@clef/contracts'
 import { AccessChoice, allowedExecution } from '@clef/desktop-ui'
 import { expect, it } from 'vitest'
-import { previewImage } from '../src/main/attachment-preview'
+import { previewExternalImage, previewImage } from '../src/main/attachment-preview'
 import { Overview } from '../src/renderer/model'
 import { navigationRoots } from '../src/renderer/tree'
 
@@ -60,4 +60,20 @@ it('checks the draft image digest, file type and path and rejects links', async 
   await expect(previewImage(dir.path, id + '/link.png', true)).rejects.toThrow('invalid-attachment')
   writeFileSync(join(dir.path, ref), 'unrelated')
   await expect(previewImage(dir.path, ref, true)).rejects.toThrow('unsupported-image')
+})
+
+it('limits external previews to single-link images inside the session upload directory', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-external-preview-'))
+  const id = randomUUID()
+  const uploads = join(dir.path, id, '.user_uploaded')
+  mkdirSync(uploads, { recursive: true })
+  const png = Buffer.from('89504e470d0a1a0a', 'hex')
+  writeFileSync(join(uploads, 'one.png'), png)
+  await expect(previewExternalImage(dir.path, id, 'one.png', true)).resolves.toBe('data:image/png;base64,' + png.toString('base64'))
+  await expect(previewExternalImage(dir.path, 'invalid', 'one.png', true)).rejects.toThrow('invalid-attachment')
+  await expect(previewExternalImage(dir.path, id, '../one.png', true)).rejects.toThrow('invalid-attachment')
+  symlinkSync('one.png', join(uploads, 'link.png'))
+  await expect(previewExternalImage(dir.path, id, 'link.png', true)).rejects.toThrow('invalid-attachment')
+  linkSync(join(uploads, 'one.png'), join(uploads, 'hard.png'))
+  await expect(previewExternalImage(dir.path, id, 'hard.png', true)).rejects.toThrow('invalid-attachment')
 })

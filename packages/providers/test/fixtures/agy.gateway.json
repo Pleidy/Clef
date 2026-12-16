@@ -1,0 +1,187 @@
+{
+  "init": {
+    "jsonrpc": "2.0",
+    "result": {
+      "protocolVersion": 1,
+      "agentInfo": {
+        "name": "Antigravity ACP Server",
+        "version": "1.5.32"
+      },
+      "agentCapabilities": {
+        "loadSession": true,
+        "sessionCapabilities": {
+          "resume": {},
+          "close": {},
+          "load": {},
+          "list": {},
+          "additionalDirectories": {},
+          "fork": {}
+        }
+      }
+    },
+    "id": "initialize"
+  },
+  "version": "1.5.32",
+  "withLog": {
+    "open": {
+      "jsonrpc": "2.0",
+      "result": {
+        "sessionId": "s1",
+        "models": {
+          "availableModels": [
+            {
+              "modelId": "my-model",
+              "name": "my-model"
+            }
+          ],
+          "currentModelId": "my-model"
+        }
+      },
+      "id": "open"
+    },
+    "gateway": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 500,
+      "requests": 12
+    },
+    "stderr": [
+      "E1216 20:54:53.267883     235 errorreport.go:271] conversation title generation for s1: request failed (code 500): test-gateway-rejection",
+      "E1216 20:57:10.683908     237 errorreport.go:271] agent executor error: generating and executing: request failed (code 500): test-gateway-rejection",
+      "E1216 20:57:10.685270     237 errorreport.go:271] generating and executing: request failed (code 500): test-gateway-rejection"
+    ],
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "s1",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 0,
+            "size": 32768
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "s1",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "\n⚠ test-gateway-rejection\n"
+            },
+            "messageId": "step-9"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn"
+        },
+        "id": "prompt:t"
+      }
+    ]
+  },
+  "withoutLog": {
+    "open": {
+      "jsonrpc": "2.0",
+      "result": {
+        "sessionId": "s2",
+        "models": {
+          "availableModels": [
+            {
+              "modelId": "my-model",
+              "name": "my-model"
+            }
+          ],
+          "currentModelId": "my-model"
+        }
+      },
+      "id": "open"
+    },
+    "gateway": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 400,
+      "requests": 2
+    },
+    "stderr": [],
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "s2",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 0,
+            "size": 32768
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "s2",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "\n⚠ test-gateway-rejection\n"
+            },
+            "messageId": "step-1"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn"
+        },
+        "id": "prompt:t"
+      }
+    ]
+  },
+  "invalidModel": {
+    "open": {
+      "jsonrpc": "2.0",
+      "result": {
+        "sessionId": "s3"
+      },
+      "id": "open"
+    },
+    "stderr": [
+      "E1216 21:13:22.242062     293 errorreport.go:271] failed to construct executor: plan model not specified; you must specify a valid model"
+    ],
+    "frames": [
+      {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "s3",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "\n⚠ failed to construct executor: plan model not specified; you must specify a valid model\n"
+            },
+            "messageId": "step-1"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn"
+        },
+        "id": "prompt:t"
+      }
+    ]
+  }
+}

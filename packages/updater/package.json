@@ -14,7 +14,8 @@
   "dependencies": {
     "@clef/contracts": "workspace:*",
     "@clef/wire": "workspace:*",
-    "@clef/product": "workspace:*"
+    "@clef/product": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@clef/host": "workspace:*",

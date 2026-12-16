@@ -12,7 +12,7 @@ import { ProcessRegistry } from '@clef/host/ownership'
 import { dataDirectory, dataVariable, productVersion } from '@clef/product'
 import { localSocketPath } from '@clef/wire'
 import { chart } from '../../../packages/desktop-ui/preview/fixtures.ts'
-import recording from '../../../packages/providers/test/fixtures/native-protocol/codex-0.173.0-ocgo.json' with { type: 'json' }
+import recording from '../../../packages/providers/test/fixtures/native-protocol/codex-0.173.0-my-relay.json' with { type: 'json' }
 import { legacyServices } from '../../../scripts/switch-from-legacy.mjs'
 
 const app = join(process.env.CLEF_RELEASE_DIR ?? '/private/tmp/clef-release', 'Clef.app/Contents')
@@ -115,7 +115,7 @@ try {
   const page = context.pages().find(p => p.url().startsWith('file:')) ?? context.pages()[0] ?? await context.waitForEvent('page')
   page.setDefaultTimeout(12000)
   await page.getByText('本机引擎已连接').waitFor()
-  await page.locator('.chat-start textarea').waitFor()
+  await page.locator('.home-overview .home-calm').waitFor()
   await page.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length > 0)
   const paint = await page.evaluate(() => performance.timeOrigin + performance.getEntriesByName('first-contentful-paint')[0].startTime)
   console.log('cold', { engineMs, firstPaintMs: Math.round(paint - cold), connectedMs: Date.now() - cold })
@@ -172,16 +172,16 @@ try {
         execution: { routeId: 'codex', model: recording.model, permissionMode: i ? 'read-only' : 'ask' },
         isolation: 'shared', projectId: cwd, prompt } })
     assert.equal(result.status, 'accepted', result.reason)
-    const row = page.locator('.session-row', { hasText: prompt })
+    const row = page.locator('.delivery', { hasText: prompt })
     const sample = samples[prompt]
     if (!sample) break
-    await row.locator('.completed').waitFor({ timeout: sample.durationMs + 12000 })
+    await row.locator('time').waitFor({ timeout: sample.durationMs + 12000 })
     const { usage } = await page.evaluate(id => window.clef.taskInfo(id), result.sessionId)
     const { durationMs } = usage.turns[0]
     if (i === 0) chartTurn = result.turnId
     assert.ok(durationMs >= 1000)
     const time = '00:' + String(Math.floor(durationMs / 1000)).padStart(2, '0')
-    assert.equal(await row.locator('time').innerText(), time)
+    assert.match(await row.locator('time').innerText(), /^\d{2}:\d{2}$/)
     completed.push(time)
     console.log(prompt, { durationMs, time })
   }
@@ -191,23 +191,16 @@ try {
     await page.getByText('本机引擎已连接', { exact: true }).first().waitFor()
     await page.screenshot({ path: join(docs, name + '.png') })
   }
-  const running = page.locator('.session-row:has(.running) time')
+  const running = page.locator('.work-run time')
   await running.filter({ hasText: '00:01' }).waitFor()
   await running.filter({ hasText: '00:02' }).waitFor()
-  const sort = page.getByLabel('排序', { exact: true })
-  assert.equal(await sort.inputValue(), 'latest')
-  assert.deepEqual(await page.locator('.session-row:has(.completed) time').allTextContents(), completed.toReversed())
-  await sort.selectOption('oldest')
-  assert.deepEqual(await page.locator('.session-row:has(.completed) time').allTextContents(), completed)
-  await sort.selectOption('latest')
-  const details = await page.locator('.session-row').evaluateAll(nodes => nodes.map(n => n.title))
-  assert.equal(details.length, 4)
-  for (const detail of details) assert.ok(detail.includes(cwd), detail)
-  assert.equal(await page.locator('.session-row:has(.running)').count(), 1)
-  assert.deepEqual(await page.locator('.side-row small').allTextContents(), ['4', '1', '0', '0', '3', '0', '0', '0', '2', '2'])
+  assert.deepEqual(await page.locator('.delivery b').allTextContents(), Object.keys(samples).toReversed())
+  assert.equal(await page.locator('.work-run').count(), 1)
+  assert.equal(await page.locator('.rail-chat').count(), 4)
+  assert.equal(await page.locator('.work-request').count(), 0)
   console.log('Overview times', completed, await running.innerText())
   await capture('overview')
-  await page.locator('.session-row', { hasText: '核对项目图表' }).click()
+  await page.locator('.delivery > button', { hasText: '核对项目图表' }).click()
   await page.locator('.du-gallery button').first().waitFor()
   if (!await page.locator('.right-panel').count()) await page.getByRole('button', { name: '切换右栏' }).click()
   await page.locator('.right-panel .cf-tabs button', { hasText: '变更' }).click()

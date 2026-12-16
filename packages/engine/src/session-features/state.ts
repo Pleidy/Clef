@@ -11,6 +11,7 @@ export type SessionData = NativeSession & {
   commands?: string[]
   nativeHistory?: true | { nativeId: string; path: string }
   forkAt?: string
+  forkNative?: true
   forkedFrom?: { sessionId: string; turnId: string }
   projectId?: string
 }
@@ -24,6 +25,7 @@ export function forTurn(session: SessionData, { execution, messageId }: Message)
   delete next.commands
   delete next.nativeHistory
   delete next.forkAt
+  delete next.forkNative
   return next
 }
 
@@ -135,8 +137,9 @@ export function afterProvider(next: Transition, action: ProviderAction & NativeE
         const session: SessionData = e.session
         session.commands = action.commands
         delete session.forkAt
+        delete session.forkNative
       }
-      if (e.type === 'turnChanged' && action.shadow) (e.turn as TurnData).shadow = action.shadow
+      if (e.type === 'turnChanged' && e.turn.turnId === state.effects[action.effectId].turnId && action.shadow) (e.turn as TurnData).shadow = action.shadow
     }
   }
   if (action.type === 'finish' && action.commands) {
@@ -152,6 +155,7 @@ export function afterProvider(next: Transition, action: ProviderAction & NativeE
       if (e.type === 'turnChanged' && e.turn.turnId === action.turnId) (e.turn as TurnData).nativeId = action.nativeId
     }
   }
+  if (action.type === 'filesWritten') return
   const completed = events.find(e => e.type === 'turnChanged' && e.turn.status === 'ended' &&
     e.turn.checkpoint !== 'pending')
   if (completed?.type !== 'turnChanged') return

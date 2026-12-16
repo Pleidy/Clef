@@ -3,7 +3,7 @@
   "main": {
     "roots": ["apps/desktop/src/main"],
     "allow": [
-      "@clef/contracts", "@clef/wire", "@clef/client-runtime",
+      "@clef/contracts", "@clef/wire", "@clef/client-runtime", "@clef/engine/src/files/project.ts",
       "@clef/remote-bridge", "@clef/keychain", "@clef/updater/client",
       "apps/desktop/src/ports", "apps/desktop/src/resources", "apps/desktop/src/resources.ts", "node:fs", "node:fs/promises", "plist", "qrcode-generator",
       "electron", "electron-updater", "zod",

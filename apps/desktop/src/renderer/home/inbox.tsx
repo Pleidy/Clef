@@ -1,4 +1,3 @@
-import { useNoted } from '../list-sync'
 import { Acknowledgement } from '../Acknowledgement'
 import { reminderId } from '@clef/contracts'
 import { useEffect, useState } from 'react'
@@ -15,7 +14,7 @@ import { MergeTag } from '../tree'
 import { Icon } from '../ui'
 import { Request, requestText } from '../request'
 import { Question } from './question'
-import { type Away, ClockTime, decisions, type HomeData, Path, State } from './parts'
+import { type Away, ClockTime, AttentionRows, type HomeData, Path, State } from './parts'
 import './inbox.css'
 
 function Source({ item, row, open, visible }: { item: DesktopNotice; row: SessionRow; open(): void; visible: boolean }) {
@@ -56,6 +55,7 @@ function DecisionCard({ item, row, open, send }: {
     <Button tone="primary" type="submit">{t('提交回答', 'Submit answer')}</Button>
   </form>
   if (prompt.kind !== 'approval') return null
+  if (prompt.conflicts?.length) return <Button onClick={open}>{t('处理文件冲突', 'Resolve file conflict')}</Button>
   return <>
     {prompt.text.startsWith('{') ? <div className="sh-group"><Request {...item.decision!}/></div> : <>
       <div className="home-line"><ShieldCheck className="amber" size={17}/><h3 className="stretch">{prompt.text}</h3><State state="waiting"/></div>
@@ -72,20 +72,22 @@ function DecisionCard({ item, row, open, send }: {
   </>
 }
 
-export default function Inbox({ route, notices, navigate, tree, records, right, visible, inspect, model, away, awayError }: HomeData & {
+export default function Inbox({ route, needs, notices, navigate, tree, records, right, visible, inspect, model, away, awayError }: HomeData & {
   route: Route; right: boolean; visible: boolean; inspect(session?: string): void; model: Overview; away?: Away; awayError: boolean
 }) {
   const [history, read] = useState<DesktopActivity[]>()
   const [message, say] = useState('')
   const [page, setPage] = useState<string>()
   const [selected, select] = useState(route.resultId)
-  const noted = useNoted()
-  const pending = decisions(notices, noted).sort((a, b) => b.decision!.requestedAt - a.decision!.requestedAt)
-  const merges = notices.filter(n => n.decision?.prompt.kind === 'worktree' && !noted.includes(reminderId(n.decision)))
-  const unread = notices.filter(n => !n.decision)
+  const { pending, merges, alerts, conflicts, pendingCount } = needs
+  const unread = [...alerts, ...notices.filter(n => !n.decision && n.delivery.payload.kind === 'completed')]
   const target = notices.find(n => n.delivery.resultId === route.resultId)
   const locate = !!target && !page
-  const tab = page ?? (target && unread.includes(target) ? 'unread' : target && merges.includes(target) ? 'merge' : 'pending')
+  const fallback = !pendingCount && alerts.length ? 'unread' : 'pending'
+  const tab = page ?? (target && unread.includes(target) ? 'unread' : target && merges.includes(target) ? 'merge' : fallback)
+  const mergeCount = merges.length + conflicts.length
+  const empty = tab === 'pending' ? !pendingCount : tab === 'merge' ? !mergeCount : !unread.length
+  const extra = tab === 'pending' ? conflicts.length + needs.quickReplies.length : tab === 'merge' ? conflicts.length : 0
   const items = tab === 'pending' ? [...pending, ...merges] : tab === 'merge' ? merges : tab === 'unread' ? unread : []
   const current = items.find(n => n.delivery.resultId === selected) ?? items[0]
   const find = (item: DesktopNotice) => records.find(r => r.run === item.delivery.runId && r.session === item.delivery.sessionId)
@@ -121,8 +123,8 @@ export default function Inbox({ route, notices, navigate, tree, records, right, 
         {away && <button className="home-link" onClick={() => navigate({ panel: 'home', away: true })}>{t('离开期间', 'While you were away')}<Icon name="review" size={14}/></button>}
       </div>
       <Tabs value={tab} onChange={id => { setPage(id); select(undefined); say('') }} items={[
-        { id: 'pending', label: t('等你决定', 'Decisions'), count: pending.length + merges.length },
-        { id: 'merge', label: t('待合并', 'Pending merge'), count: merges.length },
+        { id: 'pending', label: t('等你决定', 'Decisions'), count: pendingCount },
+        { id: 'merge', label: t('待合并', 'Pending merge'), count: mergeCount },
         { id: 'unread', label: t('未读动态', 'Unread activity'), count: unread.length },
         { id: 'handled', label: t('已处理', 'Handled') }
       ]}/>
@@ -135,7 +137,8 @@ export default function Inbox({ route, notices, navigate, tree, records, right, 
           <button className="home-line inbox-history" key={turnId + at} onClick={() => navigate({ panel: 'session', sessionId, attemptId, turnId })}>
             <b className="clip">{title}</b><span className="stretch"/>{label(kind)}<time>{new Date(at).toLocaleString(document.documentElement.lang)}</time>
           </button>)}
-      </> : !items.length && <p>{tab === 'unread' ? t('暂无新动态', 'No new activity') : t('暂无待处理事项', 'No pending decisions')}</p>}
+      </> : empty && <p>{tab === 'unread' ? t('暂无新动态', 'No new activity') : t('暂无待处理事项', 'No pending decisions')}</p>}
+      {!!extra && <div className="home-card"><AttentionRows {...{ needs, navigate }} mergeOnly={tab === 'merge'}/></div>}
       {tab !== 'merge' && (tab === 'pending' ? pending : items).map(item => {
         const { resultId, summary, payload } = item.delivery
         const row = find(item)

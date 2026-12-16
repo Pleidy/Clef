@@ -46,10 +46,10 @@ it('preserves the existing session permission unless the user requests a change'
   })
 })
 
-it.each(['codex', 'claude', 'agy', 'pi', 'opencode', 'dsh', 'ocgo', 'direct', 'exec'])(
+it.each(['codex', 'claude', 'agy', 'pi', 'opencode', 'dsh', 'my-relay', 'direct', 'exec'])(
   'offers the same three choices on %s with full access as the default', routeId => {
     const preset = { routeId, permissionMode: 'full-access', ...(routeId === 'exec' && { transport: 'exec' as const }) }
-    const driver = routeId === 'ocgo' ? 'codex' : routeId === 'direct' ? undefined : routeId
+    const driver = routeId === 'my-relay' ? 'codex' : routeId === 'direct' ? undefined : routeId
     const catalog = { projects: [], profiles: [preset], routes: [{ id: routeId, name: routeId, driver }] }
     expect(composerExecution(catalog, { text: '' })?.permissionMode).toBe('full-access')
     for (const { id } of approvalModes) {
@@ -59,9 +59,9 @@ it.each(['codex', 'claude', 'agy', 'pi', 'opencode', 'dsh', 'ocgo', 'direct', 'e
   })
 
 it('opens ordinary chats without cached instructions and distinguishes identically named bound models', () => {
-  const plain = { routeId: 'ocgo', serviceId: 'one', model: 'same' }
+  const plain = { routeId: 'my-relay', serviceId: 'one', model: 'same' }
   const named = { ...plain, profile: '默认', permissionMode: 'ask', effort: 'high' }
-  const menu = { projects: [], profiles: [plain, named], routes: [{ id: 'ocgo', name: 'ocgo',
+  const menu = { projects: [], profiles: [plain, named], routes: [{ id: 'my-relay', name: 'my-relay',
     models: ['one', 'two'].map(serviceId => ({ id: 'same', label: serviceId, serviceId, efforts: [] })) }] }
   expect(composerExecution(menu, { text: '' })).toEqual({ ...plain, permissionMode: 'full-access' })
   expect(composerExecution(menu, { text: '', execution: named })).toEqual({ ...plain, permissionMode: 'full-access' })

@@ -3,14 +3,14 @@ import { orderedEfforts } from "../efforts.ts";
 import type { CatalogModel } from "@clef/contracts";
 import { cliRoute } from "../direct/routes.ts";
 import type { DriverLaunch, DriverOptions } from "../exec/launch.ts";
-import { acp } from "./acp.ts";
+import { acp } from "../acp/session.ts";
 
 function buildLaunch(options: DriverOptions, transport: "acp" | "exec" = "acp"): DriverLaunch {
   const { home, cwd, proxy, apiKeyRef } = options;
   cliRoute("agy", transport, proxy);
   const mode = options.profile?.permissionMode ?? "full-access";
   if (mode !== "full-access" && mode !== (transport === "exec" ? "plan" : "ask")) throw new Error("permission-unsupported");
-  const args = ["acp", "--stdio", "--disable-telemetry"];
+  const args = ["acp", "--stdio", "--disable-telemetry", "--log-file", "/dev/stderr"];
   if (mode === "full-access") args.push("--dangerously-skip-permissions");
   return { bin: "agy", args, cwd,
     env: { HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
@@ -32,4 +32,14 @@ function listModels(output: string) {
   return [...models.values()].map(m => ({ ...m, efforts: orderedEfforts(m.efforts) }));
 }
 
-export const agy = { ...acp("agy"), buildLaunch, listModels };
+// agy 1.5.32 also sends end_turn on gateway rejection. Ignore title failures and retries.
+function checkEndTurn(text: string, stderr?: string) {
+  const code = stderr?.match(/\] agent executor error: generating and executing: request failed \(code (\d{3})\):/)?.[1];
+  if (code) return { completed: false, summary: "agy 网关请求失败（HTTP " + code + "）" };
+  if (stderr?.includes("] failed to construct executor: plan model not specified; you must specify a valid model")) {
+    return { completed: false, summary: "agy 未指定有效模型，无法启动执行器" };
+  }
+  if (!text.trim() || /\n⚠ [^\n]+\n$/.test(text)) return { completed: null, summary: "结果待核对" };
+}
+
+export const agy = { ...acp("agy"), buildLaunch, listModels, checkEndTurn };

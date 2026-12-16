@@ -1,7 +1,7 @@
 import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Driver, type ProviderNetwork } from '@clef/contracts'
-import { owner, settings as readSettings, type Settings } from '../provider-env/settings.ts'
+import { nativeDriver, owner, settings as readSettings, type Settings } from '../provider-env/settings.ts'
 import { AdminError, credentialRef, installMethods, templates, type AuthMode } from '@clef/provider-admin'
 
 export type Profile = { enabled?: boolean, authMode?: AuthMode, network?: ProviderNetwork }
@@ -12,6 +12,12 @@ export function adminSettings(directory: string) {
   function save(settings: Settings) {
     writeFileSync(file + '.tmp', JSON.stringify(settings), { mode: 0o600 })
     renameSync(file + '.tmp', file)
+  }
+  const current = read()
+  if ((current.settingsVersion ?? 1) < 2) {
+    current.settingsVersion = 2
+    current.workspaceConflictPolicy = 'parallel'
+    save(current)
   }
   // Only 1.x seeded this profile with the stock Claude instructions. Never migrate a later explicit ask again.
   const marker = join(directory, '.migrated-claude-permissions')
@@ -28,9 +34,9 @@ export function adminSettings(directory: string) {
     }
   }
   function profile(routeId: string, settings = read()): Profile {
-    if (Driver.options.includes(routeId as Driver)) {
+    if (nativeDriver(settings, routeId) === routeId) {
       const provider = settings.providers?.[routeId as Driver] ?? {}
-      if (routeId === 'claude' && !settings.providerKeys?.claude) provider.authMode ??= 'native_env'
+      if ((routeId === 'claude' || routeId === 'gemini') && !settings.providerKeys?.[routeId]) provider.authMode ??= 'native_env'
       return provider
     }
     const custom = owner(settings, routeId)
@@ -47,7 +53,8 @@ export function adminSettings(directory: string) {
       const settings = read()
       const routes = (settings.customProviders ?? []).map(p => ({ routeId: p.id, enabled: p.enabled !== false,
         network: p.network ?? { mode: 'system' as const }, hasCredential: p.bindings ? p.bindings.some(b => !!settings.providerKeys?.[b.serviceId]) : Boolean(settings.providerKeys?.[p.id]) }))
-      return { kind: 'list' as const, routes, templates, providers: Driver.options.map(driver => {
+      return { kind: 'list' as const, routes, templates, providers: Driver.options.filter(
+        driver => nativeDriver(settings, driver)).map(driver => {
         const p = profile(driver, settings)
         return { driver, enabled: p.enabled !== false, methods: installMethods(driver), authMode: p.authMode,
           network: p.network ?? { mode: 'system' as const }, hasCredential: Boolean(settings.providerKeys?.[driver]) }
@@ -58,7 +65,7 @@ export function adminSettings(directory: string) {
       if (update.authMode === 'gateway' && routeId !== 'claude') throw new AdminError('unsupported-auth')
       if (update.authMode === 'oauth' && ['dsh', 'pi'].includes(routeId)) throw new AdminError('unsupported-auth')
       const merged = Object.assign(profile(routeId, settings), update)
-      if (Driver.options.includes(routeId as Driver)) (settings.providers ??= {})[routeId as Driver] = merged
+      if (nativeDriver(settings, routeId) === routeId) (settings.providers ??= {})[routeId as Driver] = merged
       save(settings)
     },
     credential(routeId: string, enabled: boolean) {
@@ -74,7 +81,7 @@ export function adminSettings(directory: string) {
     },
     enabled(routeId: string) {
       const settings = read()
-      return settings.providers?.[routeId as Driver]?.enabled !== false &&
+      return nativeDriver(settings, routeId) === routeId ? settings.providers?.[routeId as Driver]?.enabled !== false :
         owner(settings, routeId)?.enabled !== false
     },
   }

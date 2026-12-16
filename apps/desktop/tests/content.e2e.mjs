@@ -30,18 +30,20 @@ writeFileSync(join(project, 'chart.ts'), 'export const series = []\n')
 writeFileSync(driver, '#!/bin/sh\nexec "' + process.execPath + '" "' + resolve('tests/content-replay.cjs') + '" "' + home + '"\n', { mode: 0o700 })
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ onboarded: true, providerPaths: { codex: driver },
   providers: { codex: { modelProfiles: [
-    { id:'default', alias:'默认', model:'gpt-5', effort:'high', guardrails:{enabled:true, text:'DEFAULT-RULE'} },
+    { id:'default', alias:'默认', model:'gpt-5', effort:'medium', guardrails:{enabled:true, text:'DEFAULT-RULE'} },
     { id: 'atlas', alias: '63A', model: 'gpt-5', effort: 'high' },
     {id:'orchestrate',alias:'编排',model:'gpt-5',effort:'high'}] } },
   modelServices:['one','two'].map(id=>({id,name:'service-'+id,protocol:'openai-responses',
     baseUrl:'https://'+id+'.invalid/v1',models:['shared','hidden']})),
-  customProviders:[{id:'ocgo',name:'ocgo',protocol:'openai-responses',baseUrl:'https://one.invalid/v1',
+  customProviders:[{id:'my-relay',name:'my-relay',protocol:'openai-responses',baseUrl:'https://one.invalid/v1',
     driver:'codex',runMode:'proxy',defaultModel:'shared',
-    bindings:['one','two'].map(serviceId=>({serviceId,routeId:'ocgo--'+serviceId,models:['shared']})),
+    bindings:['one','two'].map(serviceId=>({serviceId,routeId:'my-relay--'+serviceId,models:['shared']})),
     modelProfiles:[{id:'default',alias:'默认',model:'shared',serviceId:'one'},
       {id:'organize',alias:'编排',model:'shared',serviceId:'two'}]}] }))
 writeFileSync(join(data, 'providers/codex/models_cache.json'), JSON.stringify({ models: [
   { slug: 'gpt-5', visibility: 'list', default_reasoning_level:'medium', supported_reasoning_levels: [{ effort:'low' }, { effort:'medium' }, { effort: 'high' }], supports_fast_mode: true },
+  { slug: 'gpt-6.3-astra', visibility: 'list', additional_speed_tiers: ['fast'],
+    supported_reasoning_levels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].map(effort => ({ effort })) },
   { slug: 'small', visibility: 'list' }
 ] }))
 
@@ -78,7 +80,7 @@ try {
   page = await app.firstWindow()
   page.on('pageerror', error => errors.push(error.message))
   page.setDefaultTimeout(12000)
-  await page.locator('.chat-start textarea').waitFor()
+  await page.locator('.home-overview .home-calm').waitFor()
   assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(item =>
     /\/(composer|usage|messages|highlight|markdown|sessions|diff)-.*\.js/.test(item.name))), false)
   for (const [i, name] of ['趋势.png', '分布.png'].entries()) {
@@ -99,6 +101,8 @@ try {
   await page.locator('.new-task').click()
   await button('工作区').click()
   await button('选择文件夹…').click()
+  await page.locator('#new-project').waitFor({ state: 'hidden' })
+  await button('工作区').filter({ hasText: 'Atlas' }).waitFor()
   assert.equal(await page.locator('.destination,.task-controls').count(), 0)
   const choose = async (name, value) => {
     await button(name).click()
@@ -108,6 +112,7 @@ try {
   await page.locator('.chat-start .model-trigger small', {hasText:'medium'}).waitFor()
   await capture('start')
   await button('工作区').click()
+  await page.locator('#new-project:popover-open').waitFor()
   await capture('workspace')
   await page.keyboard.press('Escape')
   if (process.argv.includes('--screenshots')) {
@@ -120,19 +125,28 @@ try {
     await capture('models')
     await page.keyboard.press('Escape')
   }
-  await choose('执行端','ocgo')
+  await choose('执行端','my-relay')
+  await button('模型与思考强度').click()
   await button('模型').click()
   assert.equal(await page.getByRole('menuitemradio').count(),2)
   assert.equal(await page.getByRole('menuitemradio').filter({hasText:'hidden'}).count(),0)
   assert.deepEqual(await page.locator('.choice-heading:visible').allTextContents(),['service-one','service-two'])
   await capture('service-models')
   await page.getByRole('menuitemradio').nth(1).click()
-  assert.ok((await button('模型').innerText()).includes('service-two'))
+  assert.ok((await page.locator('.chat-start .model-trigger').innerText()).includes('service-two'))
   await choose('执行端','Codex')
-  await choose('快捷配置', '63A')
+  assert.equal(await page.locator('.du-toolbar button[aria-label="快捷配置"]').count(), 0)
   await button('模型与思考强度').click()
   await choose('模型', 'small')
   assert.equal(await page.getByRole('slider', { name:'思考强度' }).count(), 0)
+  await choose('模型', 'GPT-6.3 Astra')
+  await button('快速模式').waitFor()
+  assert.deepEqual(await page.locator('.effort-levels:visible button').allTextContents(),
+    ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
+  await button('persistent').click()
+  assert.equal(await button('persistent').getAttribute('aria-pressed'), 'true')
+  assert.ok(await page.locator('.model-trigger:visible .effort-label').evaluate(el =>
+    el.innerText === 'persistent' && el.scrollWidth <= el.clientWidth))
   await choose('模型', 'gpt-5')
   const slider = page.getByRole('slider', { name:'思考强度' })
   assert.equal(await slider.getAttribute('aria-valuetext'), 'medium')
@@ -230,8 +244,8 @@ try {
   assert.ok((await message().inputValue()).includes('未保存'))
   await message().fill('派发codex 子会话 「编排」核对项目图表')
   await page.locator('.delegate-hint').filter({hasText:'编排'}).waitFor()
-  await message().fill('派发ocgo 子会话编排完成处理')
-  await page.locator('.delegate-hint').filter({hasText:/ocgo · 编排/}).filter({hasText:'shared'}).waitFor()
+  await message().fill('派发my-relay 子会话编排完成处理')
+  await page.locator('.delegate-hint').filter({hasText:/my-relay · 编排/}).filter({hasText:'shared'}).waitFor()
   await message().fill('派发codex 子会话编排核对项目图表')
   await page.locator('.delegate-hint').filter({hasText:/Codex · 编排/}).waitFor()
   await capture('named-child')
@@ -270,14 +284,26 @@ try {
   await capture('small-images')
   await page.locator('.du-gallery button').first().click()
   await page.locator('.du-gallery dialog img').evaluate(img => img.decode())
-  await page.locator('.du-gallery dialog button').click()
+  const imageDialog = page.locator('.du-gallery dialog')
+  await imageDialog.getByRole('button', { name: '打开', exact: true }).waitFor()
+  await imageDialog.getByRole('button', { name: '在访达中显示' }).waitFor()
+  await imageDialog.getByRole('button', { name: '关闭' }).click()
   assert.equal(await page.locator('.native-agents .agent-thread').count(), 1)
-  assert.equal(await page.locator('.native-agents .agent-thread b').first().textContent(), 'ocgo')
+  assert.equal(await page.locator('.native-agents .agent-thread b').first().textContent(), 'my-relay')
   await page.locator('.native-agents > summary').click()
   await page.getByPlaceholder(/向「核对项目图表」追加指令/).waitFor()
-  await button('本轮操作').click()
-  await button('本轮差异').waitFor()
-  await button('本轮操作').click()
+  const promptActions = page.locator('.timeline .prompt-actions').first()
+  await promptActions.getByRole('button', { name: '复制', exact: true }).click()
+  await promptActions.locator('.lucide-check').waitFor()
+  await promptActions.getByRole('button', { name: '回退到此处' }).click()
+  const rewind = page.locator('dialog.rewind:modal')
+  await rewind.getByText('确认回退').waitFor()
+  assert.ok(await rewind.getByRole('checkbox').isChecked())
+  await rewind.locator('li', { hasText: 'chart.ts' }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.timeline').getByRole('button', { name: '查看更改' }).click()
+  await page.locator('.patch-code.add', { hasText: 'series' }).waitFor()
+  await button('关闭差异').click()
   await page.locator('.du-usage summary').click()
   await page.locator('.du-usage').getByText(/8,097 tokens/).waitFor()
   await page.locator('.timeline').evaluate(el => el.scrollTop = el.scrollHeight)
@@ -288,12 +314,16 @@ try {
   await capture('diff')
   await button('关闭差异').click()
   await page.locator('.right-panel .cf-tabs button', { hasText: '文件' }).click()
-  await page.locator('.right-panel .results button', { hasText: 'chart.ts' }).waitFor()
+  await page.locator('.right-panel .results button', { hasText: 'chart.ts' }).click()
+  await page.locator('.right-panel .preview').getByText(/series/).first().waitFor()
+  assert.ok(await page.locator('.timeline').isVisible())
+  await page.locator('.viewer-tabs button[title="关闭文件"]').click()
+  await page.locator('.right-panel .file-browser').waitFor()
   await message().fill('@汇总')
   await page.getByRole('option', { name: /汇总检查结果/ }).click()
   await page.locator('.du-tags button', { hasText: '汇总检查结果' }).click()
   await message().fill('保留子任务草稿')
-  await page.locator('.handoff button').click()
+  await page.locator('.handoff-link').click()
   await page.locator('.run-brief').waitFor()
   assert.equal(await page.locator('.master-input .child-result,.master-panel .m-need').count(), 0)
   await capture('summary')
@@ -323,6 +353,9 @@ try {
   assert.equal(await message().inputValue(), '保留子任务草稿')
   await page.locator('.new-task').click()
   await page.locator('.chat-start textarea').waitFor()
+  await button('模型与思考强度').click()
+  await button('恢复默认').click()
+  await page.keyboard.press('Escape')
   const before = turns().length
   await message().fill('调用@absent-provider 子会话核对目录')
   await button('发送').click()
@@ -405,18 +438,7 @@ try {
   await page.locator('.chat-start .model-trigger small', {hasText:'medium'}).waitFor()
   await page.locator('.rail-chat button:first-child').filter({hasText:'创建回归文件'}).first().click()
   await page.locator('.task-editor .model-trigger small', {hasText:'high'}).waitFor()
-  await choose('快捷配置', '默认')
-  await message().fill('主动使用配置')
-  await button('发送').click()
-  await page.locator('.turn-input', {hasText:'主动使用配置'}).waitFor()
-  await page.locator('.session[data-status=completed]').waitFor()
-  assert.equal(turns().at(-1).prompt,'DEFAULT-RULE\n\n主动使用配置')
-  await choose('快捷配置','普通聊天')
-  await message().fill('回到普通聊天')
-  await button('发送').click()
-  await page.locator('.turn-input', {hasText:'回到普通聊天'}).waitFor()
-  await page.locator('.session[data-status=completed]').waitFor()
-  assert.equal(turns().at(-1).prompt,'回到普通聊天')
+  assert.equal(await page.locator('.du-toolbar button[aria-label="快捷配置"]').count(), 0)
   await message().fill('保留工作区草稿')
   await button('设置').click()
   await page.locator('.prefs-dialog:modal').waitFor()
@@ -464,6 +486,17 @@ try {
   await page.locator('.rail-chat button:first-child').filter({hasText:'创建回归文件'}).first().click()
   assert.equal(await page.locator('dialog:modal').count(), 0)
   await capture('sidebar')
+  const changed = join(turns().find(turn => turn.prompt === '创建回归文件').cwd, 'acceptance.txt')
+  writeFileSync(changed, 'local edit')
+  await page.locator('.turn-input', { hasText: '创建回归文件' }).locator('+ .prompt-actions button').last().click()
+  await rewind.getByLabel('处理冲突 acceptance.txt').waitFor()
+  await rewind.getByRole('checkbox').uncheck()
+  await rewind.getByText(/本次回退不会修改代码文件/).waitFor()
+  await page.keyboard.press('Enter')
+  await rewind.waitFor({ state: 'detached' })
+  await page.waitForFunction(() => document.activeElement?.value === '创建回归文件')
+  await page.locator('.timeline .turn-input').waitFor({ state: 'detached' })
+  assert.equal(readFileSync(changed, 'utf8'), 'local edit')
   assert.deepEqual(errors, [])
   console.log('Desktop task, queue, approval, direct delegation, content, drafts, attachment and stop passed')
 } catch (e) {

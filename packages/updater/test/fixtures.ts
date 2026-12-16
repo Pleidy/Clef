@@ -6,7 +6,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import type { ProcessRegistry } from '@clef/host/ownership'
-import type { ServiceStatus } from '@clef/contracts'
+import { PROTOCOL_VERSION, type ServiceStatus } from '@clef/contracts'
 import { watchService } from '../src/client.ts'
 import { manifest, resources } from '../src/sign.ts'
 
@@ -16,7 +16,7 @@ export function signingIdentity(dir: string) {
   const cert = join(dir, 'update.pem')
   execFileSync('/usr/bin/openssl', ['req', '-newkey', 'rsa:2048', '-nodes', '-x509', '-days', '1',
     '-subj', '/CN=Clef Test', '-keyout', key, '-out', cert], { stdio: 'pipe' })
-  return async (name: string, version: string, fail = false) => {
+  return async (name: string, version: string, fail?: 'trial' | 'writer' | 'protocol') => {
     const app = join(dir, name + '.app')
     const contents = join(app, 'Contents')
     const engine = join(resources(app), 'clefd')
@@ -27,7 +27,7 @@ export function signingIdentity(dir: string) {
     copyFileSync(process.execPath, join(bin, 'node'))
     cpSync(join(import.meta.dirname, '../../engine/dist'), engine, { recursive: true })
     copyFileSync(cert, join(engine, 'update.pem'))
-    writeFileSync(join(engine, 'package.json'), JSON.stringify({ type: 'module', version }))
+    writeFileSync(join(engine, 'package.json'), JSON.stringify({ type: 'module', version, protocolVersion: fail === 'protocol' ? PROTOCOL_VERSION - 1 : PROTOCOL_VERSION }))
     writeFileSync(join(contents, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>' +
       '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>test</string>' +
       '<key>CFBundlePackageType</key><string>APPL</string>' +
@@ -38,7 +38,8 @@ export function signingIdentity(dir: string) {
     const built = readFileSync(entry, 'utf8')
     writeFileSync(entry, built.replace(/var buildNumber = version_default.buildNumber;/,
       'var buildNumber = ' + (10000 + Number(version.split('.')[2])) + ';'))
-    if (fail) {
+    if (fail === 'trial') writeFileSync(entry, "if (process.argv[2] === '--trial') process.exit(1)\n")
+    if (fail === 'writer') {
       // Fail after promotion and a database change, before opening for business.
       const path = join(engine, 'index.js')
       writeFileSync(path, readFileSync(path, 'utf8').replace(/^#!.*\n/, `
@@ -68,6 +69,7 @@ export function provider(dir: string) {
   writeFileSync(join(dir, 'codex'), `#!/usr/bin/env node
 const { createInterface } = require('node:readline')
 const { appendFileSync } = require('node:fs')
+if (process.env.GEMINI_API_KEY || process.env.GEMINI_CLI_HOME) throw Error('Gemini environment leaked to Codex')
 const emit = frame => console.log(JSON.stringify(frame))
 createInterface({ input: process.stdin }).on('line', line => {
   const { method } = JSON.parse(line)
@@ -85,7 +87,7 @@ export async function launch(dir: string, app: string, registry: ProcessRegistry
   const data = join(dir, 'data')
   const child = spawn(join(resources(app), 'node-runtime/bin/node'), [join(resources(app), 'clefd/index.js')], {
     cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'inherit'],
-    env: { PATH: dir, HOME: dir, TMPDIR: dir, CLEF_DATA_DIR: data },
+    env: { PATH: dir, HOME: dir, TMPDIR: dir, CLEF_DATA_DIR: data, GEMINI_API_KEY: 'fixture', GEMINI_CLI_HOME: dir },
   })
   registry.registerGroup(child.pid!)
   const exited = once(child, 'exit')

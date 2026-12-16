@@ -27,11 +27,19 @@ createInterface({ input: process.stdin }).on('line', async line => {
   const msg = JSON.parse(line)
   if (msg.method === 'initialize') replay(tape.init)
   if (msg.method === 'thread/start') replay(tape.reply.slice(0, 2))
+  if (msg.method === 'turn/steer' && msg.params.input[0].text === '继续检查') {
+    replay([{ id: msg.id, result: { turnId: msg.params.expectedTurnId } }])
+  }
   if (msg.method === 'turn/start') {
     const scenario = msg.params.input[0].text
     const frames = tape[scenario]
     if (scenario === 'stream') {
       replay(frames.slice(2, 4))
+      await signal('ask-quick')
+      replay([{ method: 'item/completed', params: { threadId: 's1', turnId: 't1', item: {
+        type: 'agentMessage', id: 'quick-1', text: '要继续检查吗？',
+        questions: [{ title: '检查范围', options: ['继续检查', '稍后再说'] }]
+      } } }])
       await signal('subscribed')
       replay(frames.slice(4, 5))
       await signal('rendered')

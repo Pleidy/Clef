@@ -24,7 +24,7 @@ export interface Question {
 }
 
 export type DecisionRequest = Turn & Decision & { type: "decision.requested" } & (
-  | { kind: "approval"; tool: string; input: JsonObject; simpleCommand?: true; readPath?: string }
+  | { kind: "approval"; tool: string; input: JsonObject; simpleCommand?: true; readPath?: string; writePaths?: string[] }
   | { kind: "question"; questions: Question[]; method?: string }
   | { kind: "form"; message: string; schema: JsonObject }
 );

@@ -6,6 +6,8 @@ import { CHAT_APPROVAL_MODES, DEFAULT_CHAT_APPROVAL, type AgentTask, type Execut
 import { startupHint, type DispatchContext, type SessionRow, type TaskAction, type TaskInfo, type TaskModel, type TaskRoute, type TaskSetup } from '../ports'
 import { useProviders, providerStatus } from './onboarding'
 import { perform } from './actions'
+import { ownershipText } from './external-history'
+import { sessionStateLabel } from './model'
 import { cachedModels, useModelCatalog } from './model-catalog'
 import { selectedModels, selectedRoute, destination } from './bound-models'
 import { ChildResult, delegationHint, useDelegation } from './delegate'
@@ -20,6 +22,7 @@ function reason(code: string) {
     'git-required': t('派发独立工作树需要 Git 项目，请先选择已有仓库。','Select a Git repository for worktree delegation.'),
     'unsafe-worktree-root': t('工作树目录不可用，请检查设置中的根目录。','Check the worktree directory in Settings.'),
     'stale-dependency': t('依赖状态有变化，请重新核对。','Dependency changed. Review again.'),
+    'native-busy': t('会话正被占用，请排队或稍后再发。', 'Session in use. Queue a message or try again later.'),
     'not-queued': t('这条消息已不在队列中', 'This message is no longer queued'), 'workspace-busy': t('工作区正在使用中', 'Workspace busy. Choose a separate worktree.'),
     'unknown-model-profile': t('模型配置不存在，请重新选择。', 'Choose an existing model profile.'),
     'unsupported-command': t('当前执行端不支持这个命令', 'Command unsupported by this provider'),
@@ -158,6 +161,21 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
   const draft = row.session
   const { delegate, proposal } = useDelegation(sessions)
   const [error, fail] = useState('')
+  const [ownership, setOwnership] = useState(info?.ownership)
+  const held = ownership?.holder
+  useEffect(() => { setOwnership(info?.ownership) }, [info])
+  useEffect(() => {
+    if (!info?.ownership || disconnected) return
+    const refresh = () => void api.taskInfo(row.session).then(data => setOwnership(data.info.ownership))
+    window.addEventListener('focus', refresh)
+    const interval = held && window.setInterval(refresh, 3000)
+    return () => { window.removeEventListener('focus', refresh); if (interval) window.clearInterval(interval) }
+  }, [row.session, !!info?.ownership, !!held, disconnected])
+  async function fork() {
+    const result = await api.sessionAction({ kind: 'fork', sessionId: row.session })
+    if (result.sessionId) open(row.run, result.sessionId)
+    else fail(reason(result.reason ?? 'context-unavailable'))
+  }
   const store = draftFor(draft)
   const { draft: pending } = useSyncExternalStore(store.subscribe, store.read)
   const [preview, setPreview] = useState<{ id: string; text: string; execution?: Execution; service?:string }>()
@@ -217,6 +235,10 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
     const { command, mode } = message
     const prompt = [message.prompt, ...message.references.map(file => '@' + file)].filter(Boolean).join('\n')
     const attachments = message.attachments.map(a => a.id)
+    if (held && !message.handoff) {
+      await act({ kind: 'resume', sessionId: row.session, attemptId: row.attempt, mode: 'queue', prompt, attachments })
+      return
+    }
     if (!message.handoff && message.execution.routeId === current &&
       await delegate(message, setup, current, info?.worktree?.project ?? info?.projectId, async () =>
         ({ runId: row.run, sessionId: row.session, attemptId: row.attempt }))) return
@@ -238,6 +260,7 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
     }
   }
   const queued = info?.turns.find(t => t.turnId === row?.turnId && t.status === 'queued')
+  const owner = row.workspaceOwner
   const queue = [...(queued ? [{ operationId: queued.turnId, prompt: queued.input }] : []),
     ...info?.queue.map(m => ({ operationId: m.messageId, prompt: m.prompt })) ?? []]
   const blocked = queued && sessions?.filter(s => s.run === row.run && !s.reused && s.taskId &&
@@ -263,9 +286,21 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
           {t('取消排队任务', 'Cancel queued task')}</button>
       </details>
     </div>)}
-    {queued && info?.projectId && !info.worktree && <div className="task-controls">
-      <button onClick={() => void act({ kind: 'isolate', sessionId: info.sessionId, attemptId: info.attemptId }).catch(e => fail(String(e)))}>
-        {t('转为独立工作树', 'Move to a separate worktree')}</button>
+    {held && <div className="task-controls" role="status">
+      <span>{ownershipText(ownership)}</span>
+      <span>{queued ? t('已排队，释放后自动发送', 'Queued until release') : t('可只读查看或排队发送', 'View or queue a message')}</span>
+      {ownership.fork && <button onClick={fork}>{t('分叉成新会话', 'Fork session')}</button>}
+    </div>}
+    {queued && info && !held && (owner || info.projectId && !info.worktree) && <div className="task-controls">
+      {owner && <>
+        <span>{t('已排队 · 在等：', 'Queued · Waiting for ')}{owner.title}（{sessionStateLabel(owner)}）</span>
+        <span>{owner.provider}{owner.startedAt !== undefined && ' · ' + new Date(owner.startedAt).toLocaleTimeString() + t(' 开始', ' start')}</span>
+        <button onClick={() => open(owner.run, owner.session)}>{t('跳转到占用会话', 'Open session')}</button>
+        <button onClick={() => void act({ kind: 'stop', target: { sessionId: owner.session } }).catch(e => fail(String(e)))}>
+          {t('停止它', 'Stop it')}</button>
+      </>}
+      {info.projectId && !info.worktree && <button onClick={() => void act({ kind: 'isolate', sessionId: info.sessionId, attemptId: info.attemptId }).catch(e => fail(String(e)))}>
+        {t('转为独立工作树', 'Move to a separate worktree')}</button>}
     </div>}
     {preview && <dialog className="switch-preview" ref={node => { if (node && !node.open) node.showModal() }} onCancel={() => setPreview(undefined)}>
       <header><b>{t('切换到 ', 'Switch to ')}{preview.service ?? setup.routes.find(p => p.id === preview.id)?.name}</b>
@@ -285,16 +320,15 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
     {!provider && <p role="alert">{picker}{t('执行端不可用，请选择已启用的执行端。', 'Provider unavailable. Choose an enabled provider.')}</p>}
     {provider && <Composer modelCatalog={catalog.status} sessions={sessions} previewModel={previewModel} modelOptions={selectedModels(provider)} hint={text => delegationHint(setup.routes, text, current)} continuation beforeModel={picker}
       profiles={provider.presets} onProfile={selectProfile}
-      placeholder={placeholder ?? (inAgent ? t('向「' + row.title + '」追加指令…', 'Send instructions to “' + row.title + '”…') : undefined)}
+      placeholder={held ? t('输入消息，释放后自动发送', 'Queue a message') : placeholder ?? (inAgent ? t('向「' + row.title + '」追加指令…', 'Send instructions to “' + row.title + '”…') : undefined)}
       toolbar={toolbar ?? ( <span className="task-info">
         <button popoverTarget={id + '-workspace'}><GitBranch/><span className="clip">{(row.projectRoot ?? row.projectId).includes('/scratch/') ? t('临时工作区','Temporary') : (row.projectRoot ?? row.projectId).split('/').at(-1)}</span><ChevronDown/></button>
         <span id={id + '-workspace'} popover="auto">{[info?.projectId, row.branch, info?.workspaceId === info?.projectId ?
           undefined : info?.workspaceId].filter(Boolean).join(' · ')}
           <button onClick={() => void perform({ kind: 'file.reveal', sessionId: row.session, turnId: row.turnId, path: '.' })
             .catch(e => fail(String(e)))}>{t('在访达中显示', 'Show in Finder')}</button></span>
-        <span className="du-fill"/>
         <ContextMeter usage={usage}/>
-      </span>)} sessionId={draft} disconnected={disconnected} busy={!disconnected && busy} execution={initial}
+      </span>)} sessionId={draft} disconnected={disconnected} busy={!disconnected && (busy || !!held)} execution={initial}
       targets={setup.routes} capabilities={capabilities}
       onDictate={api.dictate} onUpload={upload} preview={api.previewAttachment} findFiles={directory ? findFiles : undefined} onSubmit={send}
       queue={queue} onQueueChange={async change => {
@@ -302,7 +336,7 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
         await act(change.action === 'edit' ? { ...ids, kind: 'queueEdit', prompt: change.prompt } :
           { ...ids, kind: change.action === 'sendNow' ? 'queueSendNow' : 'queueRemove' })
       }}
-      onStop={sessionId => void act({ kind: 'stop', target: { sessionId } }).catch(e => fail(String(e)))}/>}
+      onStop={held ? undefined : sessionId => void act({ kind: 'stop', target: { sessionId } }).catch(e => fail(String(e)))}/>}
   </div>
 }
 

@@ -30,7 +30,7 @@ export async function commitTurn(cwd: string, snapshot: Snapshot, name: string, 
   const { changes } = snapshot
   await using dir = await mkdtempDisposable(join(tmpdir(), 'clef-commit-'))
   const index = join(dir.path, 'index')
-  const diff = await patch(cwd, snapshot)
+  const diff = await patch(root, snapshot)
   const files = pathsOf(changes.files)
   if (!diff || !message.trim()) throw new Error('empty-commit')
   if (head === changes.commit) {

@@ -7,9 +7,6 @@
 .chat-location .cf-button { max-width:48%; gap:6px; }
 .chat-location button { background:transparent; border:none; box-shadow:none; }
 .chat-location .task-pop { position-area:top span-right; max-height:min(44vh,330px); overflow:auto; }
-.chat-dock .du-composer .du-entry, .task-editor .du-composer .du-entry { border-radius:22px; padding:12px 12px 10px; box-shadow:0 4px 18px #00000009; }
-.chat-dock .du-composer .du-entry:focus-within, .task-editor .du-composer .du-entry:focus-within { border-color:var(--line); }
-.chat-dock .du-composer .du-send, .task-editor .du-composer .du-send { border-radius:50%; width:32px; height:32px; color:white; background:#2861c7; }
 .proposal, .child-result { padding:10px 14px; border:1px solid var(--clef-line); border-radius:14px; font-size:13px; margin-bottom:6px; max-height:32vh; overflow:auto; }
 .proposal input, .proposal button, .child-result button { margin:5px; padding:5px; border:1px solid var(--clef-line); border-radius:8px; }
 .child-receipts { max-height:24vh; overflow:auto; font-size:13px; }
@@ -22,8 +19,3 @@
 #new-project > small { display:block; padding:10px 10px 4px }
 #new-project button:focus-visible { background:var(--clef-rail); outline:1px solid var(--clef-line) }
 #new-project button svg { flex:none }
-
-.chat-start .chat-dock .du-composer .du-entry:focus-within,.task-editor .du-composer .du-entry:focus-within {
-  border-color:color-mix(in srgb,var(--clef-ink) 19%,transparent); box-shadow:0 3px 18px #0000000b
-}
-.chat-dock .du-composer .du-toolbar button.du-send:enabled,.task-editor .du-composer .du-toolbar button.du-send:enabled { background:#2865cf; color:white }

@@ -20,7 +20,7 @@ export function menuKeys(e: KeyboardEvent<HTMLElement>) {
   else buttons[(buttons.indexOf(button) + buttons.length + (e.key === 'ArrowDown' ? 1 : -1)) % buttons.length]?.focus()
 }
 
-export function ListMenu({ view, change }: { view: ListView; change(patch: Partial<ListView>): void }) {
+export function ListMenu({ view, change, showArchived, setShowArchived }: { showArchived: boolean; setShowArchived(value: boolean): void; view: ListView; change(patch: Partial<ListView>): void }) {
   const [sorting, setSorting] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   const names = labels()
@@ -46,6 +46,11 @@ export function ListMenu({ view, change }: { view: ListView; change(patch: Parti
             {label}<span>{index ? names[sort] : names[view.mode]}</span><ChevronRight size={13}/>
           </button>
         })}
+        <hr/>
+        <button role="menuitemcheckbox" aria-checked={showArchived} onClick={() => {
+          setShowArchived(!showArchived)
+          menu.current?.hidePopover()
+        }}>{t('显示已归档', 'Show archived')}{showArchived && <Check size={14}/>}</button>
       </div>
       <div className="list-menu" role="menu" aria-label={sorting ? sortLabel : groupLabel} data-sort={sorting}>
         {options.map(key => {

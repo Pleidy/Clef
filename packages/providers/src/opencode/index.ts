@@ -1,6 +1,6 @@
 import { apiBase, cliRoute } from "../direct/routes.ts";
 import { keyEnv, proxyName, type DriverLaunch, type DriverOptions } from "../exec/launch.ts";
-import { acp } from "../antigravity/acp.ts";
+import { acp } from "../acp/session.ts";
 
 function buildLaunch(options: DriverOptions): DriverLaunch {
   const { cwd, home, stateDir, proxy, profile, version } = options;

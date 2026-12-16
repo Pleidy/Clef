@@ -45,7 +45,7 @@ export function fileService(directory: string, store: Store, read: () => State,
       case 'attachment.save': return saveAttachment(directory, action.name, action.data)
       case 'session.export': return transcript(directory, read(), store, action)
       case 'diagnostics.export':
-        return diagnostics(action.destination ?? join(directory, 'diagnostics', randomUUID() + '.zip'), read(), store)
+        return diagnostics(action.destination ?? join(directory, 'diagnostics', randomUUID() + '.zip'), directory, read(), store)
       case 'export.reveal':
         if (!await store.projection('export/' + action.ref)) throw new Error('unknown-export')
         await reveal(action.ref)

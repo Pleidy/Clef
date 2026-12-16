@@ -1,7 +1,7 @@
 {
   "provider": "opencode",
   "version": "1.19.6",
-  "source": "ocgo / deepseek-v4.1-flash",
+  "source": "my-relay / deepseek-v4.1-flash",
   "userMessages": 8,
   "frames": [
     {
@@ -99,8 +99,8 @@
               "currentValue": "opencode/big-pickle",
               "options": [
                 {
-                  "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
-                  "name": "proxy-ocgo/deepseek-v4.1-flash"
+                  "value": "clef-proxy-my-relay/deepseek-v4.1-flash",
+                  "name": "proxy-my-relay/deepseek-v4.1-flash"
                 },
                 {
                   "value": "opencode/beam-free",
@@ -429,7 +429,7 @@
         "params": {
           "sessionId": "ses_da438aa8bffeE7B29yEMX36Lud",
           "configId": "model",
-          "value": "clef-proxy-ocgo/deepseek-v4.1-flash"
+          "value": "clef-proxy-my-relay/deepseek-v4.1-flash"
         }
       }
     },
@@ -477,11 +477,11 @@
                 "name": "Model",
                 "category": "model",
                 "type": "select",
-                "currentValue": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                "currentValue": "clef-proxy-my-relay/deepseek-v4.1-flash",
                 "options": [
                   {
-                    "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
-                    "name": "proxy-ocgo/deepseek-v4.1-flash"
+                    "value": "clef-proxy-my-relay/deepseek-v4.1-flash",
+                    "name": "proxy-my-relay/deepseek-v4.1-flash"
                   },
                   {
                     "value": "opencode/beam-free",
@@ -814,11 +814,11 @@
               "name": "Model",
               "category": "model",
               "type": "select",
-              "currentValue": "clef-proxy-ocgo/deepseek-v4.1-flash",
+              "currentValue": "clef-proxy-my-relay/deepseek-v4.1-flash",
               "options": [
                 {
-                  "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
-                  "name": "proxy-ocgo/deepseek-v4.1-flash"
+                  "value": "clef-proxy-my-relay/deepseek-v4.1-flash",
+                  "name": "proxy-my-relay/deepseek-v4.1-flash"
                 },
                 {
                   "value": "opencode/beam-free",
@@ -1722,8 +1722,8 @@
               "currentValue": "opencode/big-pickle",
               "options": [
                 {
-                  "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
-                  "name": "proxy-ocgo/deepseek-v4.1-flash"
+                  "value": "clef-proxy-my-relay/deepseek-v4.1-flash",
+                  "name": "proxy-my-relay/deepseek-v4.1-flash"
                 },
                 {
                   "value": "opencode/beam-free",
@@ -2052,7 +2052,7 @@
         "params": {
           "sessionId": "ses_da42a0d91ffeWKHs5Mgz5nrIuU",
           "configId": "model",
-          "value": "clef-proxy-ocgo/deepseek-v4.1-flash"
+          "value": "clef-proxy-my-relay/deepseek-v4.1-flash"
         }
       }
     },
@@ -2100,11 +2100,11 @@
                 "name": "Model",
                 "category": "model",
                 "type": "select",
-                "currentValue": "clef-proxy-ocgo/deepseek-v4.1-flash",
+                "currentValue": "clef-proxy-my-relay/deepseek-v4.1-flash",
                 "options": [
                   {
-                    "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
-                    "name": "proxy-ocgo/deepseek-v4.1-flash"
+                    "value": "clef-proxy-my-relay/deepseek-v4.1-flash",
+                    "name": "proxy-my-relay/deepseek-v4.1-flash"
                   },
                   {
                     "value": "opencode/beam-free",
@@ -2437,11 +2437,11 @@
               "name": "Model",
               "category": "model",
               "type": "select",
-              "currentValue": "clef-proxy-ocgo/deepseek-v4.1-flash",
+              "currentValue": "clef-proxy-my-relay/deepseek-v4.1-flash",
               "options": [
                 {
-                  "value": "clef-proxy-ocgo/deepseek-v4.1-flash",
-                  "name": "proxy-ocgo/deepseek-v4.1-flash"
+                  "value": "clef-proxy-my-relay/deepseek-v4.1-flash",
+                  "name": "proxy-my-relay/deepseek-v4.1-flash"
                 },
                 {
                   "value": "opencode/beam-free",

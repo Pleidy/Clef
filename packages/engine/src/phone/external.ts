@@ -1,3 +1,4 @@
+import { isHiddenUserEnvelope } from '@clef/contracts'
 import { randomUUID } from 'node:crypto'
 import type { NativeHistorySession, PhoneExternal, PhoneFrame, ProviderAdminCommand } from '@clef/contracts'
 import type { openLedger } from '../ledger.ts'
@@ -15,16 +16,16 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
   async function resolve(id: string) {
     const source = allowed(id)
     if (!source) throw Error()
-    const hits = await Promise.all((['codex', 'claude', 'agy'] as const).map(async driver => {
+    const hits = await Promise.all((['codex', 'claude', 'agy', 'gemini'] as const).map(async driver => {
       const result = await query({ kind: 'detail', driver, nativeId: id, limit: 0 })
       if (result.kind === 'error' && result.code === 'unknown-native-session') return
-      if (result.kind !== 'detail' || result.session.nativeId !== id) throw Error()
+      if (result.kind !== 'detail' || result.session.nativeId !== id || result.session.driver !== driver) throw Error()
       return result.session
     }))
     const list = hits.filter((s): s is NativeHistorySession => !!s)
     const current = list[0]
     if (list.length !== 1 || !current || (source === 'Antigravity' && current.driver !== 'agy') || (source === 'Codex' && current.driver !== 'codex') ||
-      (source === 'Claude Code' && current.driver !== 'claude')) throw Error()
+      (source === 'Gemini CLI' && current.driver !== 'gemini') || (source === 'Claude Code' && current.driver !== 'claude')) throw Error()
     return current
   }
   return async ({ session, request, submit, offset = 0, recent, revision }: Request) => {
@@ -40,7 +41,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
       const { driver, writer } = current
       if (submit) {
         const expected = ticket!.expected
-        if (driver === 'agy' || writer || expected.driver !== driver || expected.cwd !== current.cwd || expected.updatedAt !== current.updatedAt ||
+        if (driver === 'agy' || current.loadSession === false || writer || expected.driver !== driver || expected.cwd !== current.cwd || expected.updatedAt !== current.updatedAt ||
           !control() || !allowed(session)) throw Error()
         const response = await query({ kind: 'takeover', driver, nativeId: session, prompt: submit.prompt,
           runId: 'clef-external/' + encodeURIComponent(session) + '/' + randomUUID() }, target =>
@@ -51,17 +52,18 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         result.sent = true
       } else {
         const version = String(current.updatedAt)
-        const same = recent && revision === version && !offset
-        const page = same ? {kind:'detail',session:current,messages:[],next:null} as const :
+        const same = recent && !offset && (revision === version ||
+          (driver === 'agy' && revision === version + '/active' && Date.now() - current.updatedAt <= 600000))
+        const page: Awaited<ReturnType<typeof query>> = same ? {kind:'detail',session:current,messages:[],next:null} as const :
           recent ? await ledger.admin.recentHistory(current,offset) :
             await query({ kind: 'detail', driver, nativeId: session, offset, limit: 64 })
         if (recent && page.kind === 'detail') {
-          result.revision = String(page.session.updatedAt)
+          result.revision = same ? revision : String(page.session.updatedAt) + (page.live?.active ? '/active' : '')
           result.unchanged = !!same
         }
-        if (page.kind !== 'detail' || page.session.nativeId !== session || !allowed(session)) throw Error()
+        if (page.kind !== 'detail' || page.session.nativeId !== session || page.session.driver !== driver || !allowed(session)) throw Error()
         result.driver = driver
-        result.state = driver === 'agy' ? 'readonly' : writer || page.session.writer ? 'busy' : !control() ? 'readonly' : 'available'
+        result.state = driver === 'agy' || current.loadSession === false || page.session.loadSession === false || current.cwd === 'unresolved' ? 'readonly' : writer || page.session.writer ? 'busy' : !control() ? 'readonly' : 'available'
         if (result.state === 'available') {
           result.ticket = ticket && ticket.expires > Date.now() + 30000 &&
             ticket.expected.updatedAt === page.session.updatedAt && ticket.expected.cwd === page.session.cwd &&
@@ -69,10 +71,11 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
           tickets.set(session, { id: result.ticket, expires: Date.now() + 120000, expected: page.session })
         } else tickets.delete(session)
         result.next = page.next
-        for (const { role, text } of page.messages) {
-          if (role === 'tool' || !text.trim() || (role === 'user' &&
-            /^(?:<environment_context>|# AGENTS\.md instructions|<permissions instructions>|<system-reminder>)/.test(text.trimStart()))) continue
-          result.messages.push({ role, text })
+        if (page.live) result.live = page.live
+        if (page.files) result.files = page.files
+        for (const { role, text, meta } of page.messages) {
+          if (role === 'tool' || (!text.trim() && !meta?.tools?.length && !meta?.thinking && !(role === 'user' && meta?.images?.length)) || (role === 'user' && isHiddenUserEnvelope(text))) continue
+          result.messages.push({ role, text, ...(meta && { meta }) })
         }
       }
     } catch {

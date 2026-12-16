@@ -18,8 +18,10 @@ function restored(key: string, scope: string): TaskModel[] {
 }
 
 function entry(provider: TaskRoute, scope: string) {
-  const key = 'chat.catalog.v1.' + provider.id
-  let state: Snapshot = { ...empty, models: restored(key, scope) }
+  const key = 'chat.catalog.v2.' + provider.id
+  // The engine's Gemini catalog is already persisted and scoped to the active account.
+  const nativeGemini = provider.route.kind === 'native' && provider.route.driver === 'gemini'
+  let state: Snapshot = { ...empty, models: nativeGemini ? [] : restored(key, scope) }
   let updated = 0
   let pending: Promise<TaskModel[]> | undefined
   const listeners = new Set<() => void>()
@@ -35,7 +37,7 @@ function entry(provider: TaskRoute, scope: string) {
     pending = loadTaskModels(provider, async id => {
       try {
         const models = await window.clef.taskModels(id)
-        if (!models.length) throw new Error('empty-catalog')
+        if (!models.length && !nativeGemini) throw new Error('empty-catalog')
         return models
       } catch {
         failed = true
@@ -49,7 +51,7 @@ function entry(provider: TaskRoute, scope: string) {
       }
     }).then(models => {
       if (!failed) updated = Date.now()
-      if (models.length && entries.get(scope)?.read === read) {
+      if (!nativeGemini && models.length && entries.get(scope)?.read === read) {
         try { localStorage.setItem(key, JSON.stringify({ scope, models })) } catch { /* memory only */ }
       }
       publish({ models, failed, loading: false })
@@ -95,5 +97,6 @@ export function useModelCatalog(provider: TaskRoute | undefined, enabled: boolea
   const snapshot = useSyncExternalStore(current.subscribe, current.read)
   useEffect(() => { if (enabled) void current.refresh() }, [current, enabled])
   return { models: snapshot.models, ready: current.refresh,
-    status: { loading: snapshot.loading, failed: snapshot.failed, refresh: () => { if (enabled) void current.refresh(true) } } }
+    status: { loading: snapshot.loading, failed: snapshot.failed, builtin: snapshot.models.some(m => m.builtin),
+      refresh: () => { if (enabled) void current.refresh(true) } } }
 }

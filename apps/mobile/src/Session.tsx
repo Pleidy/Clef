@@ -90,7 +90,7 @@ function QuickReplies({ client, session, turn, groups, body }: {
   }))}</View>
 }
 
-export function Task({ client, session, tools }: { client: Client, session: Session, tools(page:ToolsPage):void }) {
+export function Task({ client, session, tools, onLink }: { client: Client, session: Session, tools(page:ToolsPage):void, onLink(id:string,turn?:string):void }) {
   const [review, setReview] = useState(false)
   const history = client.timeline!
   const stream=useSyncExternalStore(history.subscribe,history.streamVersion)
@@ -115,7 +115,7 @@ export function Task({ client, session, tools }: { client: Client, session: Sess
           const prompt = (client.local.prompts[row.id] ?? row.text ?? '').replace(/^(?:照片附件|附件) · .*$/gm, '').trim()
           const menu = (e?:GestureResponderEvent)=>tools({kind:'turn',session,turn:row.id,text:prompt,
             hasFiles:!!changes?.size,anchor:e ? anchorAt(e) : {x:280,y:180}})
-          return <View key={row.id} style={{ gap: 9, marginTop: index ? 7 : 0 }}>
+          return <View key={row.id} style={{ gap: 9, marginTop: index ? 12 : 0, marginBottom: 4 }}>
             {client.jump===row.id&&<Text style={[s.caption,{alignSelf:'flex-end'}]}>已定位</Text>}
             {session.parentSessionId && !client.local.prompts[row.id] && <Text style={[s.caption, { alignSelf: 'flex-end' }]}>主会话派发</Text>}
             {!prompt && row.text === undefined && <MissingBody client={client} id={row.id}/>}
@@ -166,12 +166,12 @@ export function Task({ client, session, tools }: { client: Client, session: Sess
         }
         if (row.kind === 'file') return null
         return <View key={row.id} style={{ gap: 10 }}>
-          {row.kind === 'error' ? <><Failure text={row.text}/><Acknowledgement client={client} id={failureId(turnId)}/></> : <Response text={row.text ?? ''}/>}
+          {row.kind === 'error' ? <><Failure text={row.text}/><Acknowledgement client={client} id={failureId(turnId)}/></> : <Response onLink={onLink} text={row.text ?? ''}/>}
           {(row.state === 'completion' || row.kind === 'error') && <Attachments client={client} activity={history.activity.get(turnId)}/>}
           {row.state === 'completion' && <ReplyFooter text={row.text} endedAt={history.activity.get(turnId)?.endedAt}/>}
         </View>
     })
-  },[rows,client.listRevision,history.activityVersion,session,client.jump,client.online,client.enhanced,publicSummary,tools,client,history,latest,files,passed])
+  },[rows,client.listRevision,history.activityVersion,session,client.jump,client.online,client.enhanced,publicSummary,tools,client,history,latest,files,passed,onLink])
   // Archived turns have a combined response. Live blocks retain individual message IDs.
   const streaming = active(session) ? session.currentTurn ?? latest : undefined
   const content = []
@@ -192,7 +192,7 @@ export function Task({ client, session, tools }: { client: Client, session: Sess
     for (const block of blocks) {
       if (block.kind !== 'text' || block.turnId !== streaming) continue
       const key = JSON.stringify([block.messageId, block.blockId])
-      if (block.text.trim()) content.push(<Response key={key} text={block.text}/>)
+      if (block.text.trim()) content.push(<Response onLink={onLink} key={key} text={block.text}/>)
       const group = remaining.get(block.messageId)
       if (!group) continue
       content.push(<QuickReplies key={'quick/' + key} client={client} session={session}
@@ -213,7 +213,7 @@ export function Task({ client, session, tools }: { client: Client, session: Sess
       {content}
       {history.more && <Text style={s.caption}>{client.online ? '正在加载记录…' : '等待重新连接…'}</Text>}
       {active(session) && !liveGroups && !!liveText && (partial.length>4000 ?
-        <Text key="stream" selectable style={s.response}>{partial}</Text>:<Response key="stream" text={partial}/>)}
+        <Text key="stream" selectable style={s.response}>{partial}</Text>:<Response onLink={onLink} key="stream" text={partial}/>)}
       {active(session) && !liveText && !history.activity.has(latest ?? '') && <Text style={s.muted}>{
         session.state === 'queued' ? '排队中…' : session.state === 'waiting' ? '需要你确认' : '正在处理…'}</Text>}
     {branch ? <View style={s.panel}>

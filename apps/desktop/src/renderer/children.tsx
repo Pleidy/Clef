@@ -52,9 +52,9 @@ export function ChildrenButton({ count, show, selected }: {
   </button>
 }
 
-function Line({ title, provider, model, effort, start, end, live, ms, tokens, current, hint, onClick }: {
+function Line({ title, provider, model, effort, start, end, live, ms, tokens, current, hint, onClick, children }: {
   title: string; provider: string; model?: string; effort?: string; start?: number; end?: number; live: boolean
-  ms?: number | null; tokens?: number; current?: boolean; hint?: string; onClick(): void
+  ms?: number | null; tokens?: number; current?: boolean; hint?: string; onClick(): void; children?: ReactNode
 }) {
   const ref = useRef<HTMLTimeElement>(null)
   const now = useVisibleClock(ref, live && start != null)
@@ -65,10 +65,13 @@ function Line({ title, provider, model, effort, start, end, live, ms, tokens, cu
   return <button aria-current={current} onClick={onClick} title={[title, config, hint, exact].filter(Boolean).join('\n')}>
     <span className="child-title clip">{title}</span><time ref={ref}><Clock size={11}/>{clock}</time>
     <span className="clip">{config}</span><span title={exact}>{compactTokens(tokens)}</span>
+    {children}
   </button>
 }
 
-function Child({ row, current, navigate }: { row: SessionRow; current?: string; navigate: Selection['navigate'] }) {
+export function Child({ row, current, navigate, children }: {
+  row: SessionRow; current?: string; navigate: Selection['navigate']; children?(visible: boolean, detail?: TaskInfo): ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [visible, set] = useState(false)
   useEffect(() => {
@@ -85,8 +88,10 @@ function Child({ row, current, navigate }: { row: SessionRow; current?: string; 
       start={row.startedAt} end={row.providerEndedAt ?? (row.state === 'waiting' ? row.updatedAt : undefined)} live={timing(row) && row.state !== 'waiting'} ms={detail?.usage?.turns.find(v => v.turnId === row.turnId)?.durationMs}
       tokens={stats?.input != null && stats.output != null ? stats.input + stats.output : undefined}
       hint={row.failure || (row.state === 'stopped' ? t('已中断', 'Stopped') : undefined)}
-      current={row.session === current} onClick={() => navigate(sessionRoute(row))}/>
-    <Acknowledgement id={attentionFor(row, noted).key}/>
+      current={row.session === current} onClick={() => navigate(sessionRoute(row))}>
+      {children?.(visible, detail)}
+    </Line>
+    {!children && <Acknowledgement id={attentionFor(row, noted).key}/>}
   </div>
 }
 

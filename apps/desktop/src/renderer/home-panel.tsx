@@ -1,146 +1,188 @@
-import { Acknowledgement } from './Acknowledgement'
-import { useNoted } from './list-sync'
-import { attentionFor, reminderId } from '@clef/contracts'
-import { useState } from 'react'
-import {
-  ArrowUpRight, ChevronRight, GitBranch, GitMerge, Layers, ListTree, LockKeyhole, PanelsTopLeft, ShieldCheck, StatusDot, Tabs, Tag
-} from '@clef/desktop-ui'
-import { noticeRoute, type SessionRow } from '../ports'
-import { activityLabel, checkLabel, type Overview, rowKey, states, status } from './model'
-import { stateLabel, t } from './language'
-import { dot, sessionRoute } from './tree'
-import { Elapsed, Icon } from './ui'
-import { requestText } from './request'
-import { type Away, ClockTime, decisions, type HomeData, Path, RunStatus } from './home/parts'
+import { useEffect, useRef, useState } from 'react'
+import type { TurnChanges, UsageReport } from '@clef/contracts'
+import { Activity, FileCode, RefreshCw } from '@clef/desktop-ui'
+import type { SessionRow } from '../ports'
+import { FileViewer, useFileViewer } from './file-viewer'
+import { PanelResizer } from './layout'
+import { rowKey } from './model'
+import { t } from './language'
+import { sessionRoute } from './tree'
+import { turnFile } from './turn-files'
+import { ClockTime, DiffCount, type HomeData, providerName } from './home/parts'
+import { cleanSummary, compactTokens, quotaSummary, resetLabel, usageSummary, windowLabel } from './home/usage-summary'
 import './home/panel.css'
 
-type LivePanes = {
-  rows: SessionRow[]; shown: SessionRow[]; current?: SessionRow; move(index: number): void; agents: Overview['agents']
+function duration(ms: number | null) {
+  if (ms === null) return '—'
+  if (ms < 60000) return '<1m'
+  return ms < 3600000 ? (ms / 60000).toFixed(1) + 'm' : (ms / 3600000).toFixed(1) + 'h'
 }
 
-function LiveSessions({ live, tree, notices, navigate }: HomeData & { live: LivePanes }) {
-  const { rows, current, shown, agents } = live
-  const master = tree.masters.get(current?.masterSessionId ?? '')
-  const run = master?.runs.find(r => r.run === current?.run)
-  const children = current && agents.get(current.turnId)
-  const noted = useNoted()
-  const pending = decisions(notices, noted)
-  const byRun = Map.groupBy(rows, r => r.masterSessionId && JSON.stringify([r.masterSessionId, r.run]))
-  return <>
-    <section className="away-counts">
-      <span><StatusDot state="running"/>{rows.filter(r => dot(r) === 'running').length}{t(' 个运行中', ' running')}</span>
-      <span><StatusDot state="waiting"/>{rows.filter(r => attentionFor(r, noted).phase === 'waiting').length}{t(' 个等待你', ' need you')}</span>
-    </section>
-    {[...byRun].map(([key, members]) => {
-      const master = tree.masters.get(members[0].masterSessionId ?? '')
-      const run = master?.runs.find(r => r.run === members[0].run)
-      return <section key={key ?? 'standalone'}>
-        {master && run ? <button className="panel-row" onClick={() => navigate({ panel: 'master', masterSessionId: master.id, runId: run.run })}>
-          <Layers size={16}/><b className="clip">{master.title}</b><small>Run {run.number}</small>
-        </button> : <h3 className="panel-row">{t('独立会话', 'Standalone')}</h3>}
-        {members.map(row => {
-          const request = pending.find(n => n.turnId === row.turnId)
-          const index = shown.indexOf(row)
-          return <button className="sibling" key={rowKey(row)} aria-current={index >= 0} onClick={() => live.move(rows.indexOf(row))}>
-            <StatusDot state={dot(row)}/><span className="clip"><b>{row.title}</b>
-              <small>{row.provider}　·　<Elapsed row={row}/></small>
-            </span>
-            {index >= 0 ? <small>{t('窗格 ', 'Pane ')}{index + 1}</small> : request ?
-              <Tag tone="amber">{request.decision?.prompt.kind === 'approval' ? t('审批', 'Approval') : t('提问', 'Question')}</Tag> : <ChevronRight size={14}/>}
-          </button>
+type DashboardProps = HomeData & { visible: boolean; online?: boolean }
+
+function Dashboard({ records, notices, navigate, visible, online }: DashboardProps) {
+  const viewer = useFileViewer()
+  const [today, period] = useState(true)
+  const [usage, setUsage] = useState<UsageReport>()
+  const [revision, refresh] = useState(0)
+  const [files, setFiles] = useState(new Map<string, TurnChanges['files']>())
+  const requested = useRef(new Set<string>())
+  const roots = useRef(new Map<string, string>())
+  const sources = useRef(new Map<string, SessionRow>())
+  const finished = records.filter(r => r.state === 'completed' || r.state === 'failed')
+  const signature = JSON.stringify(finished.map(r => r.turnId))
+  useEffect(() => {
+    if (!visible || !online) return
+    let active = true
+    void window.clef.providerAdmin({ kind: 'usage' }).then(report => {
+      if (active) setUsage(report.kind === 'usage' ? report : undefined)
+    }, () => { if (active) setUsage(undefined) })
+    return () => { active = false }
+  }, [visible, online, signature, revision])
+
+  const recent = finished.filter(r => r.state === 'completed' && !r.reused).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 5)
+  const updates = new Map(notices.filter(n => !n.decision).map(n => [n.turnId, n]))
+  const previews = new Map<string, TurnChanges['files']>()
+  for (const { decision, turnId } of notices) {
+    const prompt = decision?.prompt
+    if (prompt?.kind === 'worktree' && prompt.preview.files) previews.set(turnId, prompt.preview.files)
+  }
+  const committed = recent.filter(r => r.checkpoint === 'committed' && !previews.has(r.turnId))
+  useEffect(() => {
+    if (!visible || !online) return
+    for (const { turnId } of committed) {
+      if (requested.current.has(turnId)) continue
+      requested.current.add(turnId)
+      void window.clef.turnFiles(turnId).then(changes => {
+        if (changes) setFiles(previous => new Map(previous).set(turnId, changes))
+      }, () => requested.current.delete(turnId))
+    }
+  }, [visible, online, JSON.stringify(committed.map(row => row.turnId))])
+
+  async function preview(row: SessionRow, path: string) {
+    try {
+      const root = roots.current.get(row.session) ?? (await window.clef.taskInfo(row.session)).checkoutRoot
+      roots.current.set(row.session, root)
+      const { href } = turnFile(row.projectId, path, root)
+      sources.current.set(href, row)
+      viewer.open(href)
+    } catch { navigate(sessionRoute(row)) }
+  }
+  const stats = usageSummary(records, usage?.turns ?? [], today)
+  const daily = t('今日消耗', 'Today')
+  const history = t('历史累计', 'All time')
+  const source = viewer.active && sources.current.get(viewer.active)
+  return <FileViewer viewer={viewer} onReadError={source ? () => navigate(sessionRoute(source)) : undefined}>
+    <div className="home-inspector">
+      <section className="usage-card">
+        <h3 className="home-line">{t('用量与配额', 'Usage & quotas')}
+          <span className="home-segment">
+            <button aria-pressed={today} onClick={() => period(true)}>{t('今日', 'Today')}</button>
+            <button aria-pressed={!today} onClick={() => period(false)}>{t('累计', 'Total')}</button>
+          </span>
+          <button className="usage-refresh" aria-label={t('刷新用量', 'Refresh usage')} onClick={() => refresh(r => r + 1)}><RefreshCw size={14}/></button>
+        </h3>
+        <section>
+          <div className="home-line usage-label"><Activity size={13}/>{t('Token 遥测', 'Token telemetry')}</div>
+          <div className="home-line usage-total" title={stats.tokens.toLocaleString() + ' tokens · ' + t('覆盖 ', 'Coverage ') + stats.coverage + '/' + stats.count + t(' 轮', ' turns')}>
+            {today ? daily : history}<b>{compactTokens(stats.tokens)}</b>
+            <span>{today ? history : daily}</span><b>{compactTokens(today ? stats.totalTokens : stats.todayTokens)}</b>
+          </div>
+          <div className="usage-stack">
+            {stats.tokens > 0 && <>
+              {stats.cacheRead > 0 && <i className="usage-cache" style={{ flex: stats.cacheRead }}/>}
+              {stats.freshInput > 0 && <i className="usage-fresh" style={{ flex: stats.freshInput }}/>}
+              {stats.output > 0 && <i className="usage-output" style={{ flex: stats.output }}/>}
+            </>}
+          </div>
+          <div className="usage-legend">
+            <div title={t('缓存读取量 / 输入量', 'Cache reads / input')}>
+              <span><i className="usage-cache"/>{t('缓存命中', 'Cache hit')}</span>
+              <b>{stats.cacheHitRate === null ? '—' : stats.cacheHitRate + '%'}</b>
+            </div>
+            <div><span><i className="usage-output"/>{t('输出', 'Output')}</span><b>{stats.coverage ? compactTokens(stats.output) : '—'}</b></div>
+            <div><span>↳ {t('推理', 'Reasoning')}</span><b>{stats.reasoning === null ? '—' : compactTokens(stats.reasoning)}</b></div>
+          </div>
+          <div className="home-line usage-input">
+            <small>{t('输入合计', 'Total input')}</small>{compactTokens(stats.input)}
+            <i className="usage-fresh"/><small>{t('新输入', 'New input')}</small>{compactTokens(stats.freshInput)}
+          </div>
+          {stats.providers.length > 0 && <div className="usage-routes">
+            <div className="usage-stack">
+              {stats.providers.map(p => <i key={p.id} data-provider={p.id} style={{ flex: p.tokens }}/>)}
+            </div>
+            {stats.providers.map(p => <div key={p.id} className="home-line">
+              <span className="clip" data-provider={p.id}>{providerName(p.id)}</span>
+              <span>{compactTokens(p.tokens)}</span><b>{p.share}%</b>
+            </div>)}
+          </div>}
+        </section>
+        <section>
+          <div className="home-line usage-label">
+            <svg viewBox="0 0 24 24"><path d="M4 19v-7m7 7V5m7 14V9" strokeWidth="3"/></svg>
+            {t('执行统计', 'Execution')}<small>{today ? t('今日', 'Today') : t('累计', 'Total')}</small>
+          </div>
+          <div className="usage-stats">
+            <div><b>{stats.completed} {t('项', 'tasks')}</b><small>{t('完成任务', 'Completed')}</small></div>
+            <div><b>{stats.successRate ?? '—'}%</b><small>{t('任务成功率', 'Success rate')}</small></div>
+            <div><b>{stats.count} {t('轮', 'turns')}</b><small>{t('执行轮次', 'Turns')}</small></div>
+            <div><b>{duration(stats.durationMs)}</b><small>{t('累计耗时', 'Total time')}</small></div>
+            <div><b>{duration(stats.avgDurationMs)}</b><small>{t('平均单轮', 'Avg. turn')}</small></div>
+            <div><b>{stats.cost === null ? '—' : '$' + stats.cost.toFixed(2)}</b><small>{t('估算费用', 'Est. cost')}</small></div>
+          </div>
+        </section>
+        <section>
+          <div className="home-line usage-label">
+            <svg viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6"/><circle cx="12" cy="14" r="1"/></svg>
+            {t('配额窗口', 'Quota windows')}<small>{t('剩余', 'Remaining')}</small>
+          </div>
+          {usage?.quotas.map(q => {
+            const { remaining, minutes } = quotaSummary(q, Date.now())
+            return <div className="usage-meter" key={JSON.stringify([q.routeId, q.family, q.window])} data-stale={q.stale}
+              data-low={remaining !== null && remaining <= 30} data-provider={q.family}>
+              <div className="home-line">
+                <span title={q.routeId}>{providerName(q.family)}</span>
+                <span className="quota-window">{windowLabel(q.window, t)}</span>
+                <b>{remaining === null ? '—' : remaining + '%'}</b>
+              </div>
+              <div className="quota-detail">
+                <div className="quota-track">{remaining !== null && <i style={{ width: remaining + '%' }}/>}</div>
+                {minutes !== null && <time>{resetLabel(minutes, t)}</time>}
+              </div>
+            </div>
+          })}
+          {usage?.quotas.length === 0 && <div className="quota-empty">{t('等待执行端上报额度', 'Waiting for quota reports')}
+            <button onClick={() => navigate({ panel: 'settings', settingsPage: 'usage' })}>{t('设置 → 用量与额度', 'Settings → Usage & quotas')}</button>
+          </div>}
+        </section>
+      </section>
+      <section className="recent">
+        <h3>{t('近期交付', 'Recent deliveries')}</h3>
+        {recent.map(row => {
+          const changes = previews.get(row.turnId) ?? files.get(row.turnId)
+          const summary = cleanSummary(updates.get(row.turnId)?.delivery.summary ?? '') ||
+            [row.provider, row.model].filter(Boolean).join(' · ') || t('已完成', 'Completed')
+          return <div className="delivery" key={rowKey(row)}>
+            <button className="home-line" onClick={() => navigate(sessionRoute(row))}>
+              <b className="clip">{row.title}</b><ClockTime at={row.updatedAt}/>
+            </button>
+            {changes?.length ? <div className="home-line">
+              <button title={changes[0].path} className="home-line" onClick={() => preview(row, changes[0].path)}>
+                <FileCode size={13}/><span className="clip">{changes[0].path.split('/').at(-1)}</span>
+                {changes.length > 1 && '+' + (changes.length - 1)}
+              </button>
+              <DiffCount files={changes}/>
+            </div> : <small className="clip" title={summary}>{summary}</small>}
+          </div>
         })}
       </section>
-    })}
-    {current && run && <section>
-      <button className="panel-row" onClick={() => navigate({ panel: 'master', masterSessionId: run.masterSessionId, runId: run.run })}>
-        <b>{t('窗格 ', 'Pane ')}{shown.indexOf(current) + 1}{t(' 的编排', ' orchestration')}</b><ArrowUpRight size={15}/>
-      </button>
-      <RunStatus run={run}/>
-      {current.branch && <p className="home-line"><GitBranch size={14}/><span className="clip">{current.branch}</span></p>}
-      {!!current.agentCount && <button className="home-line" onClick={() => navigate(sessionRoute(current))}>
-        <ListTree size={14}/>{t('原生子代理', 'Native agents')}<Tag><LockKeyhole size={12}/>{t('只读', 'Read-only')}</Tag>
-        <span className="stretch"/>{children ? [...children.values()].filter(a => a.state === 'completed').length + t(' 个完成', ' done') : current.agentCount}
-      </button>}
-    </section>}
-  </>
+    </div>
+  </FileViewer>
 }
 
-export default function HomePanel(props: HomeData & { live?: LivePanes; away?: Away }) {
-  const { tree, notices, navigate, live, away } = props
-  const [page, set] = useState('pending')
-  const noted = useNoted()
-  const pending = decisions(notices, noted).sort((a, b) => b.decision!.requestedAt - a.decision!.requestedAt)
-  const merges = notices.filter(n => n.decision?.prompt.kind === 'worktree' && !noted.includes(reminderId(n.decision)))
-  const needs = pending.length + merges.length
-  const activity = page === 'activity'
-  const rows = [...tree.masters.values()].flatMap(m => [...(m.row ? [m.row] : []), ...m.runs.flatMap(r => r.rows)]).concat(tree.standalone)
-  const byTurn = new Map(rows.map(r => [r.turnId, r]))
-  const updates = new Map(notices.filter(n => !n.decision).map(n => [n.turnId, n]))
-  const mobile = new Set(away?.items.filter(i => i.kind === 'answered' && i.handledBy === 'phone').map(i => i.turnId))
-  const recent = rows.filter(row => row.updatedAt && !row.reused && (updates.has(row.turnId) || row.checks || row.activity || row.failure || row.state === 'completed'))
-    .sort((a, b) => b.updatedAt! - a.updatedAt!)
+export default function HomePanel(props: DashboardProps) {
   return <aside className="right-panel home-side">
-    <Tabs value={page} onChange={set} items={[
-      { id: 'pending', label: live ? t('实时会话', 'Live sessions') : t('需要你', 'Needs you'), count: live ? live.rows.length : needs },
-      { id: 'activity', label: t('动态', 'Activity') }
-    ]}/>
-    <div className="panel-body">
-      {!activity && (live ? <LiveSessions {...props} live={live}/> : <>
-        <section>
-          <div className="panel-row"><b>{t('等你决定', 'Decisions')}</b>
-            <button className="home-link" onClick={() => navigate({ panel: 'inbox' })}>{t('收件箱', 'Inbox')}<ChevronRight size={14}/></button>
-          </div>
-          {!needs && <small>{t('暂无待处理事项', 'No pending decisions')}</small>}
-          {pending.map(({ delivery, decision, title, turnId }) => {
-            const approval = decision!.prompt.kind === 'approval'
-            return <div key={delivery.resultId}><button className="home-notice" onClick={() => navigate({ panel: 'inbox', resultId: delivery.resultId })}>
-              <span className="home-line">{approval ? <ShieldCheck size={16}/> : <Icon name="waiting"/>}
-                <b className="clip">{title}</b><span className="stretch"/>
-                <Tag tone="amber">{approval ? t('审批', 'Approval') : decision!.prompt.kind === 'form' ? t('表单', 'Form') : t('提问', 'Question')}</Tag>
-              </span>
-              <span className="home-line"><Path tree={tree} row={byTurn.get(turnId)}/><span className="stretch"/><ClockTime at={decision!.requestedAt}/></span>
-              <span className="clip">{requestText(decision!)}</span>
-            </button><Acknowledgement id={reminderId(decision!)}/></div>
-          })}
-        </section>
-        {!!merges.length && <section>
-          <div className="panel-row"><b>{t('待合并', 'Pending merge')}</b><Tag tone="count">{merges.length}</Tag><GitMerge size={15}/></div>
-          {merges.map(item => {
-            const { prompt } = item.decision!
-            if (prompt.kind !== 'worktree') return null
-            const files = prompt.preview.files
-            return <div key={item.delivery.resultId}><button className="home-notice" onClick={() => navigate(noticeRoute(item))}>
-              <span className="home-line"><StatusDot state="completed"/><b className="clip">{item.title}</b><span className="stretch"/><ChevronRight size={13}/></span>
-              <Path tree={tree} row={byTurn.get(item.turnId)}/>
-              <span className="home-line"><GitBranch size={14}/><span className="clip">{prompt.preview.branch}</span><span className="stretch"/>
-                {files && <><span className="completed">+{files.reduce((sum, f) => sum + (f.additions ?? 0), 0)}</span>
-                  <span className="failed">−{files.reduce((sum, f) => sum + (f.deletions ?? 0), 0)}</span></>}
-              </span>
-            </button><Acknowledgement id={reminderId(item.decision!)}/></div>
-          })}
-        </section>}
-      </>)}
-      {(activity || !live) && <section>
-        <div className="panel-row"><b>{t('最近动态', 'Recent activity')}</b><Icon name="review"/></div>
-        {!recent.length && <small>{t('暂无新动态', 'No new activity')}</small>}
-        {(activity ? recent : recent.slice(0, 4)).map(row => {
-          const item = updates.get(row.turnId)
-          const state = status(row.state)
-          const detail = row.state === 'unknown' ? activityLabel(row) : item?.delivery.summary || (row.checks ? checkLabel(row.checks) : row.activity || row.failure ? activityLabel(row) : stateLabel(state, states[state]))
-          const icon = row.state === 'failed' || row.checks === 'failed' ? 'failed' : row.checks === 'passed' || row.state === 'completed' ? 'completed' : 'running'
-          return <button className="home-activity" key={rowKey(row)} onClick={() => navigate(item ? noticeRoute(item) : sessionRoute(row))}>
-            <span className={icon}><Icon name={icon}/></span>
-            <span className="clip"><b>{row.title}</b><small className="clip">{detail}{mobile.has(row.turnId) && t(' · 手机已回答', ' · Answered on mobile')}</small></span>
-            <ClockTime at={row.updatedAt}/>
-          </button>
-        })}
-      </section>}
-      {!live && <section>
-        <button className="panel-row" onClick={() => navigate({ panel: 'live' })}>
-          <PanelsTopLeft size={15}/><b>{t('全局实时', 'Live view')}</b><span className="home-link">{t('查看窗格', 'View panes')}<ChevronRight size={13}/></span>
-        </button>
-        <small>{rows.filter(r => status(r.state) === 'running').length}{t(' 个运行中 · ', ' running · ')}{needs}{t(' 个等待你', ' need you')}</small>
-      </section>}
-    </div>
+    <PanelResizer side="right"/>
+    <Dashboard {...props}/>
   </aside>
 }

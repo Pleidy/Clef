@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Driver, type Execution } from '@clef/contracts'
 import { MissingKey, type KeyRef } from '@clef/keychain'
-import { normalizeAgyExecution, normalizeProviderSettings } from '@clef/product'
+import { hasGeminiRoute, normalizeAgyExecution, normalizeProviderSettings } from '@clef/product'
 import { nativeRoot, type Endpoint } from '@clef/provider-admin'
 import { claude, driverId, driversForProtocol, resolveProfile, resolveRoute, type DriverOptions, type ModelProfile } from '@clef/providers'
 import type { Profile as AdminProfile } from '../provider-admin/settings.ts'
@@ -24,7 +24,8 @@ export type Settings = {
   customProviders?: Proxy[]
   modelServices?: (Endpoint & { id: string; name?: string; models: string[] })[]
   worktreeRoot?: string
-  workspaceConflictPolicy?: 'queue' | 'worktree'
+  settingsVersion?: number
+  workspaceConflictPolicy?: 'parallel' | 'queue' | 'worktree'
 }
 
 export function settings(directory: string): Settings {
@@ -42,8 +43,13 @@ export function owner(config: Settings, id: string) {
   return config.customProviders?.find(p => p.id === id || p.bindings?.some(b => b.routeId === id))
 }
 
+export function nativeDriver(config: Settings, id: string) {
+  const driver = driverId(id)
+  return driver === 'gemini' && hasGeminiRoute(config.customProviders) ? undefined : driver
+}
+
 export function route(config: Settings, id: string) {
-  const native = driverId(id)
+  const native = nativeDriver(config, id)
   if (native) {
     const provider = config.providers?.[native]
     if (provider?.enabled === false) return
@@ -81,6 +87,7 @@ export function supportsPermission(config: Settings, execution: Execution) {
   const mode = execution.permissionMode === 'assisted' ? 'ask' : execution.permissionMode ?? 'full-access'
   if (!driver) return true
   const exec = execution.transport === 'exec' && mode !== 'ask'
+  if (driver === 'gemini') return mode === 'full-access' || mode === 'ask'
   if (driver === 'agy') return mode === 'full-access' || mode === (exec ? 'plan' : 'ask')
   if (driver === 'opencode' && !exec && mode === 'plan') return true
   if (driver === 'claude') return claude.capabilities.permissionModes.includes(mode)

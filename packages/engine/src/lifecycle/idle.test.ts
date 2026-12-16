@@ -1,9 +1,11 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { actor } from '../decisions/wire.ts'
 import { localHost } from '@clef/wire'
-import type { Command } from '@clef/contracts'
+import { Driver, type Command } from '@clef/contracts'
 import { ProcessRegistry } from '@clef/host/ownership'
 import { expect, it, vi } from 'vitest'
 import { frames } from '../files/tools.ts'
@@ -12,7 +14,7 @@ import { openLedger } from '../ledger.ts'
 async function fixture(root: string) {
   const file = (name: string) => join(root, name)
   const configure = (idleSleep?: boolean) => writeFileSync(file('settings.json'), JSON.stringify({
-    idleSleep, providerPaths: { codex: file('codex'), agy: file('agy') },
+    idleSleep, settingsVersion: 2, workspaceConflictPolicy: 'queue', providerPaths: { codex: file('codex'), agy: file('agy') },
   }))
   configure()
   const script = `#!${process.execPath}
@@ -22,6 +24,7 @@ const send = value => console.log(JSON.stringify(value))
 const log = value => fs.appendFileSync(root + '/writes', value + '\\n')
 fs.appendFileSync(root + '/pids', process.pid + ' ' + process.ppid + ' ')
 const mode = fs.readFileSync(root + '/mode', 'utf8')
+const recording = mode === 'gateway' && JSON.parse(fs.readFileSync(root + '/recording'))
 if (process.argv[2] === 'exec') {
   log('exec ' + fs.readFileSync(0, 'utf8'))
   send({ type: 'thread.started', thread_id: 'exec-thread' })
@@ -30,10 +33,20 @@ if (process.argv[2] === 'exec') {
 } else require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const { method, id, params } = JSON.parse(line)
   if (method === 'initialize') {
+    if (mode === 'silent-init') {
+      console.error('waiting for initialize')
+      return log('init')
+    }
     log('init')
+    if (recording) return send(recording.init)
     if (mode === 'auth') return send({ id, error: { code: -32000, message: 'Authentication required' } })
     if (mode === 'incompatible') return send({ id, error: { message: 'unavailable' } })
     send({ id, result: {} })
+  }
+  if (method === 'session/new') return send(recording.open)
+  if (method === 'session/prompt') {
+    recording.stderr.forEach(line => console.error(line))
+    for (const frame of recording.frames) send(frame.result ? { ...frame, id } : frame)
   }
   if (method === 'thread/start' || method === 'thread/resume') {
     log(method + ' ' + (params.threadId ?? 'new'))
@@ -44,6 +57,19 @@ if (process.argv[2] === 'exec') {
     log('native ' + prompt)
     if (mode === 'lost') return process.exit(0)
     send({ method: 'turn/started', params: { turn: { id: 'native' } } })
+    if (prompt === 'hold') {
+      const timer = setInterval(() => {
+        if (fs.existsSync(root + '/exit')) {
+          fs.writeSync(2, 'worker failed')
+          process.exit(17)
+        }
+        if (fs.existsSync(root + '/event')) {
+          clearInterval(timer)
+          send({ method: 'progress', params: {} })
+        }
+      }, 10)
+      return
+    }
     if (prompt === 'wait') return send({ method: 'item/commandExecution/requestApproval', id: 0, params: { command: 'pwd' } })
   }
   if (id === 0) send({ method: 'serverRequest/resolved', params: { requestId: id } })
@@ -53,9 +79,15 @@ if (process.argv[2] === 'exec') {
 })`
   for (const cli of ['codex', 'agy']) writeFileSync(file(cli), script, { mode: 0o700 })
   const timers = new Set<() => void>()
+  const deadlines = new Map<() => void, number>()
+  let now = Date.now()
   const clock = {
-    now: Date.now,
+    now: () => now,
     schedule(ms: number, action: () => void) {
+      if (ms === 60_000 || ms === 300_000) {
+        deadlines.set(action, now + ms)
+        return () => { deadlines.delete(action) }
+      }
       if (ms === 30 * 60_000) {
         timers.add(action)
         return () => { timers.delete(action) }
@@ -72,12 +104,29 @@ if (process.argv[2] === 'exec') {
   }
   const dispatch = (mode: string, prompt: string, parentAttemptId?: string) => {
     writeFileSync(file('mode'), mode)
-    return command({ kind: 'dispatch', projectId: root, taskId: randomUUID(), runId: 'run', prompt, parentAttemptId,
+    return command({ kind: 'dispatch', projectId: file('workspace'), taskId: randomUUID(), runId: 'run', prompt, parentAttemptId,
       taskIntent: 'analysis', execution: { routeId: mode === 'auth' ? 'agy' : 'codex' } })
   }
-  const done = (id: string) => vi.waitFor(() => expect(ledger.desktopState().turns[id].endedAt).toBeDefined())
+  const done = (id: string) => vi.waitFor(() => {
+    const turn = ledger.desktopState().turns[id]
+    expect(turn.endedAt).toBeDefined()
+    expect(turn.checkpoint).not.toBe('pending')
+  })
+  mkdirSync(file('workspace'))
+  const writer = (prompt: string) => {
+    writeFileSync(file('mode'), prompt)
+    return command({ kind: 'dispatch', projectId: file('workspace'), taskId: randomUUID(), runId: 'run', prompt,
+      label: prompt, execution: { routeId: prompt === 'silent-init' || prompt === 'gateway' ? 'agy' : 'codex' } })
+  }
   return {
-    ledger, command, dispatch, done, timers, configure,
+    ledger, command, dispatch, done, timers, configure, writer,
+    advance(ms: number) {
+      now += ms
+      for (const [action, at] of deadlines) if (at <= now) {
+        deadlines.delete(action)
+        action()
+      }
+    },
     writes: () => readFileSync(file('writes'), 'utf8').trim().split('\n'),
     async [Symbol.asyncDispose]() {
       await ledger.close()
@@ -88,7 +137,203 @@ if (process.argv[2] === 'exec') {
   }
 }
 
-it('switches to exec only before delivery, and reports agy login and unknown delivery separately', async () => {
+it.each([
+  ['withLog', 'failed', 'agy 网关请求失败（HTTP 500）'],
+  ['invalidModel', 'failed', 'agy 未指定有效模型，无法启动执行器'],
+  ['withoutLog', 'unknown', '结果待核对'],
+])('checks the recorded agy result before trusting end_turn (%s)', async (mode, work, summary) => {
+  using dir = mkdtempDisposableSync('/tmp/cf-agy-')
+  const tape = JSON.parse(readFileSync(new URL('../../../providers/test/fixtures/agy.gateway.json', import.meta.url), 'utf8'))
+  writeFileSync(join(dir.path, 'recording'), JSON.stringify({ init: tape.init, ...tape[mode] }))
+  await using f = await fixture(dir.path)
+  const { turnId, sessionId } = await f.writer('gateway')
+  await f.done(turnId!)
+  expect(f.ledger.desktopState().turns[turnId!].outcome).toMatchObject({ work, summary })
+  expect(f.ledger.desktop.sessionSummary(sessionId!)?.state).toBe(work)
+})
+
+it('reports unchecked authentication in diagnostics after Codex discovery without inspection', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-diagnostics-')
+  const codex = join(dir.path, 'codex')
+  writeFileSync(codex, '#!/bin/sh\n[ "$1" = --version ] && echo codex-1.2.3\n', { mode: 0o700 })
+  writeFileSync(join(dir.path, 'settings.json'), JSON.stringify({ providerPaths: { codex } }))
+  const ledger = await openLedger(dir.path)
+  try {
+    await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command: { kind: 'catalog', routeId: 'codex' } })
+    const destination = join(dir.path, 'diagnostics.zip')
+    await ledger.files.handle({ type: 'command', operationId: randomUUID(),
+      body: { kind: 'diagnostics.export', destination } }, actor('desktop'))
+    const report = execFileSync('/usr/bin/unzip', ['-p', destination, 'diagnostics.json'], { encoding: 'utf8' })
+    expect(JSON.parse(report).providers).toContainEqual(expect.objectContaining({ driver: 'codex', version: '1.2.3', status: '未检测' }))
+  } finally { await ledger.close() }
+})
+
+it('exports provider evidence and the last failure without configuration keys, environment or proxy credentials', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-diagnostics-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('hold')
+  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'))
+  writeFileSync(join(dir.path, 'exit'), '')
+  await f.done(first.turnId!)
+  const secret = randomUUID()
+  writeFileSync(join(dir.path, 'settings.json'), JSON.stringify({ apiKey: secret }))
+  await f.ledger.admin.recordOwnership('codex')
+  const file = join(dir.path, 'providers/codex/capabilities.json')
+  const caps = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify({ ...caps, file: process.env.HOME + '/bin/codex', account: secret,
+    inspection: { installed: true, runnable: true, version: '1.2.3', authorized: true,
+      reason: '非零退出（退出码 1） · ' + secret + ' Bearer private-token https://user:password@proxy.invalid ' + process.env.PATH },
+    models: { ids: ['demo', secret], source: 'config.toml' } }))
+  const destination = join(dir.path, 'diagnostics.zip')
+  const response = await f.ledger.files.handle({ type: 'command', operationId: randomUUID(),
+    body: { kind: 'diagnostics.export', destination } }, actor('desktop'))
+  expect(response).toMatchObject({ result: { status: 'accepted' } })
+  const unpack = (...files: string[]) => execFileSync('/usr/bin/unzip', ['-p', destination, ...files], { encoding: 'utf8' })
+  const all = unpack()
+  for (const value of [secret, 'private-token', 'password', process.env.PATH!, process.env.HOME!]) expect(all.includes(value)).toBe(false)
+  const { providers } = JSON.parse(unpack('diagnostics.json'))
+  expect(providers).toHaveLength(Driver.options.length)
+  expect(providers).toContainEqual(expect.objectContaining({
+    driver: 'codex', status: '已登录', version: '1.2.3', reason: expect.stringContaining('退出码 1'),
+    capabilities: expect.objectContaining({ file: '~/bin/codex', ownership: expect.any(Object), fileChanges: expect.any(Object),
+      models: { ids: ['demo', '[已隐藏]'], source: 'config.toml' } }),
+    lastFailure: expect.objectContaining({ reason: expect.stringContaining('退出码 17') }),
+  }))
+})
+
+it('refuses a live external writer and sends the edited queued message on exit before allowing takeover', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-native-')
+  const root = join(dir.path, '.codex')
+  const locks = join(root, 'thread-writer-locks')
+  mkdirSync(locks, { recursive: true })
+  mkdirSync(join(root, 'sessions'))
+  writeFileSync(join(root, 'sessions/thread.jsonl'), JSON.stringify({
+    type: 'session_meta', payload: { id: 'original', cwd: dir.path, source: 'cli' },
+  }) + '\n')
+  vi.stubEnv('CODEX_HOME', root)
+  await using f = await fixture(dir.path)
+  const first = await f.dispatch('ok', 'first')
+  await f.done(first.turnId!)
+  const sessionId = first.sessionId!
+  const takeover = async (mode?: 'queue') => (await f.ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(),
+    command: { kind: 'takeover', driver: 'codex', nativeId: 'original', runId: 'r', prompt: 'after', mode } })).result
+  const external = spawn(process.execPath, ['-e', 'require("node:fs").openSync(process.argv[1], "w"); console.log("ready"); process.stdin.resume()',
+    join(locks, 'original.lock')], { detached: true })
+  const exit = once(external, 'exit')
+  try {
+    await once(external.stdout, 'data')
+    const info = await f.command({ kind: 'sessionInfo', sessionId })
+    expect(JSON.parse((await f.ledger.item(info.ref!))!)).toMatchObject({
+      ownership: { holder: { kind: 'external', pid: external.pid }, fork: true },
+    })
+    expect(await f.ledger.serial(() => f.ledger.command({ type: 'command', operationId: randomUUID(),
+      body: { kind: 'continue', sessionId, prompt: 'blocked' } }, actor('mcp'))))
+      .toMatchObject({ result: { status: 'rejected', reason: 'native-busy' } })
+    expect(await takeover()).toEqual({ kind: 'error', code: 'native-busy' })
+    const queued = await takeover('queue')
+    if (queued.kind !== 'takeover' || queued.receipt.type !== 'receipt' || queued.receipt.result.status !== 'accepted') throw Error('queue rejected')
+    const result = queued.receipt.result
+    expect(result.state).toBe('queued')
+    await f.command({ kind: 'queueRemove', sessionId: result.sessionId!, messageId: result.turnId! })
+    const waiting = await f.command({ kind: 'resume', sessionId, attemptId: first.attemptId!, prompt: 'wait', mode: 'queue' })
+    expect(waiting.state).toBe('queued')
+    await f.command({ kind: 'queueEdit', sessionId, messageId: waiting.turnId!, prompt: 'edited' })
+    expect(f.writes()).toEqual(['init', 'thread/start new', 'native first'])
+    external.stdin.end()
+    await exit
+    await vi.waitFor(() => expect(f.ledger.desktopState().turns[waiting.turnId!].outcome?.work).toBe('succeeded'), { timeout: 5000 })
+    expect(f.writes().at(-1)).toBe('native edited')
+    expect(await takeover()).toMatchObject({ kind: 'takeover', receipt: { result: { status: 'accepted', state: 'started' } } })
+    await vi.waitFor(() => expect(f.writes().at(-1)).toBe('native after'))
+  } finally {
+    external.stdin.end()
+    await exit
+    vi.unstubAllEnvs()
+  }
+}, 10000)
+
+it('releases a Clef native session after the holding process fails', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-held-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('hold')
+  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'))
+  const other = { ...f.ledger.desktopState().sessions[first.sessionId!], sessionId: 'other' }
+  f.advance(300_000)
+  expect(await f.ledger.admin.sessionOwnership(other)).toMatchObject({
+    holder: { kind: 'clef', sessionId: first.sessionId, stalled: true },
+  })
+  writeFileSync(join(dir.path, 'exit'), '')
+  await f.done(first.turnId!)
+  expect(f.ledger.desktopState().turns[first.turnId!].outcome?.work).toBe('failed')
+  expect((await f.ledger.admin.sessionOwnership(other))?.holder).toBeUndefined()
+})
+
+it('fails a silent ACP initialize after 60 seconds and starts the queued writer', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-handshake-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('silent-init')
+  await vi.waitFor(() => expect(f.writes()).toEqual(['init']))
+  const next = await f.writer('next')
+  expect(next.state).toBe('queued')
+  f.advance(59_999)
+  expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('starting')
+  f.advance(1)
+  await f.done(next.turnId!)
+  expect(f.ledger.desktopState().turns[first.turnId!].outcome).toMatchObject({
+    work: 'failed', summary: '执行端启动后 60 秒内未完成握手：waiting for initialize',
+  })
+  expect(f.writes()).toContain('native next')
+})
+
+it('fails a running process without a terminal event and releases its checkout', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-exit-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('hold')
+  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'))
+  const next = await f.writer('next')
+  expect(next.state).toBe('queued')
+  writeFileSync(join(dir.path, 'exit'), '')
+  await f.done(next.turnId!)
+  expect(f.ledger.desktopState().turns[first.turnId!].outcome).toMatchObject({
+    work: 'failed', summary: expect.stringMatching(/退出码 17.*worker failed/),
+  })
+  expect(f.writes()).toContain('native next')
+})
+
+it('warns after five quiet minutes and clears the warning on the next provider frame', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-silent-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('hold')
+  const summary = () => f.ledger.desktop.sessionSummary(first.sessionId!)
+  await vi.waitFor(() => expect(summary()?.state).toBe('running'))
+  f.advance(299_999)
+  expect(summary()?.stalled).toBeUndefined()
+  f.advance(1)
+  expect(summary()).toMatchObject({ state: 'running', stalled: true })
+  writeFileSync(join(dir.path, 'event'), '')
+  await vi.waitFor(() => expect(summary()?.stalled).toBeUndefined())
+  expect(summary()?.state).toBe('running')
+})
+
+it('reports the current workspace owner and its changing status to the queued session', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-owner-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('hold')
+  const next = await f.writer('next')
+  const summary = () => f.ledger.desktop.sessionSummary(next.sessionId!)
+  await vi.waitFor(() => expect(summary()?.workspaceOwner?.state).toBe('running'))
+  expect(summary()).toMatchObject({ state: 'queued', workspaceOwner: {
+    session: first.sessionId, run: 'run', title: 'hold', provider: 'codex',
+    startedAt: f.ledger.desktopState().turns[first.turnId!].startedAt,
+  } })
+  f.advance(300_000)
+  expect(summary()?.workspaceOwner?.stalled).toBe(true)
+  await f.command({ kind: 'stop', target: { sessionId: first.sessionId! } })
+  await f.done(next.turnId!)
+  expect(summary()?.workspaceOwner).toBeUndefined()
+})
+
+it('switches to exec only before delivery, and distinguishes agy login from exit before acknowledgement', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-switch-')
   await using f = await fixture(dir.path)
   const before = await f.dispatch('incompatible', 'once')
@@ -96,7 +341,7 @@ it('switches to exec only before delivery, and reports agy login and unknown del
   expect(f.ledger.item('report/' + before.turnId)).toBe('done')
   const after = await f.dispatch('lost', 'uncertain')
   await f.done(after.turnId!)
-  expect(f.ledger.status().attention).toContainEqual({ sessionId: after.sessionId, turnId: after.turnId, reason: 'review' })
+  expect(f.ledger.desktopState().turns[after.turnId!].outcome).toMatchObject({ work: 'failed', summary: expect.stringContaining('退出码 0') })
   const auth = await f.dispatch('auth', 'private')
   await f.done(auth.turnId!)
   expect(f.ledger.item('report/' + auth.turnId)).toMatch(/agy.*登录/)

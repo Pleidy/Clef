@@ -43,3 +43,21 @@ export function watchService(directory: string, listener: (status: ServiceStatus
     },
   }
 }
+
+export type TriggerUpdate = {
+  triggerId: string
+  mode: import('./sign.ts').InstallMode
+  cdHash: string
+}
+
+export async function requestInstall(directory: string, source: string, update: TriggerUpdate) {
+  const reply = Promise.withResolvers<'accepted' | 'busy'>()
+  const link = await connectUnix(controlPath(directory), {
+    onMessage(value) {
+      if (value === 'accepted' || value === 'busy') reply.resolve(value)
+    },
+  })
+  void link.closed.then(() => reply.reject(Error('更新服务已断开')))
+  link.send({ type: 'service.update', source, ...update })
+  try { return await reply.promise } finally { link.close() }
+}

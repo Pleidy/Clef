@@ -99,54 +99,76 @@ export function transition(previous: State, command: Command, now: number): Tran
     deliver(turn, { kind: 'question', request })
   }
 
-  // Review does not lock either checkout. Applying a choice needs both.
+  const taskOf = ({ attemptId }: TurnRef) => state.tasks[state.attempts[attemptId]!.taskId]!
+
+  function writer(turn: Turn, path: string) {
+    const { sessionId, turnId } = turn
+    return { path, sessionId, turnId, runId: taskOf(turn).runId, title: turn.writerTitle ?? state.sessions[sessionId]!.name }
+  }
+
+  function conflicts(turn: Turn, paths: string[]) {
+    return (turn.concurrent ?? []).flatMap(id => {
+      const peer = state.turns[id]
+      if (!peer?.writtenAt) return []
+      return paths.filter(path => peer.writtenAt![path]! >= turn.startedAt!).map(path => writer(peer, path))
+    })
+  }
+
+  function checkApproval(turn: Turn, request: Request) {
+    if (request.detail?.kind !== 'approval' || !request.writePaths) return request
+    const matches = conflicts(turn, request.writePaths)
+    return matches.length ? { ...request, detail: { ...request.detail, conflicts: matches, sessionApproval: false } } : request
+  }
+
   function schedule() {
-    const taskOf = ({ attemptId }: TurnRef) => state.tasks[state.attempts[attemptId]!.taskId]!
-    const busy = new Set(Object.values(state.turns)
-      .filter(turn => occupiesWorkspace(state, turn)).map(turn => checkout(taskOf(turn))))
-    const exclusive = new Set(Object.values(state.turns).filter(t => t.checkpoint === 'pending').map(t => checkout(taskOf(t))))
+    const busy = new Map<string, string>()
+    const finishing = new Set<string>()
+    for (const turn of Object.values(state.turns)) {
+      if (occupiesWorkspace(state, turn)) busy.set(checkout(taskOf(turn)), turn.turnId)
+      if (turn.checkpoint === 'pending') finishing.add(taskOf(turn).taskId)
+    }
     const applying = new Set<string>()
     for (const effect of Object.values(state.effects)) {
       if (effect.status !== 'unclaimed' && !inFlight(effect)) continue
-      if (effect.intent.kind === 'respond' && 'preview' in effect.intent.response) {
-        const task = taskOf(effect)
-        busy.add(task.checkoutRoot ?? task.worktree!.project)
-        busy.add(checkout(task))
-        exclusive.add(task.checkoutRoot ?? task.worktree!.project)
-        exclusive.add(checkout(task))
-        applying.add(effect.turnId)
-      }
-      if (effect.intent.kind === 'stop'
-        && state.sessions[effect.sessionId]!.access === 'full' && state.turns[effect.turnId]!.status !== 'ended') {
-        busy.add(checkout(taskOf(effect)))
+      if (effect.intent.kind === 'respond') applying.add(decisionId(effect.intent.key))
+      if (effect.intent.kind === 'stop' && state.turns[effect.turnId]!.status !== 'ended') {
+        finishing.add(taskOf(effect).taskId)
+        if (state.sessions[effect.sessionId]!.access === 'full') busy.set(checkout(taskOf(effect)), effect.turnId)
       }
     }
     for (const decision of Object.values(state.decisions)) {
-      if (decision.request.kind !== 'worktree' || decision.status !== 'decided' || applying.has(decision.turnId)) continue
-      const turn = state.turns[decision.turnId]!
-      const task = taskOf(turn)
-      const project = task.checkoutRoot ?? task.worktree!.project
-      if (busy.has(project) || busy.has(checkout(task))) continue
-      const { requestId, attemptId, revision } = decision.request
-      busy.add(project)
-      busy.add(checkout(task))
-      exclusive.add(project)
-      exclusive.add(checkout(task))
-      enqueue(turn, { kind: 'respond', key: { requestId, attemptId, revision }, response: decision.resolution!.response })
+      const { request, resolution } = decision
+      if (decision.status !== 'decided' || applying.has(decisionId(request))) continue
+      const response = resolution!.response
+      if (request.kind !== 'worktree') {
+        if (response.kind !== 'approve' || response.conflict !== 'wait' || request.detail?.kind !== 'approval') continue
+        if (request.detail.conflicts!.some(c => state.turns[c.turnId] && state.turns[c.turnId]!.endedAt === undefined)) continue
+      }
+      const { requestId, attemptId, revision } = request
+      enqueue(state.turns[decision.turnId]!, { kind: 'respond', key: { requestId, attemptId, revision }, response })
     }
     for (const id of state.queue) {
       const turn = state.turns[id]
-      if (turn?.status !== 'queued') continue
+      if (turn?.status !== 'queued' || turn.waitForNative) continue
       const task = state.tasks[state.attempts[turn.attemptId]!.taskId]!
+      if (finishing.has(task.taskId)) continue
       const session = state.sessions[turn.sessionId]!
       const { access } = session
-      if (task.dependsOn.some(dep => !turn.skippedDependencies?.includes(dep) && taskStatus(state, dep) !== 'succeeded')) continue
+      const { workspaceOwnerTurnId, ...unblocked } = turn
+      if (task.dependsOn.some(dep => !turn.skippedDependencies?.includes(dep) && taskStatus(state, dep) !== 'succeeded')) {
+        if (workspaceOwnerTurnId) putTurn(unblocked)
+        continue
+      }
       if (access === 'full' && !session.analysis) {
-        if ((session.shared ? exclusive : busy).has(checkout(task))) continue
-        busy.add(checkout(task))
+        const owner = session.shared === false ? busy.get(checkout(task)) : undefined
+        if (owner) {
+          if (workspaceOwnerTurnId !== owner) putTurn({ ...turn, workspaceOwnerTurnId: owner })
+          continue
+        }
+        busy.set(checkout(task), turn.turnId)
       }
       if (session.process === 'dead') putSession({ ...session, process: 'unknown' })
-      putTurn({ ...turn, status: 'starting' })
+      putTurn({ ...unblocked, status: 'starting' })
       enqueue(turn, { kind: 'start', input: turn.input, access })
     }
   }
@@ -157,6 +179,7 @@ export function transition(previous: State, command: Command, now: number): Tran
     putTurn({
       attemptId, turnId, sessionId, workspaceId: state.tasks[taskId]!.workspaceId,
       input, status: 'queued', checkpoint: 'none', merge: 'unavailable',
+      ...('waitForNative' in command && command.waitForNative && { waitForNative: true as const }),
     })
     schedule()
     return state.turns[turnId]!.status === 'queued' ? { status: 'queued' } : accepted
@@ -209,10 +232,17 @@ export function transition(previous: State, command: Command, now: number): Tran
     const attempt = state.attempts[effect.attemptId]!
     putEffect({ ...effect, status: 'confirmed' })
     switch (effect.intent.kind) {
-      case 'start':
+      case 'start': {
+        const root = checkout(taskOf(turn))
+        const concurrent = Object.values(state.turns).filter(other => other.sessionId !== turn.sessionId &&
+          other.startedAt !== undefined && other.endedAt === undefined && checkout(taskOf(other)) === root)
+        for (const other of concurrent) putTurn({ ...other, concurrent: [...other.concurrent ?? [], turn.turnId] })
         putSession({ ...session, process: 'alive' })
-        putTurn({ ...turn, status: 'running', startedAt: now, ...(cmd.base && { base: cmd.base }) })
+        putTurn({ ...turn, status: 'running', startedAt: now, ...(cmd.base && { base: cmd.base }),
+          ...(cmd.checkpointError && { checkpointError: cmd.checkpointError }),
+          ...(concurrent.length && { concurrent: concurrent.map(t => t.turnId) }) })
         break
+      }
       case 'respond': {
         const decision = state.decisions[decisionId(effect.intent.key)]!
         if (cmd.merge === 'stale' || cmd.merge === 'review') {
@@ -231,7 +261,18 @@ export function transition(previous: State, command: Command, now: number): Tran
       }
       case 'checkpoint': {
         const commit = cmd.changes?.commit ?? cmd.commit
-        putTurn({ ...turn, checkpoint: cmd.checkpoint ?? 'committed', ...(cmd.changes && { changes: cmd.changes }) })
+        let changes = cmd.changes
+        if (changes && turn.concurrent) {
+          const own = new Set(turn.writtenFiles)
+          const others = new Set(turn.concurrent.flatMap(id => state.turns[id]?.writtenFiles ?? []))
+          changes = { ...changes, files: changes.files.flatMap(file => {
+            if (own.has(file.path) || file.from && own.has(file.from)) return [file]
+            if (others.has(file.path) || file.from && others.has(file.from)) return []
+            return [{ ...file, possible: true as const }]
+          }) }
+        }
+        putTurn({ ...turn, checkpoint: cmd.checkpoint ?? 'committed',
+          ...(cmd.checkpointError && { checkpointError: cmd.checkpointError }), ...(changes && { changes }) })
         if (commit !== undefined) {
           const artifact = { attemptId: attempt.attemptId, turnId: turn.turnId, kind: 'commit', ref: commit } as const
           putAttempt({ ...attempt, artifacts: [...attempt.artifacts, artifact] })
@@ -241,6 +282,7 @@ export function transition(previous: State, command: Command, now: number): Tran
       }
       case 'stop':
         putSession({ ...session, process: 'dead' })
+        if (turn.status === 'stopped' && turn.checkpoint === 'pending') enqueue(turn, { kind: 'checkpoint' })
         schedule()
         break
     }
@@ -285,7 +327,8 @@ export function transition(previous: State, command: Command, now: number): Tran
     if (decision.request.kind === 'worktree') schedule()
     else {
       updateWaiting(turn)
-      enqueue(turn, { kind: 'respond', key, response: action.response })
+      if (action.response.kind === 'approve' && action.response.conflict === 'wait') schedule()
+      else enqueue(turn, { kind: 'respond', key, response: action.response })
     }
     return { ...accepted, resolution }
   }
@@ -310,13 +353,21 @@ export function transition(previous: State, command: Command, now: number): Tran
         putSession({
           sessionId, attemptId, name: cmd.name, access, process: 'unknown', status: 'open',
           ...(cmd.execution && { execution: cmd.execution }),
-          ...(cmd.shared && { shared: true }), ...(cmd.analysis && { analysis: true }),
+          ...(cmd.shared !== undefined && { shared: cmd.shared }), ...(cmd.analysis && { analysis: true }),
           ...(parent && { parentSessionId: parent.sessionId }),
         })
         return queueTurn({
           attemptId, taskId, sessionId, currentTurnId: turnId, archived: false,
           artifacts: [{ attemptId, turnId, kind: 'workspace', ref: cmd.workspaceId }],
         }, cmd.input)
+      }
+      case 'nativeReleased': {
+        const turn = currentTurn(state, cmd)
+        if (turn?.status !== 'queued' || !turn.waitForNative) return reject('not-queued')
+        const { waitForNative, ...ready } = turn
+        putTurn(ready)
+        schedule()
+        return accepted
       }
       case 'skipDependency': {
         const turn = currentTurn(state, cmd)
@@ -358,20 +409,74 @@ export function transition(previous: State, command: Command, now: number): Tran
         invalidate(last, 'next-turn')
         return queueTurn({ ...state.attempts[attemptId]!, currentTurnId: turnId }, cmd.input)
       }
+      case 'isolate': {
+        const turn = currentTurn(state, cmd)!
+        const attempt = state.attempts[cmd.attemptId]!
+        invalidate(turn, 'isolated')
+        if (turn.endedAt === undefined) {
+          const outcome = { work: 'failed', checks: 'not-run', summary: '已转为独立工作树' } as const
+          putTurn({ ...turn, status: 'stopped', endedAt: now, outcome,
+            ...(turn.base && turn.writtenFiles?.length && { checkpoint: 'pending' as const }) })
+          deliver(turn, { kind: 'completion', outcome })
+          enqueue(turn, { kind: 'stop' })
+        }
+        return queueTurn({ ...attempt, currentTurnId: cmd.nextTurnId }, turn.input)
+      }
+      case 'filesWritten': {
+        const turn = currentTurn(state, cmd)
+        if (!turn || turn.endedAt !== undefined) return reject('inactive-turn')
+        const writtenAt = { ...turn.writtenAt, ...Object.fromEntries(cmd.paths.map(path => [path, now])) }
+        putTurn({ ...turn, writtenAt, writtenFiles: [...new Set([...turn.writtenFiles ?? [], ...cmd.paths])],
+          ...(cmd.title && { writerTitle: cmd.title }) })
+        for (const match of conflicts(turn, cmd.paths)) {
+          const current = state.turns[turn.turnId]!
+          if (current.fileConflicts?.some(c => c.turnId === match.turnId && c.path === match.path)) continue
+          const other = state.turns[match.turnId]!
+          putTurn({ ...current, fileConflicts: [...current.fileConflicts ?? [], match] })
+          putTurn({ ...other, fileConflicts: [...other.fileConflicts ?? [], writer(current, match.path)] })
+        }
+        for (const decision of Object.values(state.decisions)) {
+          if (decision.status !== 'pending' || !turn.concurrent?.includes(decision.turnId) ||
+              !decision.request.writePaths?.some(path => cmd.paths.includes(path))) continue
+          putDecision({ ...decision, request: checkApproval(state.turns[decision.turnId]!, decision.request) })
+        }
+        // A tool can finish reporting after a concurrent turn captured its snapshot.
+        for (const id of turn.concurrent ?? []) {
+          const other = state.turns[id]
+          const changes = other?.changes
+          if (!other || !changes) continue
+          const files = changes.files.filter(f => !f.possible || !(cmd.paths.includes(f.path) || f.from && cmd.paths.includes(f.from)))
+          if (files.length !== changes.files.length) putTurn({ ...other, changes: { ...changes, files } })
+        }
+        return accepted
+      }
+      case 'retryCheckpoint': {
+        const turn = state.turns[cmd.turnId]
+        if (!turn?.base || turn.attemptId !== cmd.attemptId || turn.checkpoint !== 'failed') return reject('checkpoint-unavailable')
+        const { checkpointError, ...retry } = turn
+        putTurn({ ...retry, checkpoint: 'pending' })
+        enqueue(turn, { kind: 'checkpoint' })
+        return accepted
+      }
       case 'finish': {
         const turn = currentTurn(state, cmd)
-        if (turn?.status !== 'running') return reject('inactive-turn')
+        if (!turn || (turn.status !== 'running' && !(cmd.providerExited &&
+          ['starting', 'waiting', 'responding'].includes(turn.status)))) return reject('inactive-turn')
         const { attemptId, turnId, completed, checks, summary } = cmd
-        const outcome: Outcome = { work: completed ? 'succeeded' : 'failed', checks, summary }
+        const outcome: Outcome = { work: completed === null ? 'unknown' : completed ? 'succeeded' : 'failed', checks, summary }
         const attempt = state.attempts[attemptId]!
         if (cmd.artifacts?.length) {
           const added = cmd.artifacts.map(a => ({ ...a, attemptId, turnId }))
           putAttempt({ ...attempt, artifacts: [...attempt.artifacts, ...added] })
         }
         const session = state.sessions[turn.sessionId]!
-        const capture = session.access === 'full' && !session.analysis
-        putTurn({ ...turn, status: 'ended', outcome, endedAt: now, checkpoint: capture ? 'pending' : 'none' })
-        deliver(turn, { kind: 'completion', outcome })
+        if (cmd.providerExited) {
+          invalidate(turn, 'provider-exited', true)
+          putSession({ ...session, process: 'dead' })
+        }
+        const capture = turn.status !== 'starting' && session.access === 'full' && !turn.checkpointError
+        putTurn({ ...turn, status: 'ended', outcome, endedAt: now, checkpoint: capture ? 'pending' : turn.checkpointError ? 'failed' : 'none' })
+        deliver(turn, outcome.work === 'unknown' ? { kind: 'escalation', message: summary } : { kind: 'completion', outcome })
         if (capture) enqueue(turn, { kind: 'checkpoint' })
         schedule()
         return accepted
@@ -403,9 +508,9 @@ export function transition(previous: State, command: Command, now: number): Tran
       }
       case 'ask': {
         const turn = currentTurn(state, cmd)
-        const { request } = cmd
         if (!turn || !['running', 'waiting', 'responding'].includes(turn.status)
-          || request.attemptId !== turn.attemptId) return reject('inactive-turn')
+          || cmd.request.attemptId !== turn.attemptId) return reject('inactive-turn')
+        const request = checkApproval(turn, cmd.request)
         if (request.expiresAt !== undefined && request.expiresAt <= now) return reject('expired')
         const prior = Object.values(state.decisions).findLast(d =>
           d.request.requestId === request.requestId && d.request.attemptId === request.attemptId)
@@ -414,7 +519,7 @@ export function transition(previous: State, command: Command, now: number): Tran
           putDecision({ ...prior, status: 'void', reason: 'superseded' })
         }
         const session = state.sessions[turn.sessionId]!
-        if (cmd.assisted && request.kind === 'approval' && request.provider && session.access !== 'read-only' &&
+        if (cmd.assisted && !request.writePaths && request.kind === 'approval' && request.provider && session.access !== 'read-only' &&
             session.execution?.permissionMode === 'assisted' && session.attemptId === turn.attemptId) {
           // Persist both the request and the one-off resolution in a single transaction.
           // No actionable question should be published to a second device in between.
@@ -474,6 +579,12 @@ export function transition(previous: State, command: Command, now: number): Tran
         if (!effect) return reject('unknown-effect')
         if (cmd.type === 'sent') {
           if (effect.status !== 'unclaimed') return reject('already-claimed')
+          if (cmd.waitForNative) {
+            putEffect({ ...effect, status: 'void', reason: 'native-busy' })
+            putTurn({ ...state.turns[effect.turnId]!, status: 'queued', waitForNative: true })
+            schedule()
+            return { status: 'queued' }
+          }
           putEffect({ ...effect, status: 'sent', ...(cmd.inputSeq && { inputSeq: cmd.inputSeq }) })
           return accepted
         }

@@ -154,7 +154,7 @@ export function views(store: Store, services: CommandServices, epoch = 0) {
         outcomes.add(turnId)
         const failed = turn.outcome.work === 'failed'
         const ref = 'outcome/' + turnId
-        push({ id: ref, ref, kind: failed ? 'error' : 'result', state: failed ? 'failed' : 'completion' })
+        push({ id: ref, ref, kind: failed ? 'error' : 'result', state: turn.outcome.work === 'succeeded' ? 'completion' : turn.outcome.work })
       }
       if (turn.checkpoint === 'committed' && turn.changes && !checkpoints.has(turnId)) {
         checkpoints.add(turnId)
@@ -162,7 +162,8 @@ export function views(store: Store, services: CommandServices, epoch = 0) {
         const prefix = 'change/' + turnId + '/'
         if (!turn.changes.files.length) push({ id: prefix + 'empty', kind: 'file' })
         for (const [i, file] of turn.changes.files.entries()) {
-          push({ id: prefix + i, kind: 'file', path: relative(turn.workspaceId, resolve(root, file.path)) })
+          push({ id: prefix + i, kind: 'file', ...(file.possible && { state: 'possible' }),
+            path: relative(turn.workspaceId, resolve(root, file.path)) })
         }
       }
     } else if (event.type === 'delivered') {

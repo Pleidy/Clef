@@ -65,6 +65,26 @@ export function migrate(db: DatabaseSync) {
   `)
   db.exec(`CREATE TABLE IF NOT EXISTS delivery_watermark (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL);
     INSERT OR IGNORE INTO delivery_watermark SELECT 1, coalesce(max(seq),0) FROM deliveries;`)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS trigger_events (
+      id TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      action TEXT NOT NULL,
+      request_digest TEXT NOT NULL,
+      status TEXT NOT NULL,
+      decision TEXT NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 1,
+      summary_json TEXT,
+      payload_json TEXT NOT NULL,
+      result_json TEXT,
+      decided_by TEXT,
+      decided_at INTEGER,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS trigger_events_status ON trigger_events(status, updated_at);
+  `)
   // One command may schedule other sessions. Index the affected attempt, not the issuer.
   db.exec(`CREATE INDEX IF NOT EXISTS events_attempt ON events(
     coalesce(json_extract(payload,'$.turn.attemptId'),json_extract(payload,'$.attempt.attemptId'),

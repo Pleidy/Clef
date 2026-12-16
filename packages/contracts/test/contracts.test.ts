@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { expect, test } from "vitest"
 import {
-  normalizeQuestions, PhoneNotice, PHONE_REMOTE_VERSION, PHONE_MIN_VERSION, Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
+  ProviderAdminRequest, PhoneFrame, normalizeQuestions, PhoneNotice, PHONE_REMOTE_VERSION, PHONE_MIN_VERSION, Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
 } from "../src/index.ts"
 import { directory, filename, serializeSchemas } from "./snapshot.ts"
 
@@ -10,6 +10,16 @@ test("quick questions keep only nonempty string choices and public fields", () =
   expect(normalizeQuestions([null, {}, { options: [] }, { options: ["a", false] }, { options: [" "] },
     { title: "  Choose  ", options: ["A", "B"], private: "secret" }, { title: 123, options: ["Yes"] }]))
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
+})
+
+test("v23 retains Gemini history, takeover and integration while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([23, 21, 21])
+  for (const command of [{ kind: "history" }, { kind: "takeover", nativeId: "s", runId: "r", prompt: "continue" },
+    { kind: "preview", enabled: true }]) {
+    ProviderAdminRequest.parse({ type: "provider.admin", requestId: "1", command: { ...command, driver: "gemini" } })
+  }
+  PhoneFrame.parse({ type: "phone.external", request: "1", session: "s", driver: "gemini",
+    state: "available", messages: [], next: null, ticket: "t" })
 })
 
 test("all public JSON Schemas match the newest protocol version", () => {

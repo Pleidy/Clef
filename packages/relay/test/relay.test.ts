@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { computerAuth, issuePhoneCredential, LEASE_MS, phoneAuth } from "../src/auth.js";
 import { systemClock, type Challenge, type PhoneCredential, type RelayLimits, type RelayReply } from "../src/ports.js";
+import { PING_MS as REMOTE_PING_MS } from "../src/remote-rooms.js";
 import { PING_MS } from "../src/rooms.js";
 import { AUTH_BYTES, AUTH_MS, createRelay } from "../src/server.js";
 
@@ -252,6 +253,16 @@ it("uses protocol ping and disconnects an unresponsive peer", async () => {
   await ping;
   vi.advanceTimersByTime(PING_MS);
   await host.closed;
+});
+
+it("terminates an unresponsive remote peer without a close handshake", async () => {
+  const host = await computer("room", "device", false, true);
+  const ping = once(host.ws, "ping");
+  vi.advanceTimersByTime(REMOTE_PING_MS);
+  await ping;
+  const closed = once(host.ws, "close");
+  vi.advanceTimersByTime(REMOTE_PING_MS);
+  expect((await closed)[0]).toBe(1006);
 });
 
 it("uses the deployment's source and room overrides", async () => {

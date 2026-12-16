@@ -8,6 +8,7 @@ import type { SessionRow } from '../ports'
 import type { View } from './model'
 import './files.css'
 import type { FilePage, SearchHit, TurnChanges } from '@clef/contracts'
+import { turnFile } from './turn-files'
 import { perform, useTask } from './actions'
 import { t } from './language'
 
@@ -85,12 +86,12 @@ function Stats({ changes, path }: { changes?: TurnChanges; path: string }) {
   </span>
 }
 
-function Preview({ path, target, line }: { path: string; target: Target; line?: number }) {
+function Preview({ path, target, line, open }: { open(): void; path: string; target: Target; line?: number }) {
   const [offset, setOffset] = useState(0)
   const [next, setNext] = useState<number | null>(null)
   const [text, setText] = useState('')
   const [decoder] = useState(() => new TextDecoder())
-  const container = useRef<HTMLDivElement>(null)
+  const [binary, setBinary] = useState(false)
   const [error, fail] = useState('')
   useEffect(() => {
     let active = true
@@ -99,21 +100,29 @@ function Preview({ path, target, line }: { path: string; target: Target; line?: 
       if (result.kind === 'error') return fail(result.reason)
       if (result.kind !== 'files.read') return
       const content = decoder.decode(Uint8Array.from(atob(result.data), c => c.charCodeAt(0)), { stream: result.nextOffset !== null })
-      if (content.includes('\0')) return fail(t('二进制文件，请用编辑器打开。', 'Open this binary file in an editor.'))
+      if (content.includes('\0')) return setBinary(true)
       setText(value => value + content)
       setNext(result.nextOffset)
     }, () => { if (active) fail(t('读取失败', 'Unable to read file')) })
     return () => { active = false }
   }, [offset, target.sessionId, target.turnId, path, decoder])
+  if (binary) return <p>{t('二进制文件', 'Binary file')} <button onClick={open}>{t('打开', 'Open')}</button></p>
+  if (error) return <p role="alert">{error}</p>
+  return <CodePreview {...{ text, path, line, offset, next, setOffset }}/>
+}
+
+export function CodePreview({ text, path, line, offset, next = null, setOffset }: {
+  text: string; path: string; line?: number; offset?: number; next?: number | null; setOffset?(offset: number): void
+}) {
+  const container = useRef<HTMLDivElement>(null)
   const lines = useMemo(() => text.split(/\r?\n/), [text])
   const list = useVirtualizer({ count: lines.length, getScrollElement: () => container.current, estimateSize: () => 21, paddingStart: 10, paddingEnd: 10 })
   useLayoutEffect(() => {
     if (line && line <= lines.length) list.scrollToIndex(line - 1, { align: 'center' })
-    else if (line && next !== null) setOffset(next)
+    else if (line && next !== null) setOffset?.(next)
   }, [line, lines, list, next])
   const extension = path.split('.').at(-1)!.toLowerCase()
   const language = ({ ts: 'TypeScript', tsx: 'TypeScript JSX', js: 'JavaScript', jsx: 'JavaScript JSX', py: 'Python', md: 'Markdown' } as Record<string, string>)[extension] ?? extension.toUpperCase()
-  if (error) return <p role="alert">{error}</p>
   return <>
     <div className="preview" role="region" aria-label={path} tabIndex={0} ref={container}>
       <div style={{ height: list.getTotalSize() }}>
@@ -128,7 +137,7 @@ function Preview({ path, target, line }: { path: string; target: Target; line?: 
     <footer>{language}<i/>UTF-8<span className="stretch"/>
       {line && t('第 ' + line + ' 行，', 'Line ' + line + (next === null ? ' of ' : ', '))}
       {next === null ? t('共 ' + lines.length + ' 行', String(lines.length) + (line ? '' : ' lines')) :
-        <button disabled={next === offset} onClick={() => setOffset(next)}>{t('继续读取', 'Load more')}</button>}
+        <button disabled={next === offset} onClick={() => setOffset?.(next)}>{t('继续读取', 'Load more')}</button>}
     </footer>
   </>
 }
@@ -207,6 +216,7 @@ export function FilePreview({ row, view, file, browse }: { row: SessionRow; view
   const target = { sessionId: row.session, turnId }
   const { message, run } = useTask()
   const parts = path.split('/')
+  const open = () => api.openLink(turnFile(row.projectId, path).href)
   return <div className="file-preview" onKeyDown={e => { if (e.key === 'Escape') browse() }}>
     <div className="file-path">
       <button onClick={() => browse({ turnId })}>
@@ -230,22 +240,23 @@ export function FilePreview({ row, view, file, browse }: { row: SessionRow; view
     <div className="file-code">
       <header><FileCode size={16}/><b className="clip">{parts.at(-1)}</b><Tag><LockKeyhole size={12}/>{t('只读', 'Read-only')}</Tag>
         <span className="stretch"/><Stats path={path} changes={view?.turns.get(turnId)?.changes}/><i/>
+        <button onClick={open}><ExternalLink size={14}/>{t('打开', 'Open')}</button>
         <button onClick={() => run(async () => { await perform({ kind: 'file.reveal', ...target, path }) })}>
           <FolderOpen size={14}/>{t('在访达中显示', 'Show in Finder')}</button>
       </header>
       {message && <output>{message}</output>}
-      <Preview key={turnId + '/' + path} path={path} target={target} line={line}/>
+      <Preview open={open} key={turnId + '/' + path} path={path} target={target} line={line}/>
     </div>
   </div>
 }
 
-export function Files({ target, row, initial, file, changes, browse }: {
-  target: Target; row: SessionRow; initial?: string; file?: FileLocation; changes?: TurnChanges; browse?: Browse
+export function Files({ target, row, initial, file, changes, openFile }: {
+  target: Target; row: SessionRow; initial?: string; file?: FileLocation; changes?: TurnChanges; openFile?(href: string): void
 }) {
   const [local, select] = useState<FileLocation | undefined>(initial ? { path: initial } : undefined)
   function open(path?: string, line?: number) {
     const next = { path, line, turnId: target.turnId }
-    if (browse) browse(next)
+    if (openFile && path) openFile(turnFile(row.projectId, path).href + (line ? '#L' + line : ''))
     else select(next)
   }
   return <>

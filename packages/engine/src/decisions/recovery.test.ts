@@ -262,7 +262,7 @@ it.each(['running', 'stop', 'gap', 'agy', 'pi'])('reconciles %s on the original 
         const answer = mode === 'agy' ? { kind: 'approve', scope: 'once' } as const : { kind: 'reply', text: '是' } as const
         await ledger.serial(() => ledger.command({ type: 'command', operationId: 'reply',
           body: { kind: 'answer', decision: mode === 'agy' ? key : question, answer } }))
-        await vi.waitFor(() => expect(ledger.desktopState().turns.turn.outcome?.work).toBe('succeeded'))
+        await vi.waitFor(() => expect(ledger.desktopState().turns.turn.outcome?.work).toBe(mode === 'agy' ? 'unknown' : 'succeeded'))
         const lines = readFileSync(join(root, 'responses'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
         expect(lines).toEqual(mode === 'agy'
           ? [{ jsonrpc: '2.0', id: 0, result: { outcome: { outcome: 'selected', optionId: 'original' } } }]

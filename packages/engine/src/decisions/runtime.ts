@@ -4,6 +4,7 @@ import { relative, isAbsolute } from 'node:path'
 import { decisionId, type Action, type Effect, type State, type Response } from '@clef/orchestrator'
 import type { ProviderEvent } from '@clef/providers'
 import type { attachHost } from '../host.ts'
+import { checkoutPaths } from '../commands/provider.ts'
 import { providerRequest, responseFrame } from './provider.ts'
 
 type Host = Awaited<ReturnType<typeof attachHost>>
@@ -78,6 +79,8 @@ export function interactions(read: () => State, submit: Submit) {
           if (channelId !== turnId) request.provider!.channelId = channelId
           const state = read(), turn = state.turns[turnId], attempt = state.attempts[attemptId]
           const session = turn && state.sessions[turn.sessionId]
+          if (event.kind === 'approval' && event.writePaths)
+            request.writePaths = await checkoutPaths(state, turnId, event.writePaths)
           const automatic = session?.execution?.permissionMode === 'assisted' && session.attemptId === attemptId &&
             attempt.currentTurnId === turnId && !attempt.archived && session.access !== 'read-only' &&
             assisted(event, driver, state.tasks[attempt.taskId].workspaceId)

@@ -10,6 +10,7 @@ interface Tokens {
 }
 
 type Item =
+  | { type: "fileChange"; id: string; changes: { path: string; kind?: { move_path?: string } }[] }
   | { type: "agentMessage"; id: string; text: string; delivery?: string; questions?: { title?: string; options: string[] }[] }
   | { type: "reasoning"; id: string; summary?: string[]; content?: string[] }
   | { type: "subAgentActivity"; agentThreadId: string; agentPath?: string; kind: "started" | "interacted" | "interrupted" | "completed" }
@@ -26,7 +27,7 @@ type Notification<Method, Params> = {
 type Request = { id: Id } & (
   | Notification<"item/tool/requestUserInput", { questions: Question[] }>
   | Notification<"item/commandExecution/requestApproval", { command?: string; cwd?: string; reason?: string }>
-  | Notification<"item/fileChange/requestApproval", { grantRoot?: string; reason?: string }>
+  | Notification<"item/fileChange/requestApproval", { itemId: string; grantRoot?: string; reason?: string }>
   | Notification<"item/permissions/requestApproval", { permissions: JsonObject }>
   | Notification<"mcpServer/elicitation/request", {
       message: string; requestedSchema: JsonObject;
@@ -51,7 +52,7 @@ type Frame =
       turn: { id: string; status: "completed" | "failed" | "interrupted"; error?: RpcError };
     }>;
 
-function decision(turn: Turn, request: Request): ProviderEvent[] {
+function decision(turn: Turn, request: Request, edits: Map<string, string[]>): ProviderEvent[] {
   const key = { ...turn, requestId: request.id, revision: 1, type: "decision.requested" } as const;
   const { method, params: p } = request;
   switch (method) {
@@ -64,7 +65,7 @@ function decision(turn: Turn, request: Request): ProviderEvent[] {
         command: p.command ?? "", cwd: p.cwd ?? "", reason: p.reason ?? "",
       } }];
     case "item/fileChange/requestApproval":
-      return [{ ...key, kind: "approval", tool: "fileChange", input: {
+      return [{ ...key, kind: "approval", tool: "fileChange", ...(edits.has(p.itemId) && { writePaths: edits.get(p.itemId) }), input: {
         grantRoot: p.grantRoot ?? "", reason: p.reason ?? "",
       } }];
     case "item/permissions/requestApproval":
@@ -90,6 +91,7 @@ export function createCodexParser(context: ParserContext) {
   let started = false;
   let sessionEmitted = false;
   const blocks = new Blocks();
+  const edits = new Map<string, string[]>();
 
   function session(thread: Thread, resumed: boolean): ProviderEvent[] {
     if (sessionEmitted) return [];
@@ -106,7 +108,7 @@ export function createCodexParser(context: ParserContext) {
       return frame.result?.thread
         ? session(frame.result.thread, !!context.resumeSessionId || frame.id === "thread/resume") : [];
     }
-    if ("id" in frame) return decision({ attemptId, sessionId, turnId }, frame);
+    if ("id" in frame) return decision({ attemptId, sessionId, turnId }, frame, edits);
     if (frame.method === "serverRequest/resolved") {
       return [{ attemptId, sessionId, turnId, type: "decision.closed", requestId: frame.params.requestId, revision: 1 }];
     }
@@ -134,6 +136,9 @@ export function createCodexParser(context: ParserContext) {
       case "item/completed": {
         const item = p.item;
         // Tool activity is retained in the transcript. Only actual thread events identify agents.
+        if (item.type === "fileChange" && method === "item/started") {
+          edits.set(item.id, item.changes.flatMap(c => c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path]));
+        }
         if (item.type === "collabAgentToolCall") return [];
         if (method === "item/started") return [];
         if (item.type === "subAgentActivity") {

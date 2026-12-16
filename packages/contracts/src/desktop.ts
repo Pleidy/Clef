@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { count, id } from "./common.ts"
-import { TurnChanges } from "./checkpoints.ts"
+import { FileConflict, TurnChanges } from "./checkpoints.ts"
 import { Turn } from "./domain.ts"
 
 const phase = z.enum(["queued", "starting", "running", "waiting", "responding", "completed", "failed", "stopped", "unknown"])
@@ -30,6 +30,10 @@ export const SessionSummary = z.strictObject({
   parentSessionId: id.optional(), origin: z.enum(["main", "delegated", "provider"]),
   projectRoot: id.optional(), branch: id.optional(), checks, createdAt: count.optional(), updatedAt: count.optional(),
   activity: id.optional(), failure: z.string().optional(),
+  stalled: z.literal(true).optional(),
+  workspaceOwner: z.strictObject({
+    session: id, run: id, title: id, provider: id, state: phase, stalled: z.literal(true).optional(), startedAt: count.optional(),
+  }).optional(),
   projectId: id, state: phase, pending: count, pendingKeys: z.array(id).optional(), startedAt: count.optional(), ...workspace,
 })
 export type SessionSummary = z.infer<typeof SessionSummary>
@@ -37,6 +41,7 @@ export type SessionSummary = z.infer<typeof SessionSummary>
 export const SessionTurn = z.strictObject({
   sessionId: id, attemptId: id, turnId: id, progress: z.array(phase),
   checks,
+  checkpointError: z.string().optional(), fileConflicts: z.array(FileConflict).optional(),
   result: z.string().optional(), changes: TurnChanges.optional(), ...workspace,
 })
 export type SessionTurn = z.infer<typeof SessionTurn>

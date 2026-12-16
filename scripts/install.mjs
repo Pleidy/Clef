@@ -176,6 +176,7 @@ async function switchApp(paths, system, freeze) {
     try { system.verifyRuntime?.(destination, data); return } catch { /* resume an interrupted activation */ }
   }
   const switching = previous.some(system.loaded)
+  if (switching && !changed) throw Error('跨协议安装必须替换应用，请使用更高构建号的安装包')
   const checkLease = restart || switching ? await freeze() : undefined
   mkdirSync(data, { recursive: true, mode: 0o700 })
   const record = recovering ? JSON.parse(readFileSync(marker, 'utf8')) :

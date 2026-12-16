@@ -1,5 +1,5 @@
 import { marked, type Token, type Tokens } from 'marked'
-import type { AgentViewEvent } from '@clef/contracts'
+import type { AgentViewEvent, PhoneExternal } from '@clef/contracts'
 
 export type ReadingPosition = { anchor?:string, inset?:number, offset?: number, last?: string }
 
@@ -67,4 +67,33 @@ export function tableWidths(table: Tokens.Table, available: number) {
 export function stopReceipt(row: Pick<AgentViewEvent, 'id' | 'kind'> & { text?: string }) {
   return row.kind === 'error' && row.id.startsWith('stop/') &&
     (!row.text || ['stopped', 'archived'].includes(row.text.trim()))
+}
+
+// The recent-history cursor counts messages before this page, not a page number.
+// Only retain the previous prefix if the overlap proves this was an append.
+export function mergeLatest(last:PhoneExternal|undefined,page:PhoneExternal):PhoneExternal {
+  if (!last) return page
+  if (page.unchanged) return {...page,messages:last.messages,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
+  if (!page.revision || !last.revision || !page.next) return page
+  const start=page.next-(last.next??0)
+  if(start<0 || start>=last.messages.length || start+page.messages.length<last.messages.length)return page
+  const overlap=last.messages.length-start
+  for(let i=0;i<overlap;i++){
+    const cached=last.messages[start+i], fresh=page.messages[i]
+    if(cached.role!==fresh.role || cached.text!==fresh.text) return page
+  }
+  return {...page,next:last.next,messages:last.messages.slice(0,start).concat(page.messages)}
+}
+
+export function messageLink(href: string) {
+  const session = /^clef:\/\/session\/([\w-]+)(?:\?turn=([\w-]+))?$/.exec(href)
+  if (session) return { session: session[1], turn: session[2] }
+  if (/^file:\/\//i.test(href)) {
+    const file = href.split(/[?#]/)[0].split('/').at(-1)!
+    try { return { file: decodeURIComponent(file) } } catch { return { file } }
+  }
+}
+
+export function promptText(text: string) {
+  return text.replace(/^([ \t]*)#{1,6} /gm, '$1').replace(/\*\*([^*\n]+)\*\*/g, '$1')
 }

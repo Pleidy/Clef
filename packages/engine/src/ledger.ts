@@ -13,10 +13,10 @@ import {
 } from '@clef/orchestrator'
 import type { ProviderKeys } from '@clef/providers'
 import { openStore, type Commit } from '@clef/store'
-import { localHost, readLabel } from '@clef/wire'
+import { localHost, readLabel, systemClock } from '@clef/wire'
 import { projections } from './projections/index.ts'
 import { scratch } from './projects/index.ts'
-import { afterProvider, projectionKey, replay } from './session-features/state.ts'
+import { afterProvider, projectionKey, replay, type SessionData } from './session-features/state.ts'
 import { featureJobs } from './session-features/jobs.ts'
 import { planFeatures } from './session-features/index.ts'
 import { effects } from './effects.ts'
@@ -28,8 +28,7 @@ import { current, recordThread, type ProviderAction } from './commands/provider.
 import { batchTurns, deliverable, interrupted, pending, views } from './commands/queries.ts'
 import { gitWorkspace, type CommandServices } from './commands/workspace.ts'
 import { recoveryStatus } from './lifecycle/recovery.ts'
-import { providerAdmin } from './provider-admin/index.ts'
-import type { NativeHistorySession } from '@clef/contracts'
+import { providerAdmin, type Takeover } from './provider-admin/index.ts'
 
 type Inbox = NonNullable<Subscription['inbox']>
 
@@ -129,7 +128,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
   let snapshotBytes = 0
   let epoch = Number((await store.projection('meta/viewEpoch'))?.state ?? 0)
   const view = views(store, services, epoch)
-  const desktop = projections(store, directory, () => state)
+  const desktop = projections(store, directory, () => state, services.clock)
   const now = services.clock?.now.bind(services.clock) ?? Date.now
   const recovery = await store.recovery()
   // Hydrate each entity once. Command retries still use the durable receipt table.
@@ -207,6 +206,14 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       'attemptId' in action ? state.attempts[action.attemptId]?.sessionId : decisionSession(state, action)
     if (!sessionId || !state.sessions[sessionId] || !current(state,action)) return false
     if (deletingSessions.has(sessionId) && !('effectId' in action && state.effects[action.effectId]?.intent.kind === 'stop')) return false
+    if (cmd.type === 'nativeReleased' && (closing || draining || !state.turns[cmd.turnId]?.waitForNative ||
+        await held(state.sessions[sessionId]))) return false
+    // A parked transport predates the other client's changes. Reopen the native thread.
+    if (cmd.type === 'nativeReleased') await executor.idle.stop(sessionId, false)
+    // Recheck at the outbox claim: a client may have opened the thread while the workspace was busy.
+    if (cmd.type === 'sent' && state.effects[cmd.effectId]?.intent.kind === 'start' && await held(state.sessions[sessionId])) {
+      cmd.waitForNative = true
+    }
     const cmdTime = now()
     const next = transition(state, cmd, cmdTime)
     recordThread(next, action)
@@ -217,8 +224,9 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     apply(next)
     return next.receipt.status === 'accepted'
   })
-  const admin = providerAdmin(directory, () => state, serial, (request, target) => command(request, actor('desktop'), target), keys, now)
-  const executor = effects(directory, submit, () => state, workspace, desktop.output, admin, services.clock, track)
+  const admin = providerAdmin(directory, () => state, serial, (request, target) => command(request, actor('desktop'), target), keys, now, desktop.sessionSummary)
+  const held = async (session: SessionData) => !!(await admin.sessionOwnership(session))?.holder
+  const executor = effects(directory, submit, () => state, workspace, desktop, admin, services.clock, track)
 
   const execute = batchExecutor(executor.run)
   const applying = new Map<string, Promise<unknown>>()
@@ -229,7 +237,20 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     void job.then(done,done)
   }
   const features = featureJobs(store, () => state, now, serial, apply, track,deletingSessions)
+  let cancelCheck: (() => void) | undefined
+  function checkWaiters() {
+    if (closing || draining || cancelCheck || !state.queue.some(id => state.turns[id].waitForNative)) return
+    cancelCheck = (services.clock ?? systemClock).schedule(1000, () => {
+      const waiting = state.queue.map(id => state.turns[id]).filter(t => t.waitForNative)
+      track(Promise.all(waiting.map(({ turnId, attemptId }) =>
+        submitProvider({ type: 'nativeReleased', turnId, attemptId }))).finally(() => {
+        cancelCheck = undefined
+        checkWaiters()
+      }))
+    })
+  }
   await executor.recover(track)
+  checkWaiters()
 
   function apply(next: Transition) {
     let seq = state.maxDeliverySeq!
@@ -243,6 +264,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     state.maxDeliverySeq = seq
     for (const event of next.events) desktop.append(event, state)
     executor.idle.refresh()
+    checkWaiters()
     for (const listener of listeners) listener()
     if (closing) return
     for (const effect of next.effects) {
@@ -298,7 +320,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     return false
   }
 
-  async function command({ operationId, body }: Command, by = actor('cli'), native?: NativeHistorySession, internal=false): Promise<Receipt | ReceiptError> {
+  async function command({ operationId, body }: Command, by = actor('cli'), native?: Takeover, internal=false): Promise<Receipt | ReceiptError> {
     const hash = digest(body)
     const prior = await lookup(operationId, by)
     if (prior) return hash === prior.digest ? prior : { type: 'receipt.error', operationId, code: 'conflict' }
@@ -381,7 +403,9 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       result = { status: 'rejected', reason: 'engine-updating' }
     } else {
       const plan = await planFeatures(directory, state, store, workspace, executor.native, features, body, by, id, recordedAt,
-        command => planCommand(state, store, workspace, command, by, id, recordedAt, changes, actionFor.bind(null, directory), settings(directory)))
+        command => planCommand(state, store, workspace, command, by, id, recordedAt, changes, actionFor.bind(null, directory), settings(directory),
+          async (sessionId, nativeId) => executor.idle.has(sessionId) ? undefined : admin.checkGemini(sessionId, nativeId),
+          held, !!native?.ownership?.holder && !native.fork))
       start = plan.start
       result = plan.result
       next = plan.next
@@ -463,7 +487,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
   }
 
   return {
-    prefs, settingsListeners, projectRemoved, deliveryBySeq, sequences, serial, command, lookup, listeners, unread, item, desktop, admin, files, track,
+    store, prefs, settingsListeners, projectRemoved, deliveryBySeq, sequences, serial, command, lookup, listeners, unread, item, desktop, admin, files, track,
     async attachmentRefs(turnId: string) {
       const ref = await store.projection('attachments/' + turnId)
       return Array.isArray(ref?.state) ? ref.state.filter((v): v is string => typeof v === 'string') : []
@@ -494,12 +518,14 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     },
     async close() {
       closing = true
+      cancelCheck?.()
       await tail
       await executor.close(draining)
       await admin.close()
       await Promise.allSettled(jobs)
       await tail
       await files.close()
+      desktop.close()
       await store.close()
     },
   }

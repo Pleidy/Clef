@@ -29,10 +29,10 @@
         "configOptions": [
           {
             "id": "model",
-            "currentValue": "[\"clef-ocgo\",\"m1\"]",
+            "currentValue": "[\"clef-my-relay\",\"m1\"]",
             "options": [
               {
-                "value": "[\"clef-ocgo\",\"m1\"]"
+                "value": "[\"clef-my-relay\",\"m1\"]"
               }
             ]
           }
@@ -88,10 +88,10 @@
         "configOptions": [
           {
             "id": "model",
-            "currentValue": "[\"clef-ocgo\",\"m1\"]",
+            "currentValue": "[\"clef-my-relay\",\"m1\"]",
             "options": [
               {
-                "value": "[\"clef-ocgo\",\"m1\"]"
+                "value": "[\"clef-my-relay\",\"m1\"]"
               }
             ]
           }

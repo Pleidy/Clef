@@ -32,6 +32,17 @@ const api: DesktopApi = {
   turnFiles: turnId => invoke({ method: 'turnFiles', turnId }),
   runClosed: runId => invoke({ method: 'runClosed', runId }),
   codexHistoryRoots: edit => invoke({ method: 'codexHistoryRoots', edit }),
+  previewExternalImage: (nativeId, file, original) => invoke({ method: 'previewExternalImage', nativeId, file, original }),
+  watchExternal(nativeId, changed) {
+    const remove = listen<string>('externalChanged', id => {
+      if (id === nativeId) changed()
+    })
+    void invoke({ method: 'watchExternal', nativeId })
+    return () => { remove(); void invoke({ method: 'watchExternal', nativeId: null }) }
+  },
+  readLocalFile: ({ href, externalId }) => invoke({ method: 'readLocalFile', href, externalId }),
+  revealLocalFile: ({ href, externalId }) => invoke({ method: 'revealLocalFile', href, externalId }),
+  openLink: href => invoke({ method: 'openLink', href }),
   providerAdmin: command => invoke({ method: 'providerAdmin', command }),
   fileQuery: query => invoke({ method: 'fileQuery', query }),
   fileAction: action => invoke({ method: 'fileAction', action }),
@@ -77,6 +88,7 @@ const api: DesktopApi = {
   saveShortcut: value => invoke({ method: 'saveShortcut', value }),
   setLogin: value => invoke({ method: 'setLogin', value }),
   mute: (project, value) => invoke({ method: 'mute', project, value }),
+  integrationPaths: () => invoke({ method: 'integrationPaths' }),
   registerMcp: driver => invoke({ method: 'registerMcp', driver }),
   detect: driver => invoke({ method: 'detect', driver }),
   listPreferences: (patch, seed) => invoke({ method: 'listPreferences', patch, seed }),
@@ -98,10 +110,16 @@ const api: DesktopApi = {
   installUpdate: () => invoke({ method: 'installUpdate' }),
   setLanguage: language => invoke({ method: 'setLanguage', language }),
   readActivity: () => invoke({ method: 'readActivity' }),
+  quickNotices: () => invoke({ method: 'quickNotices' }),
+  onQuickNotices: listener => listen('quickNotices', listener),
   notices: () => invoke({ method: 'notices' }),
   answerNotice: (resultId, answer) => invoke({ method: 'answer', resultId, answer }),
   markRead: resultId => invoke({ method: 'markRead', resultId }),
   onPreferences: listener => listen('preferences',listener),
+  triggerSettings: config => invoke({ method: 'triggerSettings', config }),
+  triggerEvents: () => invoke({ method: 'triggerEvents' }),
+  triggerDecide: (triggerId, revision, decision) => invoke({ method: 'triggerDecide', triggerId, revision, decision }),
+  onTriggerChanged: listener => listen('triggerChanged', listener),
   onSettingsChanged: listener => listen('settingsChanged',listener),
   deleteSession: (sessionId,external) => invoke({method:'deleteSession',sessionId,external}),
   onNotices: listener => listen('notices', listener),

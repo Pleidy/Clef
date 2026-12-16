@@ -37,7 +37,7 @@ const fast = (available: boolean) => available ? { fast: true } : {}
 
 // Only GET the catalog. A listed model is not proof of an inference entitlement.
 export async function endpointCatalog(routeId: string, endpoint: Endpoint, key: string | undefined,
-  env: Record<string, string>, model?: string, request = providerFetch): Promise<Catalog> {
+  env: Record<string, string>, model?: string, request = providerFetch, fallbackEfforts?: string[]): Promise<Catalog> {
   const { protocol, defaultModel } = endpoint
   const base = new URL(endpoint.baseUrl)
   if (!['https:', 'http:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
@@ -75,25 +75,37 @@ export async function endpointCatalog(routeId: string, endpoint: Endpoint, key: 
     if (!listed) models.set(item.id, { id: item.id, label: item.label || item.id, efforts: orderedEfforts(item.efforts), ...fast(item.fast === true) })
     else if (!declared.has(item.id) && !listed.efforts.length) listed.efforts = orderedEfforts(item.efforts)
   }
+  for (const model of models.values()) {
+    if (!declared.has(model.id) && !model.efforts.length && fallbackEfforts?.length) {
+      model.efforts = orderedEfforts(fallbackEfforts)
+    }
+  }
   return { kind: 'catalog', routeId, source: 'models', models: [...models.values()], defaultModel,
     updatedAt: Date.now(), authorized: [401, 403].includes(response.status) ? false : response.ok && key ? true : null,
     httpStatus: response.status, modelListed, modelUsable: null }
 }
 
+export function geminiModels(ids: string[]) {
+  return ids.length ? { source: 'acp', ids } : {
+    source: 'builtin', ids: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-pro-preview'],
+  }
+}
+
 export async function cliCatalog(driver: Driver, root: string, env: Record<string, string>,
-  run: (args: string[]) => Promise<string>): Promise<Catalog> {
+  run: (args: string[]) => Promise<string>, discovered?: { source: string; ids: string[] }): Promise<Catalog> {
   const result: Catalog = { kind: 'catalog', routeId: driver, source: 'cli', updatedAt: Date.now(),
     authorized: null, modelListed: null, modelUsable: null, models: [] }
   if (driver === 'codex') {
     const config = await readConfig(join(root, 'config.toml'))
     const cache = await readConfig(join(root, 'models_cache.json'))
     const models = cache.models ?? []
-    result.source = 'models_cache.json'
     result.defaultModel = config.profiles?.[config.profile]?.model ?? config.model
+    result.source = !models.length && result.defaultModel ? 'config.toml' : 'models_cache.json'
     result.models = codex.listModels(models).map(model => {
       const raw = models.find((m: { slug: string }) => m.slug === model.id)
-      return { ...model, efforts: orderedEfforts(model.efforts), ...fast(raw.supports_fast_mode || raw.service_tiers?.some((t: string | { id: string }) =>
-        typeof t === 'string' ? t === 'fast' : t.id === 'fast')) }
+      return { ...model, efforts: orderedEfforts(model.efforts), ...fast(raw.supports_fast_mode ||
+        raw.additional_speed_tiers?.includes('fast') || raw.service_tiers?.some((t: string | { id?: string; name?: string }) =>
+          typeof t === 'string' ? t === 'fast' : t.id === 'fast' || t.id === 'priority' || /^fast$/i.test(t.name ?? ''))) }
     })
   } else if (driver === 'claude') {
     const dir = join(root, 'cache/model-catalog')
@@ -114,8 +126,16 @@ export async function cliCatalog(driver: Driver, root: string, env: Record<strin
       return { ...model, ...fast(raw?.runtime?.supports_fast_mode || raw?.supports_fast_mode) }
     })
     if (Array.isArray(config.availableModels)) {
+      result.source = 'settings.json'
       result.models = config.availableModels.map((id: string) => result.models.find(m => m.id === id) ?? plain(id))
     }
+  } else if (driver === 'gemini') {
+    const config = await readConfig(join(root, 'settings.json'))
+    const configured = typeof config.model === 'string' ? config.model : config.model?.name
+    result.defaultModel = env.GEMINI_MODEL || configured
+    result.source = discovered?.source ?? 'settings.json'
+    const ids = new Set<string>([env.GEMINI_MODEL, configured, ...discovered?.ids ?? []].filter(Boolean))
+    result.models = [...ids].map(plain)
   } else if (driver === 'agy') {
     result.models = agy.listModels(stripVTControlCharacters(await run(['models'])))
   } else if (driver === 'dsh') {
@@ -124,7 +144,7 @@ export async function cliCatalog(driver: Driver, root: string, env: Record<strin
     const provider = section?.match(/^\s+provider:\s*['"]?([\w.:-]+)/m)?.[1]
     const model = section?.match(/^\s+model:\s*['"]?([\w./:-]+)/m)?.[1]
     if (provider && model) result.defaultModel = provider + '/' + model
-  } else {
+  } else if (driver === 'opencode' || driver === 'pi') {
     const output = await run(driver === 'pi' ? ['--list-models'] : ['models'])
     for (const line of stripVTControlCharacters(output).trim().split(/\r?\n/)) {
       const [first, second, context] = line.trim().replace(/^[*•]\s+/, '').split(/\s+/)

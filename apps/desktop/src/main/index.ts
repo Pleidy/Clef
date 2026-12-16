@@ -4,14 +4,17 @@ import type { ServiceStatus } from '@clef/contracts'
 import { macKeychain } from '@clef/keychain'
 import { watchService } from '@clef/updater/client'
 import { desktopSocketPath } from '@clef/wire'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, watch, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, clipboard, Menu, Notification, nativeImage, powerMonitor, powerSaveBlocker, screen, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, Menu, Notification, nativeImage, powerMonitor, powerSaveBlocker, protocol, shell, screen, Tray } from 'electron'
 import { relaySettings } from './relay'
 import { relayInstructions, type Counts, type Engine, type Route, type RelayStatus, type SessionRow, type SessionEvent } from '../ports'
 import { dataDirectory, dataVariable, productName } from '../resources'
 import { Sessions } from './sessions'
+import { previewExternalImage } from './attachment-preview'
+import { localFiles, previewResponse } from './local-file'
+import { triggerClient } from './triggers'
 import { desktopHandler } from './ipc'
 import { remoteController } from './remote'
 import { shellLink } from './link'
@@ -20,6 +23,8 @@ import { phonePairing } from './phone'
 import { parseRoute } from './routes'
 import { fileSettings } from './settings'
 import { shellActions } from './shell'
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'clef-preview', privileges: { standard: true, secure: true, supportFetchAPI: false } }])
 
 const directory = process.env[dataVariable] ?? dataDirectory(app.getPath('home'))
 mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -56,9 +61,20 @@ const store = fileSettings(directory, setPreventSleep, async command => {
   const result = await link.query({type:'provider.admin',requestId:randomUUID(),command})
   if (result.kind !== 'ok') throw Error(result.kind === 'error' ? result.code : 'settings-failed')
 })
+const triggers = triggerClient(directory, event => {
+  if (event.type !== 'notify') publish('triggerChanged', true)
+  if (event.type === 'changed' || !Notification.isSupported()) return
+  const notice = new Notification(event.type === 'notify' ? { title: event.title, body: event.body } :
+    { title: t('事件待审批', 'Trigger approval requested'), body: event.event.action + ' · ' + event.event.source })
+  if (event.type === 'pending') notice.on('click', () => navigate({ panel: 'settings', settingsPage: 'triggers' }))
+  notice.show()
+})
 const summaries = new Map<string, SessionRow>()
 const runs = new Map<string, Set<string>>()
-const center = notificationCenter(directory, store, local, navigate, items => publish('notices', items), t, delivery => {
+const center = notificationCenter(directory, store, local, navigate, (items, quickItems) => {
+  publish('notices', items)
+  publish('quickNotices', quickItems)
+}, t, delivery => {
   const master = summaries.get(JSON.stringify([delivery.runId, delivery.sessionId]))?.masterSessionId
   if (!master) return delivery.runId
   const title = [...summaries.values()].find(row => row.session === master)?.title ?? master
@@ -230,10 +246,36 @@ function createWindow(menu: boolean) {
   const contents = win.webContents
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-navigate', event => event.preventDefault())
-  contents.on('did-start-navigation', () => ready.delete(win))
+  let watcher: FSWatcher | undefined
+  let debounce: NodeJS.Timeout | undefined
+  function unwatch() {
+    clearTimeout(debounce)
+    watcher?.close()
+    watcher = undefined
+  }
+  contents.on('did-start-navigation', event => { if (event.isMainFrame) { unwatch(); ready.delete(win) } })
+  contents.on('render-process-gone', unwatch)
+  contents.once('destroyed', unwatch)
   const view = menu ? new Sessions(local, event => send(win, 'sessions', event)) : sessions ?? startOverview()
+  const brainRoot = join(process.env.HOME ?? app.getPath('home'), '.gemini', 'antigravity', 'brain')
   contents.ipc.handle('desktop', desktopHandler(contents, page, {
-    store, keychain, engine, sessions: view,
+    store, keychain, engine, sessions: view, triggers: triggers.request,
+    files: localFiles(directory, brainRoot, summaries, command =>
+      link.query({ type: 'provider.admin', requestId: randomUUID(), command }), path => shell.showItemInFolder(path)),
+    previewExternalImage: (nativeId, file, original) => previewExternalImage(brainRoot, nativeId, file, original),
+    watchExternal(nativeId) {
+      unwatch()
+      if (!nativeId) return
+      const logs = join(brainRoot, nativeId, '.system_generated', 'logs')
+      try {
+        watcher = watch(logs, (_, file) => {
+          if (file && !/^transcript(?:_full)?\.jsonl$/.test(file)) return
+          clearTimeout(debounce)
+          debounce = setTimeout(() => send(win, 'externalChanged', nativeId), 300)
+        })
+        watcher.on('error', unwatch)
+      } catch { unwatch() }
+    },
     copyRelayInstructions: () => clipboard.writeText(relayInstructions),
     subscribeCounts() {
       send(win, 'counts', counts)
@@ -261,8 +303,8 @@ function createWindow(menu: boolean) {
         return
       }
       if (call.method === 'terminal' && call.action.kind === 'open' && call.turnId) {
-        const row = [...summaries.values()].find(row => row.turnId === call.turnId)!
-        return link.terminal(call.action, row.projectId)
+        const row = [...summaries.values()].find(row => row.turnId === call.turnId)
+        if (row?.projectId) return link.terminal(call.action, row.projectId)
       }
       return actions.dispatch(call, away)
     },
@@ -309,6 +351,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => { /* The menu bar remains available. */ })
   startOverview()
   app.whenReady().then(() => {
+    protocol.handle('clef-preview', previewResponse)
     openWindow()
     const assets = app.isPackaged ? process.resourcesPath : join(import.meta.dirname, '../../assets')
     if (!app.isPackaged) app.dock?.setIcon(join(import.meta.dirname, '../../src/renderer/clef.png'))
@@ -328,6 +371,7 @@ if (!app.requestSingleInstanceLock()) {
       if (next.phase === 'updated' && previous === 'trial') {
         void remote.stop().then(()=>{app.relaunch();app.quit()})
       } else if (connected || previous === 'trial' || (next.phase === 'rolledBack' && previous === 'waiting')) {
+        triggers.subscribe()
         unsubscribe?.()
         unsubscribe = engine.subscribeCounts(publishCounts)
         void sessions?.connect()
@@ -361,9 +405,10 @@ if (!app.requestSingleInstanceLock()) {
     }).catch(() => console.warn('无法恢复桌面设置'))
     app.once('will-quit', event => {
       event.preventDefault()
-      void remote.stop().finally(()=>app.quit())
+      void remote.stop().finally(() => setImmediate(() => app.quit()))
       setPreventSleep(false)
       void relayLink?.then(link => link.close(), () => {})
+      triggers.close()
       service.close()
       link.close()
       center.close()

@@ -48,10 +48,10 @@ export function sections(frames: readonly MessageBlock[]) {
   const items: MessageBlock[] = []
   for (const block of stream.snapshot()) {
     const last = items.at(-1)
-    if (last?.kind === 'text' && block.kind === 'text' && last.sessionId === block.sessionId &&
-        last.turnId === block.turnId && last.messageId === block.messageId) {
+    if (last?.kind === block.kind && last.sessionId === block.sessionId && last.turnId === block.turnId &&
+        (block.kind === 'reasoningSummary' || block.kind === 'text' && last.messageId === block.messageId)) {
       // Preserve exact boundaries, even if the fence delimiter itself was split.
-      items[items.length - 1] = { ...last, text: last.text + block.text,
+      items[items.length - 1] = { ...last, text: last.text + (block.kind === 'text' ? '' : '\n\n') + block.text,
         mode: last.mode === 'final' && block.mode === 'final' ? 'final' : 'replace' }
     } else items.push(block)
   }

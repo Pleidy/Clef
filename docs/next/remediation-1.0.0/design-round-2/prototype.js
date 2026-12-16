@@ -132,7 +132,7 @@ const liveJobs=[
  [['图片压缩与缓存','active','上传','正在对比不同尺寸的预览清晰度。'],['粘贴与拖入','active','交互','正在验证拖入多张图片后的显示顺序。'],['端到端回归','queued','测试','等待前两项完成后开始。'],['多图排列','done','界面','已完成多图横向排列。'],['附件读取','done','数据','已接入附件引用。'],['预览交互','done','交互','已完成缩放与切换。']],
  [['扫码引导文案','active','手机端','正在调整说明与错误恢复入口。'],['配对页适配','done','布局','已完成小屏幕排版。'],['连接状态检查','done','配对','已确认与电脑的连接状态。']]
 ]
-const delegateJobs=[['检查打包配置','done','ocgo','已检查构建配置，未发现缺失项。']]
+const delegateJobs=[['检查打包配置','done','my-relay','已检查构建配置，未发现缺失项。']]
 function getJobs(){const p=page==='child'?childOrigin:page;return p==='running'?liveJobs[liveIndex]:p==='delegate'?delegateJobs:jobs}
 function isExt(){return page==='summary'||(page==='child'&&childOrigin==='summary')}
 function runOverview(){
@@ -154,7 +154,7 @@ function runOverview(){
 const tools=(copy='已复制示例回复')=>`<div class="invtools">${ib('msg:'+copy,'Copy','复制',15)}${ib('msg:已标记有帮助','ThumbsUp','有帮助',15)}${ib('msg:已标记需要改进','ThumbsDown','需要改进',15)}${ib('info','Ellipsis','更多',16)}</div>`
 const user=(body,attachments='')=>`<div class="user">${attachments}<div class="bubble">${body}</div></div>`
 const duration=label=>btn('step',label+icon(step?'ChevronDown':'ChevronRight',14),'micro')+(step&&!['child','chat'].includes(page)?'<p class="meta">执行端　Codex　·　'+model+'</p>':'')
-const handoff=()=>`<div class="inlinejob">${btn('job:0',stateIcon('done')+'检查打包配置'+line+'<small>ocgo · 已完成</small>'+icon('ChevronRight',15),'linkjob')}</div>`
+const handoff=()=>`<div class="inlinejob">${btn('job:0',stateIcon('done')+'检查打包配置'+line+'<small>my-relay · 已完成</small>'+icon('ChevronRight',15),'linkjob')}</div>`
 function chat(){
  return `<article class="read chat">${user('写入 acceptance.txt，内容为 OK（仅两个字节），并核对结果。')}
  <section class="answer">${duration('用时 10 秒')}<p>我会写入 <code>OK</code>，并核对文件恰好为两个字节。</p>
@@ -168,7 +168,7 @@ function chat(){
 function childView(){
  const [name,state,category,note]=getJobs()[selected]
  const main=childOrigin==='summary',managed=childOrigin==='delegate'
- return `<article class="read chat childview"><div class="meta">${stateIcon(state)}${names[state]} <i>·</i> ${managed?'ocgo':'Codex'} <i>·</i> ${main?'Run 11':managed?'Run 01':'Run 12'} ${line}${ib('info','Ellipsis','查看详情')}</div>
+ return `<article class="read chat childview"><div class="meta">${stateIcon(state)}${names[state]} <i>·</i> ${managed?'my-relay':'Codex'} <i>·</i> ${main?'Run 11':managed?'Run 01':'Run 12'} ${line}${ib('info','Ellipsis','查看详情')}</div>
  ${user(managed?'检查移动端打包配置，只报告缺失项。':(main&&selected===0?'请调整窗口外壳和会话树。左侧只展示运行中的会话，具体的子会话放到右侧。':'请处理「'+name+'」，完成后说明结果。'))}
  <section class="answer">${duration(state==='active'?'正在处理':main&&selected===0?'用时 15 秒':'查看过程')}
  <p>${main&&selected===0?'我先核对主窗口的布局、会话树的层级，以及侧栏展开时的状态更新。':'我会先核对'+category+'相关的实现和已有记录。'}</p>
@@ -181,17 +181,17 @@ function moreChats(){
  if(page==='sent')return `<article class="read chat sentchat">${user('看这两张图，哪些信息可以再精简？','<div class="sentpics">'+pictures.map((id,i)=>btn('view:'+i,'<img src="'+imageURL(id)+'" alt="'+scenes[id][1]+'">','sentpic')).join('')+'</div>')}
  <section class="answer">${duration('用时 8 秒')}<p>建议只保留一个会话标题，把模型和工作区信息收进详情。</p>
  <p><b>第一张图</b>的中间区域保留进度和待处理事项，右侧列子会话。<br><b>第二张图</b>按问答顺序阅读，执行过程可以按需展开。</p>${tools()}</section></article>`
- if(page==='clarify')return `<article class="read chat">${user('调用 @ocgo 子会话检查打包配置，只报告缺失项。')}
- <section class="answer"><p>没有找到名为 <code>ocgo</code> 的可用执行端。任务尚未派发。</p>
+ if(page==='clarify')return `<article class="read chat">${user('调用 @my-relay 子会话检查打包配置，只报告缺失项。')}
+ <section class="answer"><p>没有找到名为 <code>my-relay</code> 的可用执行端。任务尚未派发。</p>
  <div class="targetbox"><h3>选择执行端</h3>${['Codex','Claude'].map(s=>btn('target:'+s,icon(s==='Codex'?'SquareTerminal':'Sparkle',17)+s+line+icon(s===targetChoice?'CircleCheck':'Circle',17,s===targetChoice?'accent':''),'option')).join('')}<hr><div class="actions">${btn('go:new','取消','secondary')}${btn('msg:'+(targetChoice?'已选择 '+targetChoice+'，设计稿不会实际派发':'请先选择执行端'),'确认派发',targetChoice?'primary':'primary inactive')}</div></div></section></article>`
 
  if(page==='native')return `<article class="read chat">${user('你能为我做什么？')}<section class="answer"><p>我可以帮你检查代码、排查报错，也可以按已经确认的方案实现功能。</p><p>你可以直接描述任务，例如「审查当前 Git 未提交的改动」。</p></section>
- ${user('调用@ocgo 子会话问hi')}<section class="answer">${duration('用时 12 秒')}
- <p>执行端的原生代理 <code>ocgo</code> 已回复。</p>
- ${btn('pane:agents',icon('GitFork',16)+'原生代理 · ocgo'+icon('ChevronRight',14),'micro operation')}
+ ${user('调用@my-relay 子会话问hi')}<section class="answer">${duration('用时 12 秒')}
+ <p>执行端的原生代理 <code>my-relay</code> 已回复。</p>
+ ${btn('pane:agents',icon('GitFork',16)+'原生代理 · my-relay'+icon('ChevronRight',14),'micro operation')}
  <p>Hi! What can I help you with?</p>${tools()}</section></article>`
  if(page==='delegate')return `<article class="read chat">${user('帮我核对移动端构建前的准备工作。')}<section class="answer"><p>可以先检查打包配置，再确认签名和版本信息。你希望从哪一项开始？</p></section>
- ${user('调用 @ocgo 子会话检查打包配置，只报告缺失项。')}<section class="answer">${duration('用时 12 秒')}<p>已派发给 <strong>ocgo</strong>，检查结果已回传。</p>${handoff()}<p>打包配置齐全，未发现缺失项。</p>${tools()}</section></article>`
+ ${user('调用 @my-relay 子会话检查打包配置，只报告缺失项。')}<section class="answer">${duration('用时 12 秒')}<p>已派发给 <strong>my-relay</strong>，检查结果已回传。</p>${handoff()}<p>打包配置齐全，未发现缺失项。</p>${tools()}</section></article>`
  const a=liveIndex===0
  return `<article class="read chat">${user(a?'优化图片上传体验，支持多图预览、粘贴和拖入。':'整理手机扫码配对的流程，尤其是小屏幕的提示。')}
  <section class="answer">${duration(a?'已用时 12 分钟':'已用时 4 分钟')}<p>${a?'多图排列、附件读取和大图预览已经完成。接下来会检查预览清晰度与拖入顺序。':'小屏布局与连接状态已经检查完，正在调整扫码提示。'}</p>
@@ -202,7 +202,7 @@ const historyList=[
  ['今天','按 v2 设计重建桌面版','Clef','CLI','14:18','summary'],
  ['','你能为我做什么','临时会话','Codex','14:07','native'],
  ['','写入并检查 acceptance.txt','Clef','Codex','13:56','chat'],
- ['','检查移动端打包配置','Clef','ocgo','13:24','delegate'],
+ ['','检查移动端打包配置','Clef','my-relay','13:24','delegate'],
  ['昨天','验证多图上传与拖入','Clef','Codex','23:42','running'],
  ['','调整任务依赖关系','goRun','Claude','19:04','summary'],
  ['','整理移动端配对流程','Clef','Codex','17:20','running'],
@@ -295,8 +295,8 @@ function sidepanel(){
  let body=pane==='children'?children():pane==='changes'?changes():pane==='files'?
  `<div class="sideblock"><h3>${icon('Folder',16)} ${safe(project)}</h3></div>${['apps','docs','packages','scripts'].map(m=>btn('folder:'+m,icon('ChevronRight',13)+icon('Folder',16)+m,'fileRow')).join('')}${fileRow('README.md')+fileRow('package.json')}`:
  pane==='agents'?`<div class="sideblock"><h3>执行端原生代理</h3><p>由 Codex 管理，Clef 仅可查看。</p></div>
- <div class="agent">${icon('GitFork',18)}<b>ocgo</b>${line}${stateIcon('done')} 已完成</div>
- <div class="nativebox">${btn('call',icon('SquareTerminal',15)+'执行详情'+line+icon(callInfo?'ChevronDown':'ChevronRight',14),'fold')}<p>${callInfo?'协作调用已结束。对应线程为 ocgo，工具调用不单独计数。':'1 次工具调用，1 个原生代理'}</p></div>`:
+ <div class="agent">${icon('GitFork',18)}<b>my-relay</b>${line}${stateIcon('done')} 已完成</div>
+ <div class="nativebox">${btn('call',icon('SquareTerminal',15)+'执行详情'+line+icon(callInfo?'ChevronDown':'ChevronRight',14),'fold')}<p>${callInfo?'协作调用已结束。对应线程为 my-relay，工具调用不单独计数。':'1 次工具调用，1 个原生代理'}</p></div>`:
  `<div class="sideblock"><h3>会话详情</h3></div><div class="pairs"><div>执行端${line}<b>Codex</b></div><div>模型${line}<b>${model}</b></div><div>工作区${line}<b>${safe(project)}</b></div></div>`
  return `<aside class="panel"><div class="tabbar">${tabs.map(([id,label])=>btn('pane:'+id,label,'tab '+(id===pane?'current':''))).join('')}${line}${ib('right','X','关闭面板',16)}</div>
  <div class="panelbody">${body}</div>

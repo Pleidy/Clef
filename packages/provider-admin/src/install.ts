@@ -8,6 +8,7 @@ type Plan = Pick<InstallJob, 'driver' | 'action' | 'method'>
 const methods: Record<Driver, Partial<Record<Method, string>>> = {
   codex: { npm: '@openai/codex', homebrew: '--cask codex', script: 'https://chatgpt.com/codex/install.sh' },
   claude: { npm: '@anthropic-ai/claude-code', homebrew: '--cask claude-code', script: 'https://claude.ai/install.sh' },
+  gemini: { npm: '@google/gemini-cli', homebrew: 'gemini-cli' },
   agy: { script: 'https://antigravity.google/cli/install.sh' },
   opencode: { npm: 'opencode-ai', homebrew: 'anomalyco/tap/opencode', script: 'https://opencode.ai/install' },
   pi: { npm: '@earendil-works/pi-coding-agent', script: 'https://pi.dev/install.sh' },
@@ -28,6 +29,13 @@ export function installCommand({ driver, action, method }: Plan, source: Method 
   if (method === 'npm') return ['npm', 'install', '-g', ...(driver === 'pi' ? ['--ignore-scripts'] : []), pkg + '@latest']
   if (method === 'homebrew') return ['brew', action === 'update' ? 'upgrade' : 'install', ...pkg.split(' ')]
   return ['/bin/bash', '-o', 'pipefail', '-c', 'curl -fsSL ' + pkg + ' | ' + (['pi', 'codex'].includes(driver) ? 'sh' : 'bash')]
+}
+
+export function repairCommand(driver: Driver, source: Method | null) {
+  const method = source && methods[driver][source] ? source : installMethods(driver)[0]
+  const command = installCommand({ driver, method, action: 'install' }, source)
+  if (source === 'homebrew') command[1] = 'reinstall'
+  return method === 'script' ? command.at(-1)! : command.join(' ')
 }
 
 export async function installPlan(plan: Plan, source: Method | null,
@@ -76,7 +84,7 @@ export function installers(inspect: (driver: Driver) => Promise<ProviderInspecti
           job.state = 'checking'
           try {
             job.inspection = await inspect(driver)
-            job.state = code === 0 && job.inspection.installed && job.inspection.version ? 'succeeded' : 'failed'
+            job.state = code === 0 && job.inspection.runnable ? 'succeeded' : 'failed'
             if (job.state === 'succeeded' && enableAfter) enable(driver)
           } catch { job.state = 'failed' }
         }

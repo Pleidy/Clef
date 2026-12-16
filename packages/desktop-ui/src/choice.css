@@ -16,13 +16,15 @@
 .cf-options.cf-options input{width:100%;border:0;padding:4px 0;outline:0;background:transparent;color:var(--clef-ink);font-size:14px;height:28px}
 .cf-options .choice-search{border-bottom:1px solid var(--clef-line);margin-bottom:4px}
 
-.du-toolbar .model-trigger { font-size:13px; gap:5px; border-radius:15px; min-width:0; max-width:48% }
-.model-trigger span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.model-trigger small { color:var(--clef-muted); font-size:inherit; flex:none }
-.model-trigger .effort-label { display:inline-grid; max-width:50%; text-align:start }
+.du-toolbar .cf-choice.cf-risk { height:24px; padding:0 9px; font-size:12px; border-radius:18px; background:light-dark(#fbefe8,#422d24); color:light-dark(#ae471a,#ffaf7c) }
+.du-toolbar .cf-choice.cf-risk:enabled:hover { background:light-dark(#f8e3d6,#563628) }
+.du-toolbar .model-trigger { font-size:13px; min-width:0; max-width:58% }
+.model-trigger > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.model-trigger small { color:var(--clef-muted); font-size:inherit; font-weight:430; flex:none }
+.model-trigger .effort-label { display:inline-grid; width:max-content; white-space:nowrap; text-align:start }
 .model-trigger .effort-label > span { grid-area:1 / 1; min-width:0 }
 .model-trigger .effort-label > [data-level]::before { content:attr(data-level); visibility:hidden }
-.model-panel:popover-open { position:fixed; inset:auto; position-area:top; position-try-fallbacks:top span-left,top span-right; margin:0 0 7px; box-sizing:border-box; width:min(258px,82vw); padding:7px 12px 14px; color:var(--clef-ink); border:1px solid var(--clef-line); box-shadow:0 8px 30px #0002; border-radius:17px; background:var(--clef-surface); text-align:center }
+.model-panel:popover-open { position:fixed; inset:auto; position-area:top; position-try-fallbacks:top span-left,top span-right; margin:0 0 7px; box-sizing:border-box; width:min(336px,88vw); padding:7px 12px 14px; color:var(--clef-ink); border:1px solid var(--clef-line); box-shadow:0 8px 30px #0002; border-radius:17px; background:var(--clef-surface); text-align:center }
 .model-panel > div:first-child { display:grid; grid-template-columns:32px 1fr 32px; align-items:center }
 .model-panel > div strong { grid-column:2; color:light-dark(#095ec5,#78b6ff); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .model-panel > button { max-width:100%; color:var(--clef-soft) }
@@ -30,6 +32,10 @@
 .model-panel .cf-choice { margin:0 auto 8px; font-weight:400; font-size:12px; height:22px; color:var(--clef-muted) }
 .model-panel .cf-choice > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .model-panel .effort-track { position:relative; display:block; width:100%; height:24px; border-radius:16px; background:light-dark(#e9e9ec,#444549); box-shadow:inset 0 0 0 1px #8882 }
+.model-panel .effort-levels { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px; margin-top:8px }
+.model-panel .effort-levels button { flex:1; padding:4px 3px; font-size:11px; border-radius:7px; color:var(--clef-soft) }
+.model-panel .effort-levels button:is(:hover,:focus-visible) { background:var(--clef-panel) }
+.model-panel .effort-levels button[aria-pressed=true] { background:#0786fa1c; color:light-dark(#095ec5,#91c6ff); font-weight:600 }
 .effort-track span { position:absolute; inset:0 auto 0 0; background:#0786fa; border-radius:16px 0 0 16px }
 .effort-track i { position:absolute; inset:0 13px; display:flex; justify-content:space-between; align-items:center }
 .effort-track i b { width:4px; height:4px; border-radius:50%; background:#a9b4c6; opacity:.7 }

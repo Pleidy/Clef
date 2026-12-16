@@ -4,7 +4,7 @@ import { ArrowUp, AtSign, CircleAlert, Clock3, CornerDownLeft, FileText, ListEnd
 import type { Execution, ProviderCapabilities } from '@clef/contracts'
 import { allowedExecution, completion, draftFor, hasContent, projectPath, type Attachment, type Submission } from './drafts.ts'
 import { labels, Surface, type Appearance } from './ui.tsx'
-import { Choice, AccessChoice, ModelPanel } from './choice.tsx'
+import { AccessChoice, ModelPanel } from './choice.tsx'
 import { Attachments, type Preview } from './attachments.tsx'
 import './composer.css'
 
@@ -24,7 +24,7 @@ export interface ComposerProps extends Appearance {
   hint?(prompt: string): ReactNode
   previewModel?(next: Execution): boolean
   modelOptions?: { id:string; model:string; group:string }[]
-  modelCatalog?: { loading: boolean; failed: boolean; refresh(): void }
+  modelCatalog?: { loading: boolean; failed: boolean; builtin?: boolean; refresh(): void }
   continuation?: boolean
   profiles?: { id: string; alias: string }[]
   onProfile?(id: string): void
@@ -92,7 +92,7 @@ export default function Composer(props: ComposerProps) {
 }
 
 function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: initial, capabilities, onSubmit, onUpload, findFiles,
-  preview, toolbar, beforeModel, hint, modelOptions, modelCatalog, previewModel, continuation, profiles, onProfile, dispatchLabel, more, placeholder, sessions, targets, onTarget, queue, onQueueChange, onStop, onDictate, ...appearance }: ComposerProps) {
+  preview, toolbar, beforeModel, hint, modelOptions, modelCatalog, previewModel, continuation, onProfile, dispatchLabel, more, placeholder, sessions, targets, onTarget, queue, onQueueChange, onStop, onDictate, ...appearance }: ComposerProps) {
   const t = labels(appearance.locale)
   const store = draftFor(sessionId)
   const { draft, error, failures, uploading } = useSyncExternalStore(store.subscribe, store.read)
@@ -300,7 +300,7 @@ function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: 
         <button disabled={!onUpload || !accepts(file.type.startsWith('image/'))} onClick={() => { store.removeFailed(i); void store.attach(file, f => onUpload!(sessionId, f)) }}>{t('重试','Retry')}</button>
         <button aria-label={t('移除','Remove')} onClick={() => store.removeFailed(i)}><X/></button>
       </div>)}
-      <textarea autoFocus={autoFocus} ref={input} rows={2} aria-label={t('消息', 'Message')} placeholder={drag ? t('松开添加附件', 'Drop files here') :
+      <textarea autoFocus={autoFocus} ref={input} rows={1} aria-label={t('消息', 'Message')} placeholder={drag ? t('松开添加附件', 'Drop files here') :
         placeholder ?? (dispatchLabel ? t('输入任务描述，@ 引用文件…', 'Describe the task, @ to reference files…') : toolbar ? t('追加指令，@ 引用文件或会话…', 'Add instructions, @ to reference a file or session…') : targets?.length
         ? t('输入消息，@ 委派执行端或引用文件…', 'Type a message, @ to delegate or reference files…') : t('输入消息…', 'Write a message…'))}
         value={prompt} onChange={e => edit(e.target.value, e.target.selectionStart)} onKeyDown={keyDown}
@@ -321,29 +321,26 @@ function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: 
       <div className="du-row du-toolbar">
         {hasPlus && <button className="du-icon" aria-label={t('添加', 'Add')} aria-expanded={plus}
           onClick={() => { setMenu(undefined); showPlus(!plus) }}><Plus /></button>}
-        {!continuation && toolbar}
         {!dispatchLabel && <>
-        {caps.permissionModes?.length ? <AccessChoice values={caps.permissionModes} value={execution.permissionMode} change={v => configure('permissionMode', v)}/> : null}
-        {continuation && toolbar}
-        <div className="du-fill"/>
-        {!!profiles?.length && onProfile && <Choice label={t('快捷配置','Quick profile')} choices={[{ id: '', label: t('普通聊天','Plain chat') }, ...profiles.map(p => ({ id: p.id, label: p.alias || p.id }))]}
-          value={execution.profile ?? ''} change={onProfile}><SlidersHorizontal size={16}/></Choice>}
-        {beforeModel}
-        {caps.models && <ModelPanel catalog={modelCatalog} options={modelOptions} models={caps.models} efforts={caps.efforts ?? []} model={execution.model} effort={execution.effort}
-          change={configure} fast={execution.fast} toggle={supports('fast') ? () => store.edit({ configured: continuation, execution: { ...execution, fast: !execution.fast } }) : undefined}
-          reset={() => {
-            const next = { ...execution, model: initial?.model, effort: initial?.effort, fast: initial?.fast }
-            if (!previewModel?.(next)) store.edit({ configured: continuation, execution: next })
-          }}/>}
+          {beforeModel}
+          {caps.models && <ModelPanel catalog={modelCatalog} options={modelOptions} models={caps.models} efforts={caps.efforts ?? []} model={execution.model} effort={execution.effort}
+            change={configure} fast={execution.fast} toggle={supports('fast') ? () => store.edit({ configured: continuation, execution: { ...execution, fast: !execution.fast } }) : undefined}
+            reset={() => {
+              const next = { ...execution, model: initial?.model, effort: initial?.effort, fast: initial?.fast }
+              if (!previewModel?.(next)) store.edit({ configured: continuation, execution: next })
+            }}/>}
         </>}
-        {dispatchLabel && <div className="du-fill"/>}
+        <div className="du-fill"/>
+        {toolbar}
+        {!dispatchLabel && caps.permissionModes?.length ? <AccessChoice values={caps.permissionModes} value={execution.permissionMode} change={v => configure('permissionMode', v)}/> : null}
         {onDictate && <button disabled={recording} className="du-icon" aria-label={t('语音输入', 'Dictate')}
           title={t('使用系统听写', 'Use system dictation')} onClick={dictate}><Mic /></button>}
         {busy && onStop && supports('interrupt') && <button className="du-icon du-danger" aria-label={t('停止', 'Stop')} onClick={() => onStop(sessionId)}><Square /></button>}
-        {busy && showSend && <button className={steer ? '' : 'du-primary'} disabled={!ready} onClick={() => send('queue')}><ListEnd />{t('排队', 'Queue')}</button>}
-        {showSend && (!busy || steer) && <button className={toolbar && !busy && !dispatchLabel ? 'du-icon du-send' : 'du-primary'}
-          aria-label={dispatchLabel ?? (steer ? t('插话', 'Steer') : t('发送', 'Send'))} disabled={!ready} onClick={() => send(steer ? 'steer' : 'send')}>
-          <ArrowUp />{dispatchLabel ?? (steer ? t('插话', 'Steer') : !toolbar && t('发送', 'Send'))}</button>}
+        {busy && showSend && <button className={steer ? 'du-icon' : 'du-icon du-send'} aria-label={t('排队', 'Queue')} title={t('排队', 'Queue')}
+          disabled={!ready} onClick={() => send('queue')}><ListEnd /></button>}
+        {showSend && (!busy || steer) && <button className={dispatchLabel ? 'du-primary' : 'du-icon du-send'}
+          title={steer ? t('插话', 'Steer') : undefined} aria-label={dispatchLabel ?? (steer ? t('插话', 'Steer') : t('发送', 'Send'))} disabled={!ready} onClick={() => send(steer ? 'steer' : 'send')}>
+          <ArrowUp />{dispatchLabel}</button>}
       </div>
     </div>
   </Surface>

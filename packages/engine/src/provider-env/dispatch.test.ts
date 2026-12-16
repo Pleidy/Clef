@@ -12,9 +12,9 @@ it('rejects unsupported permissions before creating a session', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-permission-')
   const ledger = await openLedger(dir.path)
   try {
-    for (const routeId of ['codex', 'dsh', 'pi', 'agy']) {
+    for (const routeId of ['codex', 'dsh', 'pi', 'agy', 'gemini']) {
       const result = await ledger.serial(() => ledger.command({ type:'command', operationId:routeId, body:{
-        kind:'dispatch', runId:'r', taskId:routeId, prompt:'review', execution:{routeId, permissionMode:'plan'}
+        kind:'dispatch', runId:'r', taskId:routeId, prompt:'review', execution:{routeId, permissionMode:routeId === 'gemini' ? 'read-only' : 'plan'}
       } }))
       expect(result).toMatchObject({ result:{status:'rejected', reason:'permission-unsupported'} })
     }
@@ -115,8 +115,8 @@ it('dispatches profiles sharing a model ID to their own local service with its o
   const base='http://127.0.0.1:'+(api.address() as AddressInfo).port
   const modelServices=['a','b'].map(id => ({id,name:id,protocol:'openai-chat',baseUrl:base+'/'+id,models:['shared','extra']}))
   writeFileSync(join(dir.path,'settings.json'),JSON.stringify({modelServices,customProviders:[{
-    id:'ocgo',name:'ocgo',runMode:'direct',protocol:'openai-chat',baseUrl:base+'/a',network:{mode:'direct'},
-    bindings:modelServices.map(s=>({routeId:'ocgo--'+s.id,serviceId:s.id,models:['shared']})),
+    id:'my-relay',name:'my-relay',runMode:'direct',protocol:'openai-chat',baseUrl:base+'/a',network:{mode:'direct'},
+    bindings:modelServices.map(s=>({routeId:'my-relay--'+s.id,serviceId:s.id,models:['shared']})),
     modelProfiles:[{id:'default',alias:'默认',model:'shared',serviceId:'a'},{id:'work',alias:'编排',model:'shared',serviceId:'b'}]
   }]}))
   const ledger=await openLedger(dir.path,{reference:id=>id,resolveSecret:async id=>keys.get(id)!})
@@ -124,7 +124,7 @@ it('dispatches profiles sharing a model ID to their own local service with its o
     for(const id of ['a','b']) {
       const result=await ledger.serial(()=>ledger.command({type:'command',operationId:id,body:{
         kind:'dispatch',runId:'run',taskId:id,prompt:'hello',projectId:dir.path,
-        execution:{routeId:'ocgo',profile:id==='a'?undefined:'编排',permissionMode:'read-only'}
+        execution:{routeId:'my-relay',profile:id==='a'?undefined:'编排',permissionMode:'read-only'}
       }}))
       if(result.type!=='receipt'||result.result.status!=='accepted') throw Error('Rejected dispatch')
       const {turnId}=result.result

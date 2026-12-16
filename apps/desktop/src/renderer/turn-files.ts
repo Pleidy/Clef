@@ -1,0 +1,29 @@
+export function fileUrl(absolute: string) {
+  return 'file://' + absolute.split('/').map(encodeURIComponent).join('/')
+}
+
+export function turnFile(workspace: string, path: string, root = workspace) {
+  const url = new URL(fileUrl(path.startsWith('/') ? path : root.replace(/\/$/, '') + '/' + path))
+  const absolute = decodeURIComponent(url.pathname)
+  const prefix = workspace.replace(/\/?$/, '/')
+  const relative = absolute.startsWith(prefix) ? absolute.slice(prefix.length) : undefined
+  return { absolute, relative, href: url.href }
+}
+
+export function fileResolver(workspace: string, root: string, files: readonly { path: string }[], images: readonly { localPath?: string }[] = []) {
+  const paths = new Map<string, string>()
+  const names = new Map<string, string | undefined>()
+  function add(path: string, base: string) {
+    const { absolute, relative, href } = turnFile(workspace, path, base)
+    paths.set(path.replace(/^\.\//, ''), href)
+    if (relative) paths.set(relative, href)
+    const name = absolute.split('/').at(-1)!
+    names.set(name, names.has(name) && names.get(name) !== href ? undefined : href)
+  }
+  for (const file of files) add(file.path, root)
+  for (const image of images) if (image.localPath) add(image.localPath, workspace)
+  return (token: string) => {
+    const path = token.replace(/^\.\//, '')
+    return token.startsWith('./') || path.includes('/') ? paths.get(path) ?? names.get(path) : names.get(path)
+  }
+}

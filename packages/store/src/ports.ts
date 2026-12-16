@@ -93,3 +93,22 @@ export interface Receipt {
 export type CacheFile =
   | { kind: 'temporary' | 'index'; id: string }
   | { kind: 'replay'; id: string; expiresAt: number }
+
+export interface TriggerEvent {
+  id: string
+  source: string
+  action: 'app.install_local' | 'session.start' | 'notify'
+  requestDigest: string
+  status: 'pending_approval' | 'running' | 'succeeded' | 'rejected' | 'denied' | 'expired' | 'failed'
+  decision: 'deny' | 'confirm' | 'auto'
+  revision: number
+  summary: Record<string, unknown> | null
+  payload: unknown
+  result: unknown
+  error: string | null
+  decidedBy: string | null
+  decidedAt: number | null
+  expiresAt: number
+  createdAt: number
+  updatedAt: number
+}

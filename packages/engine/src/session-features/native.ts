@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mergeStream, type Stream } from '@clef/orchestrator'
-import { agy, dsh, opencode, buildDriverLaunch, claude, codex, parseNdjson, startDriver, type CodexOptions,
+import { agy, dsh, gemini, opencode, buildDriverLaunch, claude, codex, parseNdjson, startDriver, type CodexOptions,
   type DriverLaunch, type ProviderEvent } from '@clef/providers'
 import { launchOptions, route, settings } from '../provider-env/settings.ts'
 import type { ProviderAdmin } from '../provider-admin/index.ts'
@@ -20,6 +20,7 @@ type Send = (frame: object) => Promise<void>
 type Native = { thread: string; turn: string }
 
 export function forkLaunch(spec: DriverLaunch, session: SessionData) {
+  if (spec.bin === 'claude' && session.forkNative) spec.args.push('--fork-session')
   if (spec.bin === 'claude' && session.forkAt) spec.args.push('--fork-session', '--resume-session-at', session.forkAt)
 }
 
@@ -108,6 +109,10 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
       admin.keyReference(execution.routeId))
     const cli = provider.driver
     if (!cli || cli === 'pi' || (generate && cli !== 'codex' && cli !== 'claude')) throw new Error('unsupported-provider')
+    if (cli === 'gemini') {
+      options.geminiAuth = admin.geminiAuth()
+      options.acpArgs = (await admin.geminiLaunch()).args
+    }
     if (cli === 'opencode') options.version = await admin.openCodeVersion()
     const isCodex = cli === 'codex'
     const driver = isCodex ? codex : claude
@@ -123,8 +128,8 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
     let stream: Stream = {}
     try {
       const frames = parseNdjson(port.stdout, (value: Frame) => [value])
-      if (cli === 'opencode' || cli === 'agy' || cli === 'dsh') {
-        const acp = { opencode, agy, dsh }[cli].createSession({ ...options, routeId: execution.routeId,
+      if (cli === 'gemini' || cli === 'opencode' || cli === 'agy' || cli === 'dsh') {
+        const acp = { opencode, agy, dsh, gemini }[cli].createSession({ ...options, routeId: execution.routeId,
           attemptId: session.attemptId, fork: action.kind === 'fork' }, send)
         await acp.initialize()
         for await (const frame of frames) {
@@ -206,7 +211,7 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
   }
 
   const driver = (session: SessionData) => route(settings(directory), session.execution!.routeId)?.driver
-  return { bind, run, driver, steer: (id: string) => live.get(id) }
+  return { bind, run, driver, ownership: admin.sessionOwnership, steer: (id: string) => live.get(id) }
 }
 
 export type NativeRuntime = ReturnType<typeof nativeRuntime>

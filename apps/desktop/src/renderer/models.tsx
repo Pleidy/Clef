@@ -4,13 +4,22 @@ import { useEffect, useRef, useState } from 'react'
 import { CHAT_APPROVAL_MODES, DEFAULT_CHAT_APPROVAL, type AdminResult } from '@clef/contracts'
 import {
   AccessChoice, ModelChoice, EffortChoice, Choice, Button, Input,
-  Pencil, Plus, RefreshCw, Tag, Trash2,
+  Pencil, Plus, RefreshCw, Tag, Trash2, Box, SquareTerminal, Terminal, Globe,
 } from '@clef/desktop-ui'
 import type { Model, ModelEdit, TaskGroup, TaskModel } from '../ports'
 import { admin, useTask } from './actions'
 import { t } from './language'
 
-export const names = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', opencode: 'OpenCode', pi: 'pi', dsh: 'dsh' }
+export const names = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', gemini: 'Gemini CLI', opencode: 'OpenCode', pi: 'pi', dsh: 'dsh' }
+
+const icons = new Map<string, React.ReactNode>([
+  ['claude', '✳'], ['gemini', <span>✦</span>], ['opencode', <Box size={19}/>],
+  ['agy', <Globe size={19}/>], ['pi', 'π'], ['dsh', <Terminal size={19}/>],
+])
+export function ProviderIcon({ id }: { id: string }) {
+  return <span className="pref-icon" data-driver={id} aria-hidden="true">{icons.get(id) ?? <SquareTerminal size={19}/>}</span>
+}
+
 export type List = Extract<AdminResult, { kind: 'list' }>
 export type Save = (edit: ModelEdit) => Promise<void>
 const text = (data: FormData, key: string) => String(data.get(key) ?? '').trim()
@@ -120,6 +129,10 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
       </small>}
       {edit && <button className="pref-link" onClick={() => { if (canLeaveProfile()) editModel(undefined) }}>{t('返回配置列表','Back to profiles')}</button>}
     </div>
+    {catalog?.source === 'builtin' && <p role="status">
+      {catalog.acpProvidesModels === false && t('该版本不通过 ACP 提供模型列表。', 'This version does not list models over ACP. ')}
+      {t('内置，未经执行端确认', 'Built-in, unverified')}
+    </p>}
     <output>{message}</output>
     {edit && <>
       <section className="cf-card pref-card">

@@ -36,6 +36,7 @@
     "@clef/usage": "workspace:*",
     "@clef/wire": "workspace:*",
     "@clef/workspace": "workspace:*",
-    "ignore": "7.0.5"
+    "ignore": "7.0.5",
+    "zod": "catalog:"
   }
 }

@@ -6,7 +6,7 @@ export async function reconcile(state: State, submit: (action: Action) => Promis
   const current = Object.values(state.sessions).filter(session => session.status === 'open')
     .map(session => state.turns[state.attempts[session.attemptId].currentTurnId])
   for (const turn of current) {
-    if (reconnect.has(turn.turnId)) continue
+    if (reconnect.has(turn.turnId) || turn.waitForNative) continue
     if (turn.endedAt === undefined || (turn.status === 'ended' && state.sessions[turn.sessionId].process === 'alive')) {
       await submit({ type: 'processDied', recovering: true, sessionId: turn.sessionId, reason: interrupted.get(turn.turnId) ?? 'review' })
     }

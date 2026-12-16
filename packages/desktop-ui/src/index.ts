@@ -1,10 +1,11 @@
 import { lazy } from 'react'
 
-export { Attachments } from './attachments.tsx'
+export { Attachments, type Preview } from './attachments.tsx'
 export { patchRows } from './patch.ts'
 export { allowedExecution, forgetDraft, draftFor, emptyDraft, hasContent } from './drafts.ts'
 export { useVisibleClock } from './clock.ts'
 
+export const Markdown = lazy(() => import('./markdown.tsx'))
 export const Highlight = lazy(() => import('./highlight.tsx'))
 export const MessageBlocks = lazy(() => import('./messages.tsx'))
 export const DiffViewer = lazy(() => import('./diff.tsx'))

@@ -59,7 +59,9 @@ export default function Merge({ row, view, action, selection, notices = [], righ
   const { run: work, message: error } = useTask()
   const list = useRef<HTMLDivElement>(null)
   const project = (row.projectRoot ?? row.projectId).split('/').at(-1)
-  const files = (preview ? preview.files : turn?.changes?.files) ?? []
+  const original = (preview ? preview.files : turn?.changes?.files) ?? []
+  const mixed = original.some(f => f.possible)
+  const files = mixed ? original.toSorted((a, b) => Number(!!a.possible) - Number(!!b.possible)) : original
   const conflicts = data?.conflicts ?? []
   const current = conflicts[index]
   const line = useMemo(() => {
@@ -162,8 +164,10 @@ export default function Merge({ row, view, action, selection, notices = [], righ
         <div className="merge-files" ref={list}>
           {(conflict ? conflicts : files).map((file, i) => {
             const open = index === i && expanded
-            const patch = 'patch' in file ? file.patch : patches?.[i]
+            const patch = 'patch' in file ? file.patch : patches?.[mixed ? original.indexOf(file) : i]
             return <section className="cf-card" key={file.path}>
+              {mixed && (!i || files[i - 1].possible !== files[i].possible) &&
+                <small>{files[i].possible ? t('可能混入', 'Possibly unrelated') : t('确定属于本轮', 'From this turn')}</small>}
               <button className="merge-file" aria-expanded={open} onClick={() => { select(i); expand(!open) }}>
                 <FileCode size={16}/><span className="stretch clip" title={file.path}>
                   {'from' in file && file.from && file.from + ' → '}{file.path}</span>
@@ -245,6 +249,7 @@ export default function Merge({ row, view, action, selection, notices = [], righ
                 const i = positions.get(file.path) ?? -1
                 return <button key={file.path} className="panel-row" disabled={i < 0} aria-current={(review || conflict) && index === i} onClick={() => show(i)}>
                   <FileCode size={14}/><span className="clip">{file.path.slice(dir.length)}</span>
+                  {file.possible && <small>{t('可能混入', 'Possibly unrelated')}</small>}
                   {conflict && i >= 0 ? conflictTag : <Stats {...file}/>}
                 </button>
               })}

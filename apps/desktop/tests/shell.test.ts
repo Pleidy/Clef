@@ -1,23 +1,29 @@
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { connectWebSocket, Pairing, type Check } from '@clef/wire'
 import { expect, it, vi } from 'vitest'
 import { registerProjectMcp } from '../src/main/integrations'
 import { phoneCatalog } from '../src/main/management'
 import { fileSettings } from '../src/main/settings'
 import { phonePairing } from '../src/main/phone'
-import { parseRoute } from '../src/main/routes'
+import { localFile, parseRoute } from '../src/main/routes'
 import { startEngine } from '../../../packages/engine/src/server.ts'
 import { DirectInvite, PhoneCatalog } from '@clef/contracts'
 import { shellLink } from '../src/main/link'
-import { shellRequest } from '../src/main/shell'
+import { shellActions, shellRequest } from '../src/main/shell'
 import { mcpName, scheme } from '../src/resources'
-import type { PairState } from '../src/ports'
+import type { DesktopApi, PairState } from '../src/ports'
 
 it('limits deep links and terminal calls to product routes and named operations', () => {
+  for (const href of ['clef://session/s-123', 'file:///tmp/my%20file.ts#L12-L34', 'https://example.com/'])
+    expect(shellRequest.safeParse({ method: 'openLink', href }).success).toBe(true)
+  expect(localFile('file:///tmp/my%20file.ts#L12-L34')).toBe('/tmp/my file.ts')
+  expect(localFile('file://server/tmp/my.ts')).toBeUndefined()
+  expect(localFile('file://user:pass@/tmp/a.ts')).toBeUndefined()
   expect(parseRoute(scheme + '://session/s-123')).toEqual({ panel: 'session', sessionId: 's-123' })
   expect(parseRoute(scheme + '://session/s-123?turn=t-1')).toEqual({ panel: 'session', sessionId: 's-123', turnId: 't-1' })
   expect(parseRoute(scheme + '://decision/o_1')).toEqual({ panel: 'inbox', resultId: 'o_1' })
@@ -29,6 +35,68 @@ it('limits deep links and terminal calls to product routes and named operations'
   for (const extra of [{ cwd: '/' }, { file: '/bin/sh' }, { env: {} }, { cols: 0 }]) {
     expect(shellRequest.safeParse({ method: 'terminal', action: { ...open, ...extra } }).success).toBe(false)
   }
+})
+
+const electron = vi.hoisted(() => ({
+  app: { isPackaged: false },
+  shell: { openPath: vi.fn(), showItemInFolder: vi.fn() },
+  contextBridge: { exposeInMainWorld: vi.fn() },
+  ipcRenderer: { on: vi.fn(), removeListener: vi.fn(), invoke: async () => '{}' },
+}))
+vi.mock('electron', () => electron)
+
+function actions(directory: string) {
+  return shellActions(directory, fileSettings(directory), undefined!, undefined!, undefined!, undefined!,
+    vi.fn(), vi.fn(), zh => zh, undefined!, undefined!)
+}
+
+it('reveals regular local files without executing them or following symlinks', async () => {
+  using dir = mkdtempDisposableSync('/tmp/sh-links-')
+  const { dispatch } = actions(dir.path)
+  const files = ['a.command', 'b.sh', 'c.ts'].map(name => join(dir.path, name))
+  for (const file of files) writeFileSync(file, '', { mode: 0o755 })
+  const link = join(dir.path, 'link')
+  symlinkSync(files[0], link)
+  for (const file of [...files, link]) await dispatch({ method: 'openLink', href: pathToFileURL(file).href })
+  expect(electron.shell.showItemInFolder.mock.calls).toEqual(files.map(file => [file]))
+  expect(electron.shell.openPath).not.toHaveBeenCalled()
+})
+
+it('returns the active data directory and development and packaged integration paths', async () => {
+  using dir = mkdtempDisposableSync('/tmp/sh-paths-')
+  const { dispatch } = actions(dir.path)
+  const request = shellRequest.parse({ method: 'integrationPaths' })
+  const dist = join(import.meta.dirname, '../../../packages/engine/dist')
+  expect(await dispatch(request)).toEqual({
+    resourcesDir: dist, dataDir: dir.path, cliPath: join(dist, 'cli.js'), nodePath: 'node', mcpPath: join(dist, 'mcp.js'),
+  })
+  const resources = join(dir.path, 'Clef.app/Contents/Resources')
+  const original = process.resourcesPath
+  try {
+    electron.app.isPackaged = true
+    Object.assign(process, { resourcesPath: resources })
+    expect(await dispatch(request)).toEqual({
+      resourcesDir: resources, dataDir: dir.path, cliPath: join(resources, 'clefd/clef'),
+      nodePath: join(resources, 'node-runtime/bin/node'), mcpPath: join(resources, 'clefd/mcp.js'),
+    })
+  } finally {
+    electron.app.isPackaged = false
+    Object.assign(process, { resourcesPath: original })
+  }
+})
+
+it('only notifies the watched external session without forwarding the ID', async () => {
+  await import('../src/preload/index')
+  const api: DesktopApi = electron.contextBridge.exposeInMainWorld.mock.calls[0][1]
+  const changed = vi.fn()
+  const stop = api.watchExternal('A', changed)
+  const [channel, receive] = electron.ipcRenderer.on.mock.calls[0]
+  expect(channel).toBe('externalChanged')
+  receive({}, JSON.stringify('B'))
+  expect(changed).not.toHaveBeenCalled()
+  receive({}, JSON.stringify('A'))
+  expect(changed.mock.calls).toEqual([[]])
+  stop()
 })
 
 it('registers MCP once in the selected project and keeps the existing entries', async () => {
@@ -124,7 +192,7 @@ it('reads preview profiles with CLI defaults and publishes both Antigravity choi
 
 it('publishes the default and configured conflict policies with the project', () => {
   const settings = { providerKeys: {}, preventSleep: false, idleSleep: false, project: '/demo' }
-  expect(phoneCatalog(settings, []).projects[0]).toMatchObject({ isolation: 'auto', conflictPolicy: 'worktree' })
+  expect(phoneCatalog(settings, []).projects[0]).toMatchObject({ isolation: 'auto', conflictPolicy: 'parallel' })
   const projects = [{ projectId: '/demo', name: 'Demo' }]
   expect(phoneCatalog({ ...settings, workspaceConflictPolicy: 'queue' }, projects).projects)
     .toMatchObject([{ isolation: 'auto', conflictPolicy: 'queue', name: 'Demo' }])
@@ -156,4 +224,11 @@ it('keeps local management and the other phone available after a port collision 
     await engine.close()
     saved.clear()
   }
+})
+
+it('publishes only the custom profile when Gemini is already a route', () => {
+  const settings = { providerKeys: {}, preventSleep: false, idleSleep: false, customProviders: [
+    { id: 'gemini', name: 'Proxy', protocol: 'openai-chat' as const, baseUrl: 'https://example.invalid', defaultModel: 'custom' },
+  ] }
+  expect(phoneCatalog(settings, []).profiles.filter(p => p.routeId === 'gemini')).toEqual([{ routeId: 'gemini', model: 'custom' }])
 })

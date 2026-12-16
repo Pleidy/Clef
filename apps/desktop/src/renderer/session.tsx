@@ -1,3 +1,6 @@
+import { useFileViewer } from './file-viewer'
+import { turnFile } from './turn-files'
+import { RichText } from './prompt'
 import { Acknowledgement } from './Acknowledgement'
 import { attentionFor, reminderId } from '@clef/contracts'
 import './chat.css'
@@ -7,14 +10,14 @@ import type { DecisionResult, DesktopNotice, MergePreview, TurnChanges } from '@
 import { startupHint, type Route, type SessionRow, type TaskInfo, type WorkAction } from '../ports'
 import type { TurnAction } from './diff'
 import { t } from './language'
-import { activityLabel, checkLabel, mergeLabel, decisionId, type View } from './model'
+import { activityLabel, checkLabel, mergeLabel, decisionId, sessionStateLabel, type View } from './model'
 import { Elapsed, Icon, Provider, Virtual, type ListItem } from './ui'
 import { DecisionCard, Result } from './decision'
-import { Reply, type OpenTask } from './task'
+import { act as taskAction, Reply, type OpenTask } from './task'
 import { perform } from './actions'
 import { Handoff, tokens } from './turn-cards'
 import { TurnContent } from './turn-content'
-import { Ellipsis, StatusDot } from '@clef/desktop-ui'
+import { draftFor, Ellipsis, StatusDot } from '@clef/desktop-ui'
 import { childrenOf } from './child-model'
 import { ChildrenButton, useSessionAgents } from './children'
 import { useInfo } from './master-run'
@@ -27,27 +30,26 @@ import './session.css'
 import { PaneHeading } from './home/pane'
 
 const TerminalPanel = lazy(() => import('./terminal-panel'))
-const FilePreview = lazy(() => import('./files').then(m => ({ default: m.FilePreview })))
 
 const Merge = lazy(() => import('./merge'))
 const Restore = lazy(() => import('./diff').then(m => ({ default: m.Restore })))
 
-function Timeline({ interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onExpand, onFiles }: {
-  interrupted: boolean; disconnected: boolean; browse?(file: FileLocation): void
+function Timeline({ onLink, interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onExpand, onFiles }: {
+  onLink(href: string): void; interrupted: boolean; disconnected: boolean; browse?(file: FileLocation): void
   selection?: Selection; target?: Route; onExpand(open: boolean): void; onFiles(files: TurnChanges['files']): void
   view: View; row: SessionRow; visible: boolean; detail?: TaskInfo; open: OpenTask; inspect?(action: TurnAction): void
 }) {
   const compact = useCompact()
   const phases: Record<string, string> = {
-    queued: t('已排队', 'Queued'),
+    queued: row.workspaceOwner ? '' : t('已排队', 'Queued'),
     waiting: t('执行端正在等待回答', 'Waiting for your response'), responding: t('正在发送决定', 'Sending decision'),
-    interrupted: t('执行中断 · 待核对', 'Interrupted · Review needed'), stopped: t('已中断', 'Interrupted'), unknown: t('执行结果待核对', 'Execution result unknown')
+    interrupted: t('执行中断 · 待核对', 'Interrupted · Review needed'), stopped: t('已中断', 'Interrupted'), unknown: sessionStateLabel({ state: 'unknown' })
   }
   const items: ListItem[] = []
   const step = (key: string, title: string, text?: string) => {
     items.push({ key, height: text ? 94 : 46, content: <div className="step">
-      <div className="flex"><Icon name={text ? 'chat' : 'check'}/><strong>{title}</strong></div>
-      {text && <p>{text}</p>}
+      <div className="flex"><Icon name={title === phases.unknown ? 'review' : text ? 'chat' : 'check'}/><strong>{title}</strong></div>
+      {text && <RichText text={text} onLink={onLink}/>}
     </div> })
   }
   const from = view.earlier
@@ -76,8 +78,8 @@ function Timeline({ interrupted, disconnected, browse, selection, view, visible,
       .filter(b => b.kind !== 'reasoningSummary' || !b.blockId.startsWith('content:'))
     const outputs = new Map((commands.get(id) ?? []).map(([commandId]) => [commandId, view.outputs.get(commandId)] as const))
     const handoff = selection?.master && selection.master.id !== row.session && selection.run && phase === 'completed' && turn.checks !== 'failed' &&
-      <Handoff master={selection.master} run={selection.run} navigate={selection.navigate} turn={turn} row={row}/>
-    items.push({ key: id, height: 185, content: <TurnContent master={inspect && first && selection?.master?.id !== row.session ? selection?.master?.title : undefined}
+      <Handoff onLink={onLink} master={selection.master} run={selection.run} navigate={selection.navigate} turn={turn} row={row}/>
+    items.push({ key: id, height: 185, content: <TurnContent onLink={onLink} master={inspect && first && selection?.master?.id !== row.session ? selection?.master?.title : undefined}
       handoff={handoff} compact={compact} open={open} inspect={inspect} row={row}
       turn={turn} agentId={target?.turnId === id ? target.agentId : undefined} messages={messages} outputs={outputs}
       detail={detail} visible={visible && !disconnected} onExpand={onExpand} onFiles={id === row.turnId ? onFiles : undefined}/> })
@@ -90,7 +92,7 @@ function Timeline({ interrupted, disconnected, browse, selection, view, visible,
       items.push({ key: id + '/interrupt', height: 34, content: <div className="flex turn-activity">
         <StatusDot state="stopped"/>{t('执行端连接已中断。联网后可继续此会话。', 'Provider connection interrupted. Resume when you’re online.')}
       </div> })
-    } else if (!handoff && turn.result && !messages.some(block => block.kind === 'text')) {
+    } else if (!handoff && turn.result && turn.result !== phases[phase] && !messages.some(block => block.kind === 'text')) {
       step(id + '/summary', t('执行结果', 'Result'), hint ?? turn.result)
     }
     if (phase === 'running' && (selection?.master || !inspect) && !disconnected) items.push({ key: id + '/activity', height: 34,
@@ -108,15 +110,18 @@ function FileStats({ files, edit }: { files: NonNullable<MergePreview['files']>;
     {files.map(f => <div className="flex file" key={f.path}><Icon name="file" size={14}/>
       {edit ? <button title={f.path} onClick={() => edit(f.path)}>{f.from && f.from + ' → '}{f.path}</button> :
         <span title={f.path}>{f.from && f.from + ' → '}{f.path}</span>}<span className="stretch"/>
+      {f.possible && <small>{t('可能混入', 'Possibly unrelated')}</small>}
       {f.additions === null ? t('二进制', 'Binary') : <><small className="completed">+{f.additions}</small><small className="failed">−{f.deletions}</small></>}
     </div>)}
   </>
 }
 
-function Workspace({ row, view, detail, inspect, children }: {
+function Workspace({ row, view, detail, inspect, children, onLink }: {
+  onLink(href: string): void
   children: ReactNode
   row: SessionRow; view: View; detail?: TaskInfo; inspect(action: TurnAction): void
 }) {
+  const href = (path: string) => turnFile(row.projectId, path, detail?.checkoutRoot).href
   const info = view.turns.get(row.turnId)
   const entry = detail?.info.turns.find(turn => turn.turnId === row.turnId)
   const [scope, setScope] = useState<'all'|'last'>('all')
@@ -155,19 +160,21 @@ function Workspace({ row, view, detail, inspect, children }: {
       {scope === 'all' ? <>
         <h3>{view.earlier ? t('已加载轮次涉及的文件','Files in loaded turns') : t('本会话涉及的文件','Files in this session')} · {history.size}</h3>
         {Array.from(history, ([key,{ path, turns }]) => <div className="past-change" key={key}>
-          <b title={path} className="clip">{path}</b>
+          <b title={path} className="clip"><a className="link" href={href(path)}
+            onClick={event => { event.preventDefault(); onLink(event.currentTarget.href) }}>{path}</a></b>
           {turns.map(turn => {
             const index = detail?.info.turns.findIndex(entry => entry.turnId === turn.turnId) ?? -1
             const restored = detail?.info.turns[index]?.restored
             return <button key={turn.turnId} className="link" onClick={() => inspect({ kind:'diff', turn, restored })}>
               {index >= 0 ? t('第 ' + (index+1) + ' 轮','Turn ' + (index+1)) : t('查看差异','View diff')}
+              {turn.changes?.files.some(f => f.path === path && f.possible) && t(' · 可能混入', ' · Possibly unrelated')}
               {restored && t(' · 已撤销',' · Undone')}<Icon name="right" size={13}/></button>
           })}
         </div>)}
         {view.earlier && <p>{t('加载更早的对话可查看其他文件。','Load earlier messages to include older changes.')}</p>}
       </> : <>
         <h3>{t('最新一轮的变更','Changes in latest turn')}</h3>
-        {changes && entry ? <FileStats files={changes.files} edit={edit}/> : <p>{t('暂无变更记录','No changes recorded')}</p>}
+        {changes && entry ? <FileStats files={changes.files} edit={path => onLink(href(path))}/> : <p>{t('暂无变更记录','No changes recorded')}</p>}
       </>}
     </section>
     <section><h3>{t('会话信息', 'Session info')}</h3>
@@ -240,12 +247,19 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
   const count = childrenOf(master).length + agents.length
   const [focusChildren, focus] = useState(0)
   const [activeTab, tab] = useState('run')
+  const viewer = useFileViewer(panel)
+  const workspace = detail?.info.workspaceId ?? row.projectId
+  useEffect(() => {
+    if (file?.path) viewer.open(turnFile(workspace, file.path).href + (file.line ? '#L' + file.line : ''))
+    else viewer.select(undefined)
+  }, [file])
   function showChildren() {
+    viewer.select(undefined)
     browse?.()
     focus(value => value + 1)
     panel?.(true)
   }
-  const selected = !!right && activeTab === 'run' && !file
+  const selected = !!right && activeTab === 'run' && !file && !viewer.active
   const [inAgent, expand] = useState(false)
   const [liveFiles, setFiles] = useState<TurnChanges['files']>()
   useEffect(() => { setFiles(undefined) }, [row.turnId])
@@ -293,7 +307,7 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
     <div className="split">
       <div className="session-column">
       <section className="live">
-        {!pane && !file?.path && document.getElementById('chat-actions') && createPortal(
+        {!pane && document.getElementById('chat-actions') && createPortal(
           <div className="flex">
             <ChildrenButton count={count} selected={selected} show={() => selected ? panel?.(false) : showChildren()}/>
             {synced && <LastSync at={synced}/>}{archived && <small>{t('已归档', 'Archived')}</small>}
@@ -306,16 +320,24 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
             </details>
           </div>, document.getElementById('chat-actions')!)}
         {!pane && (disconnected || !online) && <Connection disconnected={disconnected} phone={() => selection!.navigate({ panel: 'phone' })}/>}
-        {file?.path ? <Suspense><FilePreview file={file} row={row} view={view} browse={browse!}/></Suspense> : <>
+        {row.stalled && <div className="task-controls" role="status">
+          <strong className="amber">{sessionStateLabel(row)}</strong>
+          <span>{t('执行端已连续 5 分钟没有返回事件', 'No provider events for 5 minutes')}</span>
+          <button onClick={() => void taskAction({ kind: 'stop', target: { sessionId: row.session } }).catch(e => setMessage(String(e)))}>
+            {t('中断', 'Interrupt')}</button>
+          <button title={t('结束当前进程并重试本轮', 'Stop the process and retry this turn')}
+            onClick={() => void taskAction({ kind: 'retry', attemptId: row.attempt })
+              .then(result => open(row.run, result.sessionId!)).catch(e => setMessage(String(e)))}>
+            {t('重启执行端', 'Restart provider')}</button>
+        </div>}
         {!pane && !view.turns.size && !disconnected && !error ? <Loading selection={selection}/> :
-        <Timeline interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onExpand={expand} onFiles={setFiles} target={target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
+        <Timeline onLink={pane ? window.clef.openLink : viewer.open} interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onExpand={expand} onFiles={setFiles} target={target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
         {row.origin !== 'provider' && (!!pendingChildren?.length || decisions.length > 0) && <div className="requests">
           {!!pendingChildren?.length && <ChildRequests rows={pendingChildren} items={notices} open={open}/>}
           {decisions.map(d => <DecisionCard key={decisionId(d)} decision={d} row={row} pane={pane}/>)}
         </div>}
         {message && <p role="status">{message}</p>}
         {error && !disconnected && <p role="alert">{error}</p>}
-        </>}
         {(!pane || !decisions.some(d => d.state.status === 'pending')) && (row.origin === 'provider' ? <p className="handled">{t('原生代理 · 仅可查看', 'Native agent · Read only')}</p> :
           <Reply usage={usage} disconnected={disconnected} row={row} info={detail?.info} open={open} inAgent={inAgent} sessions={sessions}/>)}
         {!row.pending && (row.state === 'waiting' || row.state === 'unknown' || row.merge === 'conflict') &&
@@ -324,9 +346,9 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
       </section>
       {terminal && <Suspense><TerminalPanel key={row.projectId} row={row} dismiss={terminal} disconnected={disconnected}/></Suspense>}
       </div>
-      {right && selection && <SessionPanel agents={agents} agentId={target?.agentId} focusChildren={focusChildren} tabChanged={tab}
+      {right && selection && <SessionPanel viewer={viewer} checkoutRoot={detail?.checkoutRoot} agents={agents} agentId={target?.agentId} focusChildren={focusChildren} tabChanged={tab}
         close={() => panel?.(false)} file={file} browse={browse} synced={synced} liveFiles={liveFiles} notices={notices} key={row.turnId} row={row} view={view} selection={selection} preview={target?.preview}>
-        <Workspace row={row} view={view} detail={detail} inspect={inspect}>
+        <Workspace onLink={viewer.open} row={row} view={view} detail={detail} inspect={inspect}>
           {row.origin !== 'provider' && ready && preview && !winner && <div className="ready">
             <div className="flex"><Icon name="branch"/>{preview.branch}</div>
             <div className="flex actions">
@@ -344,6 +366,12 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
       </SessionPanel>}
     </div>
     {action && <Suspense><Restore key={action.kind} action={action} close={() => inspect(undefined)}
-      restoredTurn={() => { inspect(undefined); reload() }}/></Suspense>}
+      restoredTurn={() => {
+        const refill = action.kind === 'rewind' && action.prompt !== undefined
+        if (refill) draftFor(row.session).edit({ prompt: action.prompt })
+        inspect(undefined)
+        reload()
+        if (refill) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.live .du-entry textarea')?.focus())
+      }}/></Suspense>}
   </section>
 }

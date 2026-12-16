@@ -131,7 +131,7 @@ export function displayModel(id: string) {
 }
 
 export function ModelPanel({ catalog, options, models, efforts, model, effort, fast, toggle, change, reset }: {
-  catalog?: { loading: boolean; failed: boolean; refresh(): void }
+  catalog?: { loading: boolean; failed: boolean; builtin?: boolean; refresh(): void }
   options?: { id:string; model:string; group:string }[]
   models: string[]; efforts: string[]; model?: string; effort?: string; fast?: boolean; toggle?: () => void
   change(field: 'model' | 'effort', value: string): void; reset(): void
@@ -175,9 +175,13 @@ export function ModelPanel({ catalog, options, models, efforts, model, effort, f
           aria-label={t('思考强度','Reasoning effort')} aria-valuetext={value}
           onChange={e => change('effort',levels[Number(e.target.value)])}/>
       </label>}
+      {levels.length > 1 && <div className="effort-levels">
+        {levels.map(level => <button type="button" key={level} aria-pressed={level === effort}
+          onClick={() => change('effort', level)}>{level}</button>)}
+      </div>}
       {catalog && <div className="catalog-action" role="status">
         {catalog.loading ? t('正在读取模型目录…','Refreshing models…') : catalog.failed
-          ? t('模型目录刷新失败','Could not refresh models') : null}
+          ? t('模型目录刷新失败','Could not refresh models') : catalog.builtin ? t('内置，未经执行端确认','Built-in, unverified') : null}
         <button type="button" disabled={catalog.loading} onClick={catalog.refresh}
           aria-label={t('刷新模型目录','Refresh models')} title={t('刷新模型目录','Refresh models')}>
           <RefreshCw size={13}/>{catalog.failed && t('重试','Retry')}

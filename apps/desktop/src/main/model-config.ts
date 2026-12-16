@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { ApiProtocol, Driver, Execution } from '@clef/contracts'
+import { ApiProtocol, Driver, Execution, supportsProtocol as compatible } from '@clef/contracts'
+import { hasGeminiRoute } from '../resources'
 import type { Settings } from '../ports'
 
 const id = z.string().trim().min(1)
@@ -42,7 +43,7 @@ export function updateModels(settings: Settings, edit: ModelEdit) {
     } else found.enabled = edit.enabled
   } else {
     const driver = Driver.safeParse(edit.routeId)
-    const provider = driver.success ? ((settings.providers ??= {})[driver.data] ??= {}) :
+    const provider = driver.success && !(driver.data === 'gemini' && hasGeminiRoute(settings.customProviders)) ? ((settings.providers ??= {})[driver.data] ??= {}) :
       settings.customProviders?.find(p => p.id === edit.routeId)
     if (!provider) throw Error('unknown-route')
     const profiles = provider.modelProfiles ??= []
@@ -68,9 +69,6 @@ export function updateModels(settings: Settings, edit: ModelEdit) {
 }
 
 
-function compatible(tool: Driver | 'direct', protocol: ApiProtocol) {
-  return tool === 'codex' ? protocol === 'openai-responses' : tool === 'claude' ? protocol === 'anthropic' : tool !== 'agy'
-}
 function ensure(condition: unknown, code: string): asserts condition {
   if (!condition) throw new Error(code)
 }
@@ -79,7 +77,7 @@ const norm = (v: string) => v.replace(/\s/g, '').toLowerCase()
 export function modelSettings(source: Settings): ModelSettings {
   const settings = structuredClone(source)
   settings.customProviders = settings.customProviders?.filter(p => p.bindings?.length)
-  const routes = [...Driver.options.map(id => ({ id, ...settings.providers?.[id] })), ...settings.customProviders ?? []]
+  const routes = [...Driver.options.filter(id => id !== 'gemini' || !hasGeminiRoute(source.customProviders)).map(id => ({ id, ...settings.providers?.[id] })), ...settings.customProviders ?? []]
   return {
     profiles: Object.fromEntries(routes.map(p => [p.id, (p.modelProfiles ?? []).map(v => model.parse(v))])),
     endpoints: (settings.customProviders ?? []).map(p => endpoint.parse({ ...p, name: p.name || p.id })),
@@ -111,7 +109,7 @@ function saveRunner(settings: Settings, data: Extract<ModelEdit,{kind:'runner'}>
   const names = [norm(data.id), norm(data.name)]
   ensure(!settings.modelServices?.some(s => s.id === data.id), 'duplicate-route')
   ensure(found || !/--svc-[0-9a-f]{12}$/.test(data.id) && /^[a-zA-Z0-9_.-]+$/.test(data.id) && !['.','..','__proto__','constructor','prototype'].includes(data.id), 'invalid-route')
-  ensure(![...Driver.options,'antigravity'].some(d => names.includes(d)) &&
+  ensure(![...Driver.options,'antigravity'].some(d => names.includes(d) && !(d === 'gemini' && found && hasGeminiRoute([found]))) &&
     !list.some(p => p !== found && (names.includes(norm(p.name || p.id)) || names.includes(norm(p.id)) ||
     p.bindings?.some(b => b.routeId === data.id))), 'duplicate-route')
   ensure(new Set(data.bindings.map(b => b.serviceId)).size === data.bindings.length, 'duplicate-binding')

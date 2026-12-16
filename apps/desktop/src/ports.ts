@@ -1,5 +1,11 @@
+import type { TriggerConfig } from '@clef/engine/src/triggers/schema.ts'
+export type { TriggerConfig }
+export type TriggerItem = {
+  id: string; revision: number; source: string; action: string; status: string; updatedAt: number
+  summary: Record<string, unknown> | null; error: string | null
+}
 import type {
-  QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
+  QuickNotice, QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
   AdminResult, Driver, FeatureProgress, FileAction, FilePage, FileQuery, GitAction, PairedDevice, PhoneNotice, ProjectList,
   ProviderAdminCommand, Receipt, SessionInfo, AgentPage, Answer, Counts, LocalCatalog, StorageUsage, DesktopActivity, DesktopNotice, ProviderHealth, ServiceStatus, TerminalCommand, TerminalEvent, TerminalTab,
 } from '@clef/contracts'
@@ -28,7 +34,8 @@ export type RemoteStatus = {
 export interface Settings {
   remoteControl?: RemoteConfig
   worktreeRoot?: string
-  workspaceConflictPolicy?: 'queue' | 'worktree'
+  settingsVersion?: number
+  workspaceConflictPolicy?: 'parallel' | 'queue' | 'worktree'
   phonePort?: number
   project?: string
   onboarded?: boolean
@@ -63,9 +70,14 @@ export interface Engine {
 }
 
 export type Panel = 'home' | 'welcome' | 'settings' | 'terminal' | 'inbox' | 'updates' | 'phone' | 'session'
-export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remote' | 'power' | 'storage' | 'notifications' | 'updates' | 'diagnostics'
+export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remote' | 'power' | 'storage' | 'notifications' | 'triggers' | 'updates' | 'diagnostics'
   | 'appearance' | 'general' | 'usage' | 'integrations'
 export type Route = { panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
+export const quickKey = (id: string) => JSON.stringify(['quick', id])
+export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {
+  return { panel: 'session', sessionId, runId, turnId }
+}
+
 export function noticeRoute({ delivery, decision, turnId }: DesktopNotice): Route {
   const { sessionId, payload } = delivery
   return { panel: 'session', sessionId, turnId, preview: decision?.prompt.kind === 'worktree',
@@ -90,7 +102,7 @@ export function startupHint(reason: string, t: (zh: string, en: string) => strin
 export type Preferences = {
   project?: string; shortcut: string; login: boolean; muted: string[]
   worktreeRoot?: string
-  workspaceConflictPolicy: 'queue' | 'worktree'
+  workspaceConflictPolicy: 'parallel' | 'queue' | 'worktree'
 }
 export type PairState = { kind: 'verify'; code: string; phoneId: string } | { kind: 'active'; phoneId: string }
   | { kind: 'expired' } | { kind: 'failed' }
@@ -100,8 +112,22 @@ export type PhoneSettings = Extract<PhoneNotice, { type: 'phone.devices' }> & {
 }
 export type SleepSettings = Pick<Settings, 'preventSleep' | 'idleSleep'> & { onBattery: boolean }
 
+export type LocalFileRequest = { href: string; externalId?: string }
+export type LocalFile = { name: string; path: string; size: number } & (
+  | { kind: 'image'; src: string }
+  | { kind: 'html'; text: string; previewUrl: string }
+  | { kind: 'markdown'; text: string; dir: string }
+  | { kind: 'text'; text: string; extension: string; line?: number }
+  | { kind: 'binary' }
+)
+
 export interface DesktopApi extends SessionApi {
+  readLocalFile(request: LocalFileRequest): Promise<LocalFile>
+  revealLocalFile(request: LocalFileRequest): Promise<void>
   codexHistoryRoots(edit?: 'add' | { remove: string }): Promise<string[]>
+  previewExternalImage(nativeId: string, file: string, original: boolean): Promise<string>
+  watchExternal(nativeId: string, changed: () => void): () => void
+  openLink(href: string): Promise<void>
   providerAdmin(command: ProviderAdminCommand): Promise<AdminResult>
   fileQuery(query: FileQuery['query']): Promise<FilePage['result']>
   fileAction(action: FileAction): Promise<Receipt['result']>
@@ -128,6 +154,7 @@ export interface DesktopApi extends SessionApi {
   saveShortcut(value: string): Promise<boolean>
   setLogin(value: boolean): Promise<boolean>
   mute(project: string, value: boolean): Promise<void>
+  integrationPaths(): Promise<{ resourcesDir: string; dataDir: string; cliPath: string; nodePath: string; mcpPath: string }>
   registerMcp(driver: ProviderHealth['driver']): Promise<boolean>
   detect(driver: ProviderHealth['driver']): Promise<ProviderHealth>
   listPreferences(patch: ListPatch, seed: boolean): Promise<ListPatch>
@@ -149,8 +176,14 @@ export interface DesktopApi extends SessionApi {
   installUpdate(): Promise<boolean>
   setLanguage(language: string): Promise<void>
   readActivity(): Promise<DesktopActivity[]>
+  quickNotices(): Promise<QuickNotice[]>
+  onQuickNotices(listener: (items: QuickNotice[]) => void): () => void
   notices(): Promise<DesktopNotice[]>
   onPreferences(listener:(value:ListPatch)=>void):()=>void
+  triggerSettings(config?: TriggerConfig): Promise<TriggerConfig>
+  triggerEvents(): Promise<TriggerItem[]>
+  triggerDecide(triggerId: string, revision: number, decision: 'approve' | 'reject'): Promise<TriggerItem>
+  onTriggerChanged(listener: () => void): () => void
   onSettingsChanged(listener:()=>void):()=>void
   deleteSession(sessionId:string,external?:boolean):Promise<Receipt['result']>
   onNotices(listener: (items: DesktopNotice[]) => void): () => void
@@ -189,11 +222,11 @@ export type TaskProfile = Omit<Execution, 'routeId' | 'profile' | 'transport'> &
 export type TaskGroup = { hasKey?:boolean; name: string; serviceId: string; routeId: string; models: string[] }
 export type TaskRoute = { catalogKey?: string; groups?: TaskGroup[]; id: string; name: string; route: ProviderRoute; presets: TaskProfile[]; defaultModel?: string }
 export type TaskSetup = { project?: string; worktreeRoot?: string; projects: ProjectList; routes: TaskRoute[] }
-export type TaskModel = CatalogModel & { recommendedEffort?: string; isDefault?: boolean }
-export type TaskInfo = { info: SessionInfo & { execution?: Execution }; usage?: UsageReport }
+export type TaskModel = CatalogModel & { recommendedEffort?: string; isDefault?: boolean; builtin?: boolean }
+export type TaskInfo = { checkoutRoot: string; info: SessionInfo & { execution?: Execution }; usage?: UsageReport }
 export type DispatchContext = { operationId?: string; masterSessionId?: string; runTitle?: string; batchAttachments?: string[][] }
 export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' | 'resume' | 'queueEdit' | 'queueRemove' |
-  'queueSendNow' | 'isolate' | 'stop' | 'finishRun' | 'continue' | 'retry' | 'skipDependency' | 'sessionCommand' | 'compact' | 'attachment.save' }>
+  'queueSendNow' | 'isolate' | 'retryCheckpoint' | 'stop' | 'finishRun' | 'continue' | 'retry' | 'skipDependency' | 'sessionCommand' | 'compact' | 'attachment.save' }>
 export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' | 'undo' | 'convertProject' | 'cleanupWorktree' }>
 export interface TurnActivity {
   steps: { id: string; kind: 'tool' | 'plan' | 'agent'; title: string; status: 'success' | 'failed' | 'running'
@@ -201,7 +234,7 @@ export interface TurnActivity {
     prompt?: string; tokens?: number; model?: string; effort?: string; reads?: { path: string; text: string }[]
     changes?: { path: string; diff?: string }[] }[]
   messages: { id: string; index: number; at?: number; questions?: QuickQuestion[] }[]
-  images: { artifactId: string; ref: string; src: string; summary?: string }[]
+  images: { artifactId: string; ref: string; localPath?: string; src: string; summary?: string }[]
 }
 export interface SessionApi {
   turnActivity(turn: string, live: boolean, listener: (activity: TurnActivity) => void): () => void

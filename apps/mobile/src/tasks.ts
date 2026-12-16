@@ -31,13 +31,16 @@ export function empty(): Local {
 }
 export function routeName(catalog: Catalog, id: string) {
   const builtins: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', opencode: 'OpenCode', pi: 'Pi', dsh: 'DSH' }
-  return builtins[id] ?? catalog.routes?.find(r => r.id === id)?.name ??
+  const route = catalog.routes?.find(r => r.id === id)
+  if (id === 'gemini' && route?.driver === 'gemini') return 'Gemini CLI'
+  return builtins[id] ?? route?.name ??
     (/^[0-9a-f-]{32,}$/i.test(id) ? '自定义执行端' : id)
 }
 export const launchKey = (project?: string) => 'new:' + (project ?? '')
 export const isolation = { project: '项目目录', shared: '共享目录', worktree: '独立工作树' }
 export function policy(project: Catalog['projects'][number]) {
   if (project.isolation && project.isolation !== 'auto') return isolation[project.isolation]
+  if (project.conflictPolicy === 'parallel') return '自动 · 并行（默认）'
   return project.conflictPolicy === 'queue' ? '自动 · 写入冲突时排队' : '自动 · 写入冲突时使用独立工作树'
 }
 export const active = (s: Session) => ['queued', 'starting', 'running', 'waiting', 'responding'].includes(s.state)

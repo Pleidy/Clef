@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { count, id } from "./common.ts"
-import { ApiProtocol, Driver } from "./provider.ts"
+import { ApiProtocol, Driver, SessionOwnership } from "./provider.ts"
 import { Receipt, ReceiptError } from "./command.ts"
 import { UsageReport } from "./provider-usage.ts"
 
@@ -18,8 +18,8 @@ export type ProviderNetwork = z.infer<typeof ProviderNetwork>
 
 const authMode = z.enum(["oauth", "native_env", "gateway"])
 const method = z.enum(["npm", "homebrew", "script"])
-const native = Driver.extract(["codex", "claude", "agy"])
-const target = Driver.extract(["codex", "claude", "opencode", "pi", "agy", "dsh"])
+const native = Driver.extract(["codex", "claude", "agy", "gemini"])
+const target = Driver.extract(["codex", "claude", "opencode", "pi", "agy", "dsh", "gemini"])
 const historyKey = { driver: native, nativeId: id }
 const route = { routeId: id }
 const install = { driver: Driver, action: z.enum(["install", "update"]), method }
@@ -47,7 +47,8 @@ export const ProviderAdminRequest = z.strictObject({
     z.strictObject({ kind: z.literal("check"), ...route, model: id.optional() }),
     z.strictObject({ kind: z.literal("history"), driver: native, offset: count.optional(), limit: count.optional() }),
     z.strictObject({ kind: z.literal("detail"), ...historyKey, offset: count.optional(), limit: count.optional() }),
-    z.strictObject({ kind: z.literal("takeover"), driver: native.exclude(["agy"]), nativeId: id, runId: id, prompt: id }),
+    z.strictObject({ kind: z.literal("takeover"), driver: native.exclude(["agy"]), nativeId: id, runId: id, prompt: id,
+      mode: z.enum(["queue", "fork"]).optional() }),
     z.strictObject({ kind: z.literal("usage"), runId: id.optional(), attemptId: id.optional(), routeId: id.optional() }),
     z.strictObject({ kind: z.literal("integrations") }),
     z.strictObject({ kind: z.literal("preview"), ...integration }),
@@ -65,7 +66,8 @@ const profile = z.strictObject({
   methods: z.array(method), hasCredential: z.boolean(),
 })
 const inspection = z.strictObject({
-  driver: Driver, installed: z.boolean(), version: id.nullable(), source: method.nullable(),
+  driver: Driver, installed: z.boolean(), runnable: z.boolean(), reason: id.optional(), repairCommand: id.optional(),
+  version: id.nullable(), source: method.nullable(),
   environmentConfigured: z.boolean(), authorized: z.boolean().nullable(), modelUsable: z.null(),
   updatedAt: count,
 })
@@ -78,11 +80,39 @@ export type InstallJob = z.infer<typeof job>
 const session = z.strictObject({
   ...historyKey, cwd: id, title: z.string(), updatedAt: count,
   origin: z.enum(["tui", "headless", "desktop", "unknown"]),
+  loadSession: z.boolean().optional(),
+  ownership: SessionOwnership.optional(),
   writer: z.enum(["tui", "headless", "desktop", "unknown"]).nullable(),
   sessionId: id.optional(),
 })
 export type NativeHistorySession = z.infer<typeof session>
-const item = z.strictObject({ role: z.enum(["user", "assistant", "tool"]), text: z.string() })
+export const ExternalStep = z.strictObject({
+  title: z.string(), status: z.enum(["pending", "in_progress", "done", "skipped", "failed"]),
+})
+export type ExternalStep = z.infer<typeof ExternalStep>
+export const ExternalTool = z.strictObject({
+  name: z.string(), summary: z.string(), status: z.enum(["running", "done", "failed"]), durationMs: count.optional(),
+})
+export type ExternalTool = z.infer<typeof ExternalTool>
+export const ExternalFileChange = z.strictObject({
+  path: z.string(), additions: count, deletions: count, patch: z.string().optional(),
+})
+export type ExternalFileChange = z.infer<typeof ExternalFileChange>
+export const ExternalLive = z.strictObject({
+  active: z.boolean(), phase: z.enum(["thinking", "working", "waiting_tasks"]).optional(),
+  focus: z.string().optional(), startedAt: count.optional(), backgroundTasks: count.optional(),
+  steps: z.array(ExternalStep).optional(), tools: z.array(ExternalTool).optional(), thinking: z.string().optional(),
+})
+export type ExternalLive = z.infer<typeof ExternalLive>
+export const ExternalImage = z.strictObject({ name: z.string(), file: z.string() })
+export type ExternalImage = z.infer<typeof ExternalImage>
+export const ExternalMessageMeta = z.strictObject({
+  images: z.array(ExternalImage).optional(),
+  thinking: z.string().optional(), durationMs: count.optional(), tools: z.array(ExternalTool).optional(),
+  steps: z.array(ExternalStep).optional(), files: z.array(ExternalFileChange).optional(),
+})
+export type ExternalMessageMeta = z.infer<typeof ExternalMessageMeta>
+const item = z.strictObject({ role: z.enum(["user", "assistant", "tool"]), text: z.string(), meta: ExternalMessageMeta.optional() })
 const change = z.strictObject({ path: id, entry: id, action: z.enum(["add", "remove", "unchanged", "conflict"]) })
 const status = z.strictObject({ driver: target, mcp: z.boolean(), skill: z.boolean(), statusLine: z.boolean(), extension: z.boolean() })
 export const ProviderAdminResult = z.strictObject({
@@ -100,10 +130,11 @@ export const ProviderAdminResult = z.strictObject({
     job,
     z.strictObject({ kind: z.literal("exit"), region: id.nullable(), allowed: z.boolean() }),
     z.strictObject({ kind: z.literal("catalog"), ...route, models: z.array(model), defaultModel: id.optional(),
-      source: id, updatedAt: count, httpStatus: count.optional(), authorized: z.boolean().nullable(),
+      source: id, updatedAt: count, acpProvidesModels: z.boolean().optional(), httpStatus: count.optional(), authorized: z.boolean().nullable(),
       modelListed: z.boolean().nullable(), modelUsable: z.null() }),
     z.strictObject({ kind: z.literal("history"), sessions: z.array(session), next: count.nullable() }),
-    z.strictObject({ kind: z.literal("detail"), session, messages: z.array(item), next: count.nullable() }),
+    z.strictObject({ kind: z.literal("detail"), session, messages: z.array(item), next: count.nullable(),
+      live: ExternalLive.optional(), files: z.array(ExternalFileChange).optional() }),
     z.strictObject({ kind: z.literal("takeover"), receipt: z.union([Receipt, ReceiptError]) }),
     UsageReport,
     z.strictObject({ kind: z.literal("integrations"), targets: z.array(status) }),

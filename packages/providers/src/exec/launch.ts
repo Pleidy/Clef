@@ -7,6 +7,8 @@ import { apiBase, type ProxyRoute } from "../direct/routes.ts";
 export interface DriverOptions extends LaunchOptions<"full-access" | "ask" | "read-only" | "plan" | "acceptEdits" | "dontAsk" | "auto"> {
   proxy?: ProxyRoute;
   version?: string;
+  acpArgs?: string[];
+  geminiAuth?: "gemini-api-key" | "vertex-ai";
   allowSessionLogUpload?: boolean;
 }
 export interface DriverLaunch extends Omit<LaunchSpec, "bin"> {

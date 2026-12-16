@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { QuickQuestion } from '@clef/contracts'
 import type { SessionRow } from '../ports'
 import { t } from './language'
+import './quick-reply.css'
 
 export function QuickReply({ question, body, row, enabled, live }: {
   question: QuickQuestion; body: string; row: Pick<SessionRow, 'session' | 'attempt'>; enabled: boolean; live: boolean

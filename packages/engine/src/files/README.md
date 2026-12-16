@@ -26,7 +26,7 @@
 | `file.reveal` | 在访达中定位项目内的 path。 |
 | `attachment.save` | name 和 Base64 的 data。将返回的 ref 放入 dispatch 或 resume 的 attachments 数组，引用与轮次一同持久化。 |
 | `session.export` | sessionId 和 format（markdown 或 json）。includeTools、includeAttachments 默认开启。含附件的 Markdown 输出 ZIP，内有 session.md 和相对链接；JSON 内嵌 Base64。 |
-| `diagnostics.export` | 仅导出版本、资源计数、以包内编号关联的状态与事件顺序。排除环境变量、配置值、设备地址、项目路径、消息和原始日志。 |
+| `diagnostics.export` | 导出版本、资源计数、以包内编号关联的状态与事件顺序，以及各执行端的检测状态、能力声明和最近一次失败的诊断信号。主目录显示为 `~`。不导出凭据、环境变量、消息和原始日志。 |
 | `export.reveal` | 用导出回执的 ref 在访达定位文件。 |
 
 两种导出可以用 destination 指定绝对路径。省略时分别保存到引擎数据目录下的 exports 和 diagnostics。文件已存在时返回 already-exists。会话导出保留用户内容，分享前请检查正文、工具输出及附件。

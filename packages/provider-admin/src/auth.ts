@@ -26,6 +26,7 @@ export function nativeRoot(driver: Driver, home: string, env = process.env) {
     case 'codex': return env.CODEX_HOME || join(home, '.codex')
     case 'claude': return env.CLAUDE_CONFIG_DIR || join(home, '.claude')
     case 'pi': return env.PI_CODING_AGENT_DIR || join(home, '.pi/agent')
+    case 'gemini': return join(env.GEMINI_CLI_HOME || home, '.gemini')
     case 'agy': return join(home, '.antigravity')
     case 'opencode': return env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode')
     case 'dsh': return env.DSH_HOME || join(home, '.dsh')
@@ -68,6 +69,8 @@ const allowed: Record<Driver, string[]> = {
   codex: ['OPENAI_API_KEY', 'OPENAI_BASE_URL'],
   claude: ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'CLAUDE_CODE_OAUTH_TOKEN',
     'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL'],
+  gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_MODEL', 'GOOGLE_GENAI_USE_VERTEXAI',
+    'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS'],
   agy: ['AGY_LLM_GATEWAY_API_KEY', 'AGY_LLM_GATEWAY_URL', 'AGY_LLM_GATEWAY_MODELS', 'AGY_LLM_GATEWAY_WIRE_PROTOCOL', 'GEMINI_HOME'],
   opencode: ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'OPENCODE_API_KEY'],
   pi: ['PI_CODING_AGENT_DIR', 'PI_API_KEY'],
@@ -84,6 +87,7 @@ export async function launchAuth(driver: Driver, mode: AuthMode, root: string, h
   if (driver === 'codex') env.CODEX_HOME = root
   // Even an explicit ~/.claude selects a different Claude Code Keychain service.
   if (driver === 'claude' && (parent.CLAUDE_CONFIG_DIR || root !== join(home, '.claude'))) env.CLAUDE_CONFIG_DIR = root
+  if (driver === 'gemini' && parent.GEMINI_CLI_HOME) env.GEMINI_CLI_HOME = parent.GEMINI_CLI_HOME
   if (mode === 'native_env') {
     const fields = [...allowed[driver]]
     if (driver === 'codex') {
@@ -108,6 +112,8 @@ export async function launchAuth(driver: Driver, mode: AuthMode, root: string, h
 }
 
 export function environmentConfigured(driver: Driver, env: Record<string, string>) {
+  if (driver === 'gemini') return Boolean(env.GEMINI_API_KEY || env.GOOGLE_API_KEY || env.GOOGLE_APPLICATION_CREDENTIALS ||
+    (env.GOOGLE_GENAI_USE_VERTEXAI === 'true' && env.GOOGLE_CLOUD_PROJECT && env.GOOGLE_CLOUD_LOCATION))
   if (driver === 'dsh') return Boolean(env.DEEPSEEK_API_KEY)
   return Object.keys(env).some(name => /KEY|_TOKEN|_URL/.test(name))
 }

@@ -41,6 +41,17 @@ export const DesktopNotice = z.strictObject({
   turnId: id, delivery: Delivery, project: id, title: id, decision: Decision.optional(),
 })
 export type DesktopNotice = z.infer<typeof DesktopNotice>
+
+export const QuickNotice = z.strictObject({
+  id, sessionId: id, attemptId: id, runId: id, turnId: id,
+  title: id, project: id,
+  heading: z.string().optional(),
+  body: z.string(),
+  options: z.array(id).min(1),
+  at: count,
+})
+export type QuickNotice = z.infer<typeof QuickNotice>
+
 const DesktopActivity = z.strictObject({
   sessionId: id, attemptId: id, turnId: id, title: id, at: count,
   kind: z.enum(['completed', 'failed', 'escalation', 'answered', 'approved', 'merged']),
@@ -61,6 +72,6 @@ export const ShellMessage = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('desktop.activity'), requestId: id, items: z.array(DesktopActivity) }),
   z.strictObject({ type: z.literal('desktop.preferences'), value: ListPatch }),
   z.strictObject({ type: z.literal('desktop.settings') }),
-  z.strictObject({ type: z.literal('desktop.notices'), items: z.array(DesktopNotice) }),
+  z.strictObject({ type: z.literal('desktop.notices'), items: z.array(DesktopNotice), quickReplies: z.array(QuickNotice).optional() }),
 ])
 export type ShellMessage = z.infer<typeof ShellMessage>

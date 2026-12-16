@@ -93,8 +93,9 @@ export function ModelSheet({ client, initial, close, apply }: {
         </View>
         {levels.length > 1 && <>
           <EffortSlider levels={levels} value={level} change={effort=>setDraft({...execution,effort})}/>
-          <View style={[s.row,{justifyContent:'space-between',gap:2,marginBottom:15}]}>
-            {levels.map(l=><Text key={l} style={{fontSize:12,flexShrink:1,color:l===level ? colors.blue : colors.soft}}>{l}</Text>)}
+          <View style={[s.row,{justifyContent:'space-between',flexWrap:'wrap',gap:4,marginBottom:15}]}>
+            {levels.map(l=><Text key={l} accessibilityRole="button" accessibilityState={{selected:l===level}}
+              onPress={()=>setDraft({...execution,effort:l})} style={{fontSize:12,paddingVertical:6,color:l===level ? colors.blue : colors.soft}}>{l}</Text>)}
           </View>
         </>}
       </>}

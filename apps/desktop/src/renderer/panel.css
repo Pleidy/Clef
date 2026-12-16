@@ -1,4 +1,4 @@
-.right-panel { flex: 0 0 var(--right); width: var(--right); min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--clef-line); background: var(--clef-surface); font-size: 13px }
+.right-panel { position: relative; flex: 0 0 var(--right); width: var(--right); min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--clef-line); background: var(--clef-surface); font-size: 13px }
 .right-panel .cf-tabs { padding: 0 20px }
 .panel-body { overflow: auto; flex: 1; min-height: 0; padding: 0 20px; scrollbar-width: none }
 .panel-body > section { padding-block: 20px; border-bottom: 1px solid var(--clef-line) }
@@ -47,12 +47,11 @@
 }
 .child-line > button:hover, .child-line button[aria-current=true] { background:var(--clef-rail) }
 .child-line .child-title { font-size:13px; font-weight:400; color:var(--clef-ink) }
-.child-line > button time, .child-line > button span:last-child { display:flex; align-items:center; gap:4px; justify-self:end; color:var(--clef-muted) }
+.child-line > button > time, .child-line > button > span[title] { display:flex; align-items:center; gap:4px; justify-self:end; color:var(--clef-muted) }
 .children-toggle { display:flex; align-items:center; gap:6px; font-size:13px; padding:6px 9px; border-radius:7px; color:var(--clef-soft) }
 .children-toggle[aria-pressed=true], .children-toggle:hover { color:var(--clef-accent); background:var(--clef-active) }
 .right-panel .panel-close { position:absolute; top:10px; right:10px; display:grid; place-items:center; width:24px; height:24px; border-radius:5px; color:var(--clef-soft) }
 .right-panel .panel-close:hover { background:var(--clef-rail) }
-@media (min-width:1081px) { .right-panel:has(.panel-close) { position:relative } }
 .panel-body .batch-info summary { padding:15px 0; cursor:pointer; color:var(--clef-soft) }
 .panel-body .batch-info section { padding-bottom:15px }
 

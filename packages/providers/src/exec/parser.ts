@@ -21,6 +21,11 @@ interface Frame {
     usage?: { input_tokens: number; output_tokens: number; thinking_tokens?: number } };
 }
 
+export function exitMessage(code: number | null, stderr?: string) {
+  const status = code === null ? "收到信号" : "退出码 " + code;
+  return "执行端已退出（" + status + "）" + (stderr ? "：" + stderr.slice(0, 240) : "");
+}
+
 // The native terminal frame describes the model result. Process exit still has to confirm success.
 export function createParser(driver: Driver, context: ParserContext) {
   const { attemptId, turnId, resumeSessionId } = context;
@@ -128,7 +133,7 @@ export function createParser(driver: Driver, context: ParserContext) {
     if (usage) events.push({ ...turn, type: "usage", scope: "turn", ...usage });
     if (interrupted || cancelled) return [...events, { ...turn, type: "turn.completed", status: "interrupted" }];
     if (!terminal || code !== 0 || (driver === "pi" && pi.error)) {
-      return [...events, ...failure(turn, error ?? (code === 0 ? "执行端缺少结束帧" : stderr || "执行端异常退出"))];
+      return [...events, ...failure(turn, error ?? exitMessage(code, stderr))];
     }
     return [...events, { ...turn, type: "turn.completed", status: "completed" }];
   }

@@ -1,12 +1,15 @@
 import { expect, it } from "vitest";
 import { ProviderCapabilities } from "@clef/contracts";
-import { agy, dsh, opencode, pi, type DriverOptions, type ProviderEvent } from "../src/index.ts";
+import { toolUpdates } from "@clef/product";
+import { agy, dsh, gemini, opencode, pi, type DriverOptions, type ProviderEvent } from "../src/index.ts";
 import authorized from "./fixtures/agy.authorized.json" with { type: "json" };
 import agyProbe from "./fixtures/agy.json" with { type: "json" };
 import synthetic from "./fixtures/agy.synthetic.json" with { type: "json" };
 import open from "./fixtures/opencode.json" with { type: "json" };
 import legacy from "./fixtures/opencode.legacy.json" with { type: "json" };
 import deep from "./fixtures/dsh.json" with { type: "json" };
+import classic from "./fixtures/gemini-0.20.0.json" with { type: "json" };
+import current from "./fixtures/gemini-0.74.0.json" with { type: "json" };
 import rpc from "./fixtures/pi.json" with { type: "json" };
 import approvals from "./fixtures/approvals.json" with { type: "json" };
 import errors from "./fixtures/errors.json" with { type: "json" };
@@ -138,14 +141,14 @@ it("separates agy authentication failure, session fork and command announcements
 });
 
 it("waits for selected OpenCode model, refreshes plugin choices, replays 1.19.6 usage and compact", async () => {
-  const { session, sent } = setup(opencode, { profile: { id: "p", alias: "p", model: "clef-ocgo/m1" } });
+  const { session, sent } = setup(opencode, { profile: { id: "p", alias: "p", model: "clef-verify/m1" } });
   await replay(session, open.init);
   const [config] = open.open[0].result.configOptions;
   const result = { sessionId: "s1", configOptions: [{ ...config, currentValue: "other" }] };
   expect(await session.receive({ id: "open", result })).toEqual([]);
-  expect(sent.at(-1)).toMatchObject({ method: "session/set_config_option", params: { value: "clef-ocgo/m1" } });
+  expect(sent.at(-1)).toMatchObject({ method: "session/set_config_option", params: { value: "clef-verify/m1" } });
   await session.receive({ id: "select", result: open.open[0].result });
-  expect(session.model).toBe("clef-ocgo/m1");
+  expect(session.model).toBe("clef-verify/m1");
   expect(session.capabilities().efforts).toEqual([]);
   const variant = { id: "variant", currentValue: "high", options: [{ options: [{ value: "high" }] }] };
   await session.receive(update("config_option_update", { configOptions: [config, variant] }));
@@ -252,4 +255,113 @@ it("leaves native roots intact and isolates concurrent Pi and DSH launch files",
   for (const driver of [pi, dsh]) {
     expect(driver.buildLaunch(options).files![0].path).not.toBe(driver.buildLaunch(options).files![0].path);
   }
+});
+
+const handshake = (loadSession: boolean) => ({ id: "initialize", result: {
+  protocolVersion: 1, agentCapabilities: { loadSession },
+} });
+
+it("opens Gemini 0.20 without agentInfo, but requires loadSession for cross-process resumes", async () => {
+  const profile = { id: "p", alias: "p", permissionMode: "ask" as const };
+  for (const tape of [classic, current]) {
+    const acpArgs = gemini.acpArgs(tape.help.join("\n"));
+    expect(gemini.buildLaunch({ ...base, profile, acpArgs })).toMatchObject({
+      bin: "gemini", args: [...tape.args, "--approval-mode", "default"],
+    });
+  }
+  const { session, sent } = setup(gemini, { profile });
+  await session.initialize();
+  expect(sent[0]).toMatchObject({ method: "initialize", params: {
+    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
+  } });
+  await session.receive(classic.init[0]);
+  expect(sent.at(-1)).toMatchObject({ method: "session/new" });
+  expect(await session.receive(classic.open[0])).toMatchObject([{ type: "session.started" }]);
+  expect(session.capabilities().route).toEqual({ kind: "native", driver: "gemini", transport: "acp" });
+  expect(session.capabilities().features).not.toContain("takeover");
+  const next = setup(gemini, { resumeSessionId: "s1" });
+  await expect(next.session.receive(classic.init[0])).rejects.toThrow("升级 Gemini CLI");
+  expect(next.sent).toEqual([]);
+});
+
+it("authenticates the declared Gemini key method before loading the original thread", async () => {
+  const options = { resumeSessionId: "original", apiKeyRef: "keychain" };
+  const init = handshake(true);
+  const frame = current.init[0];
+  const { session, sent } = setup(gemini, options);
+  await session.receive(frame);
+  expect(sent).toMatchObject([{ method: "authenticate", params: { methodId: "gemini-api-key" } }]);
+  await session.receive({ id: "authenticate", result: {} });
+  expect(sent[1]).toMatchObject({ method: "session/load", params: { sessionId: "original" } });
+  const denied = setup(gemini, options);
+  await denied.session.receive(frame);
+  await expect(denied.session.receive({ id: "authenticate", error: { message: "denied" } })).rejects.toThrow("认证失败");
+  expect(denied.sent).toHaveLength(1);
+  await expect(setup(gemini, options).session.receive(init)).rejects.toThrow("认证失败");
+});
+
+it("loads Gemini without replaying messages, usage or tools and never replaces a failed load", async () => {
+  const { session, sent } = setup(gemini, { resumeSessionId: "s1" });
+  await session.receive(handshake(true));
+  expect(sent).toMatchObject([{ method: "session/load", params: { sessionId: "s1" } }]);
+  expect(session.capabilities().features).toEqual(expect.arrayContaining(["resume", "takeover"]));
+  const tools = toolUpdates();
+  tools(handshake(true));
+  for (const frame of [
+    update("agent_message_chunk", { content: { type: "text", text: "old" } }),
+    update("usage_update", { used: 100, size: 200 }),
+    update("tool_call", { toolCallId: "e", kind: "edit", status: "completed", locations: [{ path: "old" }] }),
+  ]) {
+    expect(await session.receive(frame)).toEqual([]);
+    expect(tools(frame)).toEqual([]);
+  }
+  expect(session.contextUsage).toBeUndefined();
+  expect(await session.receive({ id: "resume", result: {} })).toMatchObject([{ type: "session.resumed", sessionId: "s1" }]);
+  await session.startTurn("t", "continue");
+  await session.receive(update("agent_message_chunk", { content: { type: "text", text: "new" } }));
+  expect(await session.receive({ id: "prompt:t", result: { stopReason: "end_turn" } }))
+    .toMatchObject([{ type: "message.final", text: "new" }, { type: "turn.completed" }]);
+  const failed = setup(gemini, { resumeSessionId: "s1" });
+  await failed.session.receive(handshake(true));
+  await expect(failed.session.receive({ id: "resume", error: { message: "missing" } })).rejects.toThrow("missing");
+  expect(failed.sent).toMatchObject([{ method: "session/load" }]);
+});
+
+it("keeps only Gemini one-time and reject IDs across approval recovery", async () => {
+  const { session, sent } = setup(gemini);
+  await session.receive(handshake(false));
+  await session.receive({ id: "open", result: { sessionId: "s1" } });
+  await session.startTurn("t", "test");
+  const options = [{ kind: "allow_always", optionId: "server" }, { kind: "allow_once", optionId: "proceed_once" },
+    { kind: "reject_once", optionId: "cancel" }];
+  await session.receive(update("tool_call", { toolCallId: "x", kind: "edit", locations: [{ path: "/repo/file" }] }));
+  const events = await session.receive({ id: 0, method: "session/request_permission",
+    params: { sessionId: "s1", toolCall: { toolCallId: "x", content: [{ type: "diff", path: "/repo/other" }] }, options } });
+  expect(events.at(-1)).toMatchObject({ type: "decision.requested", writePaths: ["/repo/file", "/repo/other"],
+    input: { options: options.slice(1) } });
+  expect(session.capabilities().features).not.toContain("sessionApproval");
+  await expect(session.approve(0, "session")).rejects.toThrow();
+  await session.approve(0, "deny");
+  expect(sent.at(-1)).toMatchObject({ id: 0, result: { outcome: { optionId: "cancel" } } });
+  const restored = setup(gemini);
+  restored.session.restore({ attemptId: "a1", sessionId: "s1", turnId: "t" }, 0, options);
+  await expect(restored.session.approve(0, "session")).rejects.toThrow();
+  await restored.session.approve(0, "once");
+  expect(restored.sent).toMatchObject([{ id: 0, result: { outcome: { optionId: "proceed_once" } } }]);
+});
+
+it("joins interleaved ACP permissions, command output and successful diffs by toolCallId", () => {
+  const tools = toolUpdates();
+  const edit = (toolCallId: string) => tools({ method: "session/request_permission", params: { toolCall: {
+    toolCallId, kind: "edit", content: [{ type: "diff", path: "a.ts", oldText: "old", newText: "new" }],
+  } } })[0];
+  expect(edit("a").changes).toBeUndefined();
+  edit("b");
+  tools(update("tool_call", { kind: "execute", title: "pwd", toolCallId: "cmd" }));
+  const content = [{ type: "content", content: { type: "text", text: "/work" } }];
+  expect(tools(update("tool_call_update", { toolCallId: "cmd", status: "completed", content })))
+    .toMatchObject([{ type: "commandExecution", aggregatedOutput: "/work" }]);
+  expect(tools(update("tool_call_update", { toolCallId: "b", status: "failed" }))[0].changes).toBeUndefined();
+  expect(tools(update("tool_call_update", { toolCallId: "a", status: "completed" })))
+    .toMatchObject([{ changes: [{ path: "a.ts", diff: expect.stringContaining("-old\n+new") }] }]);
 });

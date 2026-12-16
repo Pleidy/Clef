@@ -1,11 +1,14 @@
-import { mkdtempDisposableSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { hkdfSync } from 'node:crypto'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
-import { connectWebSocket, Pairing, versions, type Clock, type Json, type WireSession } from '@clef/wire'
+import { expect, it, vi } from 'vitest'
+import { connectWebSocket, Pairing, taskLabel, versions, type Clock, type Json, type WireSession } from '@clef/wire'
 import { DirectInvite, PhoneFrame, type PhoneAdmin, type PhoneNotice } from '@clef/contracts'
 import { challenge, phoneAuth, verify } from '@clef/relay/auth'
+import { transition } from '@clef/orchestrator'
 import { openLedger } from '../ledger.ts'
+import { mobilePeer } from './peer.ts'
+import * as external from './external.ts'
 import { phoneServer } from './index.ts'
 
 it('binds both approvals to one connection, rejects wrong, expired and reused invites, and persists revocation', async () => {
@@ -144,6 +147,81 @@ it('binds both approvals to one connection, rejects wrong, expired and reused in
     await expect(reconnect()).rejects.toThrow()
   } finally {
     await server.close()
+    await ledger.close()
+  }
+})
+
+it('passes Antigravity activity and bounded changes through phone.external and expires unchanged activity', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-history-')
+  const session = '12345678-1234-1234-1234-123456789abc'
+  const logs = join(dir.path, '.gemini', 'antigravity', 'brain', session, '.system_generated', 'logs')
+  mkdirSync(logs, { recursive: true })
+  writeFileSync(join(logs, 'transcript.jsonl'), [
+    { type: 'USER_INPUT', source: 'USER_EXPLICIT', media: [{ uri: join(logs, '..', '..', '.user_uploaded', 'shot.png') }] },
+    { type: 'PLANNER_RESPONSE', source: 'MODEL', thinking: 'a'.repeat(1000), content: 'changed',
+      tool_calls: [{ name: 'write_file', args: { Path: '/a.ts', Content: '字'.repeat(3000) } }] },
+    { type: 'GENERIC', source: 'MODEL', status: 'DONE' },
+  ].map(r => JSON.stringify(r)).join('\n'))
+  vi.stubEnv('HOME', dir.path)
+  const ledger = await openLedger(dir.path)
+  try {
+    const send = vi.fn()
+    const read = external.externalReader(ledger, () => 'Antigravity', () => true, send)
+    const request = { type: 'phone.history' as const, request: 'r', session, recent: true }
+    await read(request)
+    const frame = send.mock.lastCall![0]
+    expect(PhoneFrame.parse(frame)).toMatchObject({ state: 'readonly', live: { active: true },
+      files: [{ path: '/a.ts' }], messages: [
+        { role: 'user', text: '', meta: { images: [{ name: 'shot.png', file: 'shot.png' }] } },
+        { meta: { thinking: 'a'.repeat(800), files: frame.files } },
+      ] })
+    expect(Buffer.byteLength(frame.files[0].patch)).toBeLessThanOrEqual(4096)
+    await read({ ...request, revision: frame.revision })
+    expect(send.mock.lastCall![0].unchanged).toBe(true)
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 610000)
+    await read({ ...request, revision: frame.revision })
+    expect(send.mock.lastCall![0]).toMatchObject({ unchanged: false, live: { active: false } })
+  } finally {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    await ledger.close()
+  }
+})
+
+it('negotiates v21 through v23 per peer while keeping Gemini child sessions visible', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-phone-')
+  const ledger = await openLedger(dir.path)
+  const state = ledger.desktopState()
+  const device = { deviceId: 'phone', generation: 1, host: 'host', status: 'active', name: 'Phone', access: 'control' } as const
+  const history = { type: 'phone.external', request: 'r', session: 'master', state: 'available', driver: 'gemini',
+    ticket: 'takeover', messages: [{ role: 'user', text: 'original' }], next: null } as const
+  vi.spyOn(external, 'externalReader').mockImplementation((_ledger, _allowed, _control, send) => async () =>
+    send({ ...history, messages: [...history.messages] }))
+  const child = transition(state, { type: 'dispatch', operationId: 'start', taskId: 'task', runId: 'run',
+    attemptId: 'a', sessionId: 'child', turnId: 'turn', input: 'test', workspaceId: dir.path, execution: { routeId: 'gemini' },
+    name: taskLabel({ title: 'Child', master_session_id: 'master', master_source: 'CLI' })! }, 1)
+  vi.spyOn(ledger, 'desktopState').mockReturnValue(child.state)
+  try {
+    expect(versions).toEqual({ min: 23, max: 23 })
+    for (const max of [21, 22, 23]) {
+      const closed = Promise.withResolvers<void>()
+      const sent: Json[] = []
+      const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
+        device, () => ({ ...device, role: 'phone', deploymentId: 'host', roomId: 'host', ticket: 't', deviceKey: 'k', expiresAt: 1 }),
+        closed.resolve, { projects: [], profiles: [{ routeId: 'gemini' }] })
+      await peer({ type: 'hello', client: 'mobile', versions: { min: 21, max } })
+      expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: 23 }, version: max })
+      expect(sent).toContainEqual(expect.objectContaining({ type: 'phone.summary', sessions: [
+        expect.objectContaining({ session: 'child', parentSessionId: 'master' }),
+      ] }))
+      await peer({ type: 'phone.history', session: 'master', request: 'r' })
+      expect(PhoneFrame.parse(sent.at(-1))).toEqual(max >= 22 ? history : {
+        type: 'phone.external', request: 'r', session: 'master', state: 'readonly', messages: [], next: null,
+      })
+      closed.resolve()
+    }
+  } finally {
+    vi.restoreAllMocks()
     await ledger.close()
   }
 })

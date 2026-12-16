@@ -1,3 +1,4 @@
+import { PanelResizer } from '../layout'
 import { useNoted } from '../list-sync'
 import { notedTurn, reminderId } from '@clef/contracts'
 import { useEffect, useMemo, useState } from 'react'
@@ -37,6 +38,7 @@ function Failure({ event, row, tree, navigate, summary, visible, view, inspect }
   const { sessionId, attemptId, turnId } = event
   const parent = () => navigate({ panel: 'master', masterSessionId: master!.id, runId: run!.run })
   return <aside className="right-panel away-details">
+    <PanelResizer side="right"/>
     <Tabs value={page} onChange={setPage} items={[
       { id: 'details', label: t('失败详情', 'Failure details') }, { id: 'run', label: t('编排', 'Run') }
     ]}/>

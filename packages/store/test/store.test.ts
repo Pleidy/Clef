@@ -287,3 +287,20 @@ test('20 mixed sessions report write pressure and event loop delay without perfo
     walGrowthBytes: (await store.usage()).wal - walBefore,
   }))
 })
+
+test('trigger approval is conditional on both revision and pending status', async () => {
+  const event = {
+    id: 'trigger_1', source: 'test', action: 'notify', status: 'pending_approval', decision: 'confirm',
+    requestDigest: 'digest', revision: 1, summary: { title: 'test' }, payload: { title: 'test', body: 'hello' },
+    result: null, error: null, decidedBy: null, decidedAt: null, createdAt: 1000, updatedAt: 1000, expiresAt: 2000,
+  } as const
+  await store.insertTrigger(event)
+  expect(await store.triggerEvents(true)).toEqual([event])
+  const approved = { ...event, status: 'running', decidedAt: 1100, updatedAt: 1100, decidedBy: 'desktop' } as const
+  expect(await store.updateTrigger({ ...approved, revision: 2 }, 'pending_approval')).toBe(false)
+  expect(await Promise.all([
+    store.updateTrigger(approved, 'pending_approval'),
+    store.updateTrigger({ ...approved, status: 'rejected' }, 'pending_approval'),
+  ])).toEqual([true, false])
+  expect(await store.trigger(event.id)).toEqual(approved)
+})

@@ -3,7 +3,7 @@ import type { Command, Execution, SessionInfo } from '@clef/contracts'
 import { checkout, taskStatus, transition, type Actor, type Change, type Effect, type State } from '@clef/orchestrator'
 import type { Store } from '@clef/store'
 import { localHost, readLabel } from '@clef/wire'
-import { removeWorktree, repository } from '@clef/workspace'
+import { hasSnapshot, removeWorktree, repository, waitForRepository } from '@clef/workspace'
 import { protectedPaths } from '../delete.ts'
 import { permission } from '../commands/index.ts'
 import { executionFor, settings, supportsPermission } from '../provider-env/settings.ts'
@@ -54,7 +54,7 @@ function occupied(state: State, root: string) {
 }
 
 export async function planFeatures(directory: string, state: State, store: Store, workspace: Workspace,
-  native: NativeRuntime, jobs: Jobs, body: Body, by: Actor, id: string, at: number, normal: Normal, requested?: Execution): Promise<Plan> {
+  native: NativeRuntime & { clearQuick(turnId: string): void }, jobs: Jobs, body: Body, by: Actor, id: string, at: number, normal: Normal, requested?: Execution): Promise<Plan> {
   if (body.kind === 'projectList' || body.kind === 'projectAdd' ||
     body.kind === 'projectRename' || body.kind === 'projectRemove') {
     if (body.kind === 'projectAdd') {
@@ -116,14 +116,18 @@ export async function planFeatures(directory: string, state: State, store: Store
   })
 
   if (body.kind === 'sessionInfo') {
+    const ownership = await native.ownership(session)
     const info: SessionInfo = {
+      ownership,
       sessionId, attemptId, runId: task.runId, projectId, workspaceId: cwd, worktree, status: session.status,
       providerSessionId: session.providerSessionId, forkedFrom: session.forkedFrom, queue: queued.map(({ messageId, prompt }) => ({ messageId, prompt })),
-      capabilities: { commands, compact, steer: !!steer, fork: !!turn.nativeId && !!session.providerSessionId },
+      capabilities: { commands, compact, steer: !!steer, fork: !!ownership?.fork && (!!turn.nativeId || !!ownership.holder) },
       artifacts: attempt.artifacts,
-      turns: history(state, sessionId).map(({ turnId, input, status, checkpoint, merge, outcome, steers, restored, published, workspaceId, changes }) =>
-        ({ turnId, input, status, checkpoint, merge, outcome, steers, restored, published,
-          canUndo: workspaceId === cwd && checkpoint === 'committed' && !!changes && !restored })),
+      turns: await Promise.all(history(state, sessionId).map(async ({ turnId, input, status, checkpoint, merge, outcome,
+        steers, restored, published, workspaceId, changes, fileConflicts, checkpointError, base, shadow }) =>
+        ({ turnId, input, status, checkpoint, merge, outcome, steers, restored, published, fileConflicts, checkpointError,
+          canRetryCheckpoint: checkpoint === 'failed' && !!base && await hasSnapshot(workspaceId, base, shadow),
+          canUndo: (workspaceId === cwd || workspaceId === worktree?.project) && checkpoint === 'committed' && !!changes && !restored }))),
     }
     return item(info, sessionId)
   }
@@ -148,7 +152,9 @@ export async function planFeatures(directory: string, state: State, store: Store
   if (attempt.archived || session.status === 'archived') return reject('archived')
   if (body.kind === 'isolate') {
     if (by.source === 'phone') return reject('phone-worktree')
-    if (attemptId !== body.attemptId || turn.status !== 'queued' || worktree) return reject('not-queued')
+    const conflict = body.turnId === turnId && (turn.fileConflicts?.length || Object.values(state.decisions).some(d =>
+      d.turnId === turnId && d.status === 'pending' && d.request.detail?.kind === 'approval' && d.request.detail.conflicts?.length))
+    if (attemptId !== body.attemptId || (!conflict && turn.status !== 'queued') || turn.waitForNative || worktree) return reject('not-queued')
     const location = await allocateTree(workspace, cwd, attemptId, readLabel(session.name).title)
     if (!location) return reject('git-required')
     const { tree, cwd: path } = location
@@ -157,8 +163,16 @@ export async function planFeatures(directory: string, state: State, store: Store
       { type: 'taskAdded', task: { ...task, workspaceId: path, worktree: tree } },
       { type: 'attemptChanged', attempt: { ...attempt, artifacts: attempt.artifacts.map(a =>
         a.kind === 'workspace' ? { ...a, ref: path } : a) } },
-      turnChange({ ...turn, workspaceId: path, status: start ? 'starting' : 'queued' }),
     ]
+    if (conflict) {
+      const nextTurnId = randomUUID()
+      changes.push(sessionChange({ ...session, status: 'open', contextStart: nextTurnId, providerSessionId: undefined,
+        commands: undefined, nativeHistory: undefined, forkNative: undefined, forkAt: undefined }))
+      const moved = journal(state, id, at, sessionId, changes).next.state
+      const next = transition(moved, { type: 'isolate', operationId: id, turnId, attemptId, nextTurnId }, at)
+      return change(next.receipt.status === 'queued' ? 'queued' : 'started', [...changes, ...next.events], path)
+    }
+    changes.push(turnChange({ ...turn, workspaceId: path, workspaceOwnerTurnId: undefined, status: start ? 'starting' : 'queued' }))
     if (start) {
       const effect: Effect = { effectId: randomUUID(), turnId, sessionId, attemptId, workspaceId: path,
         status: 'unclaimed', recoveries: 0, intent: { kind: 'start', input: turn.input, access: session.access } }
@@ -171,7 +185,9 @@ export async function planFeatures(directory: string, state: State, store: Store
   function sendNow(message: Message, fromQueue = false) {
     if (!steer || message.execution) return reject('steer-unavailable')
     const plan = jobs.schedule(id, body, steering, async () => {
+      await waitForRepository(cwd)
       await steer(message)
+      native.clearQuick(turnId)
       return { progress: { state: 'completed', sessionId }, update(current) {
         const prior: TurnData = current.turns[turnId]
         const changes = [turnChange({ ...prior, steers: [...prior.steers ?? [], message] })]
@@ -200,7 +216,7 @@ export async function planFeatures(directory: string, state: State, store: Store
     return change(body.kind === 'queueEdit' ? 'edited' : 'removed', [sessionChange({ ...session, messages })])
   }
 
-  if (jobs.locked(root)) return reject('workspace-busy')
+  if (jobs.locked(root) || jobs.locked(sessionId)) return reject('workspace-busy')
   if (body.kind === 'sessionCommand') {
     const name = body.command.replace(/^\//, '')
     if (!commands.includes(name)) return reject('unsupported-command')
@@ -231,6 +247,8 @@ export async function planFeatures(directory: string, state: State, store: Store
       const message: Message = { messageId: randomUUID(), prompt, execution }
       if (body.kind === 'resume' && body.mode === 'steer' && steer) return sendNow(message)
       const plan = change('queued', [sessionChange({ ...session, messages: [...queued, message] })], message.messageId)
+      // The ledger starts the plan only after the queue write commits.
+      plan.start = () => native.clearQuick(turnId)
       Object.assign(plan.result, { turnId: message.messageId, runId: task.runId,
         cursor: { host: localHost, stream: 'inbox/turn/' + message.messageId, generation: 1, seq: state.maxDeliverySeq ?? 0 } })
       return plan
@@ -239,10 +257,13 @@ export async function planFeatures(directory: string, state: State, store: Store
     if (restarting || execution) {
       const messages = [...queued]
       const message = !body.prompt && messages.length ? messages.shift()! : { messageId: randomUUID(), prompt, execution }
-      const reopen = journal(state, id, at, sessionId, [sessionChange({ ...forTurn(session, message), messages, status: 'open' })])
+      const resumed = forTurn(session, message)
+      const waitForNative = !!(await native.ownership(resumed))?.holder
+      if (waitForNative && !(body.kind === 'resume' && body.mode === 'queue')) return reject('native-busy')
+      const reopen = journal(state, id, at, sessionId, [sessionChange({ ...resumed, messages, status: 'open' })])
       const previous = reopen.next.state
       const next = transition(restarting ? { ...previous, turns: { ...previous.turns, [turnId]: { ...turn, status: 'ended' } } } : previous,
-        { type: 'nextTurn', previousTurnId: turnId, attemptId, operationId: id, input: message.prompt, turnId: message.messageId }, at)
+        { type: 'nextTurn', waitForNative, previousTurnId: turnId, attemptId, operationId: id, input: message.prompt, turnId: message.messageId }, at)
       if (next.receipt.status === 'rejected') return reject(next.receipt.reason ?? 'inactive-turn')
       const update = journal(state, id, at, sessionId, [...reopen.next.events, ...next.events])
       return { ...update, result: { status: 'accepted', sessionId, attemptId, turnId: message.messageId,
@@ -251,8 +272,21 @@ export async function planFeatures(directory: string, state: State, store: Store
     }
     return normal({ ...body, prompt })
   }
-  if (occupied(state, root)) return reject('workspace-busy')
+  if (body.kind === 'fork' || body.kind === 'compact') {
+    const ownership = await native.ownership(session)
+    if (ownership?.holder) {
+      if (body.kind === 'compact') return reject('native-busy')
+      if (!ownership.fork) return reject('context-unavailable')
+      return historyCommand(state, store, native, jobs, id, body, true)
+    }
+  }
+  if (busy(turn)) return reject('workspace-busy')
   switch (body.kind) {
+    case 'retryCheckpoint': {
+      const next = transition(state, { type: 'retryCheckpoint', operationId: id, attemptId, turnId: body.turnId }, at)
+      if (next.receipt.status === 'rejected') return reject(next.receipt.reason!)
+      return change('pending', next.events)
+    }
     case 'convertProject':
       if (!scratch) return reject('already-project')
       return jobs.schedule(id, body, root, async () => {
@@ -266,7 +300,7 @@ export async function planFeatures(directory: string, state: State, store: Store
       return historyCommand(state, store, native, jobs, id, body)
     case 'compact':
       if (!compact) return reject('compact-unavailable')
-      return jobs.schedule(id, body, root, async () => {
+      return jobs.schedule(id, body, sessionId, async () => {
         await native.run(session, cwd, { kind: 'compact' })
         return { progress: { state: 'completed', sessionId } }
       })
@@ -274,7 +308,7 @@ export async function planFeatures(directory: string, state: State, store: Store
       if (by.source === 'phone') return reject('phone-worktree')
       const selected = history(state, sessionId).find(t => t.turnId === body.turnId)
       if (!selected?.changes?.files.length || selected.restored) return reject('no-changes')
-      return jobs.schedule(id, body, root, save => publish(native, session, selected, body.git, save))
+      return jobs.schedule(id, body, undefined, save => publish(native, session, selected, body.git, save))
     }
     default:
       return normal(body)

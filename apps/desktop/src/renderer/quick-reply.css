@@ -1,0 +1,5 @@
+.turn-quick { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:9px 0; font-size:13px; line-height:19px }
+.turn-quick > small { color:var(--clef-muted); overflow-wrap:anywhere }
+.turn-quick > button { padding:5px 11px; border:1px solid var(--clef-line); border-radius:14px; background:var(--clef-rail); white-space:normal; overflow-wrap:anywhere; max-width:100% }
+.turn-quick > button:is(:hover:enabled,[aria-pressed=true]) { color:var(--clef-accent); background:var(--clef-active); border-color:currentColor; opacity:1 }
+.turn-quick > [role=alert] { color:var(--clef-red) }

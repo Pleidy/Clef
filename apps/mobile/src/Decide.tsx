@@ -73,8 +73,13 @@ export function Decide({ client, request }: { client: Client, request: Decision 
       <Button title="放弃合并" danger onPress={() => worktree('discard')} disabled={disabled || !prompt.preview.files}/>
     </>}
     {prompt.kind === 'approval' && <>
-      <Button title="批准一次" icon="checkmark" disabled={disabled}
-        onPress={() => client.decide(request, { kind: 'approve', scope: 'once' })}/>
+      {prompt.conflicts?.length ? <>
+        {prompt.conflicts.map(c => <Text key={c.turnId + c.path} style={s.caption}>{c.path} 已被 {c.title} 修改，已暂停写入。</Text>)}
+        <Button title="覆盖" danger disabled={disabled} onPress={() => client.decide(request, { kind: 'approve', scope: 'once', conflict: 'overwrite' })}/>
+        <Button title="等对方本轮结束" disabled={disabled} onPress={() => client.decide(request, { kind: 'approve', scope: 'once', conflict: 'wait' })}/>
+        <Text style={s.caption}>如需转为独立工作树，请在电脑上操作。</Text>
+      </> : <Button title="批准一次" icon="checkmark" disabled={disabled}
+        onPress={() => client.decide(request, { kind: 'approve', scope: 'once' })}/>}
       {prompt.sessionApproval && <Button title="本次会话允许" quiet disabled={disabled}
         onPress={() => Alert.alert('允许本次会话？', '授权将持续到本次会话结束。', [
           { text: '取消', style: 'cancel' }, { text: '允许', onPress: () => client.decide(request, { kind: 'approve', scope: 'session' }) },

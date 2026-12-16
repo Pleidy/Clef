@@ -1,3 +1,4 @@
+import { PanelResizer } from './layout'
 import { useEffect, useState } from 'react'
 import {
   ArrowUpRight, ChevronRight, CornerUpLeft, FileText, Folder, GitBranch, Input, Layers, Search,
@@ -54,6 +55,7 @@ export function DispatchPanel({ master, run, navigate, project, projectName, run
   const parallel = prior.length > 1 && !dependencies.length && prior.every(item => !item.dependsOn.length)
   const separate = tasks.every(item => item.isolation === 'worktree')
   return <aside className="right-panel dispatch-panel">
+    <PanelResizer side="right"/>
     <Tabs value={tab} onChange={set} items={[{ id: 'run', label: t('编排', 'Run') }, { id: 'files', label: t('文件', 'Files') }]}/>
     <div className="panel-body">
       {tab === 'files' ? <ProjectFiles {...{ project, reference, visible }}/> : <>

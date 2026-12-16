@@ -9,17 +9,16 @@
 .task-editor .du-queue { max-height: 19vh; overflow-y: auto }
 .task-editor .du-tags { max-height: 12vh; overflow-y: auto }
 .task-editor .du-entry textarea { max-height: 18vh }
-.task-editor .du-toolbar .task-info { flex:1; gap:3px; width:auto; min-width:0 }
-.task-info + .du-fill { display:none }
-.task-editor .task-info .usage-meter { position:relative; display:inline-flex; align-items:center; padding:4px; color:var(--clef-soft) }
+.task-editor .du-toolbar .task-info { display:flex; align-items:center; gap:3px; min-width:0 }
+.task-editor .du-toolbar .task-info > button { min-width:0; height:28px; padding:0 7px; gap:5px; border-radius:18px; font-size:12.5px }
+.task-editor .task-info .usage-meter { flex:none; position:relative; display:inline-flex; align-items:center; height:28px; padding:0 5px; color:var(--clef-soft) }
 .task-editor .task-info .usage-meter svg { width:15px; height:15px }
 .usage-meter [role=tooltip] { display:none; position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%); width:max-content; max-width:260px; white-space:normal; text-align:center; font-size:12px; padding:9px 14px; line-height:1.55; color:white; background:#1b1e22; border-radius:12px; z-index:12 }
 .usage-meter:is(:hover,:focus-visible) [role=tooltip] { display:block }
 .task-editor { container-type:inline-size }
 @container (max-width:560px) {
   .task-editor .task-info button:has(.lucide-git-branch) .clip, .task-editor .task-info button:has(.lucide-git-branch) .lucide-chevron-down { display:none }
-  .task-editor .du-toolbar .task-info > button:has(.clip) { min-width:0; flex-shrink:1 }
-  .task-editor .du-toolbar .task-info { max-width:calc(100% - 114px) }
+  .task-editor .du-toolbar .task-info { flex:none }
 }
 .switch-preview:modal { width:min(482px,90vw); color:var(--clef-ink); background:var(--clef-surface); border:1px solid var(--clef-line); border-radius:18px; padding:20px; margin:auto; box-shadow:0 16px 64px #0002; font-size:13px }
 .switch-preview::backdrop { background:#16203033 }
@@ -30,10 +29,13 @@
 .switch-preview footer button,.pending-summary { padding:7px 12px; border-radius:9px; background:var(--clef-panel) }
 .switch-preview footer button:last-child { background:#2178da; color:white }
 .pending-summary { width:max-content; font-size:12px; margin-bottom:6px }
-.task-editor .du-toolbar .task-info { display:flex; align-items:center }
 .usage-meter [role=tooltip] b { font-weight:450 }
 @container (max-width:520px) {
- .task-editor .du-toolbar .task-info > button { display:none }
- .task-editor .du-toolbar { gap:1px }
+ .task-editor .du-composer .du-row.du-toolbar { gap:1px; padding-inline:8px }
+ .task-editor .du-toolbar > :is(.cf-choice,.model-trigger) { padding-inline:3px; gap:3px }
  .task-editor .du-toolbar .model-trigger { max-width:32% }
+}
+@container (max-width:400px) {
+ .task-editor .du-toolbar .task-info > button { display:none }
+ .task-editor .du-toolbar .model-trigger small:not(.effort-label), .task-editor .du-toolbar .cf-choice .lucide-chevron-down { display:none }
 }

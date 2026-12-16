@@ -1,18 +1,18 @@
 import { attachmentRef, previewImage } from './attachment-preview'
-import { constants } from 'node:fs'
+import { constants, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { readdir, access, stat } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { LocalEngine } from '@clef/client-runtime/local'
-import { Command, Driver, Execution, FeatureProgress, ProjectList, SessionInfo, WireFrame, type ApiProtocol, type ItemPage, type ProviderRoute } from '@clef/contracts'
+import { Command, Driver, Execution, supportsProtocol, FeatureProgress, ProjectList, SessionInfo, WireFrame, type ApiProtocol, type ItemPage, type TurnChanges, type ProviderRoute } from '@clef/contracts'
 import { connectUnix, localHost, desktopSocketPath, taskLabel, versions } from '@clef/wire'
 import { z } from 'zod'
-import { normalizeAgyExecution } from '../resources'
+import { hasGeminiRoute, normalizeAgyExecution } from '../resources'
 import { withEfforts } from './model-efforts'
 import { activity } from './task-activity'
 import type { TurnActivity, SessionAction, SettingsStore, TaskAction, TaskProfile, TaskRoute } from '../ports'
 
-const actions: TaskAction['kind'][] = ['batch', 'dispatch', 'resume', 'queueEdit', 'queueRemove', 'queueSendNow', 'isolate',
+const actions: TaskAction['kind'][] = ['batch', 'dispatch', 'resume', 'queueEdit', 'queueRemove', 'queueSendNow', 'isolate', 'retryCheckpoint',
   'stop', 'finishRun', 'continue', 'retry', 'skipDependency', 'sessionCommand', 'compact', 'attachment.save']
 const sessionActions: SessionAction['kind'][] = ['fork', 'rewind', 'undo', 'convertProject', 'cleanupWorktree']
 const id = z.string().min(1)
@@ -46,9 +46,10 @@ type RouteSettings = {
 
 // Never pass settings, credentials or launch arguments to the page.
 function routes(config: RouteSettings) {
-  const enabled = Driver.options.filter(driver => config.providers?.[driver]?.enabled !== false)
+  const enabled = Driver.options.filter(driver => config.providers?.[driver]?.enabled !== false &&
+    !(driver === 'gemini' && hasGeminiRoute(config.customProviders)))
   const result: TaskRoute[] = []
-  const transport = { codex: 'app-server', claude: 'stream-json', agy: 'acp', opencode: 'acp', dsh: 'acp', pi: 'rpc' } as const
+  const transport = { codex: 'app-server', claude: 'stream-json', agy: 'acp', gemini: 'acp', opencode: 'acp', dsh: 'acp', pi: 'rpc' } as const
   function add(id: string, name: string, route: ProviderRoute, settings?: Provider, defaultModel?: string) {
     const presets = settings?.modelProfiles?.map(({ id, alias, model, effort, fast, permissionMode, serviceId }) =>
       ({ id, alias, model, effort, fast, permissionMode, serviceId })) ?? []
@@ -60,7 +61,7 @@ function routes(config: RouteSettings) {
     const catalogKey = createHash('sha256').update(JSON.stringify([id, route, settings, scope, config.providerKeys?.[id]])).digest('hex')
     result.push({ id, name, route, presets, defaultModel, groups, catalogKey })
   }
-  const names = { codex: 'Codex', claude: 'Claude', agy: 'Antigravity', opencode: 'OpenCode', pi: 'pi', dsh: 'dsh' }
+  const names = { codex: 'Codex', claude: 'Claude', agy: 'Antigravity', gemini: 'Gemini CLI', opencode: 'OpenCode', pi: 'pi', dsh: 'dsh' }
   for (const driver of enabled) add(driver, names[driver], { kind: 'native', driver, transport: transport[driver] },
     config.providers?.[driver])
   for (const p of config.customProviders ?? []) {
@@ -68,8 +69,7 @@ function routes(config: RouteSettings) {
     const { protocol } = p
     if (p.runMode === 'direct') add(p.id, p.name ?? p.id, { kind: 'direct', protocol }, p, p.defaultModel)
     else {
-      const candidates = enabled.filter(d => d === 'codex' ? protocol === 'openai-responses'
-        : d === 'claude' ? protocol === 'anthropic' : d !== 'agy')
+      const candidates = enabled.filter(d => supportsProtocol(d, protocol))
       const driver = p.driver ?? (p.defaultDriver && candidates.includes(p.defaultDriver) ? p.defaultDriver : candidates[0])
       if (candidates.includes(driver)) add(p.id, p.name ?? p.id,
         { kind: 'proxy', driver, protocol, transport: transport[driver] }, p, p.defaultModel)
@@ -142,8 +142,16 @@ async function files(root: string, query: string) {
   return paths
 }
 
-export function taskActions(store: SettingsStore, emit: (token: string, value: TurnActivity) => void) {
-  const turns = new Map<string, string>()
+export function checkoutRoot(workspace: string) {
+  for (let dir = workspace; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) return dir
+    if (dir === dirname(dir)) return workspace
+  }
+}
+
+export function taskActions(store: SettingsStore, emit: (token: string, value: TurnActivity) => void,
+  confirm?: (session: string, workspace: string, checkout: string) => void) {
+  const turns = new Map<string, { workspace: string; checkout: string }>()
   const watchers = new Map<string, () => void>()
   const roots = new Set<string>()
   const attachmentRoot = join(dirname(desktopSocketPath()), 'attachments')
@@ -169,8 +177,15 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
       case 'turnActivity': {
         watchers.get(call.token)?.()
         watchers.delete(call.token)
-        const root = turns.get(call.turn)
-        if (root) watchers.set(call.token, activity(root, call.turn, call.live, value => emit(call.token, value)))
+        const roots = turns.get(call.turn)
+        if (!roots) return
+        let cancelled = false
+        watchers.set(call.token, () => { cancelled = true })
+        const { changes }: { changes?: TurnChanges } = await readItem('changes/' + call.turn)
+        if (cancelled) return
+        const images = changes?.files.filter(file => /\.(png|jpe?g|webp|gif)$/i.test(file.path))
+          .map(file => resolve(roots.checkout, file.path))
+        watchers.set(call.token, activity(roots.workspace, call.turn, call.live, value => emit(call.token, value), images))
         return
       }
       case 'previewAttachment': {
@@ -201,10 +216,12 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
       }
       case 'taskModels': {
         const catalog = await admin({ kind: 'catalog', routeId: call.routeId })
+        if (catalog.kind === 'catalog' && catalog.source === 'settings.json' && !catalog.models.length) return []
         if (catalog.kind !== 'catalog' || (catalog.httpStatus ?? 200) >= 300 || !catalog.models.length)
           throw new Error('catalog-unavailable')
         const { models, defaultModel } = await withEfforts(catalog, store)
-        return models.map(m => m.id === defaultModel ? { ...m, isDefault: true } : m)
+        return models.map(m => ({ ...m, ...(m.id === defaultModel && { isDefault: true }),
+          ...(catalog.source === 'builtin' && { builtin: true }) }))
       }
       case 'taskFiles': {
         if (!roots.has(call.project) && call.project !== (await store.read()).project) throw new Error('请先选择项目')
@@ -219,16 +236,18 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         ])
         const parsed = Execution.nullable().parse(execution)
         const info = { ...SessionInfo.parse(snapshot), execution: parsed ? normalizeAgyExecution(parsed) : undefined }
+        const checkout = checkoutRoot(info.workspaceId)
+        confirm?.(call.sessionId, info.workspaceId, checkout)
         roots.add(info.workspaceId)
         for (const turn of info.turns) {
-          turns.set(turn.turnId, info.workspaceId)
+          turns.set(turn.turnId, { workspace: info.workspaceId, checkout })
           const prefix = '附件 · ' + attachmentRoot + '/'
           const refs = [turn.input, ...turn.steers?.map(v => v.prompt) ?? []].flatMap(text =>
             text.split('\n').filter(line => line.startsWith(prefix)).map(line => line.slice(prefix.length)))
           sent.set(JSON.stringify([call.sessionId, turn.turnId]), new Set(refs.filter(ref => attachmentRef.test(ref))))
         }
         const usage = await admin({ kind: 'usage', attemptId: info.attemptId })
-        return { info, usage: usage.kind === 'usage' ? usage : undefined }
+        return { info, checkoutRoot: checkout, usage: usage.kind === 'usage' ? usage : undefined }
       }
       case 'sessionAction': {
         const result = await request(call.action)

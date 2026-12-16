@@ -13,11 +13,12 @@ import { openLedger } from '../ledger.ts'
 import { startEngine } from '../server.ts'
 import { projectionKey } from '../session-features/state.ts'
 import { displayTopic, projections } from './index.ts'
+import { ProviderOutput } from './provider.ts'
 import { ProjectionStream } from './stream.ts'
 
 it('chooses a readable title without exposing upload paths or provider event identifiers', () => {
   for (const technical of [
-    '附件 · /private/tmp/1.png', '/root/ocgo', '~/Library/Application Support/Clef',
+    '附件 · /private/tmp/1.png', '/root/my-relay', '~/Library/Application Support/Clef',
     'call_34d3f5f55527438', 'DEBUG task 12', '913de66c-2514-4775-a207-dd20e7606011', '用户已在 Clef 中指定了子会话'
   ]) {
     expect(displayTopic(technical)).toBeUndefined()
@@ -359,4 +360,30 @@ it('opens recent turns first, expands by stable turn IDs and preserves the compl
   expect(read({ from: older.earlier })).toEqual(read())
   expect(read({ from: 't6' })).toMatchObject({ first: { turnId: 't6' }, last: { turnId: 't27' } })
   expect(read({ from: 'foreign' })).toEqual(read({}))
+})
+
+it('replaces only the completed message questions and drops them on finish or forget', async () => {
+  using root = mkdtempDisposableSync('/tmp/cf-quick-output-')
+  const store = await openStore(root.path)
+  const output = new ProviderOutput(root.path, store, () => undefined, async () => {}, () => {}, async () => {})
+  const effect = { turnId: 'turn', sessionId: 'session', attemptId: 'attempt' } as Parameters<typeof output.command>[0]
+  const ask = (id: string, options: string[], method = 'item/completed') =>
+    output.command(effect, { method, params: { item: { id, type: 'agentMessage', text: id,
+      questions: options.map(option => ({ options: [option] })) } } })
+  try {
+    await ask('m', ['A'], 'item/started')
+    expect(output.activeQuick()).toEqual([])
+    await ask('m', ['A', 'B'])
+    await ask('other', ['C'])
+    await ask('m', ['D'])
+    expect(output.activeQuick()).toMatchObject([
+      { id: JSON.stringify(['turn', 'other', 0]), options: ['C'] },
+      { id: JSON.stringify(['turn', 'm', 0]), options: ['D'] },
+    ])
+    await output.finish(effect)
+    expect(output.activeQuick()).toEqual([])
+    await ask('m', ['E'])
+    output.forget(['session'], ['turn'])
+    expect(output.activeQuick()).toEqual([])
+  } finally { await store.close() }
 })

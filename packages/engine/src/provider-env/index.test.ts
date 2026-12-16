@@ -92,7 +92,7 @@ it('finds local and nvm binaries after a login timeout on a launchd PATH', async
 
 it('uses the configured Responses proxy by name or ID and keeps the credential out of the launch plan', async () => {
   const { executionFor, route } = await import('./settings.ts')
-  const proxy = { id: 'route1', name: 'ocgo', driver: 'codex' as const, protocol: 'openai-responses' as const,
+  const proxy = { id: 'route1', name: 'my-relay', driver: 'codex' as const, protocol: 'openai-responses' as const,
     baseUrl: 'https://relay.example.com/v1', modelProfiles: [{ id: 'default', alias: '默认', model: 'fixture' }] }
   const config = { customProviders: [proxy] }
   const execution = executionFor(config, { routeId: proxy.name, profile: '默认', effort: 'high' })

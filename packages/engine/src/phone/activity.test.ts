@@ -16,6 +16,8 @@ it('serves only scoped attachments and public summaries, including chunked gener
   using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-mobile-artifacts-'))
   using outside = mkdtempDisposableSync(join(tmpdir(), 'clef-private-'))
   writeFileSync(join(dir.path, 'report.pdf'), 'project file')
+  writeFileSync(join(dir.path, 'index.html'), '<html></html>')
+  writeFileSync(join(dir.path, 'plot.svg'), '<svg/>')
   writeFileSync(join(outside.path, 'private.pdf'), 'private bytes')
   symlinkSync(join(outside.path, 'private.pdf'), join(dir.path, 'linked.pdf'))
   const store = new OutputStore(join(dir.path, 'outputs'), 0)
@@ -32,12 +34,12 @@ it('serves only scoped attachments and public summaries, including chunked gener
   const folder = 'eca04fa4-f82f-4813-80ee-823730eadaa2'
   mkdirSync(join(dir.path, 'attachments', folder), { recursive: true })
   writeFileSync(join(dir.path, 'attachments', folder, '原稿.txt'), 'draft')
-  await view.history(t, ['linked.pdf', 'report.pdf'], () => true, [folder + '/原稿.txt'])
+  await view.history(t, ['linked.pdf', 'report.pdf', 'index.html', 'plot.svg'], () => true, [folder + '/原稿.txt'])
   const frame = frames[0]
   if (frame.type !== 'phone.activity') throw Error('expected activity')
   expect(JSON.stringify(frame)).not.toContain('private bytes')
   expect(frame.steps[0].detail).toBe('Public')
-  expect(frame.assets.map(a => a.name)).toEqual(['原稿.txt', '生成图片.png', 'report.pdf'])
+  expect(frame.assets.map(a => a.name)).toEqual(['原稿.txt', '生成图片.png', 'report.pdf', 'index.html', 'plot.svg'])
   const id = frame.assets[1].id
   await view.download(id, 0)
   await view.download(id, 49152)
@@ -49,7 +51,7 @@ it('serves only scoped attachments and public summaries, including chunked gener
 
 it('retains a published configuration while validating overrides against actual model capabilities', () => {
   const config = { routeId: 'custom', profile: '63A', model: 'base', effort: 'high' }
-  const catalog = { projects: [], profiles: [config], routes: [{ id: 'custom', name: 'ocgo',
+  const catalog = { projects: [], profiles: [config], routes: [{ id: 'custom', name: 'my-relay',
     models: [{ id: 'sol', label: 'Sol', efforts: ['max', 'ultra'] }] }] }
   const choose = (model: string, effort: string) => task({ kind: 'resume', attemptId: 'a', sessionId: 's',
     prompt: 'next', execution: { ...config, model, effort } }, [], catalog, 'phone', 'operation')
@@ -198,4 +200,20 @@ it('keeps file evidence and completed tool steps across Claude, ACP, Pi and exec
   await activity(dir.path, 'sub', f => sent.push(PhoneFrame.parse(f)))
     .history({ turnId: 'turn', endedAt: 1, workspaceId: dir.path } as Turn, [], () => true)
   expect(sent[0]).toMatchObject({ steps: ['c', 'a', 'p', 'e'].map(id => ({ id, state: 'done' })) })
+})
+
+it('keeps legacy ACP diff paths separate until each edit succeeds', () => {
+  const report = evidence()
+  const update = (toolCallId: string, data: object) => report.observe({ method: 'session/update', params: {
+    update: { sessionUpdate: 'tool_call_update', toolCallId, ...data },
+  } })
+  for (const dir of ['src', 'test', 'failed']) {
+    update(dir, { sessionUpdate: 'tool_call', kind: 'edit', locations: [{ path: dir + '/index.ts' }] })
+    update(dir, { content: [{ type: 'diff', path: 'index.ts', newText: 'changed' }] })
+  }
+  expect(report.result(true, '').artifacts).toEqual([])
+  update('test', { status: 'completed' })
+  update('failed', { status: 'failed' })
+  update('src', { status: 'completed' })
+  expect(report.result(true, '').artifacts.map(a => a.ref)).toEqual(['test/index.ts', 'src/index.ts'])
 })

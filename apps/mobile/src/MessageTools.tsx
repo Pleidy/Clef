@@ -3,7 +3,7 @@ import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { colors } from './theme'
 import { Icon, s } from './ui'
-import { fileLabels } from './reading'
+import { fileLabels, promptText } from './reading'
 import { useDisclosure } from './Reader'
 
 export function useCopy() {
@@ -35,7 +35,7 @@ export function Prompt({ text, onMenu }: { text: string, onMenu?:(e?:GestureResp
   return <View style={s.prompt}>
     <Text selectable={!onMenu} onLongPress={onMenu} accessibilityActions={onMenu ? [{name:'showMenu',label:'消息选项'}] : undefined}
       onAccessibilityAction={onMenu ? ()=>onMenu() : undefined} style={[s.promptText, { color: colors.promptInk }]} numberOfLines={long && !open ? 5 : undefined}
-      onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 5) setLong(true) }}>{text}</Text>
+      onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 5) setLong(true) }}>{promptText(text)}</Text>
     {long && <Pressable accessibilityRole="button" style={[s.row, { gap: 4, paddingTop: 6, opacity: 0.8 }]} onPress={toggle}>
       <Text style={[s.caption, { color: colors.promptInk }]}>{open ? '收起' : '展开全文'}</Text>
       <Icon name={open ? 'chevron.up' : 'chevron.down'} size={11} color={colors.promptInk}/>

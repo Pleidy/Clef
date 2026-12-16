@@ -92,7 +92,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
     value.assets.push(asset)
   }
   async function file(value: PhoneActivity, root: string, path: string, input = false) {
-    if (!root || typeof path !== 'string' || !path || !/\.(png|jpe?g|heic|gif|webp|pdf|docx?|xlsx?|pptx?|csv|md|txt|json|zip|mp[34]|m4a|mov|wav|rtf)$/i.test(path)) return
+    if (!root || typeof path !== 'string' || !path || !/\.(png|jpe?g|heic|gif|webp|html?|svg|pdf|docx?|xlsx?|pptx?|csv|md|txt|json|zip|mp[34]|m4a|mov|wav|rtf)$/i.test(path)) return
     const base = await realpath(root)
     const target = await realpath(resolve(base, path))
     if (base === '/' || relative(base, target).split('/').some(part => part.startsWith('.')) ||

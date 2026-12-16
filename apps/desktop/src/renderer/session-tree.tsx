@@ -5,7 +5,7 @@ import type { DesktopNotice, ListPatch } from '@clef/contracts'
 import type { Route, SessionRow } from '../ports'
 import type { Overview } from './model'
 import type { Flags } from './workspace'
-import { navigationRoots, runName, type Root } from './tree'
+import { navigationRoots, runName, sessionRoute, type Root } from './tree'
 import { external } from './child-model'
 import { activity, effectiveSort, labels, moveBeforeOrAfter, projectOf, readView, sections, stamp, type ListView } from './session-list'
 import { organize } from './list-sync'
@@ -13,13 +13,16 @@ import { ListMenu, menuKeys, placeMenu } from './list-menu'
 import { t } from './language'
 
 export type ListActions = {
+  activeExternalIds?: ReadonlySet<string>
+  showArchived: boolean
+  setShowArchived(value: boolean): void
   flags: Record<string, Flags>
   change(id: string, flags: Flags): void
   remove(id:string,external:boolean):void
   manage(row: SessionRow): void
 }
 
-export function SessionTree({ tree, projects, current, route, visible, navigate, manage, remove, flags, change }: ListActions & {
+export function SessionTree({ activeExternalIds, tree, projects, current, route, visible, navigate, manage, remove, flags, change, showArchived, setShowArchived }: ListActions & {
   projects: Map<string, string>; tree: ReturnType<Overview['tree']>; current?: SessionRow; route: Route
   visible: boolean; notices: DesktopNotice[]; navigate(route: Route): void
 }) {
@@ -45,8 +48,18 @@ export function SessionTree({ tree, projects, current, route, visible, navigate,
     selected = parent
   }
   const noted = useNoted()
-  const roots = useMemo(() => navigationRoots(tree, noted).map(item => item.id !== item.row.session && flags[item.id]?.name ?
-    { ...item, title: flags[item.id].name! } : item), [tree, flags, noted])
+  const roots = useMemo(() => {
+    const items = navigationRoots(tree, noted, activeExternalIds)
+    if (showArchived) {
+      for (const master of tree.masters.values()) for (const run of master.runs) for (const row of run.rows) {
+        if (!flags[row.session]?.archived || row.reused) continue
+        items.push({ id: row.session, title: row.title, row, route: sessionRoute(row), at: row.updatedAt ?? 0,
+          creation: tree.creation.get(row.session) ?? 0, running: false, waiting: false })
+      }
+    }
+    return items.map(item => item.id !== item.row.session && flags[item.id]?.name ?
+      { ...item, title: flags[item.id].name! } : item)
+  }, [tree, flags, noted, activeExternalIds, showArchived])
   const folders: NonNullable<ListPatch['folders']> = JSON.parse(localStorage.clefFolders || '{}')
   const [paths, setPaths] = useState(new Map<string,string>())
   const pathKey = JSON.stringify([...new Set([...projects.keys(),...roots.map(projectOf)])].sort())
@@ -102,7 +115,7 @@ export function SessionTree({ tree, projects, current, route, visible, navigate,
     const id=flags[item.id]?.folder
     if (!id || folders[id]?.removed) return projectOf(item)
     return paths.get(id) ?? (id.startsWith('local/') ? id : projectOf(item))
-  })
+  }, showArchived)
   if(mode==='project') {
     if(!filter) for(const [id,folder] of Object.entries(folders)) {
       if(id.startsWith('local/') && !folder.removed && !groups.some(([k])=>k===id)) groups.push([id,[]])
@@ -137,6 +150,7 @@ export function SessionTree({ tree, projects, current, route, visible, navigate,
       const outside = external(item.master)
       const origin = outside ? t('外部发起的会话', 'Started outside Clef') : undefined
       const state = activity(item)
+      const label = item.stalled ? t('可能卡住', 'Possibly stuck') : names[state]
       const when = stamp(item.at, now, mode === 'time' && !pinned)
       const draggable = manual && items.length > 1
       function more(anchor: HTMLElement) {
@@ -179,9 +193,10 @@ export function SessionTree({ tree, projects, current, route, visible, navigate,
               }).catch(()=>window.alert(t('重命名失败','Rename failed')))
             }
             rename(undefined)
-          }}/> : <button title={origin ? title + ' · ' + origin : title} aria-label={[title, origin, names[state], when].filter(Boolean).join(' · ')}
+          }}/> : <button title={origin ? title + ' · ' + origin : title} aria-label={[title, origin, label, when].filter(Boolean).join(' · ')}
           onClick={() => navigate(item.route)}><span className="clip">{title}</span>
-          <span className="rail-stamp" data-state={state}>{state === 'idle' ? when : state === 'running' ? <i className="rail-spinner" role="status" aria-label={names.running}/> : names[state]}</span>
+          {flags[id]?.archived && <small>{t('已归档', 'Archived')}</small>}
+          <span className="rail-stamp" data-state={item.stalled ? 'waiting' : state}>{item.stalled ? label : state === 'idle' ? when : state === 'running' ? <i className="rail-spinner" role="status" aria-label={label}/> : label}</span>
         </button>}
         <button aria-haspopup="menu" aria-label={title + t('的更多操作', ' actions')}
           onClick={e => more(e.currentTarget.parentElement!)}><Ellipsis size={16}/></button>
@@ -198,7 +213,7 @@ export function SessionTree({ tree, projects, current, route, visible, navigate,
       <span className="stretch"/>
       <button className="list-search" aria-label={t('搜索列表', 'Search list')} aria-expanded={query !== undefined}
         onClick={() => search(query === undefined ? '' : undefined)}>{query === undefined ? <Search size={14}/> : <X size={14}/>}</button>
-      <ListMenu view={view} change={update}/>
+      <ListMenu view={view} change={update} {...{ showArchived, setShowArchived }}/>
     </div>
     {query !== undefined && <label className="rail-search"><Search size={14}/>
       <input type="search" autoFocus aria-label={t('搜索历史会话', 'Search history')} value={query}
@@ -242,9 +257,9 @@ export function SessionTree({ tree, projects, current, route, visible, navigate,
           <button role="menuitem" disabled={!position} onClick={() => move(target.id, peers[position-1].id)}>{t('上移', 'Move up')}</button>
           <button role="menuitem" disabled={position === peers.length - 1} onClick={() => move(target.id, peers[position+1].id)}>{t('下移', 'Move down')}</button><hr/>
         </>}
-        {target.id===target.row.session && <button role="menuitem" onClick={() => manage(target.row)}>{t('会话管理', 'Manage session')}</button>}
+        {(target.id === target.row.session || flag.archived) && <button role="menuitem" onClick={() => manage(target.row)}>{t('会话管理', 'Manage session')}</button>}
         <button role="menuitem" className="failed" onClick={()=>remove(target.id,target.id!==target.row.session)}>{t('永久删除','Delete permanently')}</button>
-        <button role="menuitem" onClick={() => change(target.id, { ...flag, archived: true })}>{t('归档', 'Archive')}</button>
+        <button role="menuitem" onClick={() => change(target.id, { ...flag, archived: !flag.archived })}>{flag.archived ? t('取消归档', 'Unarchive') : t('归档', 'Archive')}</button>
       </>}
     </div>
   </div>

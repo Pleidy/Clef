@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { _electron } from 'playwright-core'
+import { desktopSocketPath } from '@clef/wire'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { ProcessRegistry } from '@clef/host/ownership'
 import { dataVariable } from '@clef/product'
@@ -92,34 +93,45 @@ async function until(test) {
   }
   throw Error('Timeout ' + test)
 }
+async function manage() {
+  await page.locator('.rail-chat').filter({ hasText: /适配界面配色|适配系统主题/ }).click({ button: 'right' })
+  await page.locator('.row-menu').getByRole('menuitem', { name: '会话管理' }).click()
+}
+async function toggleArchive() {
+  await click('会话显示选项')
+  await page.locator('#session-options').getByRole('menuitemcheckbox', { name: '显示已归档' }).click()
+}
 const tests = {
   async sessions() {
-    const manage = () => page.locator('.manage-row').click()
     await manage()
     await page.getByLabel('会话名称').fill('适配系统主题')
     await click('重命名')
-    await page.locator('.session-row').getByText('适配系统主题').waitFor()
+    await page.locator('.rail-chat').getByText('适配系统主题').waitFor()
     await manage()
     await click('置顶')
-    await page.locator('.home-run-name strong').filter({ hasText: '置顶' }).waitFor()
+    await page.locator('.list-heading').filter({ hasText: '置顶' }).waitFor()
     await manage()
     await page.locator('.rail-pins .rail-chat').filter({ hasText: '适配系统主题' }).waitFor()
     await click('归档')
-    await page.locator('.session-row').waitFor({ state: 'hidden' })
+    await page.locator('.rail-chat').waitFor({ state: 'hidden' })
     await page.locator('.rail-pins').waitFor({ state: 'detached' })
-    await click('筛选会话')
-    await page.locator('.side-row').filter({ hasText: '已归档' }).click()
+    await toggleArchive()
+    await page.locator('.rail-chat').getByText('已归档').waitFor()
     await manage()
     await click('取消归档')
-    await click('筛选会话')
-    await page.locator('.side-row').filter({ hasText: '全部会话' }).click()
+    await page.locator('.rail-chat').getByText('已归档').waitFor({ state: 'hidden' })
+    await toggleArchive()
     await manage()
     page.once('dialog', dialog => dialog.dismiss())
     await click('删除')
     await page.locator('dialog.management button[aria-label=关闭]').click()
-    await page.locator('.session-row').waitFor()
+    await page.locator('.rail-chat').waitFor()
   },
   async files() {
+    await page.locator('.delivery').getByText('colors.ts').click()
+    await page.locator('.home-side .file-code').getByText(/accent/).first().waitFor()
+    await page.locator('.viewer-tabs [title="关闭文件"]').click()
+    await page.locator('.usage-card').waitFor()
     await page.keyboard.press('Meta+k')
     await page.getByPlaceholder('搜索标题、消息、工具和路径').fill('主题色')
     await page.locator('.search-groups mark').first().waitFor()
@@ -138,7 +150,7 @@ const tests = {
     await page.keyboard.press('Escape')
   },
   async git() {
-    await page.locator('.manage-row').click()
+    await manage()
     const dialog = page.locator('dialog.management')
     await click('提交与 PR', dialog)
     await page.getByLabel('分支', { exact: true }).fill('feature/theme')
@@ -155,7 +167,7 @@ const tests = {
     await click('关闭', dialog)
   },
   async exports() {
-    await page.locator('.manage-row').click()
+    await manage()
     await click('导出')
     await page.getByLabel('导出格式').selectOption('json')
     await page.getByLabel('工具记录').uncheck()
@@ -175,7 +187,7 @@ const tests = {
     await click('设置')
     const prefs = page.locator('.prefs-dialog:modal')
     await prefs.waitFor()
-    assert.equal(await prefs.locator('nav button').count(),13)
+    assert.equal(await prefs.locator('nav button').count(),15)
     if (process.argv.includes('--screenshots')) {
       const viewport = page.viewportSize()
       await page.setViewportSize({width:1440,height:900})
@@ -249,7 +261,7 @@ const tests = {
     await page.locator('button.svc-grid').filter({hasText:'opencodego'}).waitFor()
     await click('执行端',prefs.locator('nav'))
     await click('新增执行端')
-    await page.getByLabel('执行端名称').fill('ocgo-runner')
+    await page.getByLabel('执行端名称').fill('my-relay-runner')
     await click('选择模型')
     const box = page.locator('.svc-items label').filter({hasText:'fixture-model'}).locator('input')
     await box.check()
@@ -262,15 +274,15 @@ const tests = {
     await capture('bindings')
     await click('确定选择')
     await click('创建执行端')
-    await click('编辑 ocgo-runner')
-    await page.getByLabel('执行端名称').fill('ocgo')
+    await click('编辑 my-relay-runner')
+    await page.getByLabel('执行端名称').fill('my-relay')
     await click('保存更改')
-    await click('编辑 ocgo')
+    await click('编辑 my-relay')
     await click('快捷配置', page.locator('.runner-tabs'))
-    assert.match(await page.locator('.svc-summary.inset').innerText(), /派发ocgo 子会话 完成处理/)
+    assert.match(await page.locator('.svc-summary.inset').innerText(), /派发my-relay 子会话 完成处理/)
     await click('服务绑定', page.locator('.runner-tabs'))
     assert.deepEqual(json('settings.json').customProviders[0].bindings[0].models,['fixture-model'])
-    await until(() => catalog().profiles.some(p => p.routeId === 'ocgo-runner' && p.model === 'fixture-model'))
+    await until(() => catalog().profiles.some(p => p.routeId === 'my-relay-runner' && p.model === 'fixture-model'))
     await click('选择模型')
     await box.uncheck()
     assert.equal(await button('确定选择').isDisabled(),true)
@@ -294,14 +306,14 @@ const tests = {
     await click('删除', page.locator('.chat-confirm'))
     await until(() => !catalog().profiles.some(p => p.profile === '63A'))
     await click('用量与额度')
-    await page.getByText('额度与重置时间').waitFor()
+    await page.getByText('额度窗口与重置倒计时').waitFor()
     await click('关闭设置')
   },
   async integrations() {
     await click('设置')
     await click('集成')
     for (const [driver, path] of [['Codex', '.codex/config.toml'], ['Claude Code', '.claude.json']]) {
-      const section = page.locator('.settings section').filter({ hasText: driver })
+      const section = page.locator('.mcp-targets section').filter({ hasText: driver })
       await click('预览接入', section)
       await button('应用变更').waitFor()
       if (driver === 'Codex') await capture('integrations')
@@ -321,7 +333,7 @@ const tests = {
 }
 try {
   service = await supervise(data, resolve(import.meta.dirname, '../../../packages/engine/dist/index.js'))
-  const client = new LocalEngine(service.path, 'desktop')
+  const client = new LocalEngine(desktopSocketPath(data), 'desktop')
   const { result } = await client.request({ type: 'command', operationId: 'create', body: {
     kind: 'dispatch', runId: '外观设置', taskId: 'theme', projectId: project, label: '适配界面配色',
     prompt: '调整默认主题色', execution: { routeId: 'codex', model: 'gpt-5' }, isolation: 'shared',
@@ -338,7 +350,7 @@ try {
   page = await app.firstWindow()
   page.setDefaultTimeout(8000)
   page.on('pageerror', e => errors.push(e.message))
-  await page.locator('.session-row .completed').waitFor()
+  await page.locator('.delivery').getByText('适配界面配色').waitFor()
   for (const pid of await app.evaluate(({ app }) => app.getAppMetrics().map(item => item.pid))) registry.registerDetached(pid)
   const selected = process.argv.slice(2).filter(a => !a.startsWith('--'))
   for (const [key, test] of Object.entries(tests)) {

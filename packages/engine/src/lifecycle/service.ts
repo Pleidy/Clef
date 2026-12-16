@@ -12,6 +12,7 @@ import { connectHost } from '../host.ts'
 import { gitWorkspace } from '../commands/workspace.ts'
 import { startEngine } from '../server.ts'
 import { migrateLegacy } from './migrate.ts'
+import { isolateGemini } from '../provider-admin/cli.ts'
 import { providerKeys } from './keys.ts'
 
 // Only the disposable copy is migrated. The real address is bound, but there
@@ -39,6 +40,7 @@ async function trial(data: string, snapshot: string) {
 async function writer(data: string, version: string) {
   // Git and other children must not inherit the gateway key during recovery.
   delete process.env.AGY_LLM_GATEWAY_API_KEY
+  isolateGemini()
   const engine = await startEngine(data, undefined, providerKeys(data), { workspace: gitWorkspace(data) }, true)
   const report = () => process.send!({ version, series: releaseSeries, buildNumber, ...engine.status() } satisfies RuntimeStatus)
   async function close(drain: boolean) {
@@ -51,6 +53,7 @@ async function writer(data: string, version: string) {
   const disconnected = () => { void close(false) }
   process.once('disconnect', disconnected)
   process.on('message', command => {
+    if (command === 'handover') return void engine.handover()
     if (command === 'activate') {
       void engine.activate().then(() => {
         engine.listeners.add(report)

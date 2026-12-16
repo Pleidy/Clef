@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PROTOCOL_VERSION } from '@clef/contracts'
 import { cliName } from '@clef/product'
 import { build } from 'esbuild'
 import product from '../../package.json' with { type: 'json' }
@@ -19,7 +20,7 @@ await build({
   external: ['node-pty'],
   banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
 })
-await writeFile('dist/package.json', JSON.stringify({ type: 'module', version: product.version, series: product.series, buildNumber: product.buildNumber }) + '\n')
+await writeFile('dist/package.json', JSON.stringify({ type: 'module', version: product.version, series: product.series, buildNumber: product.buildNumber, protocolVersion: PROTOCOL_VERSION }) + '\n')
 await writeFile('dist/' + cliName, `#!/bin/sh
 self=$0
 while [ -L "$self" ]; do

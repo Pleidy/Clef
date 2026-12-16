@@ -128,7 +128,8 @@ export function createClaudeParser(context: ParserContext) {
           const questions = (input.questions as Omit<Question, "id">[]).map(q => ({ ...q, id: q.question }));
           return [{ ...key, kind: "question", questions }];
         }
-        return [{ ...key, kind: "approval", tool: tool_name, input }];
+        const file = ["Edit", "Write", "MultiEdit"].includes(tool_name) && input.file_path;
+        return [{ ...key, kind: "approval", tool: tool_name, input, ...(typeof file === "string" && { writePaths: [file] }) }];
       }
       case "stream_event":
         return stream(turn, frame.event, frame.api_message_id);

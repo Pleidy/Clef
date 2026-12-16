@@ -1,14 +1,54 @@
 .external-origin, .external-status, .external-entry { color:var(--clef-soft); font-size:12px }
 .external-origin { display:flex; align-items:center; gap:4px; padding:1px 7px; border-radius:6px; white-space:nowrap; background:var(--clef-panel) }
 .external-empty { padding:22px 0; color:var(--clef-muted); font-size:13px }
-.external-chat .turn-response { padding-block:6px 14px; overflow-wrap:anywhere }
+.external-chat .turn-input .attachment-strip:only-child { padding-bottom:0 }
+.external-chat .turn-response { padding-block:4px 14px; overflow-wrap:anywhere }
 .external-status { padding:7px 5px; color:var(--clef-muted); line-height:18px }
 .external-status button { display:flex; align-items:center; gap:5px; color:var(--clef-accent) }
-.external-entry { border:1px solid var(--clef-dim); border-radius:20px; padding:12px 14px 10px; margin-bottom:15px }
+.external-entry { border:1px solid var(--clef-dim); border-radius:16px; padding:8px 10px 7px; margin:4px 0 12px }
 .external-entry[data-blocked=true] { color:var(--clef-muted); background:var(--clef-rail); border-color:var(--clef-line) }
-.external-entry textarea { width:100%; resize:none; outline:none; border:0; background:transparent; font-size:14px; line-height:21px; color:var(--clef-ink) }
-.external-entry button { display:grid; place-items:center; width:30px; height:30px; background:var(--clef-accent); color:white; border-radius:50% }
+.external-entry textarea { display:block; width:100%; field-sizing:content; min-height:24px; max-height:220px; padding:1px 4px; resize:none; outline:none; border:0; background:transparent; font-size:13.5px; line-height:22px; color:var(--clef-ink) }
+.external-entry .flex { margin-top:5px; gap:4px }
+.external-entry button { display:grid; place-items:center; width:28px; height:28px; background:var(--clef-accent); color:white; border-radius:50% }
 .external-entry button:disabled { background:var(--clef-line); color:var(--clef-soft) }
 .external-confirm { width:min(400px,90vw); border:1px solid var(--clef-line); padding:22px; border-radius:16px; color:var(--clef-ink); background:var(--clef-surface); box-shadow:var(--clef-shadow-overlay) }
 .external-confirm::backdrop { background:#15182740 }
 .external-confirm p { margin:12px 0 20px; font-size:14px; line-height:1.7; color:var(--clef-soft) }
+.external-entry textarea:disabled::placeholder { color:var(--clef-soft) }
+.ext-execution { font-size:12.5px; line-height:19px; color:var(--clef-soft); margin:0 0 4px }
+.ext-execution summary, .ext-changes summary { cursor:pointer; display:flex; align-items:center; gap:7px; list-style:none }
+.ext-execution summary { width:fit-content }
+.ext-execution summary:hover, .ext-changes summary:hover { color:var(--clef-ink) }
+.ext-execution summary::after, .ext-changes summary::after { content:'›'; font-size:16px }
+.ext-execution[open] > summary::after, .ext-changes[open] > summary::after, .ext-changes details[open] > summary::after { transform:rotate(90deg) }
+.ext-card { font-size:13px; line-height:20px; color:var(--clef-soft); overflow-wrap:anywhere; margin:6px 0 12px;
+  border-radius:12px; border:1px solid var(--clef-line); background:var(--clef-surface); overflow:hidden }
+.ext-execution .ext-card > *, .ext-progress { padding-block:6px }
+.ext-execution .ext-card > * + *, .ext-changes details { border-top:1px solid var(--clef-line) }
+.ext-card p { white-space:pre-wrap; padding:4px 12px; color:var(--clef-muted) }
+.ext-card [data-status=done] { color:var(--clef-green) }
+.ext-card [data-status=failed] { color:var(--clef-red) }
+.ext-line { display:flex; align-items:center; gap:9px; padding:4px 12px }
+.ext-steps .ext-line { line-height:22px; color:var(--clef-ink) }
+.ext-line b, .ext-line i { flex:none; width:12px; text-align:center }
+.ext-line .rail-spinner { color:var(--clef-blue) }
+.ext-changes { width:100%; margin-top:8px; border-radius:10px }
+.ext-changes summary { padding:6px 10px 6px 12px; font-size:12.5px; font-weight:500; white-space:nowrap }
+.ext-changes > summary span { margin-left:auto; color:var(--clef-muted); font-size:12px }
+.ext-changes[open] > summary .ext-view, .ext-changes:not([open]) > summary .ext-hide { display:none }
+.ext-changes summary::after { color:var(--clef-muted) }
+.ext-progress { box-shadow:0 1px 2px light-dark(rgb(0 0 0 / .04),transparent) }
+.ext-progress > .ext-line { color:var(--clef-muted) }
+
+.ext-system-note { padding: 4px 0; font-size: 12px; color: var(--clef-muted); overflow-wrap: anywhere }
+.ext-system-note summary { display: flex; align-items: center; gap: 7px; line-height: 24px; white-space: nowrap; cursor: pointer }
+.ext-system-note summary::after { content: '›' }
+.ext-system-note[open] summary::after { transform: rotate(90deg) }
+.ext-system-note pre { white-space: pre-wrap; margin: 5px 0 }
+
+.ext-counts { flex-wrap:wrap; gap:4px 14px; padding-top:6px; font-size:12px; font-variant-numeric:tabular-nums }
+.ext-overview .child-line { padding-bottom:10px }
+.ext-overview .child-line > button { width:100%; height:auto; margin:0; padding:12px 14px; border:1px solid var(--clef-line); border-radius:12px }
+.ext-overview .child-line .child-title { font-weight:500; margin-bottom:3px }
+.ext-details { grid-column:1 / -1; display:flex; flex-direction:column; gap:4px; margin-top:8px; font-size:12px }
+.ext-overview .ext-details .m-summary { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; color:var(--clef-soft); font-size:13px; line-height:20px }

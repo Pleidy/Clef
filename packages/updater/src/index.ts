@@ -1,17 +1,23 @@
 import { execFile, fork } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { geminiEnvironment } from '@clef/product'
+import { z } from 'zod'
 import { LifecycleRequest, type ServiceStatus } from '@clef/contracts'
 import { listenUnix, localSocketPath, type WireSession } from '@clef/wire'
-import { controlPath } from './client.ts'
+import { controlPath, type TriggerUpdate } from './client.ts'
 import { resources } from './sign.ts'
 import { rollback, stageUpdate, takeSnapshot } from './transaction.ts'
 import root from '../../../package.json' with { type: 'json' }
 
 export type RuntimeStatus = Pick<ServiceStatus, 'version' | 'series' | 'buildNumber' | 'tasks' | 'attention'>
+
+const triggerUpdate = LifecycleRequest.options[2].extend({
+  triggerId: z.string().min(1), mode: z.enum(['signed', 'localVerified']), cdHash: z.string().min(1),
+})
 
 function runtime(app: string) {
   return {
@@ -37,7 +43,8 @@ async function start(data: string, program: ReturnType<typeof runtime>,
   const { AGY_LLM_GATEWAY_URL, AGY_LLM_GATEWAY_API_KEY, AGY_LLM_GATEWAY_MODELS, AGY_LLM_GATEWAY_WIRE_PROTOCOL } = process.env
   const child = fork(program.entry, ['--writer'], {
     execPath: program.node, execArgv: [],
-    env: { ...environment(data), AGY_LLM_GATEWAY_URL, AGY_LLM_GATEWAY_API_KEY, AGY_LLM_GATEWAY_MODELS, AGY_LLM_GATEWAY_WIRE_PROTOCOL },
+    env: { ...environment(data), ...Object.fromEntries(geminiEnvironment.map(key => [key, process.env[key]])),
+      AGY_LLM_GATEWAY_URL, AGY_LLM_GATEWAY_API_KEY, AGY_LLM_GATEWAY_MODELS, AGY_LLM_GATEWAY_WIRE_PROTOCOL },
   })
   const ready = Promise.withResolvers<RuntimeStatus>()
   const activated = Promise.withResolvers<void>()
@@ -58,6 +65,7 @@ async function start(data: string, program: ReturnType<typeof runtime>,
   void exited.catch(ready.reject)
   await ready.promise
   return {
+    handover() { child.send('handover') },
     get status() { return status },
     async activate() {
       const timer = setTimeout(() => activated.reject(Error('引擎激活超时')),15000)
@@ -101,7 +109,8 @@ export async function supervise(data: string, entry: string) {
   const control = await listenUnix(controlPath(data), {
     onSession(link) { void link.closed.then(() => watchers.delete(link)) },
     onMessage(message, link) {
-      const request = LifecycleRequest.parse(message)
+      const trigger = triggerUpdate.safeParse(message).data
+      const request = trigger ?? LifecycleRequest.parse(message)
       if (request.type === 'service.watch') {
         watchers.add(link)
         if (status) link.send(status)
@@ -109,8 +118,9 @@ export async function supervise(data: string, entry: string) {
         if (!status || updating || installing || closing) return link.close()
         installing = drainForInstall(link).catch(() => link.close()).finally(() => { installing = undefined })
       } else if (status && !updating && !installing && !closing) {
-        updating = update(request.source).finally(() => { updating = undefined })
-      }
+        if (trigger) link.send('accepted')
+        updating = update(request.source, trigger).finally(() => { updating = undefined })
+      } else if (trigger) link.send('busy')
     },
   })
   const prior = existsSync(stateFile) ? JSON.parse(await readFile(stateFile, 'utf8')) : { crashes: 0 }
@@ -145,12 +155,20 @@ export async function supervise(data: string, entry: string) {
     }
   }
 
-  async function update(source: string) {
-    if (!packaged) return publish({ phase: 'rejected' })
-    let transaction
+  async function update(source: string, trigger?: TriggerUpdate) {
+    async function handover(error?: string) {
+      if (!trigger) return
+      const file = join(data, 'triggers', 'install-handover.json')
+      await writeFile(file + '.tmp', JSON.stringify({ triggerId: trigger.triggerId, error }), { mode: 0o600 })
+      await rename(file + '.tmp', file)
+    }
+    let transaction: Awaited<ReturnType<typeof stageUpdate>>
     try {
-      transaction = await stageUpdate(app, data, source)
-    } catch {
+      if (!packaged) throw Error('当前环境不支持安装')
+      transaction = await stageUpdate(app, data, source, trigger)
+    } catch (error) {
+      await handover((error as Error).message)
+      if (trigger) writer.handover()
       publish({ phase: 'rejected' })
       return
     }
@@ -169,13 +187,19 @@ export async function supervise(data: string, entry: string) {
           candidateWriter.status.buildNumber !== transaction.buildNumber || candidateWriter.status.series !== transaction.series) {
         throw new Error('运行版本或任务数不一致')
       }
-      await activateUpdate(candidateWriter,transaction)
-    } catch {
+      await activateUpdate(candidateWriter, {
+        async commit() {
+          await transaction.commit()
+          await handover()
+        },
+      })
+    } catch (error) {
       await candidateWriter?.close().catch(() => {})
       const restored = await rollback(app, data)
+      await handover((error as Error).message)
       writer = await boot()
       await writer.activate()
-      publish({ ...writer.status, phase: restored ? 'rolledBack' : 'updated', pending: undefined, oldHostDraining: false })
+      publish({ ...writer.status, phase: restored ? 'rolledBack' : 'rejected', pending: undefined, oldHostDraining: false })
       return
     }
     writer = candidateWriter

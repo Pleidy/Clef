@@ -12,12 +12,13 @@ import 'prismjs/components/prism-bash.js'
 import 'prismjs/components/prism-swift.js'
 import 'prismjs/components/prism-sql.js'
 import 'prismjs/components/prism-diff.js'
-import { parseMessage, tableWidths } from './reading'
+import { messageLink, parseMessage, tableWidths } from './reading'
 import { Copy } from './MessageTools'
 import { useDisclosure } from './Reader'
 import { colors } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 
+const codeBackground = DynamicColorIOS({ light: 'rgba(0,0,0,0.048)', dark: 'rgba(255,255,255,0.08)' })
 const blue = DynamicColorIOS({ light: '#245eaa', dark: '#90bfff' })
 const purple = DynamicColorIOS({ light: '#8048a6', dark: '#ce9bff' })
 const green = DynamicColorIOS({ light: '#147056', dark: '#87ddae' })
@@ -97,20 +98,31 @@ function Code({ block }: { block: Tokens.Code }) {
     }}/>
 }
 
-function inline(tokens: Token[], depth = 0): ReactNode {
+type Link = (session: string, turn?: string) => void
+function inline(tokens: Token[], onLink?: Link, depth = 0): ReactNode {
   return (tokens as MarkedToken[]).map((t, i) => {
     if (depth > 16) return t.raw
-    const nested = () => 'tokens' in t && t.tokens ? inline(t.tokens, depth + 1) : t.raw
+    const nested = () => 'tokens' in t && t.tokens ? inline(t.tokens, onLink, depth + 1) : t.raw
     switch (t.type) {
       case 'strong': return <Text key={i} style={{ fontWeight: '600' }}>{nested()}</Text>
       case 'em': return <Text key={i} style={{ fontStyle: 'italic' }}>{nested()}</Text>
       case 'del': return <Text key={i} style={{ textDecorationLine: 'line-through' }}>{nested()}</Text>
       case 'br': return '\n'
       case 'html': return /^<br\s*\/?>$/i.test(t.raw) ? '\n' : t.raw
-      case 'codespan': return <Text key={i} style={{ fontFamily: 'Menlo', fontSize: 13, backgroundColor: colors.rail }}>{t.text}</Text>
+      case 'codespan': return <Text key={i} style={{ fontFamily: 'Menlo', fontSize: 12.75, backgroundColor: codeBackground, borderRadius: 4, paddingHorizontal: 3 }}> {t.text} </Text>
       case 'link':
       case 'image': {
         const label = t.text ? nested() : t.type === 'image' ? '图片' : t.href
+        const link = messageLink(t.href)
+        if (link?.file) {
+          const ext = /\.([a-z0-9]{1,6})$/i.exec(link.file)?.[1]
+          return <Text key={i} style={{ color: blue }}>
+            <Text style={{ fontSize: 10, fontWeight: '600', backgroundColor: colors.selection }}> {ext?.toUpperCase() || '▤'} </Text>
+            {' '}{t.text ? label : link.file}
+          </Text>
+        }
+        if (link?.session && onLink) return <Text key={i} accessibilityRole="link" style={{ color: blue }}
+          onPress={() => onLink(link.session, link.turn)}>{label}</Text>
         if (!/^https?:\/\//i.test(t.href)) return <Text key={i}>{label}</Text>
         return <Text key={i} accessibilityRole="link" style={{ color: blue, textDecorationLine: 'underline' }}
           onPress={() => void Linking.openURL(t.href).catch(() => {})}>{label}</Text>
@@ -124,7 +136,7 @@ function inline(tokens: Token[], depth = 0): ReactNode {
   })
 }
 
-function Table({ table }: { table: Tokens.Table }) {
+function Table({ table, onLink }: { table: Tokens.Table; onLink?: Link }) {
   const [open, toggle] = useDisclosure()
   const { width } = useWindowDimensions()
   const [measured, measure] = useState(0)
@@ -144,7 +156,7 @@ function Table({ table }: { table: Tokens.Table }) {
               borderColor: colors.line, paddingHorizontal: 10, paddingVertical: 8 }}>
               <Text selectable numberOfLines={r && dense && !open && !full ? 3 : undefined}
                 style={{ color: colors.ink, fontSize: 14, lineHeight: 21,
-                textAlign: cell.align ?? 'left', fontWeight: r ? '400' : '600' }}>{inline(cell.tokens)}</Text>
+                textAlign: cell.align ?? 'left', fontWeight: r ? '400' : '600' }}>{inline(cell.tokens, onLink)}</Text>
             </View>)}
           </View>)}</View>
         </ScrollView>
@@ -152,36 +164,43 @@ function Table({ table }: { table: Tokens.Table }) {
   </View>
 }
 
-export function Blocks({ tokens, depth = 0 }: { tokens: Token[], depth?: number }) {
+export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?: number, onLink?: Link }) {
   if (depth > 10) return <Text selectable style={s.response}>{tokens.map(t => t.raw).join('')}</Text>
-  return <View style={{ gap: depth ? 5 : 11 }}>
+  return <View style={{ gap: depth ? 3 : 8 }}>
     {(tokens as MarkedToken[]).map((t, i) => {
       switch (t.type) {
         case 'space': case 'def': case 'checkbox': return null
         case 'hr': return <View key={i} style={[s.line, { marginVertical: 3 }]}/>
         case 'heading': return <Text selectable accessibilityRole="header" key={i}
-          style={[s.responseTitle, { marginTop: i ? 7 : 0, fontSize: t.depth === 1 ? 20 : t.depth === 2 ? 18 : 16,
-            lineHeight: t.depth === 1 ? 28 : 25 }]}>{inline(t.tokens)}</Text>
+          style={[s.responseTitle, { marginTop: i ? 10 : 0, marginBottom: 2, fontWeight: t.depth < 3 ? '700' : '600',
+            fontSize: t.depth === 1 ? 22 : t.depth === 2 ? 19 : 17, lineHeight: t.depth === 1 ? 30 : 26 }]}>{inline(t.tokens, onLink)}</Text>
         case 'code': return <Code key={i} block={t}/>
-        case 'table': return <Table key={i} table={t}/>
-        case 'blockquote': return <View key={i} style={{ borderLeftWidth: 3, borderColor: colors.line, paddingLeft: 12 }}>
-          <Blocks tokens={t.tokens} depth={depth + 1}/>
-        </View>
-        case 'list': return <View key={i} style={{ gap: t.loose ? 9 : 5 }}>
+        case 'table': return <Table key={i} table={t} onLink={onLink}/>
+        case 'blockquote': {
+          const alert = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i.exec(t.text)
+          const name = alert?.[1].toUpperCase()
+          const tint = name ? ({ NOTE: blue, TIP: green, IMPORTANT: purple, WARNING: colors.amber, CAUTION: colors.red })[name] : colors.muted
+          return <View key={i} style={{ borderLeftWidth: 3, borderColor: tint, padding: 12, gap: 5,
+            borderRadius: 9, backgroundColor: colors.rail }}>
+            {name && <Text style={[s.kicker, { color: tint }]}>{name}</Text>}
+            <Blocks tokens={alert ? parseMessage(t.text.slice(alert[0].length)) : t.tokens} depth={depth + 1} onLink={onLink}/>
+          </View>
+        }
+        case 'list': return <View key={i} style={{ gap: 4 }}>
           {t.items.map((item, j) => <View key={j} style={{ flexDirection: 'row', gap: 6 }}>
             <Text style={[s.response, { color: colors.muted, minWidth: 14, textAlign: 'center' }]}>
               {item.task ? item.checked ? '☑' : '☐' : t.ordered ? Number(t.start) + j + '.' : depth ? '◦' : '•'}
             </Text>
-            <View style={{ flex: 1 }}><Blocks tokens={item.tokens} depth={depth + 1}/></View>
+            <View style={{ flex: 1 }}><Blocks tokens={item.tokens} depth={depth + 1} onLink={onLink}/></View>
           </View>)}
         </View>
-        default: return <Text key={i} selectable style={s.response}>{inline([t])}</Text>
+        default: return <Text key={i} selectable style={s.response}>{inline([t], onLink)}</Text>
       }
     })}
   </View>
 }
 
-export const Response = memo(function Response({ text }: { text: string }) {
+export const Response = memo(function Response({ text, onLink }: { text: string; onLink?: Link }) {
   const tokens = useMemo(() => parseMessage(text), [text])
-  return <Blocks tokens={tokens}/>
+  return <Blocks tokens={tokens} onLink={onLink}/>
 })

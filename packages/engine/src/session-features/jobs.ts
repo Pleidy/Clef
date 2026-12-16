@@ -24,7 +24,7 @@ export function item(value: Json, sessionId?: string): Plan {
 export type Update = (state: State) => Change[]
 type Result = { progress: FeatureProgress; update?: Update; projections?: Projection[] }
 export type Save = (progress: FeatureProgress, update: Update) => Promise<void>
-type Run = (save: Save) => Promise<Result>
+export type Run = (save: Save) => Promise<Result>
 type Serial = <T>(fn: () => Promise<T>) => Promise<T>
 
 export function featureJobs(store: Store, read: () => State, now: () => number, serial: Serial,
@@ -91,7 +91,7 @@ export function featureJobs(store: Store, read: () => State, now: () => number, 
     locked: (path: string) => locks.has(path),
     async before(effect: Effect) {
       const task = read().tasks[read().attempts[effect.attemptId].taskId]
-      if (effect.intent.kind === 'start') await locks.get(checkout(task))
+      if (effect.intent.kind === 'start') await Promise.all([locks.get(checkout(task)), locks.get(effect.sessionId)])
       if (effect.intent.kind === 'respond' && 'preview' in effect.intent.response) {
         await Promise.all([locks.get(checkout(task)), locks.get(task.checkoutRoot ?? task.worktree!.project)])
       }

@@ -3,7 +3,7 @@ import { mkdtempDisposableSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { PhoneFrame, relayOrder } from '@clef/contracts'
+import { PHONE_MIN_VERSION, PhoneFrame, relayOrder } from '@clef/contracts'
 import { encodeFrame, MAX_BYTES, versions } from '@clef/wire'
 import { Cipher } from '../../../packages/wire/src/crypto.ts'
 import { mobilePeer } from '../../../packages/engine/src/phone/peer.ts'
@@ -148,7 +148,7 @@ it.each([8, 15, 16])('rejects incompatible mobile version %i', async version => 
     { deviceId: 'phone', status: 'active', host: 'mac', access: 'control' }, () => ({}), () => {},
     { projects: [{ id: 'p', name: 'App', path: '/app' }], profiles: [execution] })
   await receive({ type: 'hello', client: 'mobile', versions: { min: 8, max: version } })
-  expect(sent).toEqual([{type:'incompatible',versions:{min:versions.max,max:versions.max}}])
+  expect(sent).toEqual([{type:'incompatible',versions:{min:PHONE_MIN_VERSION,max:versions.max}}])
 })
 
 it('keeps completed image layout during snapshot replay and drops missing turns', () => {

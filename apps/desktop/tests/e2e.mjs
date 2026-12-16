@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import electron from 'electron'
 import { LocalEngine } from '@clef/client-runtime/local'
-import { taskLabel } from '@clef/wire'
+import { desktopSocketPath, taskLabel } from '@clef/wire'
 import { supervise } from '@clef/updater'
 
 using home = mkdtempDisposableSync('/tmp/clef-ui-')
@@ -33,7 +33,7 @@ exec "${process.execPath}" "${resolve('tests/codex-replay.cjs')}" "${root}"
 `, { mode: 0o700 })
 
 const service = await supervise(data, resolve('node_modules/@clef/engine/dist/index.js'))
-const engine = new LocalEngine(service.path, 'desktop')
+const engine = new LocalEngine(desktopSocketPath(data), 'desktop')
 const shots = process.argv.includes('--screenshots')
 const watcher = watch(root)
 const empty = new Promise(resolve => watcher.on('change', (_, name) => {

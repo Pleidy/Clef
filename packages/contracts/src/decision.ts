@@ -1,7 +1,7 @@
 import { AgentDelivery, AgentEscalation } from "./agent-delivery.ts"
 import { z } from "zod"
 import { count, id, positive } from "./common.ts"
-import { TurnChanges } from "./checkpoints.ts"
+import { FileConflict, TurnChanges } from "./checkpoints.ts"
 import { Checks } from "./domain.ts"
 
 export const DecisionKey = z.strictObject({
@@ -35,14 +35,15 @@ const prompt = z.discriminatedUnion("kind", [
       required: z.boolean(), options: z.array(id).optional(),
     })),
   }),
-  z.strictObject({ kind: z.literal("approval"), text: id, sessionApproval: z.boolean() }),
+  z.strictObject({ kind: z.literal("approval"), text: id, sessionApproval: z.boolean(),
+    conflicts: z.array(FileConflict).optional() }),
   z.strictObject({ kind: z.literal("worktree"), text: id, preview: MergePreview }),
 ])
 
 export const Answer = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("reply"), text: id }),
   z.strictObject({ kind: z.literal("form"), values: z.record(id, z.union([z.string(), z.boolean()])) }),
-  z.strictObject({ kind: z.literal("approve"), scope: z.enum(["once", "session"]) }),
+  z.strictObject({ kind: z.literal("approve"), scope: z.enum(["once", "session"]), conflict: z.enum(["overwrite", "wait"]).optional() }),
   z.strictObject({ kind: z.literal("reject"), reason: z.string().optional() }),
 ])
 export type Answer = z.infer<typeof Answer>

@@ -7,7 +7,7 @@ import { executionFor, launchOptions, type Settings } from '../provider-env/sett
 import { assisted } from './runtime.ts'
 
 const config: Settings = { customProviders: [
-  { id: 'custom-a', name: 'ocgo', baseUrl: 'https://example.invalid/v1', driver: 'codex', protocol: 'openai-responses' },
+  { id: 'custom-a', name: 'my-relay', baseUrl: 'https://example.invalid/v1', driver: 'codex', protocol: 'openai-responses' },
   { id: 'custom-b', name: 'other', baseUrl: 'https://example.invalid', driver: 'claude', protocol: 'anthropic' },
   { id: 'direct', baseUrl: 'https://example.invalid', runMode: 'direct', protocol: 'openai-chat' },
 ] }

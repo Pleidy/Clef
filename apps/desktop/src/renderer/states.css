@@ -28,7 +28,6 @@ small.sync-time { display: inline-flex; align-items: center; gap: 6px; white-spa
 .execution-failure p { margin-top: 8px; font-size: 13px; color: var(--clef-ink); white-space: pre-wrap }
 .execution-failure button { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; color: var(--clef-soft) }
 .execution-failure button:hover { color: var(--clef-accent) }
-.session .live .du-toolbar .du-send:disabled { background: var(--clef-panel); color: var(--clef-muted); opacity: 1 }
 .session-column { flex: 1; min-width: 0; display: flex; flex-direction: column }
 .session-column > .live { width: 100% }
 .session-column .timeline { scrollbar-width: none }
@@ -38,10 +37,8 @@ small.sync-time { display: inline-flex; align-items: center; gap: 6px; white-spa
 .session-column .turn-menu summary { padding-block: 0 }
 .session-column .turn-activity { padding-top: 0 }
 @media (max-width: 1080px) {
-  .session-column > .live { padding-inline: 24px }
   .session-column .session-title > small { margin-top: 2px }
   .session-column .live .session-footer { padding-bottom: 8px }
-  .session-column .live .du-composer textarea { min-height: 36px }
   .connection-notice { padding: 10px 12px; margin-top: 5px; gap: 11px }
   .connection-notice p { font-size: 12px; margin-top: 0 }
 }

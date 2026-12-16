@@ -82,18 +82,29 @@ export function providerStatus(info?: ProviderInspection | null, proxy?: boolean
   if (info === undefined) return t('检测中…', 'Checking…')
   if (!info) return t('检测失败', 'Check failed')
   if (!info.installed) return t('未安装', 'Not installed')
+  if (!info.runnable) return t('无法运行', 'Cannot run')
   if (proxy) return t('已安装', 'Installed')
-  if (credential || info.environmentConfigured) return t('已配置', 'Configured')
-  return info.authorized === null ? t('登录状态未知', 'Sign-in unknown') :
-    info.authorized ? t('已登录', 'Signed in') : t('未登录', 'Signed out')
+  if (info.authorized) return t('已登录', 'Signed in')
+  return configured(info, credential) ? t('已配置', 'Configured') : t('未配置', 'Not configured')
+}
+
+function configured(info: ProviderInspection, credential?: boolean) {
+  return info.runnable && (info.authorized || (credential || info.environmentConfigured) &&
+    !(info.driver === 'gemini' && info.authorized === false))
 }
 
 export function ProviderState({ info, credential }: { info?: ProviderInspection | null; credential: boolean }) {
-  const ready = info?.installed && (credential || info.environmentConfigured || info.authorized)
-  const state = ready ? 'completed' : info?.installed ? 'waiting' : 'queued'
+  const state = info && configured(info, credential) ? 'completed' : info?.installed ? 'waiting' : 'queued'
   return <span className={'pref-status ' + state}>
-    <StatusDot state={state}/>{info?.installed && !ready && ['pi', 'opencode'].includes(info.driver)
-      ? t('未配置', 'Not configured') : providerStatus(info, false, credential)}
+    <StatusDot state={state}/>{providerStatus(info, false, credential)}
+  </span>
+}
+
+export function ProviderDiagnostic({ info }: { info?: ProviderInspection | null }) {
+  if (!info?.reason && !info?.repairCommand) return null
+  return <span className="provider-diagnostic">
+    {info.reason}
+    {info.repairCommand && <code>{info.repairCommand}</code>}
   </span>
 }
 
@@ -101,7 +112,7 @@ function Providers({ configure }: { configure(id: string): void }) {
   const { list, health, detect, error } = useProviders(true)
   const available = list?.providers.filter(({ driver, enabled, hasCredential }) => {
     const info = health[driver]
-    return enabled && info?.installed && (hasCredential || info.authorized || info.environmentConfigured)
+    return enabled && info && configured(info, hasCredential)
   })
   const first = available?.[0] ?? list?.providers[0]
   return <>
@@ -117,6 +128,7 @@ function Providers({ configure }: { configure(id: string): void }) {
           <span className="stretch"/><ProviderState info={health[driver]} credential={hasCredential}/>
           {!enabled && health[driver]?.authorized && <small>{t('已停用', 'Disabled')}</small>}
           <span className="all-providers">{t('全部执行端', 'All providers')}</span><ChevronRight size={13}/>
+          <ProviderDiagnostic info={health[driver]}/>
         </button>)}
         {list?.routes.map(({ routeId, hasCredential }) => <button key={routeId} className="pref-row" onClick={() => configure(routeId)}>
           <SquareTerminal size={16}/><b className="stretch clip">{routeId}</b>{hasCredential ? t('已配置密钥', 'Key configured') : t('未配置密钥', 'No key')}
@@ -208,8 +220,9 @@ function General({ first, configure, online }: { first: boolean; configure(id: s
       <label className="sh-line">{t('同工作区写入冲突时', 'Concurrent writes in the same workspace')}
         <select aria-label={t('冲突策略', 'Conflict policy')} value={prefs.workspaceConflictPolicy}
           onChange={e => void api.preferences(e.target.value as Preferences['workspaceConflictPolicy']).then(set)}>
-          <option value="worktree">{t('独立工作树', 'Separate worktree')}</option>
+          <option value="parallel">{t('并行（默认）', 'Parallel (default)')}</option>
           <option value="queue">{t('排队', 'Queue')}</option>
+          <option value="worktree">{t('独立工作树', 'Separate worktree')}</option>
         </select>
       </label>
       <div className="sh-line">

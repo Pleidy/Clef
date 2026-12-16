@@ -15,11 +15,11 @@ it('scopes children to a parent, separates pending and history, filters by route
     model: 'deepseek', state: 'running', startedAt: 1000 } as const
   timeline.child(first)
   timeline.child({ ...first, line: { id: 'prompt', text: 'query', kind: 'prompt' } })
-  const tasks = dispatches(parent, summary, { projects: [], profiles: [], routes: [{ id: 'custom', name: 'ocgo' }] }, timeline)
+  const tasks = dispatches(parent, summary, { projects: [], profiles: [], routes: [{ id: 'custom', name: 'my-relay' }] }, timeline)
   expect(tasks.map(x => x.state)).toEqual(['待处理', '进行中', '已完成'])
   const list = openList('main', tasks)
   expect(filterTasks(tasks, list)).toHaveLength(3)
-  expect(filterTasks(tasks, { ...list, query: 'DEEP' })[0].route).toBe('ocgo')
+  expect(filterTasks(tasks, { ...list, query: 'DEEP' })[0].route).toBe('my-relay')
   expect(filterTasks(tasks, { ...list, query: 'pending' })).toHaveLength(1)
   expect(elapsed(tasks[1], 3662000)).toBe('01:01:01')
   expect(elapsed(tasks[2], 3662000)).toBe('01:06')

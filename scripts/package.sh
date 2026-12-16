@@ -19,12 +19,13 @@ const security = (...args) => execFileSync('/usr/bin/security', args, { encoding
 const list = security('find-identity', '-v', '-p', 'codesigning')
 const hashes = Array.from(list.matchAll(/\) ([A-Fa-f0-9]{40}) "Apple Development:/g), m => m[1].toUpperCase())
 let selected = hashes[0] ?? '-'
-if (hashes.length) {
+const teamOu = process.env.CLEF_MAC_SIGN_OU?.trim()
+if (hashes.length && teamOu) {
   const pem = security('find-certificate', '-a', '-p', '-c', 'Apple Development:')
   for (const block of pem.match(/-----BEGIN CERTIFICATE-----[^]*?-----END CERTIFICATE-----/g) ?? []) {
     const cert = new X509Certificate(block)
     const hash = cert.fingerprint.replaceAll(':', '')
-    if (hashes.includes(hash) && /^OU=9CM88SYHTY$/m.test(cert.subject)) {
+    if (hashes.includes(hash) && cert.subject.split('\n').includes('OU=' + teamOu)) {
       selected = hash
       break
     }
@@ -42,6 +43,7 @@ pnpm --filter @clef/desktop run package --dir --arm64 --config.directories.outpu
 release="${CLEF_RELEASE_DIR:-/private/tmp/clef-release}"
 mkdir -p "$release"
 app="$release/Clef.app"
+rm -f "$app.sig"
 ditto "$build_dir/mac-arm64/Clef.app" "$app"
 res="$app/Contents/Resources"
 node="$res/node-runtime/bin/node"

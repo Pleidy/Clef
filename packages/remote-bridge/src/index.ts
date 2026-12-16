@@ -48,7 +48,9 @@ export function tailscale(): Promise<Probe> {
           if (status.BackendState !== 'Running' || status.Self?.Online === false)
             return resolve({ ips: [], state: 'stopped' })
           return resolve({
-            ips: status.TailscaleIPs.filter((a: unknown) => typeof a === 'string' && tailAddress(a)),
+            ips: Array.isArray(status.TailscaleIPs)
+              ? status.TailscaleIPs.filter((a: unknown) => typeof a === 'string' && tailAddress(a))
+              : [],
             state: 'running',
           })
         } catch {
@@ -98,6 +100,29 @@ type Event =
       transferBytes?: number
       transferSize?: number
     }
+
+function settleExit(child: ReturnType<typeof spawn>, graceful: boolean) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+  return new Promise<void>(resolve => {
+    const terminate = () => {
+      try { child.kill('SIGKILL') } catch { /* already exited */ }
+    }
+    const finish = () => {
+      child.off('close', finish)
+      child.off('error', finish)
+      clearTimeout(kill)
+      clearTimeout(deadline)
+      resolve()
+    }
+    const kill = graceful ? setTimeout(terminate, 700) : undefined
+    const deadline = setTimeout(finish, graceful ? 1500 : 500)
+    child.once('close', finish)
+    child.once('error', finish)
+    if (graceful) {
+      try { child.stdin?.end('{"type":"shutdown"}\n') } catch { terminate() }
+    } else terminate()
+  })
+}
 
 export function remoteBridge(path: string, event: (value: Event) => void) {
   let current: ReturnType<typeof launch> | undefined
@@ -154,18 +179,8 @@ export function remoteBridge(path: string, event: (value: Event) => void) {
     failures = 0
     const child = current
     current = undefined
-    const stopping = Array.from(probes, probe => new Promise<void>(resolve => {
-      probe.once('close', () => resolve())
-      probe.kill('SIGKILL')
-    }))
-    if (child) stopping.push(new Promise<void>((resolve) => {
-      const kill = setTimeout(() => child.kill('SIGKILL'), 700)
-      child.once('close', () => {
-        clearTimeout(kill)
-        resolve()
-      })
-      child.stdin.end('{"type":"shutdown"}\n')
-    }))
+    const stopping = Array.from(probes, probe => settleExit(probe, false))
+    if (child) stopping.push(settleExit(child, true))
     await Promise.all(stopping)
   }
   return {
@@ -178,7 +193,10 @@ export function remoteBridge(path: string, event: (value: Event) => void) {
       const child = spawn(path, [], { env, stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000 })
       probes.add(child)
       child.once('close', () => probes.delete(child))
-      child.on('error', () => event({ type: 'offline', fused: true }))
+      child.on('error', () => {
+        probes.delete(child)
+        event({ type: 'offline', fused: true })
+      })
       child.stdin.on('error', () => child.kill())
       createInterface({ input: child.stdout }).on('line', (line) => {
         try {

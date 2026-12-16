@@ -1,160 +1,150 @@
-import { notedTurn } from '@clef/contracts'
-import { useNoted } from '../list-sync'
-import { useMemo, useState, type ReactNode } from 'react'
-import {
-  Button, ChevronDown, ChevronRight, Ellipsis, Layers, Link2, ListFilter, ListTree,
-  LockKeyhole, Plus, SquareTerminal, Tabs, Tag, type DotState
-} from '@clef/desktop-ui'
-import type { SessionRow } from '../../ports'
+import { useState } from 'react'
+import { notedTurn, reminderId, type Answer, type DesktopNotice } from '@clef/contracts'
+import { ArrowUpRight, GitMerge, History, MessageCircleQuestion, SquareTerminal, X } from '@clef/desktop-ui'
+import { noticeRoute, startupHint, type SessionRow } from '../../ports'
+import { Acknowledgement } from '../Acknowledgement'
 import { t } from '../language'
-import { activityLabel, checkLabel, type groups, type Master, mergeLabel, rowKey, status, type TreeRun } from '../model'
-import { dot, MergeTag, runName, sessionRoute, Source } from '../tree'
-import { Elapsed, Icon, type ListItem, Virtual } from '../ui'
-import type { Flags } from '../workspace'
-import { type Away, AwayCounts, awayRequests, ClockTime, type HomeData, Progress, State, time } from './parts'
+import { useNoted } from '../list-sync'
+import { activityLabel, rowKey, status } from '../model'
+import { requestText } from '../request'
+import { sessionRoute } from '../tree'
+import { Elapsed } from '../ui'
+import { type Away, awayRequests, AttentionRows, DiffCount, type HomeData, HomeEmpty, providerName, StopTask, time, Wave } from './parts'
 import './home.css'
 
-function updated(master: Master) {
-  return Math.max(...master.runs.flatMap(run => run.rows.map(r => r.updatedAt ?? 0)))
-}
-
 function Summary({ away, notices, navigate }: Pick<HomeData, 'notices' | 'navigate'> & { away: Away }) {
+  const [closed, close] = useState(false)
   const noted = useNoted()
-  away = {...away,items:away.items.filter(i=>i.kind!=='failed'||!notedTurn(i.turnId,noted))}
+  const items = away.items.filter(i => i.kind !== 'failed' || !notedTurn(i.turnId, noted))
   const requests = awayRequests(away, notices, noted)
-  if (!away.items.length && !requests.length) return null
-  return <button className="away-bar" onClick={() => navigate({ panel: 'home', away: true })}>
-    <span className="home-tile"><Icon name="review"/></span>
-    <b>{t('离开期间', 'While you were away')}</b>
-    <time>{time(away.from)} – {time(away.to)}</time>
-    <span className="stretch"/><AwayCounts away={away} requests={requests.length} bar/>
-    <i className="home-divider"/><span className="home-link">{t('查看摘要', 'View summary')}<ChevronRight size={13}/></span>
-  </button>
+  if (closed || !items.length && !requests.length) return null
+  return <div className="away-bar home-line">
+    <button className="home-line stretch" onClick={() => navigate({ panel: 'home', away: true })}>
+      <History size={15}/><strong>{t('离开期间', 'While away')}</strong><time>{time(away.from)}–{time(away.to)}</time>
+      <i className="home-divider"/>
+      <span>{t('手机处理', 'On phone')} <b>{items.filter(i => i.handledBy === 'phone').length}</b></span> ·
+      <span>{t('完成', 'Done')} <b>{items.filter(i => i.kind === 'completed').length}</b></span> ·
+      <span>{t('失败/待核对', 'Review')} <b>{items.filter(i => i.kind === 'failed').length}</b></span> ·
+      <span>{t('待处理', 'Pending')} <b>{requests.length}</b></span>
+    </button>
+    <button aria-label={t('收起摘要', 'Dismiss summary')} onClick={() => close(true)}><X size={14}/></button>
+  </div>
 }
 
-export default function SessionList({ tree, runs, flags, projects, position, grouped, title, notices, navigate, manage, create, away, compact, children }: HomeData & {
-  runs: ReturnType<typeof groups>; flags: Record<string, Flags>; projects: Map<string, string>; grouped: boolean
-  position: { scroll: number; tab?: string; expanded: Map<string, boolean>; oldest?: boolean }
-  title: string; create(): void; manage(row: SessionRow): void; away?: Away; compact: boolean; children?: ReactNode
+function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { item: DesktopNotice; project: string }) {
+  const decision = item.decision!
+  const { prompt, impact, requestedAt } = decision
+  const { resultId } = item.delivery
+  const [busy, setBusy] = useState(false)
+  const [message, report] = useState('')
+  const [custom, expand] = useState(false)
+  const title = prompt.kind === 'question' ? prompt.text : item.title
+  const command = requestText(decision) || impact
+  async function send(answer: Answer) {
+    setBusy(true)
+    try { report(await window.clef.answerNotice(resultId, answer)) }
+    catch { report(t('答复未送达，请重试', 'Reply failed. Try again.')) }
+    finally { setBusy(false) }
+  }
+  return <div className="work-row work-request" data-kind={prompt.kind}>
+    <span className="home-stamp">{prompt.kind === 'approval' ? <SquareTerminal/> : prompt.kind === 'worktree' ? <GitMerge/> : <MessageCircleQuestion/>}</span>
+    <div className="work-body">
+      <div className="home-line">
+        <button className="work-name clip" title={title} onClick={() => navigate(noticeRoute(item))}>{title}</button>
+        <small className="clip">{project} · {time(requestedAt)}</small>
+      </div>
+      <div className="home-line work-detail">
+        {prompt.kind === 'approval' && <code title={command} className="clip">{command}</code>}
+        {prompt.kind === 'form' && <span className="clip">{requestText(decision)}</span>}
+        {prompt.kind === 'worktree' && <>
+          <code className="clip">{prompt.preview.branch} → {prompt.preview.targetBranch}</code>
+          {prompt.preview.files && <DiffCount files={prompt.preview.files}/>}
+        </>}
+        {prompt.kind === 'question' && (custom || !prompt.options?.length ?
+          <form className="home-line stretch" onSubmit={e => {
+            e.preventDefault()
+            void send({ kind: 'reply', text: e.currentTarget.reply.value })
+          }}>
+            <input required name="reply" autoFocus={custom} placeholder={t('输入回答', 'Enter a reply')}/>
+            <button className="home-key primary" disabled={busy}>{t('提交', 'Send')}</button>
+          </form> : prompt.options.map(option => <button key={option} className="home-key option" disabled={busy}
+            onClick={() => send({ kind: 'reply', text: option })}>{option}</button>))}
+      </div>
+      {message && <small role="status">{message}</small>}
+    </div>
+    <div className="work-controls">
+      <div className="home-line">
+        {prompt.kind === 'approval' && prompt.conflicts?.length && <button className="home-key" onClick={() => navigate(noticeRoute(item))}>{t('处理文件冲突', 'Resolve file conflict')}</button>}
+        {prompt.kind === 'approval' && !prompt.conflicts?.length && <>
+          <button className="home-key" disabled={busy} onClick={() => send({ kind: 'reject' })}>{t('拒绝', 'Deny')}</button>
+          {prompt.sessionApproval && <button className="home-key" disabled={busy} onClick={() => send({ kind: 'approve', scope: 'session' })}>{t('本次会话', 'This session')}</button>}
+          <button className="home-key primary" disabled={busy} onClick={() => send({ kind: 'approve', scope: 'once' })}>{t('允许一次', 'Allow once')}</button>
+        </>}
+        {prompt.kind === 'question' && !!prompt.options?.length && !custom &&
+          <button className="home-key" onClick={() => expand(true)}>{t('自定义回复', 'Custom reply')}</button>}
+        {prompt.kind === 'form' && <button className="home-key" onClick={() => navigate({ panel: 'inbox', resultId })}>{t('填写表单', 'Fill form')}</button>}
+        {prompt.kind === 'worktree' && <button className="home-key" onClick={() => navigate(noticeRoute(item))}>{t('预览合并', 'Preview merge')}</button>}
+      </div>
+      <Acknowledgement id={reminderId(decision)}/>
+    </div>
+  </div>
+}
+
+export default function Workbench({ rows, projects, needs, notices, navigate, manage, create, away }: Pick<HomeData, 'needs' | 'notices' | 'navigate'> & {
+  rows: SessionRow[]; projects: Map<string, string>; create(): void; manage(row: SessionRow): void; away?: Away
 }) {
-  const [tab, setTab] = useState(position.tab)
-  const [oldest, setOrder] = useState(position.oldest)
-  const [expanded, setExpanded] = useState(position.expanded)
-  const toggle = (key: string, open: boolean) => () => {
-    position.expanded = new Map(expanded).set(key, !open)
-    setExpanded(position.expanded)
-  }
-  const { masters, standalone } = tree
-  const active = tab ?? (masters.size ? 'masters' : 'standalone')
-  const lastActive = useMemo(() => new Intl.DateTimeFormat(document.documentElement.lang, {
-    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
-  }), [document.documentElement.lang])
-  const items: ListItem[] = []
-  const bySession = Map.groupBy(notices, n => JSON.stringify([n.delivery.runId, n.delivery.sessionId]))
-
-  function session(row: SessionRow, last: boolean, run?: TreeRun) {
-    const key = rowKey(row)
-    const root = row.projectRoot ?? row.projectId
-    const project = projects.get(root) ?? (root.split('/').at(-2) === 'scratch' ? t('临时工作区', 'Temporary') : root.split('/').at(-1))
-    const merge = mergeLabel(row.merge)
-    const pending = bySession.get(key)?.find(i => i.decision)?.decision
-    const unread = bySession.get(key)?.filter(i => !i.decision).length
-    const checks = row.checks && checkLabel(row.checks)
-    const deps = row.dependsOn
-    const info = row.checks === 'failed' ? checks : row.merge === 'ready' ? <MergeTag/> :
-      pending ? pending.prompt.kind === 'approval' ? t('等待命令审批', 'Command approval') : t('等待回答', 'Awaiting answer') :
-      run && deps?.length && row.state === 'queued' ?
-        t('前置完成 ', '') + run.rows.filter(r => r.taskId && deps.includes(r.taskId) && r.state === 'completed').length + '/' + deps.length + t('', ' prerequisites') :
-      row.state === 'unknown' ? activityLabel(row) : row.failure || checks || merge || activityLabel(row)
-    const details = [project, root, row.branch, row.model, activityLabel(row), checks, merge,
-      row.updatedAt && lastActive.format(row.updatedAt)].filter(Boolean).join(' · ')
-    items.push({ key, height: compact ? 40 : 48, content:
-      <div className={'home-child row-wrap' + (run ? ' nested' : '') + (last ? ' last' : '')}>
-        <button className="session-row" title={details} onClick={() => navigate(sessionRoute(row))}
-          onContextMenu={e => { e.preventDefault(); manage(row) }}>
-          <span className="home-name">
-            <SquareTerminal size={14}/><b className="clip" title={row.title}>{row.title}</b>
-            {!!row.agentCount && <small><ListTree size={13}/>{row.agentCount}<LockKeyhole size={12}/></small>}
-            {row.reused && <Link2 size={13} aria-label={t('已复用', 'Reused')}/>}
-            {flags[row.session]?.archived && <Tag>{t('已归档', 'Archived')}</Tag>}
-            {!!unread && <Tag tone="unread">{unread}</Tag>}
-          </span>
-          <span className="clip"><Tag>{row.provider}</Tag></span>
-          <span className={'clip' + (row.failure || row.checks === 'failed' || row.merge === 'conflict' ? ' failed' : '')}>{info}</span>
-          <State state={status(row.state)}/><Elapsed row={row}/>
-        </button>
-        <button className="manage-row" aria-label={t('管理', 'Manage') + ' ' + row.title} onClick={() => manage(row)}><Ellipsis size={16}/></button>
-      </div> })
-  }
-
-  function group(key: string, name: string, rows: SessionRow[], open: boolean, run?: TreeRun) {
-    items.push({ key, height: compact ? 34 : 40, content:
-      <div className={'home-run' + (run ? ' nested' : '')}>
-        <button aria-label={name} aria-expanded={open} onClick={toggle(key, open)}>{open ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}</button>
-        <button className="home-run-name" onClick={run ? () => navigate({ panel: 'master', masterSessionId: run.masterSessionId, runId: run.run }) : toggle(key, open)}>
-          {run ? <><strong>Run {run.number}</strong>{run.title && <span className="clip">· {run.title}</span>}
-            <span className="stretch"/><Progress run={run}/><span>{t('完成 ', '')}{run.completed}/{run.total}{t('', ' done')}</span></> :
-            <><strong className="clip">{name}</strong><span className="stretch"/>{rows.length}</>}
-        </button>
-      </div> })
-    if (open) rows.forEach((row, i) => session(row, i === rows.length - 1, run))
-  }
-
-  if (grouped) {
-    for (const g of runs) group(g.run, g.title, g.rows, expanded.get(g.run) ?? true)
-  } else if (active === 'masters') {
-    const list = [...masters.values()].map(master => ({
-      master, at: updated(master), pinned: flags[master.id]?.pinned || master.runs.some(run => run.rows.some(r => flags[r.session]?.pinned))
-    })).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (a.at - b.at) * (oldest ? 1 : -1))
-    for (const { master, at, pinned } of list) {
-      const { id, title, source } = master
-      const latest = master.runs[0]
-      const key = 'master/' + id
-      const open = expanded.get(key) ?? master === list[0].master
-      const state = (['running', 'waiting', 'failed', 'stopped', 'queued', 'completed'] as DotState[]).find(s => latest.rows.some(r => dot(r) === s))!
-      items.push({ key, height: compact ? 53 : 65, content:
-        <div className="home-master" data-open={open}>
-          <button aria-label={title} aria-expanded={open} onClick={toggle(key, open)}>{open ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}</button>
-          <button className="home-master-name" onClick={() => navigate({ panel: 'master', masterSessionId: id })}
-            onContextMenu={master.row && (e => { e.preventDefault(); manage(master.row!) })}>
-            <span className="home-tile"><Layers size={16}/></span><b className="clip">{title}</b>
-            {pinned && <Tag>{t('置顶', 'Pinned')}</Tag>}
-            {source && <Tag><Source source={source}/></Tag>}
-          </button>
-          <span className="stretch"/>
-          {!open && <span className="home-mini">Run {latest.number}<Progress run={latest}/><span>{latest.completed}/{latest.total}</span></span>}
-          <State state={state} badge/><ClockTime at={at || undefined}/>
-        </div> })
-      if (!open) continue
-      for (const run of master.runs) {
-        const key = JSON.stringify(['run', id, run.run])
-        group(key, runName(run), run.rows, expanded.get(key) ?? run === latest, run)
-      }
-      items.push({ key: 'end/' + id, height: 13, content: <div className="home-end"/> })
-    }
-  } else {
-    const sorted = [...standalone].sort((a, b) => ((a.updatedAt ?? 0) - (b.updatedAt ?? 0)) * (oldest ? 1 : -1))
-    const pinned = sorted.filter(r => flags[r.session]?.pinned)
-    if (pinned.length) group('pinned', t('置顶', 'Pinned'), pinned, expanded.get('pinned') ?? true)
-    for (const row of sorted) if (!flags[row.session]?.pinned) session(row, false)
-  }
-
+  const [readError, report] = useState('')
+  const tasks = needs.pending.concat(needs.merges)
+  const running = rows.filter(r => status(r.state) === 'running')
+    .sort((a, b) => (b.updatedAt ?? b.startedAt ?? 0) - (a.updatedAt ?? a.startedAt ?? 0))
+  const idle = !needs.count && !running.length
+  const project = (root: string) => projects.get(root) ?? root.split('/').at(-1)!
+  const now = new Date()
+  const live = () => navigate({ panel: 'live' })
   return <main className="home-overview">
-    <div className="home-title"><h1 className="clip">{title}</h1>
-      <Button tone="primary" onClick={create}><Plus size={16}/>{t('新聊天', 'New chat')}</Button></div>
-    {away && <Summary {...{ away, notices, navigate }}/>}
-    {!grouped && (masters.size > 0 || standalone.length > 0) && <div className="home-tabs">
-      <Tabs value={active} items={[
-        { id: 'masters', label: t('主会话', 'Master sessions'), count: masters.size },
-        { id: 'standalone', label: t('独立会话', 'Standalone'), count: standalone.length }
-      ]} onChange={value => { position.scroll = 0; position.tab = value; setTab(value) }}/>
-      <label><ListFilter size={14}/>
-        <select aria-label={t('排序', 'Sort')} value={oldest ? 'oldest' : 'latest'} onChange={e => { position.oldest = e.target.value === 'oldest'; setOrder(position.oldest) }}>
-          <option value="latest">{t('最近更新', 'Last updated')}</option>
-          <option value="oldest">{t('最早更新', 'Oldest first')}</option>
-        </select><ChevronDown size={13}/>
-      </label>
-    </div>}
-    {items.length ? <Virtual key={active} items={items} className="run-list" position={position}/> : children}
+    <div className="stage-heading home-line">
+      <h1>{t('工作台', 'Workbench')}</h1>
+      <span className="stage-status" data-ready={idle}>{idle ? t('一切就绪', 'Ready') :
+        needs.count + t(' 项需要关注 · ', ' need attention · ') + running.length + t(' 个任务运行中', ' running')}</span>
+      <time>{now.toLocaleDateString(document.documentElement.lang, { month: 'short', day: 'numeric' })} · {time(now.getTime())}</time>
+    </div>
+    {away && <Summary key={away.from} {...{ away, notices, navigate }}/>}
+    {!!needs.count && <section>
+      <h3 className="home-line">{t('需要你处理', 'Needs you')}<small>{needs.count}</small></h3>
+      <div className="home-card">{tasks.map(item =>
+        <RequestRow key={item.delivery.resultId} item={item} project={project(item.project)} navigate={navigate}/>)}
+        <AttentionRows {...{ needs, navigate }}/>
+        {needs.alerts.map(item => <div className="work-row" key={item.delivery.resultId}>
+          <button className="work-body" onClick={() => navigate(noticeRoute(item))}>
+            <span className="home-line"><span className="home-state pill">{item.delivery.payload.kind === 'failed'
+              ? t('执行失败', 'Failed') : t('需要关注', 'Needs attention')}</span><b className="work-name clip">{item.title}</b></span>
+            <span className="work-summary">{startupHint(item.delivery.summary, t) ?? item.delivery.summary}</span>
+          </button>
+          <button className="home-key" onClick={() => {
+            report('')
+            void window.clef.markRead(item.delivery.resultId).catch(() => report(t('未能标为已读', 'Could not mark as read')))
+          }}>{t('标为已读', 'Mark as read')}</button>
+        </div>)}
+        {readError && <p role="alert">{readError}</p>}
+      </div>
+    </section>}
+    {!!running.length && <section className="work-active">
+      <h3 className="home-line">{t('正在执行', 'Running')}<small>{running.length}</small>
+        <button onClick={live}>{t('实时窗格', 'Live panes')}<ArrowUpRight size={14}/></button></h3>
+      <div className="home-card">{running.map(row =>
+        <div className="work-row work-run" key={rowKey(row)} onContextMenu={e => { e.preventDefault(); manage(row) }}>
+          <button className="work-body home-line" onClick={() => navigate(sessionRoute(row))}>
+            <Wave/>
+            <span className="work-body">
+              <span className="home-line"><b className="work-name clip">{row.title}</b><small data-provider={row.provider}>{providerName(row.provider)}</small></span>
+              <span className="work-step clip">{activityLabel(row)} · {project(row.projectRoot ?? row.projectId)}</span>
+            </span>
+          </button>
+          <Elapsed row={row}/>
+          <div className="home-line"><button className="home-key" aria-label={t('切入实时窗格', 'View live panes')} onClick={live}><ArrowUpRight size={16}/></button>
+            <StopTask row={row}/></div>
+        </div>)}</div>
+    </section>}
+    {idle && <HomeEmpty {...{ create, navigate }}/>}
   </main>
 }

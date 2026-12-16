@@ -58,7 +58,6 @@
   .live:has(.requests) .session-title > small { margin-top: 3px }
   .requests { --card-height: min(51vh, 360px); margin-top: 4px }
   .live:has(.requests) .task-editor { padding-top: 8px }
-  .live:has(.requests) .du-entry textarea { min-height: 32px }
   .decision .cf-approval { padding: 10px 14px }
   .decision .cf-approval header + div { margin-bottom: 9px }
   .decision .cf-approval footer { margin-top: 10px }

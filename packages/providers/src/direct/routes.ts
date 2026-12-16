@@ -1,11 +1,7 @@
-import type { ApiProtocol, Driver, ProviderRoute } from "@clef/contracts";
+import { ApiProtocol, driverProtocols as drivers, supportsProtocol, type Driver, type ProviderRoute } from "@clef/contracts";
 import type { DirectApiRoute as Endpoint, ProxyRoute as LegacyProxy } from "../routes.ts";
 
-const protocols = ["openai-responses", "openai-chat", "anthropic"] as const;
-const drivers = {
-  codex: ["openai-responses"], claude: ["anthropic"], agy: [],
-  opencode: protocols, pi: protocols, dsh: protocols,
-} as const satisfies Record<Driver, readonly ApiProtocol[]>;
+const protocols = ApiProtocol.options;
 
 export const routeCapabilities = {
   direct: { available: true, protocols },
@@ -33,7 +29,7 @@ export function driverId(name: string) {
 }
 
 export function driversForProtocol(protocol: ApiProtocol, enabled: readonly Driver[] = names) {
-  return names.filter(id => enabled.includes(id) && (drivers[id] as readonly ApiProtocol[]).includes(protocol));
+  return names.filter(id => enabled.includes(id) && supportsProtocol(id, protocol));
 }
 
 export function resolveRoute(saved: readonly SavedProvider[], name: string, enabled: readonly Driver[] = names,

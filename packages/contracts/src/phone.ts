@@ -1,3 +1,4 @@
+import { ExternalFileChange, ExternalLive, ExternalMessageMeta } from './provider-admin.ts'
 import { z } from 'zod'
 import { AgentPage } from './agent.ts'
 import { count, id } from './common.ts'
@@ -6,8 +7,6 @@ import { MessageBlock } from './stream.ts'
 import { Execution } from './provider.ts'
 import { Decision, DecisionKey, MergePreview } from './decision.ts'
 import { Device, PairingInvite } from './device.ts'
-
-import { PROTOCOL_VERSION } from './version.ts'
 
 const quickQuestion = z.strictObject({ title: z.string().optional(), options: z.array(id).min(1) })
 export type QuickQuestion = z.infer<typeof quickQuestion>
@@ -24,7 +23,7 @@ export function normalizeQuestions(value: unknown): QuickQuestion[] {
   }
   return questions
 }
-export const PHONE_MIN_VERSION = PROTOCOL_VERSION
+export const PHONE_MIN_VERSION = 21
 export const PHONE_MODEL_VERSION = 9
 export const PHONE_DISPATCH_VERSION = 11
 export const PHONE_BINDINGS_VERSION = 12
@@ -68,8 +67,9 @@ export const ListPatch = z.strictObject({
 export type ListPatch = z.infer<typeof ListPatch>
 const preferences = z.strictObject({ type: z.literal('phone.preferences'), value: ListPatch, ack: id.optional() })
 const external = z.strictObject({
-  type: z.literal('phone.external'), session: id, request: id, driver: z.enum(['agy','codex','claude']).optional(), state: z.enum(['available','busy','readonly','running','error']),
-  revision: id.optional(), unchanged: z.boolean().optional(), messages: z.array(z.strictObject({ role: z.enum(['user','assistant']), text: z.string() })),
+  type: z.literal('phone.external'), session: id, request: id, driver: z.enum(['agy','codex','claude','gemini']).optional(), state: z.enum(['available','busy','readonly','running','error']),
+  revision: id.optional(), unchanged: z.boolean().optional(), messages: z.array(z.strictObject({ role: z.enum(['user','assistant']), text: z.string(), meta: ExternalMessageMeta.optional() })),
+  live: ExternalLive.optional(), files: z.array(ExternalFileChange).optional(),
   next: count.nullable(), ticket: id.optional(), sent: z.boolean().optional(), error: z.string().optional(),
 })
 export type PhoneExternal = z.infer<typeof external>
@@ -106,7 +106,7 @@ export type PhoneCredential = z.infer<typeof credential>
 
 const project = z.strictObject({
   id, name: id, isolation: z.enum(['auto', 'shared', 'worktree']).optional(),
-  conflictPolicy: z.enum(['worktree', 'queue']).optional(),
+  conflictPolicy: z.enum(['parallel', 'worktree', 'queue']).optional(),
 })
 const phoneRoute = z.strictObject({
   id, name: id, driver: id.optional(), defaultModel: id.optional(), failed: z.boolean().optional(),

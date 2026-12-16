@@ -43,6 +43,27 @@ it('isolates the round diff from pre-existing edits and leaves HEAD, index and f
   expect(readFileSync(join(project, 'file'), 'utf8')).toBe('after\n')
 })
 
+it('takes concurrent bases and checkpoints with independent refs and untouched staging', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-parallel-')
+  const { project } = repository(dir.path)
+  writeFileSync(join(project, 'file'), 'staged')
+  git(project, 'add', 'file')
+  writeFileSync(join(project, 'file'), 'before')
+  const ids = ['first', 'second']
+  const bases = await Promise.all(ids.map(id => beginTurn(project, id)))
+  writeFileSync(join(project, 'file'), 'after')
+  const changes = await Promise.all(ids.map((turnId, i) =>
+    checkpoint(project, { turnId, attemptId: turnId, base: bases[i]!, concurrent: true })))
+  expect(new Set(changes.map(c => c.commit)).size).toBe(2)
+  for (const { turnId, base, commit } of changes) {
+    expect(git(project, 'rev-parse', 'refs/clef/bases/' + turnId)).toBe(base)
+    expect(git(project, 'rev-parse', 'refs/clef/checkpoints/' + turnId)).toBe(commit)
+    expect(git(project, 'show', base + ':file')).toBe('before')
+    expect(git(project, 'show', commit + ':file')).toBe('after')
+  }
+  expect(git(project, 'show', ':file')).toBe('staged')
+})
+
 it('reuses the dirty worktree, refreshes a moved target and merges only the reviewed head', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-merge-')
   const tree = repository(dir.path)

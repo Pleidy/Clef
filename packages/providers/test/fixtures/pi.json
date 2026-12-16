@@ -13,7 +13,7 @@
         "autoCompactionEnabled": true,
         "model": {
           "id": "m1",
-          "provider": "clef-ocgo",
+          "provider": "clef-my-relay",
           "input": [
             "text"
           ],
@@ -139,7 +139,7 @@
         "autoCompactionEnabled": true,
         "model": {
           "id": "m1",
-          "provider": "clef-ocgo",
+          "provider": "clef-my-relay",
           "input": [
             "text"
           ],
@@ -162,7 +162,7 @@
         "autoCompactionEnabled": true,
         "model": {
           "id": "m1",
-          "provider": "clef-ocgo",
+          "provider": "clef-my-relay",
           "input": [
             "text"
           ],

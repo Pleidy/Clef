@@ -24,10 +24,14 @@ Object.assign(process.env, env)
 for (const folder of [project, data, dirname(record), dirname(lock)]) mkdirSync(folder, {recursive:true})
 for (const args of [['init','-q'], ['-c','user.name=Test','-c','user.email=test@localhost','commit','--allow-empty','-qm','fixture']])
   execFileSync('git',args,{cwd:project})
+writeFileSync(join(project, 'review.md'), '![diagram](diagram.svg)\n\n[Preview](file://' + project + '/index.html)\n\n[Code](file://' + project + '/app.js#L12)')
+writeFileSync(join(project, 'diagram.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>')
+writeFileSync(join(project, 'index.html'), '<body><script src="app.js"></script></body>')
+writeFileSync(join(project, 'app.js'), '\n'.repeat(11) + 'document.body.textContent = typeof window.clef')
 writeFileSync(record, [
   { type:'session_meta',payload:{id:'external',cwd:project,source:'cli'} },
   { type:'response_item',payload:{role:'user',content:'检查旧版文件'} },
-  { type:'response_item',payload:{role:'assistant',content:'正在检查旧版目录。'} }
+  { type:'response_item',payload:{role:'assistant',content:'正在检查旧版目录。\n\n[文档](file://' + project + '/review.md)'} }
 ].map(item => JSON.stringify(item)).join('\n') + '\n')
 const tape = readFileSync(resolve('../../packages/providers/test/fixtures/codex.json'),'utf8')
 writeFileSync(driver, `#!${process.execPath}
@@ -53,7 +57,7 @@ createInterface({input:process.stdin}).on('line', line => {
   if (prompt === '保持运行') return
   if (prompt === '原生代理测试') {
     send({method:'item/completed',params:{threadId:thread,turnId:'t1',item:{type:'subAgentActivity',
-      id:'child-thread',agentThreadId:'native-1',agentPath:'/root/ocgo',kind:'completed',startedAtMs:10,completedAtMs:4010}}})
+      id:'child-thread',agentThreadId:'native-1',agentPath:'/root/my-relay',kind:'completed',startedAtMs:10,completedAtMs:4010}}})
   }
   tape.reply.slice(4).forEach(send)
 })
@@ -83,7 +87,10 @@ try {
   const capture = name => process.env.CLEF_TEST_SHOTS && page.screenshot({path:join(process.env.CLEF_TEST_SHOTS,name+'.png')})
   await origin.locator('button').first().click()
   await page.locator('.external-chat .turn-response').getByText('正在检查旧版目录。').waitFor()
-  assert.equal(await textbox.isDisabled(),true)
+  await enabled()
+  await button('排队').waitFor()
+  await button('分叉成新会话').waitFor()
+  assert.equal(await button('发送').count(),0)
   assert.equal(await page.locator('.rail-chat').count(),2)
   assert.equal(await origin.evaluate(el=>getComputedStyle(el,'::before').height),'13px')
   const completed = page.locator('.phase-completed h3 button[aria-expanded=false]')
@@ -94,6 +101,19 @@ try {
   assert.equal(await page.locator('.timeline').getByText('查看全部').count(),0)
   assert.equal(await completed.evaluate(el=>getComputedStyle(el).fontWeight),'400')
   await capture('external-locked')
+  await page.locator('.turn-response .du-file', { hasText:'文档' }).click()
+  await page.locator('.viewer-inline').evaluate(img => img.decode())
+  await page.locator('.viewer-markdown .du-file', { hasText:'Preview' }).click()
+  const frame = page.locator('.file-viewer iframe')
+  assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts')
+  await frame.contentFrame().getByText('undefined').waitFor()
+  await page.locator('.viewer-tools').getByText('源码').click()
+  await page.locator('.file-viewer .preview').waitFor()
+  await page.locator('.viewer-tabs').getByText('review.md').click()
+  await page.locator('.viewer-markdown .du-file', { hasText:'Code' }).click()
+  await page.locator('.file-viewer [data-active=true] i', { hasText:'12' }).waitFor()
+  assert.equal(await page.locator('.viewer-tabs span').count(), 3)
+  await page.locator('.viewer-tabs button[title="返回右栏"]').click()
   await completed.press('Enter')
   await page.locator('.phase-completed .child-line').getByText('8.1k').waitFor()
   assert.equal(await page.locator('.phase-completed .child-title').evaluate(el=>getComputedStyle(el).fontWeight),'400')
@@ -107,7 +127,7 @@ try {
   await page.locator('.turn-input').getByText('确认目录').waitFor()
   assert.equal(await origin.getAttribute('aria-current'),'true')
   await page.locator('.crumbs button',{hasText:'清理旧版文件'}).click()
-  await page.locator('.external-status',{hasText:'原客户端正在使用'}).waitFor()
+  await page.locator('.external-status',{hasText:'外部客户端'}).waitFor()
   closeSync(fd); fd = undefined
   await button('重新检查').click()
   await enabled()
@@ -142,9 +162,38 @@ try {
   assert.equal(await page.locator('.rail-chat').count(),2)
   await page.locator('.rail-chat button:first-child',{hasText:'原生代理测试'}).click()
   await completed.click()
-  await page.locator('.child-line button',{hasText:'ocgo'}).click()
+  await page.locator('.child-line button',{hasText:'my-relay'}).click()
   await page.locator('.native-agents[open] .agent-thread[open]').waitFor()
   await capture('native-agents')
+  const nativeId = '12345678-1234-1234-1234-123456789abc'
+  const brain = join(home, '.gemini', 'antigravity', 'brain', nativeId)
+  const logs = join(brain, '.system_generated', 'logs')
+  const uri = join(brain, '.user_uploaded', 'paste.png')
+  mkdirSync(logs, { recursive: true })
+  mkdirSync(dirname(uri))
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 400
+    canvas.getContext('2d').fillRect(0, 0, 400, 150)
+    return canvas.toDataURL().split(',')[1]
+  })
+  writeFileSync(uri, Buffer.from(png, 'base64'))
+  writeFileSync(join(logs, 'transcript.jsonl'), ['检查贴图', ''].map(content =>
+    JSON.stringify({ type:'USER_INPUT', source:'USER_EXPLICIT', content, media:[{uri}] })).join('\n'))
+  const { result } = await cli.request({ type:'command', operationId:'image-dispatch', body:{ kind:'dispatch',
+    taskId:'image-task', runId:'image-run', isolation:'shared', projectId:project, prompt:'检查图片',
+    label:taskLabel({ title:'检查图片', master_session_id:nativeId, master_source:'Antigravity', master_title:'贴图会话' }),
+    execution:{routeId:'codex',model:'gpt-6.3-astra',effort:'low'} } })
+  assert.equal(result.status, 'accepted', result.reason)
+  await origin.locator('button:first-child', {hasText:'贴图会话'}).click()
+  const inputs = page.locator('.external-chat .turn-input')
+  const photos = inputs.locator('.attachment-open img[alt="paste.png"]')
+  await photos.nth(1).waitFor()
+  assert.deepEqual(await inputs.allTextContents(), ['检查贴图', ''])
+  assert.equal(await photos.first().evaluate(async img => { await img.decode(); return img.naturalWidth }), 260)
+  await photos.nth(1).click()
+  assert.equal(await page.locator('.image-viewer img').evaluate(async img => { await img.decode(); return img.naturalWidth }), 400)
+  await page.keyboard.press('Escape')
   assert.deepEqual(errors,[])
   console.log('External and native sessions, cross-run grouping, contention, confirmation and release passed')
 } catch (error) {

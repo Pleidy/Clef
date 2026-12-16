@@ -21,11 +21,11 @@ vi.mock('../src/transport', () => ({
 const session = { session: 's', attempt: 'a', provider: 'codex', state: 'succeeded', title: '任务', run: 'run' }
 const summary: PhoneSummary = { type: 'phone.summary', sessions: [session], decisions: [], more: false }
 const computer = (host: string) => ({ host, name: host, deviceId: host + '-device', key: 'test', address: 'ws://127.0.0.1:1234' })
-async function welcome(host = 'one', sync = true) {
+async function welcome(host = 'one', sync = true, version: number = PROTOCOL_VERSION) {
   const { events, send } = links.at(-1)!
   const { deviceId } = computer(host)
   events.ready()
-  events.message({ type: 'welcome', host, versions: { min: PROTOCOL_VERSION, max: PROTOCOL_VERSION }, version: PROTOCOL_VERSION })
+  events.message({ type: 'welcome', host, versions: { min: 21, max: version }, version })
   events.message({ type: 'phone.access', device: { deviceId, host, name: 'phone', access: 'control', status: 'active', generation: 1 },
     credential: { deviceId, generation: 1, role: 'phone', deploymentId: host, roomId: host, ticket: 'test', deviceKey: 'test', expiresAt: 10 } })
   if (sync) events.message(summary)
@@ -47,6 +47,15 @@ async function connected() {
   client.select(computer('one'))
   return { client, ...await welcome() }
 }
+it('offers phone v21 through v22 and accepts a v21 host', async () => {
+  const { client } = await connected()
+  client.select(computer('two'))
+  const { send } = await welcome('two', true, 21)
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'hello', versions: { min: 21, max: 22 } }))
+  expect(client.online).toBe(true)
+  client.disconnect()
+})
+
 it('isolates launch drafts by project and computer, races all routes and upgrades a live relay', async () => {
   const { client, events } = await connected()
   const text = { text: '电脑一', photos: [{ file: 'photo.jpg', size: 1, extension: 'jpg' as const }] }

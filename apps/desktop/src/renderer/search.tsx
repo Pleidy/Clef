@@ -1,3 +1,4 @@
+import { PanelResizer } from './layout'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   ArrowUpRight, Button, ChevronDown, ChevronRight, CircleX, FileCode, FileText, Folder, GitBranch,
@@ -62,6 +63,7 @@ function Preview({ result, view, open, inspect, navigate, visible, preview }: Pi
   const data = view.turns.get(hit.turnId)
   const reply = turn?.outcome?.summary ?? data?.result ?? [...view.blocks.values()].filter(b => b.turnId === hit.turnId && b.kind === 'text').map(b => b.text).join('\n')
   return <aside className="right-panel search-preview">
+    <PanelResizer side="right"/>
     <Tabs value={tab} onChange={select} items={[{ id: 'preview', label: t('消息预览', 'Message preview') }, { id: 'run', label: t('编排', 'Run') }]}/>
     <div className="panel-body">
       <section>
@@ -232,6 +234,6 @@ export default function GlobalSearch({ route, title, model, projects, rows, visi
       </footer>
     </main>
     {right && (current ? <Preview key={current.row.session} result={current} view={model.view(current.row.session)}
-      open={() => open(current)} {...{ inspect, navigate, visible, preview }}/> : <aside className="right-panel"/>)}
+      open={() => open(current)} {...{ inspect, navigate, visible, preview }}/> : <aside className="right-panel"><PanelResizer side="right"/></aside>)}
   </>
 }

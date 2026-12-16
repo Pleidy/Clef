@@ -64,11 +64,6 @@
 .master-history small.m-line { margin-top: 5px; gap: 6px }
 .master-input { flex: none; padding: 12px 0 16px }
 .master-input > small { margin: 10px 5px 0 }
-.master-input .du-composer .du-entry { border-color: var(--clef-dim); padding: 11px }
-.master-input .du-composer .du-entry textarea { min-height: 44px; line-height: 22px; padding-inline: 4px }
-.master-input .du-composer .du-toolbar { margin-top: 8px }
-.master-input .du-toolbar .du-send { opacity: 1 }
-.master-input .du-toolbar > .du-icon:first-child { padding: 4px }
 .master-input .task-info { display: inline-flex; align-items: center; color: var(--clef-soft); white-space: nowrap; max-width: calc(100% - 85px) }
 .master-input .task-info button { font-size: 12px; padding-inline: 8px; gap: 5px }
 .master-input .task-info button:not(:first-child) { flex: none }
@@ -161,9 +156,6 @@
   .master-page .cf-table th:nth-child(6) { width: 13% }
   .master-input { padding: 8px 0 12px }
   .master-input > small { margin-top: 7px }
-  .master-input .du-composer .du-entry { padding-block: 10px }
-  .master-input .du-composer .du-entry textarea { min-height: 32px; padding-block: 0 }
-  .master-input .du-composer .du-toolbar { margin-top: 4px }
 }
 .master-body .master-heading h1 { font-size:20px; font-weight:560 }
 .master-page .master-body .master-run button, .master-page .master-actions .show-children { display:inline-flex }

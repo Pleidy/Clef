@@ -15,8 +15,8 @@ const record = value => appendFileSync(join(root, 'turns'), JSON.stringify(value
 const item = value => send({ method: 'item/completed', params: { threadId: 's1', turnId: 't1', item: value } })
 function rich() {
   const frames = name => load('packages/providers/test/fixtures/native-protocol/' + name + '.json').frames.map(x => x.frame)
-  const commands = frames('codex-0.173-p3-ocgo')
-  const images = frames('codex-0.173-p45-ocgo')
+  const commands = frames('codex-0.173-p3-my-relay')
+  const images = frames('codex-0.173-p45-my-relay')
   const command = commands.find(x => x.method === 'item/completed' && x.params.item.type === 'commandExecution')
   const image = images.find(x => x.method === 'item/completed' && x.params.item.type === 'imageView')
   load('packages/providers/test/fixtures/native-protocol/turn-plans.json').codexAppServer.slice(1).forEach(send)
@@ -28,7 +28,7 @@ function rich() {
   if (!recordings) {
     item({ type: 'commandExecution', id: 'lint', command: 'pnpm lint', status: 'failed', exitCode: 1,
       startedAtMs: 1200, completedAtMs: 2520 })
-    item({ type: 'subAgentActivity', id: 'child-thread', agentThreadId:'native-1', agentPath:'/root/ocgo', kind:'completed' })
+    item({ type: 'subAgentActivity', id: 'child-thread', agentThreadId:'native-1', agentPath:'/root/my-relay', kind:'completed' })
     item({ type: 'collabAgentToolCall', id: 'call_fixture', status: 'completed', tool: '核对图表标注', prompt: '已复核两份图表的标题和坐标轴。' })
     item({ type: 'reasoning', id: 'reason', summary: ['对照两组数据，检查坐标轴和空值。'] })
   }

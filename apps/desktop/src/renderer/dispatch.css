@@ -80,13 +80,8 @@
 .dispatch-editor .task-label label { cursor: text; max-width: 100% }
 .dispatch-editor .task-label svg { color: var(--clef-muted) }
 .dispatch-editor .task-label input { field-sizing: content; min-width: 4em; max-width: 90% }
-.dispatch-editor .du-entry {
-  display: flex; flex-direction: column; padding: 12px 12px 10px; min-height: var(--entry);
-  border: 1px solid var(--clef-dim); caret-color: var(--clef-accent);
-}
-.dispatch-editor .du-entry:focus-within { border-color: var(--clef-accent) }
-.dispatch-editor .du-entry textarea { flex: 1; padding: 2px 4px; font-size: 14px; line-height: 24px }
-.dispatch-editor .du-composer .du-toolbar { flex-wrap: nowrap; gap: 0; margin-top: 6px; min-height: 32px }
+.dispatch-editor .du-entry { display: flex; flex-direction: column; min-height: var(--entry) }
+.dispatch-editor .du-entry textarea { flex: 1 }
 .dispatch-editor .du-toolbar label {
   display: flex; align-items: center; gap: 5px; border-radius: 6px; padding: 4px 8px; position: relative;
   font-size: 12px; font-weight: 500; white-space: nowrap; min-width: 0; color: var(--clef-soft);
@@ -145,8 +140,7 @@
   .batch-row button > span:nth-child(3) { display: flex; gap: 8px; align-items: center }
   .batch-row button small { font-size: 11px; margin: 0 }
   .batch-row .task-number, .batch-deps .cf-tag { width: 18px; height: 18px; padding: 0; justify-content: center; font-size: 11px }
-  .dispatch-editor .du-entry { padding: 10px 10px 8px }
-  .dispatch-editor .du-entry textarea { padding: 0 2px; font-size: 13px; line-height: 21px }
+  .dispatch-editor .du-composer .du-row.du-toolbar { gap: 1px; padding-inline: 8px }
   .dispatch-editor .du-toolbar label { gap: 3px; padding-inline: 5px }
   .dispatch-editor .du-toolbar .du-primary { padding-inline: 10px; font-size: 12px }
 }

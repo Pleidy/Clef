@@ -1,16 +1,17 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempDisposableSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { ProviderAdminRequest, ProviderNetwork, type ProviderInspection } from '@clef/contracts'
-import { claude, codex, startProvider } from '@clef/providers'
+import { parseSystemNotification, ProviderAdminRequest, ProviderAdminResult, ProviderNetwork, type ProviderInspection } from '@clef/contracts'
+import classic from '../../providers/test/fixtures/gemini-0.20.0.json' with { type: 'json' }
+import { claude, codex, gemini, startProvider } from '@clef/providers'
 import { expect, it, vi } from 'vitest'
 import {
-  authEnvironment, checkExit, cliCatalog, credentialRef, endpointCatalog, gatewayGrant, installers, installPlan,
-  nativeHistory, networkEnv, providerFetch, templates,
+  authEnvironment, checkExit, cliCatalog, credentialRef, endpointCatalog, gatewayGrant, geminiModels, installers, installPlan,
+  nativeHistory, nativeRoot, networkEnv, providerFetch, templates,
 } from '../src/index.ts'
 
 const temporary = () => mkdtempDisposableSync('/tmp/admin-')
@@ -52,7 +53,7 @@ it('uses a simulated package manager for install, update, failure, cancellation 
   const npm = join(home.path, 'npm')
   writeFileSync(npm, '#!/bin/sh\necho "$$" >> "$HOME/pids"\necho "$*" >> "$HOME/args"\nexit 0\n', { mode: 0o700 })
   const inspect = vi.fn(async (driver): Promise<ProviderInspection> => ({
-    driver, installed: true, source: 'npm', version: '2.1.0', environmentConfigured: false,
+    driver, installed: true, runnable: true, source: 'npm', version: '2.1.0', environmentConfigured: false,
     authorized: false, modelUsable: null, updatedAt: 4,
   }))
   const enable = vi.fn()
@@ -98,6 +99,29 @@ it('publishes per-model efforts and fast only when advertised, preserving a CLI 
   const second = await cliCatalog('claude', dir.path, {}, run)
   expect(second.models[0]).toEqual({ id: 'beta', label: 'beta', efforts: ['low'] })
   expect(run).not.toHaveBeenCalled()
+})
+
+it('recognizes all Codex fast tier formats and preserves all seven effort levels', async () => {
+  using dir = temporary()
+  const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+  const tiers = [{ additional_speed_tiers: ['fast'] }, { service_tiers: [{ id: 'priority' }] },
+    { service_tiers: [{ name: 'FAST' }] }]
+  json(join(dir.path, 'models_cache.json'), { models: tiers.map((tier, i) => ({
+    slug: i ? 'other-' + i : 'gpt-6.3-astra', visibility: 'list', ...tier,
+    supported_reasoning_levels: levels.toReversed().map(effort => ({ effort })),
+  })) })
+  const catalog = await cliCatalog('codex', dir.path, {}, vi.fn())
+  expect(catalog.models.map(m => m.fast)).toEqual([true, true, true])
+  expect(catalog.models[0].efforts).toEqual(levels)
+})
+
+it('fills synced and configured model IDs only when upstream reasoning is undeclared and levels are empty', async () => {
+  const request = async () => Response.json({ data: [{ id: 'synced' }, { id: 'explicit', efforts: ['high'] },
+    { id: 'off', capabilities: { reasoning: { supported: false } } }] })
+  const catalog = await endpointCatalog('clef-verify', { ...templates[0], models: ['synced', 'off', 'local'] },
+    undefined, {}, undefined, request, ['max', 'low', 'medium', 'high'])
+  const levels = ['low', 'medium', 'high', 'max']
+  expect(catalog.models.map(m => m.efforts)).toEqual([levels, ['high'], [], levels])
 })
 
 it('shares an isolated HTTP proxy with CLI children and direct requests, without a default exit check', async () => {
@@ -168,13 +192,13 @@ it('browses native Codex SQLite and Claude JSONL read-only and rejects a TUI wri
     db.prepare('INSERT INTO threads VALUES (?,?,?,?,?,?,?)').run('s', home.path, file, 'Read only', 123, 'cli', 0)
   }
   const owner = () => ({ writer: null })
-  const history = nativeHistory(home.path, 'codex', owner, async () => 'tui')
+  const history = nativeHistory(home.path, 'codex', () => ({ writer: 'tui' }))
   expect((await history.detail('s')).messages).toEqual([{ role: 'assistant', text: 'ok' }])
   await expect(history.available('s')).rejects.toThrow('native-busy')
   const path = join(home.path, 'projects/root/c.jsonl')
   json(path, { sessionId: 'c', cwd: home.path, entrypoint: 'sdk-cli', message: { role: 'user', content: 'hi' } })
   const before = readFileSync(path)
-  const second = nativeHistory(home.path, 'claude', owner, async () => null)
+  const second = nativeHistory(home.path, 'claude', owner)
   expect(await second.available('c')).toMatchObject({ nativeId: 'c', origin: 'headless', writer: null })
   expect((await second.detail('c')).messages).toEqual([{ role: 'user', text: 'hi' }])
   expect(readFileSync(path)).toEqual(before)
@@ -210,4 +234,268 @@ it('reads Antigravity by UUID with full text, recent pages and no takeover', asy
   await expect(history.available(id)).rejects.toThrow('archive-read-only')
   expect(ProviderAdminRequest.safeParse({type:'provider.admin',requestId:'r',command:{
     kind:'takeover',driver:'agy',nativeId:id,runId:'run',prompt:'no'}}).success).toBe(false)
+})
+
+it('pages Antigravity image-only and mixed user inputs and excludes paths outside the upload directory', async () => {
+  using home = temporary()
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const logs = join(home.path, id, '.system_generated', 'logs')
+  const uploads = join(home.path, id, '.user_uploaded')
+  mkdirSync(logs, { recursive: true })
+  const user = { type: 'USER_INPUT', source: 'USER_EXPLICIT' }
+  writeFileSync(join(logs, 'transcript.jsonl'), [
+    { ...user, content: 'look', media: [
+      { uri: uploads + '/photo.JPG' }, { uri: uploads + '/paste', mime_type: 'image/png' },
+      ...['', '../escape.png', 'nested/a.png', 'nested\\b.png', 'note.txt'].map(file => ({ uri: uploads + '/' + file })),
+      { uri: uploads + '-other/a.png' },
+    ] },
+    { ...user, content: '', media: [{ uri: uploads + '/only.webp' }] },
+  ].map(r => JSON.stringify(r)).join('\n'))
+  const history = nativeHistory(home.path, 'agy', () => ({ writer: null }))
+  const mixed = { role: 'user', text: 'look', meta: { images: [{ name: 'photo.JPG', file: 'photo.JPG' }, { name: 'paste', file: 'paste' }] } }
+  const only = { role: 'user', text: '', meta: { images: [{ name: 'only.webp', file: 'only.webp' }] } }
+  expect((await history.detail(id)).messages).toEqual([mixed, only])
+  expect((await history.detail(id, 1, 1)).messages).toEqual([only])
+  expect(await history.detail(id, 0, 1, true)).toMatchObject({ messages: [only], next: 1 })
+  expect(await history.detail(id, 1, 1, true)).toMatchObject({ messages: [mixed], next: null })
+})
+
+it('tracks Antigravity steps, tools, background work and calibrated edits until the final reply or timeout', async () => {
+  using home = temporary()
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const file = join(home.path, id, '.system_generated', 'logs', 'transcript.jsonl')
+  const history = nativeHistory(home.path, 'agy', () => ({ writer: null }))
+  const path = '/workspace/clef/packages/engine/build.ts'
+  const steps = [{ title: 'Edit', status: 'in_progress' }]
+  const planner = { type: 'PLANNER_RESPONSE', source: 'MODEL' }
+  const generic = { type: 'GENERIC', source: 'MODEL', status: 'DONE' }
+  const start = '2026-12-15T01:00:00Z'
+  const end = '2026-12-15T01:00:02Z'
+  json(file, { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'start', created_at: start })
+  function append(...rows: unknown[]) {
+    writeFileSync(file, rows.map(row => '\n' + JSON.stringify(row)).join(''), { flag: 'a' })
+  }
+  expect((await history.detail(id)).live?.phase).toBe('thinking')
+  append({ ...planner, thinking: 'Plan', tool_calls: [
+    { name: 'update_steps', args: { steps: JSON.stringify(steps) } },
+    { name: 'update_focus', args: { focus: '"Check"' } },
+    { name: 'edit_file', args: { Path: JSON.stringify(path), Target: 'old\n'.repeat(4), Replacement: 'new\n'.repeat(12) } },
+    { name: 'run_command', args: { toolSummary: '"test"' } },
+  ] }, generic, generic, { ...generic, content: `Made 1 replacement in ${path} starting at line 23 (+9/-1 lines).` })
+  expect((await history.detail(id)).live?.phase).toBe('working')
+  append({ ...generic, status: 'RUNNING', content: 'Created At: ' + start + '\nCompleted At: ' + end +
+    '\nTool is running as a background task with task id: x/task-1' })
+  const result = await history.detail(id)
+  ProviderAdminResult.parse({ type: 'provider.admin.result', requestId: 'r', result })
+  expect(result.live).toMatchObject({ active: true, phase: 'waiting_tasks', backgroundTasks: 1,
+    startedAt: Date.parse(start), focus: 'Check', steps, thinking: 'Plan',
+    tools: [{ name: 'edit_file' }, { summary: 'test', status: 'running', durationMs: 2000 }] })
+  expect(result.files).toMatchObject([{ path, additions: 9, deletions: 1, patch: expect.stringContaining('-old\n+new') }])
+  utimesSync(file, 1, 1)
+  expect((await history.detail(id)).live?.active).toBe(false)
+  append({ type: 'SYSTEM_MESSAGE', source: 'SYSTEM', content: 'Task id "x/task-1" finished' })
+  expect((await history.detail(id)).live?.backgroundTasks).toBe(0)
+  append({ ...planner, created_at: end, content: 'x'.repeat(8001) })
+  const page = await history.detail(id, 0, 12, true)
+  expect(page.live?.active).toBe(false)
+  expect(page.messages[1].meta).toBeUndefined()
+  expect(page.messages[2]).toMatchObject({ text: 'x', meta: { durationMs: 2000, thinking: 'Plan', steps: [{ title: 'Edit', status: 'pending' }], files: result.files,
+    tools: [{ status: 'done' }, { status: 'done' }] } })
+})
+
+it('keeps pending Antigravity tools aligned after an unrelated edit receipt', async () => {
+  using home = temporary()
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const file = join(home.path, id, '.system_generated', 'logs', 'transcript.jsonl')
+  const path = '/workspace/a.ts'
+  const generic = { type: 'GENERIC', source: 'MODEL', status: 'DONE' }
+  json(file, { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'start' })
+  writeFileSync(file, [
+    { type: 'PLANNER_RESPONSE', source: 'MODEL', tool_calls: [
+      { name: 'edit_file', args: { Path: path, Target: 'old', Replacement: 'new' } },
+      { name: 'run_command', args: { CommandLine: 'test' } },
+    ] },
+    { ...generic, content: 'Made 1 replacement in /other/file.ts (+1/-0 lines).' },
+    { ...generic, content: `Made 1 replacement in ${path} (+4/-2 lines).\nCreated At: 2026-12-15T01:00:00Z\nCompleted At: 2026-12-15T01:00:01Z` },
+    { ...generic, status: 'FAILED', content: 'Created At: 2026-12-15T01:00:01Z\nCompleted At: 2026-12-15T01:00:04Z' },
+  ].map(row => '\n' + JSON.stringify(row)).join(''), { flag: 'a' })
+  const result = await nativeHistory(home.path, 'agy', () => ({ writer: null })).detail(id)
+  expect(result.live?.tools).toMatchObject([
+    { name: 'edit_file', status: 'done', durationMs: 1000 },
+    { name: 'run_command', summary: 'test', status: 'failed', durationMs: 3000 },
+  ])
+  expect(result.files).toMatchObject([{ path, additions: 4, deletions: 2 }])
+})
+
+it('keeps only the latest steps on the last Antigravity reply and archives unclosed tools', async () => {
+  using home = temporary()
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const file = join(home.path, id, '.system_generated', 'logs', 'transcript.jsonl')
+  const planner = { type: 'PLANNER_RESPONSE', source: 'MODEL' }
+  const update = (status: string) => ({ name: 'update_steps', args: { steps: [{ title: 'Test', status }] } })
+  json(file, { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'start' })
+  writeFileSync(file, [
+    { ...planner, content: 'progress', tool_calls: [update('in_progress'), { name: 'run_command' }] },
+    { ...planner, tool_calls: [update('done')] },
+    { ...planner, content: 'finished' },
+  ].map(row => '\n' + JSON.stringify(row)).join(''), { flag: 'a' })
+  const page = await nativeHistory(home.path, 'agy', () => ({ writer: null })).detail(id)
+  expect(page.messages[1].meta?.steps).toBeUndefined()
+  expect(page.messages[1].meta?.tools?.[0].status).toBe('done')
+  expect(page.messages[2].meta?.steps).toEqual([{ title: 'Test', status: 'done' }])
+})
+
+it('times the main reply from the background task wake-up after a progress message', async () => {
+  using home = temporary()
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const file = join(home.path, id, '.system_generated', 'logs', 'transcript.jsonl')
+  const planner = { type: 'PLANNER_RESPONSE', source: 'MODEL' }
+  json(file, { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'start' })
+  writeFileSync(file, [
+    { ...planner, created_at: '2026-12-15T01:00:00Z', content: 'progress' },
+    { type: 'SYSTEM_MESSAGE', source: 'SYSTEM', content: 'Task id "x" finished', created_at: '2026-12-15T01:10:59Z' },
+    { ...planner, created_at: '2026-12-15T01:12:59Z', content: 'done' },
+  ].map(row => '\n' + JSON.stringify(row)).join(''), { flag: 'a' })
+  const page = await nativeHistory(home.path, 'agy', () => ({ writer: null })).detail(id)
+  expect(page.messages.at(-1)?.meta?.durationMs).toBe(120000)
+})
+
+it('keeps edits on the last reply of each Antigravity turn and limits the summary by last edit', async () => {
+  using home = temporary()
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const file = join(home.path, id, '.system_generated', 'logs', 'transcript.jsonl')
+  const history = nativeHistory(home.path, 'agy', () => ({ writer: null }))
+  const user = { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'start' }
+  const planner = { type: 'PLANNER_RESPONSE', source: 'MODEL' }
+  const write = (Path: string) => ({ name: 'write_file', args: { Path, Content: 'one' } })
+  const paths = Array.from({ length: 21 }, (_, i) => '/project/' + i + '.ts')
+  json(file, user)
+  writeFileSync(file, '\n' + [
+    { ...planner, tool_calls: [write(paths[0]), write(join(home.path, id, 'scratch', 'tmp.ts'))] },
+    { ...planner, content: 'progress' },
+    { ...planner, content: 'final' },
+    user,
+    { ...planner, tool_calls: [...paths.slice(1).map(write), write(paths[0])] },
+    { ...planner, content: 'done' },
+  ].map(row => JSON.stringify(row)).join('\n'), { flag: 'a' })
+  const page = await history.detail(id)
+  expect(page.messages[1].meta?.files).toBeUndefined()
+  expect(page.messages[2].meta?.files).toMatchObject([{ path: paths[0], additions: 1 }])
+  expect(page.messages[4].meta?.files?.at(-1)).toMatchObject({ path: paths[0], additions: 1 })
+  expect(page.files?.map(f => f.path)).toEqual([...paths.slice(2), paths[0]])
+  expect(page.files?.at(-1)?.additions).toBe(2)
+  const phone = await history.detail(id, 0, 12, true)
+  expect(phone.files?.map(f => f.path)).toEqual([...paths.slice(-7), paths[0]])
+})
+
+it('ignores quoted task notices, clears killed tasks and expires old tasks only after a later completed turn', async () => {
+  using home = temporary()
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const file = join(home.path, id, '.system_generated', 'logs', 'transcript.jsonl')
+  const history = nativeHistory(home.path, 'agy', () => ({ writer: null }))
+  const user = { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'start' }
+  const planner = { type: 'PLANNER_RESPONSE', source: 'MODEL' }
+  const final = { ...planner, content: 'done' }
+  const task = (key: string, age = 0) => ({ type: 'GENERIC', source: 'MODEL', status: 'RUNNING',
+    created_at: new Date(Date.now() - age).toISOString(), content: 'Tool is running as a background task with task id: ' + key })
+  function append(...rows: unknown[]) {
+    writeFileSync(file, rows.map(row => '\n' + JSON.stringify(row)).join(''), { flag: 'a' })
+  }
+  json(file, user)
+  append({ ...task('quoted'), status: 'DONE' }, task('a'), task('b'), task('c'), task('d'),
+    { ...planner, tool_calls: [{ name: 'manage_task', args: { Action: '"kill"', TaskId: '"a"' } }] },
+    { type: 'SYSTEM_MESSAGE', source: 'SYSTEM', content: 'Task id "b" stopped\nTask id "c" killed\nTask id "d" exited' }, final)
+  expect((await history.detail(id)).live?.active).toBe(false)
+  append(user, task('old', 3 * 60 * 60 * 1000), final)
+  expect((await history.detail(id)).live?.backgroundTasks).toBe(1)
+  append(user, final)
+  expect((await history.detail(id)).live?.active).toBe(false)
+})
+
+it('keeps long system notifications in one parseable recent history entry', async () => {
+  using home = temporary()
+  const history = nativeHistory(home.path, 'claude', () => ({ writer: null }))
+  const path = join(home.path, 'projects/root/c.jsonl')
+  const content = '<task-notification><status>completed</status><output-file>/tmp/log</output-file>' +
+    '<summary>Built</summary><result>' + 'x'.repeat(9000) + '</result></task-notification>'
+  json(path, { sessionId: 'c', cwd: home.path, message: { role: 'user', content } })
+  const page = await history.detail('c', 0, 10, true)
+  expect(page.messages).toHaveLength(1)
+  expect(page.next).toBeNull()
+  expect(page.messages[0].text).toHaveLength(8000)
+  expect(parseSystemNotification(page.messages[0].text)).toMatchObject({ status: 'completed', summary: 'Built', outputFile: '/tmp/log' })
+})
+
+it('plans Gemini installation and upgrades with the original package manager', async () => {
+  const run = async (_file: string, args: string[]) => args[0] === 'info' ?
+    '{"formulae":[{"versions":{"stable":"1.1.0"}}]}' : args[0] === 'view' ? '1.1.0' : '/prefix'
+  expect(await installPlan({ driver: 'gemini', action: 'install', method: 'npm' }, null, run, '/home'))
+    .toMatchObject({ command: 'npm install -g @google/gemini-cli@latest', latest: '1.1.0' })
+  expect(await installPlan({ driver: 'gemini', action: 'update', method: 'homebrew' }, 'homebrew', run, '/home'))
+    .toMatchObject({ command: 'brew upgrade gemini-cli', latest: '1.1.0' })
+})
+
+it('uses the Gemini CLI home and its own API and Vertex variables without sending a models prompt', async () => {
+  using home = temporary()
+  const env = { GEMINI_CLI_HOME: home.path, GEMINI_API_KEY: 'api', GOOGLE_API_KEY: 'google',
+    GOOGLE_GENAI_USE_VERTEXAI: 'true', GOOGLE_CLOUD_PROJECT: 'project', GOOGLE_CLOUD_LOCATION: 'global',
+    GOOGLE_APPLICATION_CREDENTIALS: '/credential' }
+  const root = nativeRoot('gemini', '/home', env)
+  expect(root).toBe(join(home.path, '.gemini'))
+  expect(await authEnvironment('gemini', 'native_env', root, '/home', { ...env, GEMINI_HOME: '/agy', AGY_LLM_GATEWAY_API_KEY: 'other' })).toEqual(env)
+  expect(await authEnvironment('gemini', 'oauth', root, '/home', env)).toEqual({ GEMINI_CLI_HOME: home.path })
+  const run = vi.fn()
+  expect((await cliCatalog('gemini', root, {}, run)).models).toEqual([])
+  json(join(root, 'settings.json'), { model: { name: 'local' } })
+  expect(await cliCatalog('gemini', root, {}, run)).toMatchObject({ defaultModel: 'local', models: [{ id: 'local' }] })
+  const session = gemini.createSession({ home: home.path, stateDir: root, cwd: home.path, routeId: 'gemini', attemptId: 'probe' }, vi.fn())
+  await session.initialize()
+  await session.receive(classic.init[0])
+  await session.receive(classic.open[0])
+  const models = geminiModels(session.capabilities().models!)
+  const catalog = await cliCatalog('gemini', root, { GEMINI_MODEL: 'env' }, run, models)
+  expect(catalog).toMatchObject({ source: 'builtin', defaultModel: 'env' })
+  expect(catalog.models.map(m => m.id)).toEqual(expect.arrayContaining(['env', 'local', 'gemini-2.5-pro']))
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('resolves legacy Gemini hashes only from known projects and keeps unmatched sessions read-only', async () => {
+  using home = temporary()
+  const cwd = '/project'
+  const hash = createHash('sha256').update(cwd).digest('hex')
+  const sessionId = '12345678-1234-1234-1234-123456789abc'
+  const data = { sessionId, messages: [{ type: 'user', content: [{ text: 'hello' }] }, { type: 'gemini', content: 'reply' }] }
+  json(join(home.path, 'tmp', hash, 'chats/session-12345678.json'), data)
+  json(join(home.path, 'antigravity/brain/tmp/other/chats/session-other.json'), { ...data, sessionId: 'agy' })
+  const owner = () => ({ writer: null })
+  const history = nativeHistory(home.path, 'gemini', owner, [cwd])
+  expect(await history.list()).toMatchObject({ sessions: [{ nativeId: sessionId, title: 'hello', cwd }] })
+  expect(await history.available(sessionId)).toMatchObject({ cwd, writer: null })
+  const unknown = nativeHistory(home.path, 'gemini', owner)
+  expect(await unknown.detail(sessionId)).toMatchObject({ session: { cwd: 'unresolved', writer: 'unknown' },
+    messages: [{ role: 'user', text: 'hello' }, { role: 'assistant', text: 'reply' }] })
+  await expect(unknown.available(sessionId)).rejects.toThrow('native-busy')
+})
+
+it('reads migrated Gemini JSONL once, excludes subagents and preserves tool-only messages on both pages', async () => {
+  using home = temporary()
+  const project = join(home.path, 'tmp/demo')
+  const file = join(project, 'chats/session-12345678.json')
+  const header = { sessionId: '12345678-full', kind: 'main' }
+  const tool = { type: 'gemini', id: 'call', content: '', thoughts: [{ subject: 'Plan', description: 'inspect' }],
+    toolCalls: [{ name: 'read_file', description: 'file.ts', status: 'success' }] }
+  json(join(home.path, 'projects.json'), { projects: { '/project': 'demo' } })
+  json(file, { ...header, messages: [] })
+  writeFileSync(join(project, '.project_root'), '/project\n')
+  writeFileSync(file + 'l', [header, { type: 'user', content: 'start' }, tool, { type: 'gemini', content: 'done' }]
+    .map(row => JSON.stringify(row)).join('\n'))
+  json(join(project, 'chats/session-agent.jsonl'), { sessionId: 'child', kind: 'subagent' })
+  const history = nativeHistory(home.path, 'gemini', () => ({ writer: null }))
+  expect((await history.list()).sessions).toMatchObject([{ nativeId: header.sessionId, cwd: '/project' }])
+  const expected = { role: 'assistant', text: '', meta: { thinking: 'Plan\ninspect',
+    tools: [{ name: 'read_file', summary: 'file.ts', status: 'done' }] } }
+  expect((await history.detail(header.sessionId, 1, 1)).messages).toEqual([expected])
+  expect((await history.detail(header.sessionId, 0, 2, true)).messages).toMatchObject([expected, { text: 'done' }])
+  writeFileSync(join(project, '.project_root'), '/different')
+  await expect(history.available(header.sessionId)).rejects.toThrow('native-busy')
 })

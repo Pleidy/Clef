@@ -1,14 +1,25 @@
-import type { AdminResult, NativeHistorySession, ProviderAdminCommand } from '@clef/contracts'
+import { isHiddenUserEnvelope } from '@clef/contracts'
+import { t } from './language'
+import type { AdminResult, NativeHistorySession, ProviderAdminCommand, SessionOwnership } from '@clef/contracts'
 import type { Master } from './model'
 import { chatRun } from './child-model'
 type Query = (command: ProviderAdminCommand) => Promise<AdminResult>
 type History = Extract<AdminResult, { kind: 'detail' }>
 export type Dialogue = History['messages']
 
+export function ownershipText(info?: SessionOwnership) {
+  const holder = info?.holder
+  if (holder?.kind === 'external') return t('外部客户端', 'External client') + ' · ' + holder.name + '（PID ' + holder.pid +
+    t('）占用，进程退出后释放', ') is using this session until the process exits')
+  if (holder?.kind === 'clef') return 'Clef · ' + holder.title + (holder.stalled ? t('（可能卡住）', ' (Possibly stuck)') : '') +
+    t(' 占用，本轮结束后释放', ' is using this session until its turn ends')
+  if (info && !info.detectable) return t('无法确认是否有其他客户端正在使用该会话', 'Cannot tell whether another client is using this session')
+}
+
 // CLI and MCP are launch sources, not model providers. Never guess from a
 // child's driver, the folder or the title. Ambiguous IDs remain read-only.
 export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: Query) {
-  const results = await Promise.all((['codex', 'claude', 'agy'] as const).map(driver =>
+  const results = await Promise.all((['codex', 'claude', 'agy', 'gemini'] as const).map(driver =>
     query({ kind: 'detail', driver, nativeId: master.id, limit: 0 })))
   const hits = results.flatMap(result => {
     if (result.kind === 'error' && result.code === 'unknown-native-session') return []
@@ -29,22 +40,22 @@ export async function dialogue({ nativeId, driver }: NativeHistorySession, query
     const result = await query({ kind: 'detail', driver, nativeId, offset, limit: 4096 })
     if (result.kind !== 'detail' || result.session.nativeId !== nativeId || result.session.driver !== driver) throw Error('unverified')
     for (const message of result.messages) {
-      if (message.role === 'tool' || !message.text.trim()) continue
+      if (message.role === 'tool' || (!message.text.trim() && !message.meta?.tools?.length && !message.meta?.thinking && !(message.role === 'user' && message.meta?.images?.length))) continue
       // Codex records environment and instruction envelopes as user messages.
-      if (message.role === 'user' && /^(?:<environment_context>|# AGENTS\.md instructions|<permissions instructions>|<system-reminder>)/.test(message.text.trimStart())) continue
+      if (message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
       messages.push(message)
     }
-    if (result.next === null) return messages
+    if (result.next === null) return { messages, live: result.live, files: result.files }
     if (result.next <= offset) throw Error('invalid-cursor')
     offset = result.next
   }
 }
 
-export async function sendExternal(master: Pick<Master, 'id' | 'source'>, expected: NativeHistorySession, prompt: string, query: Query) {
+export async function sendExternal(master: Pick<Master, 'id' | 'source'>, expected: NativeHistorySession, prompt: string, query: Query, mode?: 'queue' | 'fork') {
   const current = await findHistory(master, query)
-  if (current.driver === 'agy' || current.writer || current.updatedAt !== expected.updatedAt || current.driver !== expected.driver || current.cwd !== expected.cwd) throw Error('busy')
-  const runId = chatRun(master.id) + crypto.randomUUID()
-  const response = await query({ kind: 'takeover', driver: current.driver, nativeId: master.id, runId, prompt })
+  if (current.driver === 'agy' || current.writer && !mode || current.updatedAt !== expected.updatedAt || current.driver !== expected.driver || current.cwd !== expected.cwd) throw Error('busy')
+  const runId = (mode ? '' : chatRun(master.id)) + crypto.randomUUID()
+  const response = await query({ kind: 'takeover', driver: current.driver, nativeId: master.id, runId, prompt, mode })
   if (response.kind === 'error') throw Error(response.code)
   if (response.kind !== 'takeover' || response.receipt.type === 'receipt.error') throw Error('unverified')
   const result = response.receipt.result

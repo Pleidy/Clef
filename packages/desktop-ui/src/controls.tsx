@@ -55,11 +55,12 @@ export function Card(props: ComponentProps<'section'>) {
   return <section className="cf-card" {...props}/>
 }
 
-type ReviewProps = { title: string; meta?: ReactNode; children: ReactNode; open?: boolean; onToggle?: ComponentProps<'details'>['onToggle'] }
-function Review({ title, meta, children, open, onToggle, diff }: ReviewProps & { diff?: boolean }) {
+type ReviewProps = { title: string; onOpen?(): void; meta?: ReactNode; children: ReactNode; open?: boolean; onToggle?: ComponentProps<'details'>['onToggle'] }
+function Review({ title, onOpen, meta, children, open, onToggle, diff }: ReviewProps & { diff?: boolean }) {
   return <details className="cf-card cf-review" open={open} onToggle={onToggle}>
     <summary>{diff ? <FileCode size={16}/> : <Terminal size={16}/>}
-      <span className={diff ? 'cf-name' : 'cf-name cf-mono'}>{title}</span>{meta}<ChevronRight size={13}/>
+      {onOpen ? <button className="cf-name" onClick={onOpen}>{title}</button> :
+        <span className={diff ? 'cf-name' : 'cf-name cf-mono'}>{title}</span>}{meta}<ChevronRight size={13}/>
     </summary>
     <div className={diff ? 'cf-diff' : 'cf-command'}>{children}</div>
   </details>

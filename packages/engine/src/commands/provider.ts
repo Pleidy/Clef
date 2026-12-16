@@ -1,6 +1,19 @@
 import { toolUpdates } from '@clef/product'
 import type { NativeEvidence } from '../session-features/state.ts'
-import type { Action, Session, State, Transition } from '@clef/orchestrator'
+import { checkout, type Action, type Session, type State, type Transition } from '@clef/orchestrator'
+import { realpath } from 'node:fs/promises'
+import { relative, resolve, sep } from 'node:path'
+
+export async function checkoutPaths(state: State, turnId: string, paths: string[]) {
+  const { workspaceId, attemptId } = state.turns[turnId]
+  const root = checkout(state.tasks[state.attempts[attemptId].taskId])
+  const cwd = await realpath(workspaceId)
+  const base = root === workspaceId ? cwd : root
+  return [...new Set(paths.map(path => {
+    const local = path.startsWith(workspaceId + sep) ? relative(workspaceId, path) : path
+    return relative(base, resolve(cwd, local))
+  }))]
+}
 
 export type ProviderAction = Action & NativeEvidence & { providerSessionId?: string; endedTurnId?: string }
 export type NativeSession = Session & { providerSessionId?: string }
@@ -30,17 +43,29 @@ export function evidence() {
   let finalAnswer: string | undefined
   return {
     observe(frame: object) {
+      const written = new Set<string>()
       for (const item of tools(frame)) {
-        if (item.status === 'completed') for (const file of item.changes ?? []) if (file.path) files.add(file.path)
+        if (item.status === 'completed' && item.changes) {
+          for (const { path } of item.changes) if (path) written.add(path)
+        }
         if (item.status === 'failed' && item.aggregatedOutput) failure = item.aggregatedOutput
       }
-      if (!('method' in frame && frame.method === 'item/completed' && 'params' in frame)) return
-      const { item } = (frame as { params: { item: {
-        type: string; phase?: string; text?: string; changes?: { path: string }[]; status?: string; aggregatedOutput?: string
-      } } }).params
-      if (item.type === 'agentMessage' && item.phase === 'final_answer') finalAnswer = item.text
-      if (item.type === 'fileChange') for (const file of item.changes ?? []) files.add(file.path)
-      if (item.type === 'commandExecution' && item.status === 'failed') failure = item.aggregatedOutput
+      if ('method' in frame && frame.method === 'item/completed' && 'params' in frame) {
+        const { item } = (frame as { params: { item: {
+          type: string; phase?: string; text?: string; status?: string; aggregatedOutput?: string
+          changes?: { path: string; kind?: { move_path?: string } }[]
+        } } }).params
+        if (item.type === 'agentMessage' && item.phase === 'final_answer') finalAnswer = item.text
+        if (item.type === 'fileChange' && item.status !== 'failed' && item.status !== 'declined') {
+          for (const file of item.changes ?? []) {
+            written.add(file.path)
+            if (file.kind?.move_path) written.add(file.kind.move_path)
+          }
+        }
+        if (item.type === 'commandExecution' && item.status === 'failed') failure = item.aggregatedOutput
+      }
+      for (const path of written) files.add(path)
+      if (written.size) return [...written]
     },
     result(completed: boolean, text: string, error?: string) {
       return {

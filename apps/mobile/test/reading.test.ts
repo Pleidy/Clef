@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import type { Tokens } from 'marked'
-import { duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
+import type { PhoneExternal } from '@clef/contracts'
+import { routeName } from '../src/tasks'
+import { promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
 
 it('collects each turn separately even with interleaved checks, duplicate files and paging', () => {
   const paths = groupFiles([
@@ -63,4 +65,33 @@ it('keeps code, list nesting, quotations and headings distinct in streamed text'
   expect((tokens[1] as Tokens.List).items[0].tokens[1].type).toBe('list')
   expect(tokens.at(-1)).toMatchObject({ lang: 'ts', text: '  const x = 1' })
   expect(parseMessage('正文 | 测试')[0].type).toBe('paragraph')
+})
+
+it('refreshes overlapping message cards while retaining older pages and unchanged activity', () => {
+  const old: PhoneExternal = { type: 'phone.external', state: 'readonly', session: 's', request: 'r',
+    revision: '1', next: null, messages: [{ role: 'user', text: 'start' }, { role: 'assistant', text: 'ok' }] }
+  const files = [{ path: 'a.ts', additions: 9, deletions: 1 }]
+  const fresh: PhoneExternal = { ...old, next: 1, revision: '2', files, live: { active: true },
+    messages: [{ role: 'assistant', text: 'ok', meta: { files } }] }
+  const merged = mergeLatest(old, fresh)
+  expect(merged.messages).toEqual([old.messages[0], fresh.messages[0]])
+  expect(mergeLatest(merged, { ...old, messages: [], unchanged: true })).toMatchObject({ files, live: fresh.live, messages: merged.messages })
+})
+
+it('extracts file chip labels and in-app destinations from Markdown', () => {
+  const [paragraph] = parseMessage('[file](file:///a%20b.ts#L2) [chat](clef://session/child-1?turn=t)') as Tokens.Paragraph[]
+  expect(paragraph.tokens.filter(t => t.type === 'link').map(t => messageLink((t as Tokens.Link).href)))
+    .toEqual([{ file: 'a b.ts' }, { session: 'child-1', turn: 't' }])
+})
+
+it('cleans prompt headings and bold markers while keeping line breaks and indentation', () => {
+  expect(promptText('## 标题\n  **重点**\n#123 *原文*')).toBe('标题\n  重点\n#123 *原文*')
+})
+
+it('labels only a confirmed native Gemini route as Gemini CLI', () => {
+  const catalog = { projects: [], profiles: [] }
+  expect(routeName(catalog, 'gemini')).toBe('gemini')
+  const name = (driver: string) => routeName({ ...catalog, routes: [{ id: 'gemini', name: 'Proxy', driver }] }, 'gemini')
+  expect(name('codex')).toBe('Proxy')
+  expect(name('gemini')).toBe('Gemini CLI')
 })
