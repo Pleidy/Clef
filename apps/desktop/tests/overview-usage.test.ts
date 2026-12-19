@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { quotaPercent } from '../src/metric-sources'
 import { cleanSummary, quotaSummary, resetLabel, usageSummary, windowLabel } from '../src/renderer/home/usage-summary'
 
 const now = new Date(2026, 11, 15, 18)
@@ -40,6 +41,12 @@ it('keeps unreported telemetry distinct from zero', () => {
 it('keeps unknown quota and reset values distinct from full availability', () => {
   expect(quotaSummary({ usedPercent: null, resetsAt: null }, 0)).toEqual({ remaining: null, minutes: null })
   expect(quotaSummary({ usedPercent: 76, resetsAt: 90000 }, 0)).toEqual({ remaining: 24, minutes: 2 })
+})
+it('shows complementary quota values with at most one decimal place',()=>{
+  for(const [raw,used,remaining] of [[64.89164233,64.9,35.1],[99.62648333,99.6,0.4],[28,28,72],[0,0,100],[100,100,0],[1.25,1.3,98.7]]){
+    expect(quotaPercent(raw,'used')).toBe(used)
+    expect(quotaSummary({usedPercent:raw,resetsAt:null},0).remaining).toBe(remaining)
+  }
 })
 it('labels quota windows and reset times in both languages', () => {
   const zh = (cn: string) => cn

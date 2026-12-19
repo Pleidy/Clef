@@ -1,4 +1,4 @@
-import { pinnedQuota, quotaKey } from '../metric-sources'
+import { pinnedQuota, quotaKey, quotaPercent } from '../metric-sources'
 import type { UsageReport } from '@clef/contracts'
 import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from '../ports'
 
@@ -42,7 +42,7 @@ export function trayFields(snapshot:MetricSnapshot,english=false){
   const q=pinnedQuota(quotas,s.pin)
   const pct=(n:number|null)=>n===null?'—':n+'%'
   const span=q?.window==='weekly'?'7d':q?.window==='pool'?(english?'Left':'余'):q?.window??''
-  const remaining=!q||q.stale||q.usedPercent==null?'—':pct(Math.round(100-q.usedPercent))
+  const remaining=!q||q.stale||q.usedPercent==null?'—':pct(quotaPercent(q.usedPercent,'remaining'))
   return [s.speed?String(rate):'',s.cpu?pct(cpu):'',s.memory?pct(memory):'',s.weekly?span:'',
     s.weekly&&(q||s.pin)?remaining:'',s.running&&running>0?'▶ '+running:'',english?'RAM':'内存'] as const
 }

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Activity, ChevronRight, Clock, Settings, RefreshCw, Database } from '@clef/desktop-ui'
-import type { MetricSnapshot, MetricSource, MetricCommand, MetricSettings } from '../ports'
+import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricSettings } from '../ports'
 import { compactTokens as compact, windowLabel } from './home/usage-summary'
 import { t } from './language'
-import { metricSources, sourceIds, pinnedQuota, quotaKey, quotaName } from '../metric-sources'
+import { metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent } from '../metric-sources'
 import './monitor.css'
 
 export function useMetrics(enabled=true){
@@ -19,9 +19,60 @@ export function useMetrics(enabled=true){
 }
 
 const bytes=(n:number)=>n>1048576?(n/1048576).toFixed(1)+' MB':n>1024?(n/1024).toFixed(1)+' KB':Math.round(n)+' B'
-const left=(used:number|null)=>used===null?'—':Math.round(100-used)+'%'
+const left=(used:number|null)=>used===null?'—':quotaPercent(used,'remaining')+'%'
 const stamp=(n:number)=>new Date(n).toLocaleString(document.documentElement.lang,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 const label=(s:string)=>({codex:'Codex',agy:'Antigravity',claude:'Claude Code'}[s]??s)
+function QuotaGroups({s}:{s:MetricSnapshot}){
+  const {settings,quotas}=s
+  const selected=pinnedQuota(quotas,settings.pin)
+  const columns=['weekly','5h'].filter(span=>quotas.some(q=>q.window===span))
+  const platforms=[...Map.groupBy(quotas,q=>q.routeId)].sort(([a],[b])=>label(a).localeCompare(label(b)))
+  function cell(q:MeterQuota,extra=false){
+    const key=quotaKey(q)
+    const pinned=settings.pin===key&&settings.weekly
+    const amount=q.stale?t('待更新','Stale'):left(q.usedPercent)
+    const name=[label(q.routeId),...(q.family===q.routeId?[]:[label(q.family)]),windowLabel(q.window,t),amount].join(' · ')
+    return <button type="button" key={key} className="mt-quota" aria-pressed={pinned} aria-label={name}
+      title={[name,stamp(q.updatedAt),q.source,pinned?t('取消固定','Unpin'):t('固定到菜单栏','Pin to menu bar')].join(' · ')}
+      disabled={!pinned&&(q.stale||q.usedPercent==null)}
+      onClick={()=>void window.clef.metrics({action:'pin',key:pinned?'':key})}>
+      {extra&&<span className="clip">{windowLabel(q.window,t)}</span>}
+      {settings.weekly&&q===selected&&<i aria-hidden="true">{pinned?'✓':'•'}</i>}
+      <b data-low={!q.stale&&(q.usedPercent??0)>80}>{amount}</b>
+    </button>
+  }
+  return <>
+    <div className="mt-caption">
+      <strong>{t('剩余额度','Quota left')}</strong>
+      <small className="clip">{quotas.length?t('点击固定到菜单栏','Click to pin'):t('等待本地用量记录','Waiting for local usage')}</small>
+      {columns.map(span=><span className="mt-period" key={span}>{span==='weekly'?t('周额度','Weekly'):t('5 小时','5 hours')}</span>)}
+    </div>
+    {platforms.length>0&&<div className="mt-windows">{platforms.map(([route,items])=>{
+      const families=[...Map.groupBy(items,q=>q.family)].sort(([a],[b])=>a.localeCompare(b))
+      const split=families.length>1||families[0][0]!==route
+      return <div key={route} className="mt-platform" role="group" aria-label={label(route)}>
+        <span className="mt-platform-name clip" title={label(route)}>{label(route)}</span>
+        <div className="mt-families" data-split={split}>{families.map(([family,rows])=>{
+          const extras=rows.filter(q=>!columns.includes(q.window)).sort((a,b)=>a.window.localeCompare(b.window))
+          const standard=rows.some(q=>columns.includes(q.window))
+          return <div className="mt-family" key={family}>
+            <div className="mt-family-row">
+              {split&&<span className="clip" title={family}>{label(family)}</span>}
+              {standard?columns.map(span=>{
+                const q=rows.find(r=>r.window===span)
+                return q?cell(q):<span key={span} className="mt-period" aria-hidden="true">—</span>
+              }):cell(extras[0],true)}
+            </div>
+            {extras.slice(standard?0:1).map(q=>cell(q,true))}
+          </div>
+        })}</div>
+      </div>
+    })}</div>}
+    {settings.pin&&!selected&&settings.weekly&&<div className="mt-line mt-dim">{t('固定额度暂无记录','Pinned quota unavailable')}
+      <button onClick={()=>void window.clef.metrics({action:'pin',key:''})}>{t('取消固定','Unpin')}</button></div>}
+  </>
+}
+
 export function MonitorPanel(){
   const s=useMetrics()
   const [history,show]=useState(false)
@@ -29,9 +80,6 @@ export function MonitorPanel(){
   const {today,trend,agents,rate,settings}=s
   const peak=Math.max(10,...trend)
   const points=Array.from({length:40},(_,i)=>[i*3,37-(trend[i-40+trend.length]||0)*32/peak].join(',')).join(' ')
-  const windows=[...s.quotas].sort((a,b)=>quotaName(a).localeCompare(quotaName(b))||
-    Number(b.window==='weekly')-Number(a.window==='weekly')||a.window.localeCompare(b.window))
-  const selected=pinnedQuota(s.quotas,settings.pin)
   return <section className="mt">
     <div className="mt-head"><div><b>{rate}</b> tok/s
       <small>{s.data.busy?t('索引本地记录中','Indexing'):rate?t('近期输出估速','Recent estimate'):t('待机','Idle')}</small></div>
@@ -60,22 +108,7 @@ export function MonitorPanel(){
         <span>{t('已报费用','Reported')} {today.cost===null?'—':'$'+today.cost.toFixed(2)}</span>
       </div>
     </>}
-    <div className="mt-line mt-caption"><strong>{t('剩余额度','Quota left')}</strong>
-      <small>{windows.length?t('点击固定到菜单栏','Click to pin'):t('等待本地用量记录','Waiting for local usage')}</small></div>
-    {windows.length>0&&<div className="mt-windows">{windows.map(q=>{
-      const key=quotaKey(q)
-      const pinned=settings.pin===key&&settings.weekly
-      return <button type="button" key={key} className="mt-quota" aria-pressed={pinned}
-        title={stamp(q.updatedAt)+' · '+q.source+' · '+(pinned?t('取消固定','Unpin'):t('固定到菜单栏','Pin to menu bar'))}
-        disabled={!pinned&&(q.stale||q.usedPercent==null)}
-        onClick={()=>void window.clef.metrics({action:'pin',key:pinned?'':key})}>
-        <i data-selected={settings.weekly&&q===selected} aria-hidden="true">{pinned?'✓':'•'}</i>
-        <span className="clip">{quotaName(q)}</span><small>{windowLabel(q.window,t)}</small>
-        <b data-low={!q.stale&&(q.usedPercent??0)>80}>{q.stale?t('待更新','Stale'):left(q.usedPercent)}</b>
-      </button>
-    })}</div>}
-    {settings.pin&&!selected&&settings.weekly&&<div className="mt-line mt-dim">{t('固定额度暂无记录','Pinned quota unavailable')}
-      <button onClick={()=>void window.clef.metrics({action:'pin',key:''})}>{t('取消固定','Unpin')}</button></div>}
+    <QuotaGroups s={s}/>
     <div className="mt-line mt-sys"><span>CPU <b>{s.cpu==null?'—':s.cpu+'%'}</b></span>
       <span title={t('应用、系统常驻和压缩内存，不含可回收文件缓存','App, wired and compressed memory. Excludes file cache.')}>{t('内存','RAM')} <b>{s.memory==null?'—':s.memory+'%'}</b></span></div>
     {settings.network&&<div className="mt-list">

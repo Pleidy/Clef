@@ -1,3 +1,4 @@
+import { quotaPercent } from '../metric-sources'
 import { MetricOptions, useMetrics } from './monitor'
 import { useEffect, useRef, useState } from 'react'
 import type { UsageReport } from '@clef/contracts'
@@ -30,9 +31,9 @@ function Quotas({ quotas }: Pick<UsageReport, 'quotas'>) {
           <div className="pref-row"><span className="stretch">{label}</span>
             {!stale && used !== null && <>
               <b>
-                {t('已用 ', '')}{exact(used)}%{t('', ' used')}
+                {t('已用 ', '')}{quotaPercent(used,'used')}%{t('', ' used')}
               </b>
-              <small>{t('剩余 ', '')}{exact(100 - used)}%{t('', ' left')}</small>
+              <small>{t('剩余 ', '')}{quotaPercent(used,'remaining')}%{t('', ' left')}</small>
             </>}
           </div>
           {!stale && used !== null && <progress aria-label={label} max={100} value={used}/>}

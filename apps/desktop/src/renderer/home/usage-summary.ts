@@ -1,3 +1,4 @@
+import { quotaPercent } from '../../metric-sources'
 import type { UsageReport } from '@clef/contracts'
 import type { SessionRow, NativeStats } from '../../ports'
 
@@ -73,7 +74,7 @@ export function usageSummary(rows: Row[], turns: Turn[], today: boolean, now = n
 
 export function quotaSummary(q: Pick<UsageReport['quotas'][number], 'usedPercent' | 'resetsAt'>, now: number) {
   return {
-    remaining: q.usedPercent === null ? null : Math.max(0, Math.min(100, Math.round(100 - q.usedPercent))),
+    remaining: q.usedPercent === null ? null : quotaPercent(q.usedPercent,'remaining'),
     minutes: q.resetsAt === null ? null : Math.max(0, Math.ceil((q.resetsAt - now) / 60000))
   }
 }

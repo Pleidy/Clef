@@ -28,6 +28,12 @@ export const metricSources = {
 export type SourceId=keyof typeof metricSources
 export const sourceIds=Object.keys(metricSources) as SourceId[]
 
+// Round once in tenths so the displayed used and remaining percentages always add up to 100.
+export function quotaPercent(used:number,part:'used'|'remaining'){
+  const tenths=Math.min(1000,Math.max(0,Math.round(used*10)))
+  return (part==='used'?tenths:1000-tenths)/10
+}
+
 export type QuotaId={routeId:string;family:string;window:string}
 export const quotaKey=(q:QuotaId)=>JSON.stringify([q.routeId,q.family,q.window])
 export const quotaName=(q:QuotaId)=>q.routeId==='agy'?'Antigravity · '+q.family:
