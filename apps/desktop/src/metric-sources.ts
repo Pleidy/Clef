@@ -34,6 +34,19 @@ export function quotaPercent(used:number,part:'used'|'remaining'){
   return (part==='used'?tenths:1000-tenths)/10
 }
 
+// Clef reports exact running turns. External agents are recent, non-overlapping
+// output samples, already deduplicated against Clef by the local index.
+export function runningCount(s:{running:number; agents:{provider:string;rate:number}[]}){
+  return s.running+s.agents.filter(a=>!a.provider&&a.rate>0).length
+}
+export function trafficRates(rows:{rx:number;tx:number}[]){
+  let rx=0,tx=0
+  for(const row of rows){rx+=row.rx;tx+=row.tx}
+  const speed=(n:number)=>n>=1048576?(n/1048576).toFixed(1)+' MB/s':
+    n>=1024?(n/1024).toFixed(1)+' KB/s':Math.round(n)+' B/s'
+  return [speed(rx),speed(tx)] as const
+}
+
 export type QuotaId={routeId:string;family:string;window:string}
 export const quotaKey=(q:QuotaId)=>JSON.stringify([q.routeId,q.family,q.window])
 export const quotaName=(q:QuotaId)=>q.routeId==='agy'?'Antigravity · '+q.family:

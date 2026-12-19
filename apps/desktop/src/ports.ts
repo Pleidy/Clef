@@ -148,7 +148,7 @@ export type MetricSnapshot = {
   today: MetricTotal; total:MetricTotal; history:Record<string,MetricTotal>
   rate:number; peak:number; cpu:number|null; memory:number|null; trend:number[]
   agents:{title:string; model?:string; effort?:string; provider:string; rate:number; at:number}[]
-  traffic:{name:string; rx:number; tx:number}[]; networkError:boolean
+  traffic:{name:string; rx:number; tx:number}[]; networkError:boolean; networkReady:boolean
   cooldown:number; message:string; running:number; updated:number
 }
 export interface DesktopApi extends SessionApi {

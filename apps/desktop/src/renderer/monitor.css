@@ -68,3 +68,12 @@
 .mt-options .mt-quota-options label{font-size:12px;color:var(--clef-muted);margin:4px 0}
 .mt-options .mt-select{font-size:13px}
 .mt-select select{font:inherit;max-width:70%;color:var(--clef-ink);background:var(--clef-active);padding:5px 8px;border:1px solid var(--clef-line);border-radius:7px}
+.mt-options fieldset.mt-flags{border:0;margin:0;padding:0;min-width:0}
+.mt-options .mt-switch:has(input:disabled){color:var(--clef-muted);cursor:default}
+.mt-options .mt-switch input:disabled{cursor:default}
+.mt-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:7px 10px;border-radius:8px;background:var(--clef-rail);color:var(--clef-muted);font-size:12px}
+.mt-feedback b,.mt-feedback .mt-rates{color:var(--clef-ink)}
+.mt-glow{display:inline-flex;align-items:center;gap:7px}
+.mt-glow:before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.mt-glow[data-glow=true]:before{background:#16ab99;box-shadow:0 0 6px #16ab99}
+.mt .mt-list .mt-rates{flex:none;white-space:nowrap}

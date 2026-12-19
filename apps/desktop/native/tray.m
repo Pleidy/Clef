@@ -72,17 +72,27 @@ static CGFloat layout(NSString * __strong *values, BOOL draw) {
     x+=text(pct,draw?x:-1,9,9,NO)+7;
   }
   if (values[5].length) x+=text(values[5],draw?x:-1,9,9,NO)+7;
+  if (values[7].length) {
+    CGFloat width=MAX(text(values[7],-1,0,8.5,NO),text(values[8],-1,0,8.5,NO));
+    for (int i=0;i<2;i++) {
+      CGFloat y=i?4.5:13.5;
+      NSString *value=values[7+i];
+      text(i?@"↑":@"↓",draw?x:-1,y,9,YES);
+      text(value,draw?x+10+width-text(value,-1,0,8.5,NO):-1,y,8.5,NO);
+    }
+    x+=width+17;
+  }
   return ceil(x)-6;
 }
 
 // Draw only when displayed values change. The template's alpha works on both light and dark menu bars.
 static napi_value draw(napi_env env, napi_callback_info info) {
   @autoreleasepool {
-    size_t n=7;
-    napi_value args[7], result;
+    size_t n=9;
+    napi_value args[9], result;
     napi_get_cb_info(env,info,&n,args,NULL,NULL);
-    if (n!=7 || !NSThread.isMainThread) return NULL;
-    NSString *values[7];
+    if (n!=9 || !NSThread.isMainThread) return NULL;
+    NSString *values[9];
     for (size_t i=0;i<n;i++) {
       char value[64]={0};
       if (napi_get_value_string_utf8(env,args[i],value,sizeof(value),NULL)!=napi_ok) return NULL;

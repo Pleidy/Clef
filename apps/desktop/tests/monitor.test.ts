@@ -148,13 +148,33 @@ it('keeps one pinned provider and window even when the selected value expires or
   expect(pinnedQuota(quotas,'')).toBe(weekly)
   settings.pin=quotaKey(hours)
   const s={settings,quotas,rate:120,cpu:52,memory:86,running:0} as MetricSnapshot
-  expect(trayFields(s)).toEqual(['120','52%','86%','5h','65%','','内存'])
+  expect(trayFields(s)).toEqual(['120','52%','86%','5h','65%','','内存','',''])
   hours.stale=true
   expect(trayFields(s)[4]).toBe('—')
   s.quotas=[weekly]
   expect(trayFields(s)[4]).toBe('—')
   settings.pin=''
   expect(trayFields(s)[4]).toBe('13%')
+})
+
+it('shows idle running count, active external sessions and independent network throughput',()=>{
+  const settings={...defaults('/test'),running:true,network:true}
+  const data={daily:{},files:{},current:[],quotas:[],busy:false,errors:0}
+  const s:MetricSnapshot={settings,data,...totals(undefined,data,now),quotas:[],rate:0,cpu:25,memory:82,
+    running:0,agents:[],traffic:[],peak:0,trend:[],updated:now,cooldown:0,message:'',
+    networkReady:false,networkError:false}
+  expect(trayFields(s).slice(5)).toEqual(['▶ 0','内存','…','…'])
+  s.running=1
+  s.agents=[{provider:'codex',title:'Clef',rate:18,at:now},{provider:'',title:'external',rate:8,at:now},
+    {provider:'',title:'idle',rate:0,at:now}]
+  s.traffic=[{name:'Codex',rx:2048,tx:0},{name:'Clef',rx:1024,tx:25}]
+  s.networkReady=true
+  expect(trayFields(s).slice(5)).toEqual(['▶ 2','内存','3.0 KB/s','25 B/s'])
+  s.networkReady=false
+  s.networkError=true
+  expect(trayFields(s).slice(7)).toEqual(['—','—'])
+  settings.network=false
+  expect(trayFields(s).slice(7)).toEqual(['',''])
 })
 
 it('merges local observations by account, family and window, dropping invalid observations and secrets',()=>{

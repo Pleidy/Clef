@@ -3,7 +3,7 @@ import { Activity, ChevronRight, Clock, Settings, RefreshCw, Database } from '@c
 import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricSettings } from '../ports'
 import { compactTokens as compact, windowLabel } from './home/usage-summary'
 import { t } from './language'
-import { metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent } from '../metric-sources'
+import { metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates } from '../metric-sources'
 import './monitor.css'
 
 export function useMetrics(enabled=true){
@@ -11,14 +11,21 @@ export function useMetrics(enabled=true){
   useEffect(()=>{
     if(!enabled||!window.clef?.metrics)return
     let active=true
-    const dispose=window.clef.onMetrics(s=>{if(active)set(s)})
-    void window.clef.metrics().then(s=>{if(active)set(s)}).catch(()=>{})
+    let received=false
+    const dispose=window.clef.onMetrics(s=>{received=true;if(active)set(s)})
+    void window.clef.metrics().then(s=>{if(active&&!received)set(s)}).catch(()=>{})
     return ()=>{active=false;dispose()}
   },[enabled])
   return data
 }
 
-const bytes=(n:number)=>n>1048576?(n/1048576).toFixed(1)+' MB':n>1024?(n/1024).toFixed(1)+' KB':Math.round(n)+' B'
+function TrafficStatus({s}:{s:MetricSnapshot}){
+  if(s.networkError)return <small>{t('采样失败，30 秒后重试','Unavailable. Retrying in 30s')}</small>
+  if(!s.networkReady)return <small>{t('正在采样…','Sampling…')}</small>
+  if(!s.traffic.length)return <small>{t('未检测到支持的应用','No supported apps detected')}</small>
+  const [rx,tx]=trafficRates(s.traffic)
+  return <span className="mt-rates">↓ {rx}　↑ {tx}</span>
+}
 const left=(used:number|null)=>used===null?'—':quotaPercent(used,'remaining')+'%'
 const stamp=(n:number)=>new Date(n).toLocaleString(document.documentElement.lang,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 const label=(s:string)=>({codex:'Codex',agy:'Antigravity',claude:'Claude Code'}[s]??s)
@@ -73,8 +80,7 @@ function QuotaGroups({s}:{s:MetricSnapshot}){
   </>
 }
 
-export function MonitorPanel(){
-  const s=useMetrics()
+export function MonitorPanel({s}:{s?:MetricSnapshot}){
   const [history,show]=useState(false)
   if(!s?.settings.enabled)return null
   const {today,trend,agents,rate,settings}=s
@@ -112,11 +118,11 @@ export function MonitorPanel(){
     <div className="mt-line mt-sys"><span>CPU <b>{s.cpu==null?'—':s.cpu+'%'}</b></span>
       <span title={t('应用、系统常驻和压缩内存，不含可回收文件缓存','App, wired and compressed memory. Excludes file cache.')}>{t('内存','RAM')} <b>{s.memory==null?'—':s.memory+'%'}</b></span></div>
     {settings.network&&<div className="mt-list">
-      {s.traffic.length>0&&<div className="mt-line mt-dim"><span>{t('应用流量','App traffic')}</span>
-        <small>↓ {bytes(s.traffic.reduce((v,a)=>v+a.rx,0))}/s</small>
-        <small>↑ {bytes(s.traffic.reduce((v,a)=>v+a.tx,0))}/s</small></div>}
-      {s.traffic.map(a=><div className="mt-line" key={a.name}><span>{a.name}</span><small>↓ {bytes(a.rx)}/s</small><small>↑ {bytes(a.tx)}/s</small></div>)}
-      {!s.traffic.length&&<small>{s.networkError?t('网络采样不可用','Traffic unavailable'):t('等待应用流量','Waiting for traffic')}</small>}
+      <div className="mt-line mt-dim"><span>{t('应用流量','App traffic')}</span><TrafficStatus s={s}/></div>
+      {s.traffic.map(a=>{
+        const [rx,tx]=trafficRates([a])
+        return <div className="mt-line" key={a.name}><span>{a.name}</span><small>↓ {rx}</small><small>↑ {tx}</small></div>
+      })}
     </div>}
     <div className="mt-line mt-tools"><button aria-pressed={settings.floating} onClick={()=>void window.clef.metrics({action:'toggle',key:'floating',value:!settings.floating})}><Activity/>{t('悬浮窗','Gauge')}</button>
       <button onClick={()=>void window.clef.metrics({action:'settings'})}><Settings/>{t('数据来源','Sources')}</button></div>
@@ -139,21 +145,26 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
     wait(true);warn(false)
     try{await window.clef.metrics(cmd);time(Date.now())}catch{warn(true)}finally{wait(false)}
   }
-  const toggle=(key:Flag,title:string)=>{
+  const toggle=(key:Flag,title:string,disabled=false)=>{
     const value=key in p.sources?p.sources[key as MetricSource]:p[key as Exclude<Flag,MetricSource>]
-    return <label className="mt-switch" key={key}><input type="checkbox" checked={value} disabled={busy} onChange={()=>run({action:'toggle',key,value:!value})}/>{title}</label>
+    return <label className="mt-switch" key={key} title={disabled?t('先开启悬浮窗','Enable the floating gauge first'):undefined}><input type="checkbox" checked={value&&!disabled} disabled={busy||disabled} onChange={()=>run({action:'toggle',key,value:!value})}/>{title}</label>
   }
   const minutes=Math.max(0,Math.ceil((s.cooldown-now)/60000))
   return <div className="mt-options">
     <div className="cf-card">
       <div className="mt-line"><strong>{t('菜单栏与悬浮窗','Menu bar & gauge')}</strong>{toggle('enabled',t('显示统计','Show metrics'))}</div>
-      <div className="mt-flags">
+      <fieldset className="mt-flags" disabled={!p.enabled}>
         {toggle('speed',t('输出速度','Speed'))}{toggle('cpu','CPU')}{toggle('memory',t('内存','Memory'))}
         {toggle('weekly',t('剩余额度','Quota left'))}{toggle('running',t('运行数','Running'))}
-        {toggle('floating',t('悬浮窗','Gauge'))}{toggle('animate',t('动态光效','Glow'))}
+        {toggle('floating',t('悬浮窗','Gauge'))}{toggle('animate',t('动态光效','Glow'),!p.floating)}
         {toggle('network',t('应用网络流量','App traffic'))}
-      </div>
-      {p.weekly&&<label className="mt-line mt-select">{t('菜单栏额度','Menu bar quota')}
+      </fieldset>
+      {p.enabled&&(p.running||p.network||p.floating)&&<div className="mt-feedback">
+        {p.running&&<span>{t('运行数','Running')} <b>{runningCount(s)}</b></span>}
+        {p.floating&&<span className="mt-glow" data-glow={p.animate}>{p.animate?t('悬浮窗 · 光效开启','Gauge · Glow on'):t('悬浮窗 · 光效关闭','Gauge · Glow off')}</span>}
+        {p.network&&<TrafficStatus s={s}/>}
+      </div>}
+      {p.enabled&&p.weekly&&<label className="mt-line mt-select">{t('菜单栏额度','Menu bar quota')}
         <select disabled={busy} value={p.pin} onChange={event=>run({action:'pin',key:event.target.value})}>
           <option value="">{t('自动选择','Automatic')}</option>
           {p.pin&&!s.quotas.some(q=>quotaKey(q)===p.pin)&&<option value={p.pin} disabled>{t('固定额度暂无记录','Pinned quota unavailable')}</option>}
@@ -161,7 +172,8 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
             {quotaName(q)} · {windowLabel(q.window,t)} · {q.stale?t('待更新','Stale'):left(q.usedPercent)}
           </option>)}
         </select></label>}
-      <p>{t('流量统计开启后，每 5 秒用本机 nettop 读取已识别进程的收发字节差值，含本地代理连接。速度根据近期输出估算。','Traffic uses nettop to sample known processes every 5s, including local proxy connections. Speed is estimated.')}</p>
+      {p.enabled&&<p>{t('运行数包含 Clef 任务和最近 20 秒有输出的外部会话。动态光效仅用于 Clef 悬浮窗。','Running includes Clef tasks and external sessions with output in the last 20s. Glow applies to the floating Clef gauge.')}
+        {p.network&&t(' 流量每 5 秒在本机采样，含本地代理连接。',' Traffic is sampled locally every 5s and includes local proxies.')}</p>}
     </div>
     <details className="cf-card" >
       <summary><ChevronRight size={15}/><Database size={15}/>{t('数据来源','Data sources')}

@@ -1,4 +1,5 @@
-import { MonitorPanel } from './monitor'
+import { MonitorPanel, useMetrics } from './monitor'
+import { runningCount } from '../metric-sources'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
 import { type RemoteStatus, type Preferences, type Route } from '../ports'
@@ -29,6 +30,8 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
     resize.observe(content)
     return ()=>resize.disconnect()
   }, [])
+  const metrics=useMetrics()
+  const running=metrics?.settings.enabled&&metrics.settings.running?runningCount(metrics):counts.running
   const [status,setActive]=useState<RemoteStatus>()
   const active=status?.active,stats=status?.telemetry
   useEffect(()=>{
@@ -51,10 +54,10 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
       </div>
     </section>}
     <div className="sh-metrics">
-      <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{counts.running}</b>{t('运行中', 'Running')}</button>
+      <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{running}</b>{t('运行中', 'Running')}</button>
       <button onClick={() => api.showPanel('inbox')}><StatusDot state="waiting"/><b>{counts.needsYou}</b>{t('需要你', 'Needs you')}</button>
     </div>
-    <MonitorPanel/>
+    <MonitorPanel s={metrics}/>
     <button onClick={() => api.showPanel('home')}><LayoutGrid/>{t('打开工作区', 'Open workspace')}</button>
     <button onClick={() => api.showPanel('terminal')}><SquareTerminal/>{t('终端', 'Terminal')}<kbd>⌃ `</kbd></button>
     <button onClick={() => api.showPanel('inbox')}><InboxIcon/>{t('需要你', 'Needs you')}

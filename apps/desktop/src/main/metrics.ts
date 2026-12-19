@@ -8,7 +8,7 @@ import { Worker } from 'node:worker_threads'
 import { dialog, shell } from 'electron'
 import { defaults, mergeSettings } from './source-defaults'
 import { systemMemory } from './tray-metrics'
-import { quotaKey } from '../metric-sources'
+import { quotaKey, runningCount } from '../metric-sources'
 import { agyQuota } from '@clef/usage'
 import type { UsageReport } from '@clef/contracts'
 import type { MetricCommand, MetricSettings, MetricSnapshot, MetricSource, NativeStats, MeterQuota, SessionRow } from '../ports'
@@ -31,7 +31,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   const file=join(directory,'local-metrics.json')
   const settings=defaults(home)
   let manual:MeterQuota[]=[], report:UsageReport|undefined
-  const s:MetricSnapshot={settings,rate:0,peak:0,cpu:null,memory:null,trend:[],traffic:[],networkError:false,agents:[],
+  const s:MetricSnapshot={settings,rate:0,peak:0,cpu:null,memory:null,trend:[],traffic:[],networkError:false,networkReady:false,agents:[],
     running:0,updated:0,data:empty(),quotas:[],cooldown:0,message:'',...totals(undefined,empty(),Date.now())}
   try{
     const saved=JSON.parse(readFileSync(file,'utf8'))
@@ -48,11 +48,14 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   let worker:Worker|undefined, spans:[string,number,number][]=[]
   let day=localDay(Date.now()), last=ticks(), lastTick=0
   let pending:NodeJS.Timeout|undefined, loading=false, lastLoad=0
-  let network:ReturnType<typeof trafficSample>|undefined, sampling=false
+  let network:ReturnType<typeof trafficSample>|undefined
+  let sampleTimer:NodeJS.Timeout|undefined
+  let sampleAbort:AbortController|undefined
+  let lastCount=0
   let sequence=0
   const live=new Map<string,Live&{rate:number}>()
   const known=new Map<string,SessionRow>()
-  function update(detail=false){
+  function update(detail=false,notify=false){
     if(stopped||suspended)return
     const now=Date.now()
     if(day!==localDay(now)){day=localDay(now);s.peak=0;s.trend=[];detail=true}
@@ -79,7 +82,9 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       s.trend=[...s.trend.slice(-39),s.rate]
       lastTick=now
     }
-    changed(s,detail)
+    const count=runningCount(s)
+    changed(s,detail||notify||(settings.running&&lastCount!==count))
+    lastCount=count
   }
   function start(){
     if(stopped||suspended)return
@@ -152,7 +157,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       update()
     }catch{live.clear()}finally{fetching=false}
   }
-  async function system(){
+  function system(){
     if(suspended||stopped)return
     const current=ticks()
     if(current.sum>last.sum)s.cpu=Math.max(0,Math.round(100*(1-(current.idle-last.idle)/(current.sum-last.sum))))
@@ -160,18 +165,40 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     s.memory=systemMemory()
     const before=s.quotas.filter(q=>!q.stale).length
     update(before!==freshWindows(s.quotas,Date.now()).filter(q=>!q.stale).length)
-    if(!settings.network||sampling||s.networkError)return
-    sampling=true
-    const seq=sequence
+  }
+  // Use a baseline immediately, then one short interval for the first rate.
+  // Thereafter this is a single local sample every five seconds, independent of UI refreshes.
+  function restartTraffic(){
+    sequence++
+    clearTimeout(sampleTimer)
+    sampleAbort?.abort()
+    network=undefined
+    s.traffic=[]
+    s.networkError=false
+    s.networkReady=false
+    if(settings.enabled&&settings.network&&!suspended&&!stopped)void sampleTraffic(sequence)
+  }
+  async function sampleTraffic(seq:number){
+    if(seq!==sequence)return
+    const controller=sampleAbort=new AbortController()
     try{
       const r=await exec('/usr/bin/nettop',['-P','-n','-x','-L','1','-J','bytes_in,bytes_out'],
-        {timeout:3000,maxBuffer:1024*1024})
-      if(!settings.network||seq!==sequence)return
+        {timeout:3000,maxBuffer:1024*1024,signal:controller.signal})
+      if(seq!==sequence)return
+      s.networkReady=network!==undefined
       network=trafficSample(r.stdout,Date.now(),network)
       s.traffic=network.traffic
-    }catch{if(seq===sequence)s.networkError=true}
-    finally{sampling=false}
-    update()
+      s.networkError=false
+    }catch{
+      if(seq!==sequence)return
+      s.networkError=true
+      s.networkReady=false
+      s.traffic=[]
+      network=undefined
+    }
+    sampleAbort=undefined
+    sampleTimer=setTimeout(()=>void sampleTraffic(seq),s.networkError?30000:s.networkReady?5000:1000)
+    update(false,true)
   }
   async function command(cmd:MetricCommand){
     if(cmd.action==='pin'){
@@ -192,7 +219,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
         }else{
           settings[cmd.key as Exclude<keyof MetricSettings,'sources'|'folders'|'pin'>]=cmd.value
           sources=['all','codexQuota','desktopQuota','agyQuota'].includes(cmd.key)
-          if(cmd.key==='network'){sequence++;network=undefined;s.traffic=[];s.networkError=false}
+          if(cmd.key==='network'||cmd.key==='enabled')restartTraffic()
           if(cmd.key==='manual'&&cmd.value)s.message=''
         }
       }else{
@@ -227,6 +254,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     return s
   }
   s.memory=systemMemory()
+  restartTraffic()
   const tick=setInterval(system,5000)
   let fast:NodeJS.Timeout|undefined
   start()
@@ -244,11 +272,10 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     suspend(value:boolean){
       if(value===suspended)return
       suspended=value
-      sequence++
-      network=undefined
+      restartTraffic()
       if(value){void worker?.terminate();worker=undefined}
       else{start();invalidate()}
     },
-    stop(){stopped=true;clearInterval(tick);clearInterval(fast);clearTimeout(pending);void worker?.terminate()},
+    stop(){stopped=true;restartTraffic();clearInterval(tick);clearInterval(fast);clearTimeout(pending);void worker?.terminate()},
   }
 }

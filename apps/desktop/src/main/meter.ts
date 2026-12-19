@@ -1,4 +1,4 @@
-import { pinnedQuota, quotaKey, quotaPercent } from '../metric-sources'
+import { pinnedQuota, quotaKey, quotaPercent, runningCount, trafficRates } from '../metric-sources'
 import type { UsageReport } from '@clef/contracts'
 import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from '../ports'
 
@@ -38,25 +38,27 @@ export function freshWindows(rows:MeterQuota[],now:number){
   return [...latest.values()].sort((a,b)=>Number(a.stale)-Number(b.stale)||b.updatedAt-a.updatedAt)
 }
 export function trayFields(snapshot:MetricSnapshot,english=false){
-  const {settings:s,rate,quotas,cpu,memory,running}=snapshot
+  const {settings:s,rate,quotas,cpu,memory}=snapshot
   const q=pinnedQuota(quotas,s.pin)
   const pct=(n:number|null)=>n===null?'—':n+'%'
   const span=q?.window==='weekly'?'7d':q?.window==='pool'?(english?'Left':'余'):q?.window??''
   const remaining=!q||q.stale||q.usedPercent==null?'—':pct(quotaPercent(q.usedPercent,'remaining'))
+  const [rx,tx]=!s.network?['','']:snapshot.networkReady?trafficRates(snapshot.traffic):
+    snapshot.networkError?['—','—']:['…','…']
   return [s.speed?String(rate):'',s.cpu?pct(cpu):'',s.memory?pct(memory):'',s.weekly?span:'',
-    s.weekly&&(q||s.pin)?remaining:'',s.running&&running>0?'▶ '+running:'',english?'RAM':'内存'] as const
+    s.weekly&&(q||s.pin)?remaining:'',s.running?'▶ '+runningCount(snapshot):'',english?'RAM':'内存',rx,tx] as const
 }
 export function titleFor(snapshot:MetricSnapshot,english=false){
   if(!snapshot.settings.enabled)return ''
-  const [speed,cpu,ram,span,pct,count,caption]=trayFields(snapshot,english)
+  const [speed,cpu,ram,span,pct,count,caption,rx,tx]=trayFields(snapshot,english)
   return [speed&&speed+' tok/s',cpu&&'CPU '+cpu,ram&&caption+' '+ram,
-    pct&&(span+' '+pct).trim(),count].filter(Boolean).join('  ')
+    pct&&(span+' '+pct).trim(),count,rx&&'↓ '+rx,tx&&'↑ '+tx].filter(Boolean).join('  ')
 }
 type Traffic=MetricSnapshot['traffic'][number]
 const agents:[RegExp,string][]=[
-  [/^(codex|codex[- ]|Codex Helper)/i,'Codex'],[/^(Claude|Claude Helper.*)$/,'Claude Desktop'],
+  [/^codex(?:$|[- ])/i,'Codex'],[/^(Claude|Claude Helper.*)$/,'Claude Desktop'],
   [/^claude(-.*)?$/,'Claude Code'],[/^(agy|Antigravity.*|language_server.*)$/i,'Antigravity'],
-  [/^(gemini|gemini-cli)$/i,'Gemini'],[/^Clef( Helper.*)?$/i,'Clef'],[/^dsh$/i,'DSH']]
+  [/^(gemini|gemini-cli)$/i,'Gemini'],[/^Clef(?: |$)/i,'Clef'],[/^dsh$/i,'DSH']]
 export function trafficSample(text:string,at:number,previous?:{at:number;rows:Map<string,Traffic>}) {
   const rows=new Map<string,Traffic>(),diff=new Map<string,Traffic>()
   for(const line of text.split('\n')){
