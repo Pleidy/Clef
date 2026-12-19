@@ -42,3 +42,18 @@
 .mt-options button{color:var(--clef-accent);justify-self:start}
 .mt-options button:disabled{opacity:.5}
 .mt-options [role=alert]{color:var(--clef-amber)}
+.mt-caption{margin-top:6px;border-top:1px solid var(--clef-line);padding-top:7px}
+.mt-caption small{font-size:11px}
+.mt-windows{max-height:150px;overflow:auto;scrollbar-width:thin;margin:3px -4px 4px}
+.sh-tray .mt-quota{display:grid;grid-template-columns:12px minmax(0,1fr) auto 44px;gap:5px;height:25px;text-align:left;font-size:12px;padding:0 5px;border-radius:6px}
+.mt-quota i{font-style:normal;color:var(--clef-muted);text-align:center;font-weight:600}
+.mt-quota i[data-selected=true],.mt-quota[aria-pressed=true] span{color:var(--clef-accent)}
+.mt-quota b{text-align:right}
+.mt-quota small{font-size:11px}
+.mt-quota:disabled,.mt-quota:disabled b{color:var(--clef-muted)}
+.mt-sys{border-top:1px solid var(--clef-line);padding-top:9px;margin-top:5px}
+.mt-options .mt-source,.mt-options .cf-card{min-width:0;grid-template-columns:minmax(0,1fr)}
+.mt-options .mt-folder button.clip{min-width:0;padding-left:0}
+.mt-options .mt-quota-options label{font-size:12px;color:var(--clef-muted);margin:4px 0}
+.mt-options .mt-select{font-size:13px}
+.mt-select select{font:inherit;max-width:70%;color:var(--clef-ink);background:var(--clef-active);padding:5px 8px;border:1px solid var(--clef-line);border-radius:7px}

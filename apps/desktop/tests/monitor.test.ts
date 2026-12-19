@@ -1,10 +1,15 @@
 import { it, expect } from 'vitest'
-import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { defaults, mergeSettings } from '../src/main/source-defaults'
+import { historyWindows, statusWindows } from '../src/main/local-quotas'
+import { pinnedQuota, quotaKey, sourceIds } from '../src/metric-sources'
+import { trayFields } from '../src/main/meter'
+import { appendFileSync, mkdirSync, readFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { desktopWindows, LocalIndex, localDay, quota } from '../src/main/metrics-index'
 import { cooldownMs, freshWindows, manualRead, totals, trafficSample } from '../src/main/meter'
-import type { MetricSource } from '../src/ports'
+import type { MetricSnapshot, MetricSource } from '../src/ports'
 
 function fixture(){
   const dir=mkdtempSync(join(tmpdir(),'clef-local-'))
@@ -114,4 +119,94 @@ it('uses per-PID network deltas and ignores new, reset and unrelated processes',
   const b=trafficSample('Codex.12,5000,400,\nCodex Helper.34,700,610,\nMail.5,6000,550,\nCodex.11,9000,1300,',3000,a)
   expect(b.traffic).toEqual([{name:'Codex',rx:700,tx:200}])
   expect(b.rows.size).toBe(3)
+})
+
+it('seeds 23 sources per home, discovers T3 locally, upgrades old tray defaults and retains custom folders',()=>{
+  using f=fixture()
+  const t3=join(f.path,'.t3/userdata/providers/antigravity/example/antigravity-acp')
+  mkdirSync(t3,{recursive:true})
+  const d=defaults(f.path)
+  expect(sourceIds).toHaveLength(23)
+  expect(d.folders.agy).toEqual([join(f.path,'.gemini/antigravity-cli'),join(f.path,'.gemini/antigravity'),t3])
+  expect(d.folders.claude).toEqual(d.folders.desktop)
+  expect(sourceIds.filter(id=>!d.sources[id])).toEqual(['dsh','opencode','gemini','omp','workbuddy','buddyai'])
+  const saved:Partial<typeof d>={...d,memory:false,desktopQuota:false}
+  d.folders.codex=['/my/custom/root']
+  d.sources.claude=false
+  delete saved.pin
+  const s=mergeSettings(f.path,saved)
+  expect(s).toMatchObject({pin:'',sources:{claude:false,agy:true},folders:{codex:['/my/custom/root']},
+    memory:true,desktopQuota:true,manual:false})
+  expect(mergeSettings(f.path,{...s,memory:false,desktopQuota:false})).toMatchObject({memory:false,desktopQuota:false})
+})
+
+it('keeps one pinned provider and window even when the selected value expires or disappears',()=>{
+  const weekly=quota('codex','weekly',87,now,null)
+  const hours=quota('Claude Desktop','5h',35,now,null)
+  const quotas=[hours,weekly]
+  const settings=defaults('/test')
+  expect(pinnedQuota(quotas,'')).toBe(weekly)
+  settings.pin=quotaKey(hours)
+  const s={settings,quotas,rate:120,cpu:52,memory:86,running:0} as MetricSnapshot
+  expect(trayFields(s)).toEqual(['120','52%','86%','5h','65%','','内存'])
+  hours.stale=true
+  expect(trayFields(s)[4]).toBe('—')
+  s.quotas=[weekly]
+  expect(trayFields(s)[4]).toBe('—')
+  settings.pin=''
+  expect(trayFields(s)[4]).toBe('13%')
+})
+
+it('merges local observations by account, family and window, dropping invalid observations and secrets',()=>{
+  const obs={source:'antigravity',name:'Gemini',account:'secret',t:now,minutes:300,p:4,R:now+300000}
+  const data={observations:[obs,{...obs,t:now-5000,p:91},{...obs,t:now-2000,account:'other',minutes:10080},
+    {...obs,t:now-1000,name:'Claude/GPT',minutes:10080},{...obs,t:now+1000000,p:111},
+    {...obs,source:'claudeDesktop',p:32}]}
+  const windows=historyWindows(data,now,true,true)
+  expect(windows).toHaveLength(3)
+  expect(JSON.stringify(windows)).not.toContain('secret')
+  expect(windows[0]).toMatchObject({family:'Gemini',usedPercent:4,window:'5h'})
+  expect(historyWindows(data,now,false,true)).toHaveLength(1)
+  expect(historyWindows(data,now,false,false)).toHaveLength(0)
+  const local=statusWindows([{label:'GPT',quotaInfo:{remainingFraction:0.25}},
+    {label:'Claude',quotaInfo:{remainingFraction:0.5}},{label:'Gemini',quotaInfo:{remainingFraction:1.2}}],now)
+  expect(local).toHaveLength(1)
+  expect(local[0]).toMatchObject({family:'Claude/GPT',window:'pool',usedPercent:75})
+})
+
+it('counts Antigravity steps once and supports Pi usage without reclassifying as Claude',()=>{
+  using f=fixture()
+  const pi=f.path+'.pi'
+  f.index.select(new Map([[f.path,new Set<MetricSource>(['agy'])],[pi,new Set<MetricSource>(['pi'])]]))
+  const item=line({type:'PLANNER_RESPONSE',created_at:new Date(now).toISOString(),step_index:3,
+    input_tokens:20,cache_read_tokens:10,output_tokens:4})
+  writeFileSync(f.path,item+item)
+  writeFileSync(pi,line({timestamp:now,message:{usage:{input:8,output:15,cacheRead:2,cacheWrite:3}}}))
+  f.index.read(f.path,'agy')
+  f.index.read(pi,'pi')
+  const d=f.index.summary(now,true).daily[localDay(now)]
+  expect(d.Antigravity).toMatchObject({count:1,input:30,output:4,cache:10})
+  expect(d.Pi).toMatchObject({input:13,output:15,cache:2})
+})
+
+it('indexes a read-only SQLite snapshot, an updated snapshot and a Gemini session',()=>{
+  using f=fixture()
+  const path=f.path+'.sqlite',gemini=f.path+'.json'
+  const db=new DatabaseSync(path)
+  db.exec('CREATE TABLE model_usage(id,session_id,started_at,completed_at,duration_ms,input_tokens,output_tokens,reasoning_tokens,cache_creation_input_tokens,cache_read_input_tokens)')
+  db.prepare('INSERT INTO model_usage VALUES(1,2,?,NULL,800,10,12,3,2,6)').run(now)
+  db.close()
+  f.index.select(new Map([[path,new Set<MetricSource>(['zcode'])],[gemini,new Set<MetricSource>(['gemini'])]]))
+  const before=readFileSync(path)
+  f.index.read(path,'zcode')
+  expect(f.index.read(path,'zcode').changed).toBe(false)
+  expect(readFileSync(path)).toEqual(before)
+  const json=(output:number)=>JSON.stringify({messages:[{timestamp:now,tokens:{input:55,cached:33,output}}]})
+  writeFileSync(gemini,json(5))
+  f.index.read(gemini,'gemini')
+  writeFileSync(gemini,json(21))
+  f.index.read(gemini,'gemini')
+  const d=f.index.summary(now,true).daily[localDay(now)]
+  expect(d.ZCode).toMatchObject({input:18,output:12,cache:6})
+  expect(d['Gemini CLI']).toMatchObject({count:1,input:55,output:21,cache:33})
 })

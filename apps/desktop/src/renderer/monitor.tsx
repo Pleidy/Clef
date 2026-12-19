@@ -3,6 +3,7 @@ import { Activity, ChevronRight, Clock, Settings, RefreshCw, Database } from '@c
 import type { MetricSnapshot, MetricSource, MetricCommand, MetricSettings } from '../ports'
 import { compactTokens as compact, windowLabel } from './home/usage-summary'
 import { t } from './language'
+import { metricSources, sourceIds, pinnedQuota, quotaKey, quotaName } from '../metric-sources'
 import './monitor.css'
 
 export function useMetrics(enabled=true){
@@ -28,7 +29,9 @@ export function MonitorPanel(){
   const {today,trend,agents,rate,settings}=s
   const peak=Math.max(10,...trend)
   const points=Array.from({length:40},(_,i)=>[i*3,37-(trend[i-40+trend.length]||0)*32/peak].join(',')).join(' ')
-  const windows=s.quotas.filter(q=>!q.stale)
+  const windows=[...s.quotas].sort((a,b)=>quotaName(a).localeCompare(quotaName(b))||
+    Number(b.window==='weekly')-Number(a.window==='weekly')||a.window.localeCompare(b.window))
+  const selected=pinnedQuota(s.quotas,settings.pin)
   return <section className="mt">
     <div className="mt-head"><div><b>{rate}</b> tok/s
       <small>{s.data.busy?t('索引本地记录中','Indexing'):rate?t('近期输出估速','Recent estimate'):t('待机','Idle')}</small></div>
@@ -57,13 +60,24 @@ export function MonitorPanel(){
         <span>{t('已报费用','Reported')} {today.cost===null?'—':'$'+today.cost.toFixed(2)}</span>
       </div>
     </>}
-    {windows.length>0&&<div className="mt-list">{windows.map(q=>
-      <div key={JSON.stringify([q.routeId,q.family,q.window])} className="mt-line" title={stamp(q.updatedAt)}>
-        <span className="clip">{label(q.family)}</span><small>{windowLabel(q.window,t)}</small>
-        <b data-low={(q.usedPercent??0)>80}>{t('余 ','')}{left(q.usedPercent)}{t('',' left')}</b>
-      </div>)}</div>}
-    <div className="mt-line mt-sys"><span>CPU <b>{s.cpu??'—'}%</b></span>
-      <span title={t('物理内存含系统缓存','Includes system caches')}>{t('内存','RAM')} <b>{s.memory??'—'}%</b></span></div>
+    <div className="mt-line mt-caption"><strong>{t('剩余额度','Quota left')}</strong>
+      <small>{windows.length?t('点击固定到菜单栏','Click to pin'):t('等待本地用量记录','Waiting for local usage')}</small></div>
+    {windows.length>0&&<div className="mt-windows">{windows.map(q=>{
+      const key=quotaKey(q)
+      const pinned=settings.pin===key&&settings.weekly
+      return <button type="button" key={key} className="mt-quota" aria-pressed={pinned}
+        title={stamp(q.updatedAt)+' · '+q.source+' · '+(pinned?t('取消固定','Unpin'):t('固定到菜单栏','Pin to menu bar'))}
+        disabled={!pinned&&(q.stale||q.usedPercent==null)}
+        onClick={()=>void window.clef.metrics({action:'pin',key:pinned?'':key})}>
+        <i data-selected={settings.weekly&&q===selected} aria-hidden="true">{pinned?'✓':'•'}</i>
+        <span className="clip">{quotaName(q)}</span><small>{windowLabel(q.window,t)}</small>
+        <b data-low={!q.stale&&(q.usedPercent??0)>80}>{q.stale?t('待更新','Stale'):left(q.usedPercent)}</b>
+      </button>
+    })}</div>}
+    {settings.pin&&!selected&&settings.weekly&&<div className="mt-line mt-dim">{t('固定额度暂无记录','Pinned quota unavailable')}
+      <button onClick={()=>void window.clef.metrics({action:'pin',key:''})}>{t('取消固定','Unpin')}</button></div>}
+    <div className="mt-line mt-sys"><span>CPU <b>{s.cpu==null?'—':s.cpu+'%'}</b></span>
+      <span title={t('应用、系统常驻和压缩内存，不含可回收文件缓存','App, wired and compressed memory. Excludes file cache.')}>{t('内存','RAM')} <b>{s.memory==null?'—':s.memory+'%'}</b></span></div>
     {settings.network&&<div className="mt-list">
       {s.traffic.length>0&&<div className="mt-line mt-dim"><span>{t('应用流量','App traffic')}</span>
         <small>↓ {bytes(s.traffic.reduce((v,a)=>v+a.rx,0))}/s</small>
@@ -76,7 +90,7 @@ export function MonitorPanel(){
   </section>
 }
 
-type Flag=Exclude<keyof MetricSettings,'folders'|'sources'>|MetricSource
+type Flag=Exclude<keyof MetricSettings,'folders'|'sources'|'pin'>|MetricSource
 export function MetricOptions({s}:{s?:MetricSnapshot}){
   const [busy,wait]=useState(false)
   const [failed,warn]=useState(false)
@@ -96,17 +110,24 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
     const value=key in p.sources?p.sources[key as MetricSource]:p[key as Exclude<Flag,MetricSource>]
     return <label className="mt-switch" key={key}><input type="checkbox" checked={value} disabled={busy} onChange={()=>run({action:'toggle',key,value:!value})}/>{title}</label>
   }
-  const sources:Record<MetricSource,string>={codex:'Codex',claude:'Claude Code',desktop:'Claude Desktop',dsh:'DSH'}
   const minutes=Math.max(0,Math.ceil((s.cooldown-now)/60000))
   return <div className="mt-options">
     <div className="cf-card">
       <div className="mt-line"><strong>{t('菜单栏与悬浮窗','Menu bar & gauge')}</strong>{toggle('enabled',t('显示统计','Show metrics'))}</div>
       <div className="mt-flags">
         {toggle('speed',t('输出速度','Speed'))}{toggle('cpu','CPU')}{toggle('memory',t('内存','Memory'))}
-        {toggle('weekly',t('周额度剩余','Weekly left'))}{toggle('running',t('运行数','Running'))}
+        {toggle('weekly',t('剩余额度','Quota left'))}{toggle('running',t('运行数','Running'))}
         {toggle('floating',t('悬浮窗','Gauge'))}{toggle('animate',t('动态光效','Glow'))}
         {toggle('network',t('应用网络流量','App traffic'))}
       </div>
+      {p.weekly&&<label className="mt-line mt-select">{t('菜单栏额度','Menu bar quota')}
+        <select disabled={busy} value={p.pin} onChange={event=>run({action:'pin',key:event.target.value})}>
+          <option value="">{t('自动选择','Automatic')}</option>
+          {p.pin&&!s.quotas.some(q=>quotaKey(q)===p.pin)&&<option value={p.pin} disabled>{t('固定额度暂无记录','Pinned quota unavailable')}</option>}
+          {s.quotas.map(q=><option key={quotaKey(q)} value={quotaKey(q)} disabled={q.stale||q.usedPercent===null}>
+            {quotaName(q)} · {windowLabel(q.window,t)} · {q.stale?t('待更新','Stale'):left(q.usedPercent)}
+          </option>)}
+        </select></label>}
       <p>{t('流量统计开启后，每 5 秒用本机 nettop 读取已识别进程的收发字节差值，含本地代理连接。速度根据近期输出估算。','Traffic uses nettop to sample known processes every 5s, including local proxy connections. Speed is estimated.')}</p>
     </div>
     <details className="cf-card" >
@@ -114,27 +135,38 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
         <small>{s.data.busy?t('正在索引…','Indexing…'):p.all?t('Clef 与本机记录','Clef + local'):t('仅 Clef','Clef only')}</small></summary>
       <div className="mt-line">{toggle('all',t('合并外部会话用量','Include external usage'))}
         <button disabled={busy||s.data.busy} onClick={()=>run({action:'reload'})}><RefreshCw size={13}/>{t('重读本地记录','Rescan local files')}</button></div>
-      <p>{t('目录内仅解析 JSONL 用量并去重。Claude Code 和 Desktop 共享目录，按记录来源区分。','Only JSONL usage is indexed. Shared Claude folders are split by record origin.')}</p>
-      {Object.entries(sources).map(([id,name])=>{
-        const source=id as MetricSource
+      <p>{t('各来源可添加多个目录，同一条用量只统计一次。Claude Code 与 Desktop 共用目录，按记录区分。额度可从本机 Agent Speed 缓存补充。','Multiple locations per source are supported. Duplicate events count once. Shared Claude logs are split by origin. Quotas can also come from the local Agent Speed cache.')}</p>
+      {sourceIds.map(source=>{
+        const name=metricSources[source][0],enabled=p.all&&p.sources[source]
+        const paths=s.data.paths?.[source]
+        const count=s.data.files[source]??0
+        const status=!enabled?t('已停用','Off'):s.data.busy?t('读取中…','Reading…'):
+          s.data.failures?.includes(source)?t('部分记录无法解析','Some records unreadable'):
+          paths&&!paths.includes(true)?t('未找到文件夹','Folder not found'):count+t(' 个会话',' sessions')
         return <div key={source} className="mt-source">
-          <div className="mt-line">{toggle(source,name)}<small>{!p.all||!p.sources[source]?t('未计入','Excluded'):(s.data.files[source]??0)+t(' 个会话',' sessions')}</small></div>
-          {p.folders[source].map((path,remove)=><div className="mt-line" key={path}>
-            <span className="clip" title={path}>{path}</span>
-            <button disabled={busy} onClick={()=>run({action:'folder',source,remove})}>{t('移除','Remove')}</button></div>)}
+          <div className="mt-line">{toggle(source,name)}<small>{status}</small></div>
+          {enabled&&<div className="mt-quota-options">
+            {source==='codex'&&toggle('codexQuota',t('显示 Codex 日志额度','Show Codex log quotas'))}
+            {source==='desktop'&&toggle('desktopQuota',t('显示 Claude Desktop 本地额度','Show Claude Desktop cached quotas'))}
+            {source==='agy'&&toggle('agyQuota',t('显示 Antigravity 本地额度','Show local Antigravity quotas'))}
+          </div>}
+          {p.folders[source].map((path,remove)=><div className="mt-line mt-folder" key={path}>
+            <button className="clip" disabled={busy||paths?.[remove]===false}
+              title={path+' · '+t('在访达中显示','Show in Finder')}
+              onClick={()=>run({action:'reveal',source,index:remove})}>
+              <span className="clip">{path.replace(/^\/Users\/[^/]+\//,'~/')}</span></button>
+            <button disabled={busy||p.folders[source].length<2} onClick={()=>run({action:'folder',source,remove})}>{t('移除','Remove')}</button></div>)}
           <div className="mt-line">
             <button disabled={busy} onClick={()=>run({action:'folder',source})}>＋ {t('添加文件夹','Add folder')}</button>
             <button disabled={busy} onClick={()=>run({action:'folder',source,reset:true})}>{t('恢复默认','Reset')}</button>
           </div>
         </div>
       })}
-      <div className="mt-flags">{toggle('codexQuota',t('Codex 日志额度','Codex log quotas'))}
-        {toggle('desktopQuota',t('Claude Desktop 本地额度缓存','Claude Desktop local quota cache'))}</div>
       {s.data.errors>0&&<p role="alert">{t('部分本地记录无法读取，请检查目录权限。','Some records were unavailable. Check folder permissions.')}</p>}
     </details>
     <div className="cf-card">
       <div className="mt-line"><strong>Antigravity</strong>{toggle('manual',t('允许手动联网查额','Allow manual online check'))}</div>
-      <p>{t('默认只接收会话上报。开启后仍需单独点击查询，至少间隔 30 分钟。失败后自动暂停。','Passive by default. Each online check requires a click, with a 30-minute cooldown. Failure pauses checks.')}</p>
+      <p>{t('优先读取本机缓存，缺少新记录时最多每 30 分钟读取一次已运行的本机语言服务器。联网查额需单独开启并点击，至少间隔 30 分钟，失败后自动暂停。','Uses local caches first. If needed, reads a running local server at most every 30 minutes. Online checks require a click, with a 30-minute cooldown. Failure pauses checks.')}</p>
       {p.manual&&<button disabled={busy||minutes>0} onClick={()=>run({action:'quota'})}>{minutes?t('可再次查询还需 ','Retry in ')+minutes+' min':t('联网查询一次','Check online once')}</button>}
       {s.message==='paused'&&<p role="alert">{t('查询失败，已暂停。请先检查 CLI、登录状态和限流提示。','Paused after failure. Check CLI, sign-in and rate limits.')}</p>}
       {s.message==='ok'&&<p>{t('已保存本次查询结果。','Saved this result.')}</p>}

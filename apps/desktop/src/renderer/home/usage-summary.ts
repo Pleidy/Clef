@@ -81,6 +81,7 @@ export function quotaSummary(q: Pick<UsageReport['quotas'][number], 'usedPercent
 type Translate = (zh: string, en: string) => string
 
 export function windowLabel(window: string, t: Translate) {
+  if (window === 'pool') return t('共享额度', 'Shared')
   if (window === 'weekly') return t('周额度', 'Weekly')
   if (window === '5h') return t('5h 窗口', '5h window')
   return window

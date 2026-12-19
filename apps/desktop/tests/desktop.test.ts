@@ -37,6 +37,7 @@ it('describes a standalone bundled Node job without inheriting the Electron envi
   const resources = '/test & dev/Clef.app/Contents/Resources'
   const data = dataDirectory('/home')
   expect(builder.extraResources).toMatchObject([
+    { from: 'out/native/metrics.node', to: 'metrics.node' },
     { from: '../../packages/remote-host/dist/clef-remote-host', to: 'remote/clef-remote-host' },
     { from: 'assets', to: '.', filter: ['tray.png', 'tray@2x.png'] },
     { from: process.execPath, to: 'node-runtime/bin/node' },

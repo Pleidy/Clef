@@ -11,12 +11,13 @@ export default {
   productName,
   extraMetadata: { version: root.version },
   // Vite bundles the main process and renderer except the two xterm browser modules.
-  files: ['out/**', '!node_modules/!(@xterm)/**/!(LICENSE*)', '!**/*.map', '!**/{src,test,tests,fixtures,preview}/**'],
+  files: ['out/**', '!out/native/**', '!node_modules/!(@xterm)/**/!(LICENSE*)', '!**/*.map', '!**/{src,test,tests,fixtures,preview}/**'],
   beforePack: async () => {
     if (process.versions.node !== root.engines.node) throw new Error(`${productName} 需要 Node ${root.engines.node}`)
     writeFileSync('../../packages/engine/dist/launchd.plist', clefdPlist('@RESOURCES@', '@DATA@'))
   },
   extraResources: [
+    { from: 'out/native/metrics.node', to: 'metrics.node' },
     { from: '../../packages/remote-host/dist/clef-remote-host', to: 'remote/clef-remote-host' },
     { from: 'assets', to: '.', filter: ['tray.png', 'tray@2x.png'] },
     { from: process.execPath, to: 'node-runtime/bin/node' },

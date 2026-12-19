@@ -8,6 +8,8 @@ import { expect, it, vi } from 'vitest'
 it('keeps the tray on window close, relaunches after activation and quits only the UI', async () => {
   using home = mkdtempDisposableSync(join(tmpdir(), 'next-desktop-'))
   vi.stubEnv('CLEF_DATA_DIR', home.path)
+  vi.stubEnv('HOME', home.path)
+  vi.doMock('../src/main/tray-metrics',()=>({systemMemory:()=>72,trayImage:()=>undefined}))
   writeFileSync(join(home.path, 'settings.json'), JSON.stringify({ project: home.path }))
   const terminal = vi.fn()
   vi.doMock('../src/main/link', () => ({ shellLink: () => ({ terminal, unwatch() {}, start() {}, close() {} }) }))
@@ -33,6 +35,8 @@ it('keeps the tray on window close, relaunches after activation and quits only t
     Tray: class extends EventEmitter {
       constructor(icon: typeof image) { super(); trayIcon(icon) }
       setToolTip = setToolTip
+      setImage = vi.fn()
+      setTitle = vi.fn()
       isDestroyed() { return false }
       destroy = destroy
     },

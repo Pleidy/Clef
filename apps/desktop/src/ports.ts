@@ -121,23 +121,26 @@ export type LocalFile = { name: string; path: string; size: number } & (
   | { kind: 'binary' }
 )
 
-export type MetricSource = 'codex' | 'claude' | 'desktop' | 'dsh'
+export type MetricSource = import('./metric-sources').SourceId
 export type MetricSettings = {
   enabled: boolean; cpu: boolean; memory: boolean; speed: boolean; weekly: boolean; running: boolean
   network: boolean; floating: boolean; animate: boolean; manual: boolean; all: boolean
-  codexQuota: boolean; desktopQuota: boolean
+  codexQuota: boolean; desktopQuota: boolean; agyQuota: boolean; pin: string
   sources: Record<MetricSource, boolean>; folders: Record<MetricSource, string[]>
 }
 export type MetricCommand =
   | { action:'read' | 'reload' | 'quota' | 'settings' | 'home' }
+  | { action:'pin'; key:string }
+  | { action:'reveal'; source:MetricSource; index:number }
   | { action:'resize'; height:number }
-  | { action:'toggle'; key: Exclude<keyof MetricSettings, 'sources'|'folders'> | MetricSource; value:boolean }
+  | { action:'toggle'; key: Exclude<keyof MetricSettings, 'sources'|'folders'|'pin'> | MetricSource; value:boolean }
   | { action:'folder'; source:MetricSource; remove?:number; reset?:boolean }
 export type MetricTotal = { input:number; output:number; cache:number; reasoning:number; count:number; ms:number; timed:number; cost:number|null }
 export type MeterQuota = import('@clef/contracts').UsageReport['quotas'][number]
 export type NativeStats = {
   daily: Record<string, Record<string, MetricTotal>>
   quotas: MeterQuota[]; current: {name:string; rate:number; at:number; model?:string; effort?:string}[]
+  paths?:Partial<Record<MetricSource,boolean[]>>; failures?:MetricSource[]
   files: Partial<Record<MetricSource,number>>; busy:boolean; errors:number
 }
 export type MetricSnapshot = {

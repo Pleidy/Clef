@@ -1,3 +1,4 @@
+import { pinnedQuota, quotaKey } from '../metric-sources'
 import type { UsageReport } from '@clef/contracts'
 import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from '../ports'
 
@@ -28,7 +29,7 @@ export function totals(report:UsageReport|undefined,data:NativeStats,now:number)
 export function freshWindows(rows:MeterQuota[],now:number){
   const latest=new Map<string,MeterQuota>()
   for(const q of rows){
-    const key=JSON.stringify([q.routeId,q.family,q.window])
+    const key=quotaKey(q)
     if((latest.get(key)?.updatedAt??-1)>q.updatedAt)continue
     const remainingMs=q.resetsAt===null?null:Math.max(0,q.resetsAt-now)
     const maxAge=q.routeId==='Claude Desktop'?3600000:24*3600000
@@ -36,14 +37,20 @@ export function freshWindows(rows:MeterQuota[],now:number){
   }
   return [...latest.values()].sort((a,b)=>Number(a.stale)-Number(b.stale)||b.updatedAt-a.updatedAt)
 }
-export function titleFor(snapshot:MetricSnapshot){
+export function trayFields(snapshot:MetricSnapshot,english=false){
   const {settings:s,rate,quotas,cpu,memory,running}=snapshot
-  if(!s.enabled)return ''
-  const q=quotas.find(q=>!q.stale&&q.window==='weekly'&&q.usedPercent!=null&&q.routeId==='codex')
-    ??quotas.find(q=>!q.stale&&q.window==='weekly'&&q.usedPercent!=null)
-  return [s.speed && rate>0 && rate+' tok/s',s.cpu&&cpu!==null&&'CPU '+cpu+'%',
-    s.memory&&memory!==null&&'MEM '+memory+'%',s.running&&running>0&&'▶ '+running,
-    s.weekly&&q&&'7d '+Math.round(100-q.usedPercent!)+'%'].filter(Boolean).join('  ')
+  const q=pinnedQuota(quotas,s.pin)
+  const pct=(n:number|null)=>n===null?'—':n+'%'
+  const span=q?.window==='weekly'?'7d':q?.window==='pool'?(english?'Left':'余'):q?.window??''
+  const remaining=!q||q.stale||q.usedPercent==null?'—':pct(Math.round(100-q.usedPercent))
+  return [s.speed?String(rate):'',s.cpu?pct(cpu):'',s.memory?pct(memory):'',s.weekly?span:'',
+    s.weekly&&(q||s.pin)?remaining:'',s.running&&running>0?'▶ '+running:'',english?'RAM':'内存'] as const
+}
+export function titleFor(snapshot:MetricSnapshot,english=false){
+  if(!snapshot.settings.enabled)return ''
+  const [speed,cpu,ram,span,pct,count,caption]=trayFields(snapshot,english)
+  return [speed&&speed+' tok/s',cpu&&'CPU '+cpu,ram&&caption+' '+ram,
+    pct&&(span+' '+pct).trim(),count].filter(Boolean).join('  ')
 }
 type Traffic=MetricSnapshot['traffic'][number]
 const agents:[RegExp,string][]=[

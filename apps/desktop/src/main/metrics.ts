@@ -1,11 +1,14 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { cpus, freemem, totalmem } from 'node:os'
+import { cpus } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { Worker } from 'node:worker_threads'
-import { dialog } from 'electron'
+import { dialog, shell } from 'electron'
+import { defaults, mergeSettings } from './source-defaults'
+import { systemMemory } from './tray-metrics'
+import { quotaKey } from '../metric-sources'
 import { agyQuota } from '@clef/usage'
 import type { UsageReport } from '@clef/contracts'
 import type { MetricCommand, MetricSettings, MetricSnapshot, MetricSource, NativeStats, MeterQuota, SessionRow } from '../ports'
@@ -23,13 +26,6 @@ function ticks(){
   }
   return {idle,sum}
 }
-function defaults(home:string):MetricSettings{
-  const claude=join(home,'.claude/projects')
-  return {enabled:true,cpu:true,memory:false,speed:true,weekly:true,running:false,network:false,
-    floating:false,animate:true,manual:false,all:true,codexQuota:true,desktopQuota:false,
-    sources:{codex:true,claude:true,desktop:true,dsh:false},
-    folders:{codex:[join(home,'.codex/sessions')],desktop:[claude],claude:[claude],dsh:[join(home,'.dsh/sessions')]}}
-}
 export function monitor(directory:string,home:string,link:ReturnType<typeof shellLink>,summaries:Map<string,SessionRow>,
     changed:(snapshot:MetricSnapshot,details:boolean)=>void) {
   const file=join(directory,'local-metrics.json')
@@ -39,7 +35,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     running:0,updated:0,data:empty(),quotas:[],cooldown:0,message:'',...totals(undefined,empty(),Date.now())}
   try{
     const saved=JSON.parse(readFileSync(file,'utf8'))
-    if(saved.settings?.sources&&saved.settings?.folders)Object.assign(settings,saved.settings)
+    if(saved.settings?.sources&&saved.settings?.folders)Object.assign(settings,mergeSettings(home,saved.settings))
     if(Number.isSafeInteger(saved.cooldown))s.cooldown=saved.cooldown
     if(Array.isArray(saved.manual))manual=saved.manual
     if(saved.message==='paused')s.message='paused'
@@ -64,7 +60,13 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       Object.assign(s,totals(report,s.data,now))
       s.updated=now
     }
-    s.quotas=freshWindows([...(report?.quotas??[]),...s.data.quotas,...manual],now)
+    s.quotas=freshWindows([...(report?.quotas??[]),...s.data.quotas,...manual].filter(q=>{
+      if(q.routeId==='codex')return settings.codexQuota&&settings.sources.codex
+      if(q.routeId==='agy')return settings.agyQuota&&settings.sources.agy
+      if(q.routeId==='Claude Desktop')return settings.desktopQuota&&settings.sources.desktop
+      if(q.routeId==='claude')return settings.sources.claude
+      return true
+    }),now)
     s.agents=[...live.values()].map(r=>{
       const row=known.get(r.turnId)
       return {title:row?.title??r.provider,model:row?.model??r.model,effort:r.effort,provider:row?.provider??r.provider,
@@ -82,7 +84,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   function start(){
     if(stopped||suspended)return
     version++
-    if(!settings.all&&!settings.desktopQuota){
+    if(!settings.all){
       void worker?.terminate()
       worker=undefined
       s.data=empty()
@@ -155,7 +157,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     const current=ticks()
     if(current.sum>last.sum)s.cpu=Math.max(0,Math.round(100*(1-(current.idle-last.idle)/(current.sum-last.sum))))
     last=current
-    s.memory=Math.round(100*(1-freemem()/totalmem()))
+    s.memory=systemMemory()
     const before=s.quotas.filter(q=>!q.stale).length
     update(before!==freshWindows(s.quotas,Date.now()).filter(q=>!q.stale).length)
     if(!settings.network||sampling||s.networkError)return
@@ -172,22 +174,31 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     update()
   }
   async function command(cmd:MetricCommand){
-    if(cmd.action==='toggle'||cmd.action==='folder'){
+    if(cmd.action==='pin'){
+      if(cmd.key&&!s.quotas.some(q=>quotaKey(q)===cmd.key))return s
+      settings.pin=cmd.key
+      if(cmd.key)settings.weekly=true
+      save()
+      update(true)
+    }else if(cmd.action==='reveal'){
+      const path=settings.folders[cmd.source][cmd.index]
+      if(path&&existsSync(path))shell.showItemInFolder(path)
+    }else if(cmd.action==='toggle'||cmd.action==='folder'){
       let sources=false
       if(cmd.action==='toggle'){
         if(Object.hasOwn(settings.sources,cmd.key)){
           settings.sources[cmd.key as MetricSource]=cmd.value
           sources=true
         }else{
-          settings[cmd.key as Exclude<keyof MetricSettings,'sources'|'folders'>]=cmd.value
-          sources=['all','codexQuota','desktopQuota'].includes(cmd.key)
+          settings[cmd.key as Exclude<keyof MetricSettings,'sources'|'folders'|'pin'>]=cmd.value
+          sources=['all','codexQuota','desktopQuota','agyQuota'].includes(cmd.key)
           if(cmd.key==='network'){sequence++;network=undefined;s.traffic=[];s.networkError=false}
           if(cmd.key==='manual'&&cmd.value)s.message=''
         }
       }else{
         const folders=settings.folders[cmd.source]
         if(cmd.reset)settings.folders[cmd.source]=defaults(home).folders[cmd.source]
-        else if(cmd.remove!=null)folders.splice(cmd.remove,1)
+        else if(cmd.remove!=null){if(folders.length>1)folders.splice(cmd.remove,1)}
         else{
           const {canceled,filePaths}=await dialog.showOpenDialog({properties:['openDirectory','multiSelections']})
           if(canceled)return s
@@ -215,6 +226,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     }
     return s
   }
+  s.memory=systemMemory()
   const tick=setInterval(system,5000)
   let fast:NodeJS.Timeout|undefined
   start()

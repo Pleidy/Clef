@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { basename } from 'node:path'
+import { basename, resolve } from 'node:path'
+import { metricSources } from '../metric-sources'
+import { snapshots, eventTime } from './source-records'
 import type { MeterQuota, MetricSource, NativeStats } from '../ports'
 
 export const hash = (id: string) => createHash('sha256').update(id).digest('hex').slice(0,32)
@@ -28,7 +30,10 @@ export function desktopWindows(data:unknown, now:number) {
 type Checkpoint = { sid:string; last?:number; total?:number; entry?:string; model?:string; effort?:string; skip?:boolean }
 type Cursor = { pos:number; ino:string; modified:number; state:string }
 const chunkSize=1024*1024
-const markers=['"token_count"','"session_meta"','"turn_context"','"usage"','"entrypoint"'].map(s=>Buffer.from(s))
+const codexMarkers=['"token_count"','"session_meta"','"turn_context"'].map(s=>Buffer.from(s))
+const claudeMarkers=['"usage"','"entrypoint"'].map(s=>Buffer.from(s))
+const agyMarkers=[Buffer.from('"PLANNER_RESPONSE"')]
+const otherMarkers=[...codexMarkers,...claudeMarkers,Buffer.from('"tokenUsage"'),Buffer.from('"token_usage"')]
 export class LocalIndex {
   db:DatabaseSync
   private put
@@ -84,11 +89,26 @@ export class LocalIndex {
     const fid=hash(file)
     const old=this.db.prepare('SELECT * FROM cursor WHERE file=?').get(fid) as Cursor|undefined
     const stat=statSync(file)
-    const ino=String(stat.dev)+'/'+stat.ino
+    let ino=String(stat.dev)+'/'+stat.ino
+    if(/\.(sqlite3?|db)$/.test(file)){
+      const wal=statSync(file+'-wal',{throwIfNoEntry:false})
+      if(wal)ino+='/'+wal.ino+'/'+wal.mtimeMs+'/'+wal.size
+    }
     if(old && old.ino===ino && old.pos===stat.size && old.modified===stat.mtimeMs){
       const state:Checkpoint=JSON.parse(old.state)
       this.models.set(state.sid,{model:state.model,effort:state.effort})
       return {more:false,changed:false}
+    }
+    if(/\.(json|sqlite3?|db)$/.test(file)){
+      const state={sid:hash(basename(file))}
+      this.db.exec('BEGIN')
+      try{
+        this.reset(fid)
+        for(const row of snapshots(file,source))this.record(row,fid,source,state)
+        this.db.prepare('INSERT OR REPLACE INTO cursor VALUES(?,?,?,?,?)').run(fid,stat.size,ino,stat.mtimeMs,JSON.stringify(state))
+        this.db.exec('COMMIT')
+        return {more:false,changed:true}
+      }catch(e){this.db.exec('ROLLBACK');throw e}
     }
     const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
     try {
@@ -97,15 +117,14 @@ export class LocalIndex {
       const reset=!old || old.ino!==ino || old.pos>s.size || (old.pos===s.size&&old.modified!==s.mtimeMs)
       let pos=reset?0:old.pos
       const state:Checkpoint=reset?{sid:hash(basename(file,'.jsonl').match(/[\da-f-]{36}$/i)?.[0]??basename(file,'.jsonl'))}:JSON.parse(old.state)
+      if(source==='agy')state.sid=hash(basename(resolve(file,'../../..')))
       const n=readSync(fd,this.buf,0,chunkSize,pos)
       this.db.exec('BEGIN')
       try {
-        if(reset) {
-          if(old)for(const row of this.db.prepare('SELECT DISTINCT day FROM samples WHERE file=?').all(fid))this.dirty.add(String(row.day))
-          this.db.prepare('DELETE FROM samples WHERE file=?').run(fid)
-          this.db.prepare('DELETE FROM windows WHERE file=?').run(fid)
-        }
+        if(reset)this.reset(fid)
         let from=0
+        const markers=source==='codex'?codexMarkers:source==='agy'?agyMarkers:
+          source==='claude'||source==='desktop'?claudeMarkers:otherMarkers
         const data=this.buf.subarray(0,n)
         while(from<n) {
           const end=data.indexOf(10,from)
@@ -130,6 +149,11 @@ export class LocalIndex {
       } catch(e) { this.db.exec('ROLLBACK'); throw e }
     } finally {closeSync(fd)}
   }
+  private reset(fid:string){
+    for(const row of this.db.prepare('SELECT DISTINCT day FROM samples WHERE file=?').all(fid))this.dirty.add(String(row.day))
+    this.db.prepare('DELETE FROM samples WHERE file=?').run(fid)
+    this.db.prepare('DELETE FROM windows WHERE file=?').run(fid)
+  }
   private record(r:any,file:string,source:MetricSource,state:Checkpoint) {
     const p=r.payload
     if((r.type==='session_meta'||p?.type==='session_meta') && typeof p.id==='string') {state.sid=hash(p.id);return}
@@ -139,8 +163,7 @@ export class LocalIndex {
       if(typeof raw?.effort==='string'&&/^[a-z0-9_-]{1,24}$/i.test(raw.effort))state.effort=raw.effort
     }
     if(r.entrypoint) state.entry=r.entrypoint==='claude-desktop'||r.entrypoint==='desktop'?'desktop':'claude'
-    if (r.timestamp == null || !['number','string'].includes(typeof r.timestamp))return
-    const at=typeof r.timestamp==='number'?r.timestamp:Date.parse(r.timestamp)
+    const at=eventTime(r.timestamp??r.created_at??r.createdAt??r.message?.timestamp)
     if(!Number.isFinite(at)||at<1||at>Date.now()+60000)return
     let id:string, input:number, output:number, cache:number, reasoning:number
     if(p?.type==='token_count' && (source==='codex'||source==='dsh')) {
@@ -156,18 +179,31 @@ export class LocalIndex {
       id=String(total??at)
       input=num(u.input_tokens);output=num(u.output_tokens)
       cache=num(u.cached_input_tokens);reasoning=num(u.reasoning_output_tokens)
+    } else if(source==='agy'&&r.type==='PLANNER_RESPONSE'){
+      id=String(r.step_index??at)
+      cache=num(r.cache_read_tokens)
+      input=num(r.input_tokens)+cache
+      output=num(r.output_tokens)
+      reasoning=num(r.reasoning_tokens)
     } else if(source!=='codex') {
-      const u=r.message?.usage ?? r.usage
-      if(!u || (source!=='dsh' && r.type!=='assistant'))return
-      if(source!=='dsh')source=state.entry==='desktop'?'desktop':'claude'
-      if(typeof r.sessionId==='string')state.sid=hash(r.sessionId)
-      id=String(r.requestId??r.message?.id??r.uuid??at)
-      cache=num(u.cache_read_input_tokens??u.cached_input_tokens)
-      input=num(u.input_tokens??u.prompt_tokens)+(source==='dsh'?0:cache+num(u.cache_creation_input_tokens))
-      output=num(u.output_tokens??u.completion_tokens);reasoning=num(u.output_tokens_details?.thinking_tokens)
+      const u=r.message?.usage??r.usage??r.tokenUsage??r.token_usage??r.response?.usage
+      if(!u)return
+      if(source==='claude'||source==='desktop'){
+        if(r.type!=='assistant')return
+        source=state.entry==='desktop'?'desktop':'claude'
+      }
+      const sid=r.sessionId??r.session_id
+      if(typeof sid==='string'||typeof sid==='number')state.sid=hash(String(sid))
+      id=String(r.requestId??r.message?.id??r.uuid??r.id??at)
+      cache=num(u.cache_read_input_tokens??u.cached_input_tokens??u.cacheRead??u.cached??u.cacheReadTokens)
+      const includesCache=u.prompt_tokens!=null||u.cached_input_tokens!=null||source==='gemini'||source==='dsh'
+      input=num(u.input_tokens??u.prompt_tokens??u.input??u.inputTokens)
+        +(includesCache?0:cache+num(u.cache_creation_input_tokens??u.cacheWrite??u.cacheCreationTokens))
+      output=num(u.output_tokens??u.completion_tokens??u.output??u.outputTokens)
+      reasoning=num(u.output_tokens_details?.thinking_tokens??u.reasoning_tokens??u.reasoning??u.thoughts)
     } else return
     if(!input&&!output)return
-    const diff=state.last?at-state.last:0
+    const diff=num(r.duration)||(state.last&&source!=='hermes'&&source!=='opencode'?at-state.last:0)
     state.last=at
     this.dirty.add(localDay(at))
     this.put.run(file,hash(source+':'+state.sid+':'+id),state.sid,source,at,localDay(at),input,output,cache,reasoning,
@@ -179,7 +215,6 @@ export class LocalIndex {
     const recent=new Map<string,{name:string;rate:number;at:number}>()
     const select=`FROM samples s JOIN selected f ON f.file=s.file AND f.source=s.source
        WHERE NOT EXISTS (SELECT 1 FROM native WHERE sid=s.sid AND s.at BETWEEN start AND finish)`
-    const names={desktop:'Claude Desktop',claude:'Claude Code',codex:'Codex',dsh:'DSH'}
     const query=this.db.prepare(`SELECT source,sid,count(*) as n,sum(inp) as inp,sum(out) as out,
        sum(cache) as cache,sum(reason) as reason,sum(ms) as ms,sum(case when ms>0 then out else 0 end) as timed
        FROM (SELECT s.*,MAX(s.at) ${select} AND s.day=? GROUP BY s.id) GROUP BY source,sid`)
@@ -188,7 +223,7 @@ export class LocalIndex {
       const ids:[MetricSource,string][]=[]
       for(const r of query.iterate(date)){
         const source=r.source as MetricSource
-        const name=names[source]
+        const name=metricSources[source][0]
         const b=day[name]??={input:0,output:0,cache:0,reasoning:0,count:0,ms:0,timed:0,cost:null}
         b.count+=Number(r.n)
         b.input+=Number(r.inp)
@@ -212,7 +247,7 @@ export class LocalIndex {
     }
     for(const r of this.db.prepare(`SELECT s.sid,s.source,s.out,s.ms,MAX(s.at) as at ${select}
       AND s.at>? AND s.ms>0 AND s.out>0 GROUP BY s.sid ORDER BY at DESC LIMIT 32`).iterate(now-30000)){
-      const name=names[r.source as MetricSource],sid=String(r.sid)
+      const name=metricSources[r.source as MetricSource][0],sid=String(r.sid)
       recent.set(sid,{...this.models.get(sid),name:name+' · '+sid.slice(0,5),rate:Number(r.out)*1000/Number(r.ms),at:Number(r.at)})
     }
     stats.current=[...recent.values()].slice(0,32)

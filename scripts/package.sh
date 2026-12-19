@@ -51,6 +51,7 @@ helper="$res/remote/clef-remote-host"
 [[ -f "$helper" && -x "$helper" ]] || { echo "Missing executable remote helper" >&2; exit 1; }
 lipo "$helper" -verify_arch arm64
 codesign --force --identifier com.clef.remote-host --sign "$identity" "$helper"
+codesign --force --sign "$identity" "$app/Contents/Resources/metrics.node"
 codesign --force --deep --sign "$identity" "$app"
 codesign --verify --strict -R='identifier "com.clef.remote-host"' "$helper"
 codesign --verify --deep --strict "$app"

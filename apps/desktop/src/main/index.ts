@@ -1,5 +1,7 @@
 import { monitor } from './metrics'
 import { titleFor } from './meter'
+import { trayImage } from './tray-metrics'
+import { pinnedQuota, quotaName } from '../metric-sources'
 import { floating } from './gauge'
 import { randomUUID } from 'node:crypto'
 import { LocalEngine } from '@clef/client-runtime/local'
@@ -90,7 +92,7 @@ const remote = remoteController(app.isPackaged ? join(process.resourcesPath,'rem
   : join(import.meta.dirname,'../../../../packages/remote-host/dist/clef-remote-host'),store,phone,state=>{
   publish('remoteStatus',state)
   if (tray && !tray.isDestroyed()) {
-    tray.setToolTip(state.active ? productName + ' · ' + t('远程控制中','Remote control active') : productName)
+    tray.setToolTip(state.active ? productName + ' · ' + t('远程控制中','Remote control active') + lastTitle : productName + lastTitle)
 
     menus()
     updatePower()
@@ -381,8 +383,16 @@ if (!app.requestSingleInstanceLock()) {
     tray = new Tray(trayIcon)
     tray.setToolTip(productName)
     metrics=monitor(directory,process.env.HOME??app.getPath('home'),link,summaries,(snapshot,detail)=>{
-      const title=titleFor(snapshot)
-      if(lastTitle!==title){tray.setTitle(title,{fontType:'monospacedDigit'});lastTitle=title}
+      const title=titleFor(snapshot,language==='en')
+      const q=snapshot.settings.weekly&&pinnedQuota(snapshot.quotas,snapshot.settings.pin)
+      const tooltip=title?' · '+title+(q?' · '+quotaName(q):''):''
+      if(lastTitle!==tooltip){
+        const icon=title&&trayImage(snapshot,language==='en')
+        tray.setImage(icon||trayIcon)
+        tray.setTitle(icon?'':title,{fontType:'monospacedDigit'})
+        tray.setToolTip(productName+(remote.status().active?' · '+t('远程控制中','Remote control active'):'')+tooltip)
+        lastTitle=tooltip
+      }
       if(popup)send(popup,'metrics',{...snapshot,data:{...snapshot.data,daily:{}},
         history:Object.fromEntries(Object.entries(snapshot.history).sort(([a],[b])=>b.localeCompare(a)).slice(0,7))})
       if(window&&detail)send(window,'metrics',snapshot)
@@ -427,7 +437,7 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on('lock-screen', () => {
       locked=true
       metrics?.suspend(true)
-      tray.setTitle('');lastTitle=''
+      tray.setTitle('');tray.setImage(trayIcon);tray.setToolTip(productName);lastTitle=''
       popup?.close()
       void metrics?.command({action:'read'}).then(s=>gauge(s,false,true))
       leave()

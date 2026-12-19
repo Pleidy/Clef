@@ -1,8 +1,11 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync, watch, type FSWatcher } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, realpathSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
 import { LocalIndex, desktopWindows } from './metrics-index'
-import type { MetricSettings, MetricSource } from '../ports'
+import type { MetricSettings, MetricSource, NativeStats, MeterQuota } from '../ports'
+import { historyWindows, readCache, runningServer } from './local-quotas'
+import { sourceIds } from '../metric-sources'
+import { cooldownMs } from './meter'
 
 const {directory,home}=workerData
 const index=new LocalIndex(join(directory,'metrics-v1.sqlite'))
@@ -17,18 +20,50 @@ let files=new Map<string,Set<MetricSource>>()
 const updates=new Set<string>()
 let reload=false
 
-function publish() {
-  const result=index.summary(Date.now(),settings.codexQuota)
-  if(settings.desktopQuota) {
-    try {
-      const path=join(claude,'plan-usage-history.json')
-      const stat=lstatSync(path)
-      if(stat.isFile()&&stat.size<8*1024*1024)
-        result.quotas.push(...desktopWindows(JSON.parse(readFileSync(path,'utf8')),Date.now()))
-    } catch { /* no local history yet */ }
+const agentSpeed=join(home,'Library/Application Support/AgentSpeed/quota')
+const cooldownFile=join(directory,'local-status.json')
+const failures=new Set<MetricSource>()
+let paths:NativeStats['paths']={}
+let status:MeterQuota[]=[], next=0
+try{
+  const cached=readCache(cooldownFile,8192)
+  if(Number.isSafeInteger(cached.next)&&cached.next<=Date.now()+cooldownMs)next=cached.next
+  if(Array.isArray(cached.status))status=cached.status.filter((q:MeterQuota)=>q?.routeId==='agy'&&q.window==='pool')
+}catch{ /* no status cached */ }
+function lookup(){
+  next=Date.now()+cooldownMs
+  const save=()=>writeFileSync(cooldownFile,JSON.stringify({next,status}),{mode:0o600})
+  try{save()}catch{return}
+  void runningServer(home).then(rows=>{
+    if(!rows.length||!settings.agyQuota||!settings.sources.agy)return
+    status=rows
+    save()
+    dirty=true
+    schedule()
+  }).catch(()=>{ /* no running local server */ })
+}
+setInterval(()=>{if(settings?.agyQuota&&settings.sources.agy){dirty=true;schedule()}},cooldownMs).unref()
+let cacheDirty=true, cached:MeterQuota[]=[]
+function publish(busy=false) {
+  const now=Date.now()
+  const result=index.summary(now,settings.codexQuota&&settings.sources.codex)
+  const desktop=settings.desktopQuota&&settings.sources.desktop
+  const agy=settings.agyQuota&&settings.sources.agy
+  if(cacheDirty){
+    cached=[]
+    if(desktop)try{cached.push(...desktopWindows(readCache(join(claude,'plan-usage-history.json')),now))}
+    catch{ /* optional local history */ }
+    if(agy||desktop)try{cached.push(...historyWindows(readCache(join(agentSpeed,'estimate.json')),now,agy,desktop))}
+    catch{ /* optional secondary cache */ }
+    cacheDirty=false
   }
-  port.postMessage({version,result:{...result,errors}})
-  dirty=false
+  result.quotas.push(...cached)
+  if(agy&&!result.quotas.some(q=>q.routeId==='agy'&&!q.stale&&now-q.updatedAt<cooldownMs)){
+    result.quotas.push(...status)
+    if(now>=next)lookup()
+  }
+  port.postMessage({version,result:{...result,busy,errors,paths,failures:[...failures]}})
+  dirty=busy
 }
 
 function schedule() {
@@ -39,15 +74,15 @@ function schedule() {
     else step()
   },800)
 }
-function observe(root:string,quota=false) {
+function observe(root:string,cache?:string) {
   try {
-    const w=watch(root,{recursive:!quota},(event,name)=>{
-      if(quota){
-        if(name!=='plan-usage-history.json')return
-        dirty=true
+    const w=watch(root,{recursive:!cache},(event,name)=>{
+      if(cache){
+        if(name!==cache)return
+        cacheDirty=dirty=true
       } else {
-        if(name&&!name.endsWith('.jsonl')&&event!=='rename')return
-        const path=name?join(root,name):''
+        if(name&&!/\.(jsonl|json|db|sqlite3?)(-wal)?$/.test(name))return
+        const path=name?join(root,name.replace(/-wal$/,'')):''
         if(!files.has(path)||event==='rename')reload=true
         else updates.add(path)
       }
@@ -57,44 +92,80 @@ function observe(root:string,quota=false) {
     watches.push(w)
   } catch { errors++ }
 }
-function collect(folder:string,sources:Set<MetricSource>) {
+function accept(source:MetricSource,path:string){
+  switch(source){
+    case 'agy':return /^[^/]+\/\.system_generated\/logs\/transcript\.jsonl$/.test(path)
+    case 'zcode':return /(^|\/)db\.sqlite$/.test(path)
+    case 'opencode':return /^opencode[^/]*\.db$/.test(path)
+    case 'qoder':return /(^|\/)local\.db$/.test(path)
+    case 'hermes':return /^(profiles\/[^/]+\/)?state\.db$/.test(path)
+    case 'devin':return /\.(db|sqlite3?)$/.test(path)
+    case 'openclaw':return /(^|\/)sessions\/[^/]+\.jsonl$|(^|\/)openclaw-agent\.sqlite$/.test(path)
+    case 'gemini':return /(^|\/)chats\/session-[^/]+\.json$/.test(path)
+    case 'factory':return path.endsWith('.settings.json')
+    case 'openbit':return /\.(json|jsonl)$/.test(path)
+    default:return path.endsWith('.jsonl')
+  }
+}
+// Never recurse through an agent's entire installation or working copies.
+function descend(id:MetricSource,path:string){
+  if(/(^|\/)(node_modules|\.git|worktrees|venv|cache|bin|artifacts|plugins)(\/|$)/.test(path))return false
+  switch(id){
+    case 'agy':return /^[^/]+(\/\.system_generated(\/logs)?)?$/.test(path)
+    case 'hermes':return /^profiles(\/[^/]+)?$/.test(path)
+    case 'opencode':case 'qoder':return false
+    case 'zcode':case 'devin':return path.split('/').length<=2
+    case 'openclaw':return /^(agents(\/[^/]+(\/sessions)?)?|sessions)$/.test(path)
+    case 'openbit':return /^(data|token_usage|records|sessions)(\/[^/]+)*$/.test(path)
+    default:return path.split('/').length<=12
+  }
+}
+function collect(root:string,source:MetricSource,parent='') {
   try {
-    for(const entry of readdirSync(folder,{withFileTypes:true})) {
-      const file=join(folder,entry.name)
-      if(entry.isDirectory())collect(file,sources)
-      else if(entry.isFile()&&file.endsWith('.jsonl')){
-        const set=files.get(file)??new Set()
-        for(const s of sources)set.add(s)
+    for(const entry of readdirSync(join(root,parent),{withFileTypes:true})) {
+      const path=join(parent,entry.name)
+      if(entry.isDirectory()&&descend(source,path))collect(root,source,path)
+      else if(entry.isFile()&&accept(source,path)){
+        const file=join(root,path)
+        const set=files.get(file)??new Set<MetricSource>()
+        set.add(source)
         files.set(file,set)
       }
     }
-  }catch{errors++}
+  }catch{errors++;failures.add(source)}
 }
 function scan(){
   for(const watcher of watches.splice(0))watcher.close()
   files=new Map()
+  paths={}
+  failures.clear()
   reload=false
   dirty=true
   errors=0
   updates.clear()
-  const roots=new Map<string,Set<MetricSource>>()
-  for(const source of Object.keys(settings.sources) as MetricSource[]){
-    if(!settings.sources[source]||!settings.all)continue
-    for(const path of settings.folders[source]){
+  const roots=new Set<string>()
+  for(const source of sourceIds){
+    paths[source]=settings.folders[source].map(path=>{
       try{
         const root=realpathSync(path)
-        const set=roots.get(root)??new Set()
-        set.add(source)
-        roots.set(root,set)
-      } catch { /* optional source is not installed */ }
-    }
+        if(!lstatSync(root).isDirectory())return false
+        if(!settings.sources[source]||!settings.all)return true
+        const folder=source==='agy'&&!root.endsWith('/brain')?join(root,'brain'):root
+        if(!existsSync(folder)||!lstatSync(folder).isDirectory())return true
+        roots.add(folder)
+        collect(folder,source)
+        return true
+      } catch { return false }
+    })
   }
-  for(const [root,set] of roots){
-    observe(root)
-    collect(root,set)
-  }
-  if(settings.desktopQuota)observe(claude,true)
+  for(const root of roots)observe(root)
+  const desktop=settings.desktopQuota&&settings.sources.desktop
+  if(desktop&&existsSync(claude))observe(claude,'plan-usage-history.json')
+  if((desktop||settings.agyQuota&&settings.sources.agy)&&existsSync(agentSpeed))observe(agentSpeed,'estimate.json')
   index.select(files)
+  cacheDirty=true
+  // Local quota files and the previous index are usable while cold history continues in chunks.
+  if(files.size)publish(true)
   for(const path of files.keys())updates.add(path)
   step()
 }
@@ -107,7 +178,7 @@ function step(){
       const r=index.read(file,files.get(file)!.values().next().value!)
       dirty ||= r.changed
       if(r.more)updates.add(file)
-    } catch {errors++}
+    } catch {errors++;dirty=true;for(const id of files.get(file)??[])failures.add(id)}
     if(performance.now()-start>12)break
   }
   if(updates.size)work=setTimeout(step,24)
