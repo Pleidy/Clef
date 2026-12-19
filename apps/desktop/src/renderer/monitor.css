@@ -18,7 +18,10 @@
 .mt .mt-line button[aria-pressed=true],.mt-options button:hover{background:var(--clef-active);color:var(--clef-accent)}
 .mt-agents,.mt-list{max-height:100px;overflow:auto;margin-block:4px;padding-block:5px;border-bottom:1px solid var(--clef-line);scrollbar-width:thin}
 .mt-list span,.mt-agents span{flex:1}
-.mt-agents small{max-width:105px}
+.mt-agents small{max-width:92px}
+.mt-agents .mt-phase{flex:none;font-size:11px;color:var(--clef-accent)}
+.mt-agents .mt-phase[data-state=waiting]{color:var(--clef-amber)}
+.mt-agents b{min-width:30px;text-align:right;font-size:12px}
 .mt b[data-low=true]{color:var(--clef-amber)}
 .mt-grid{display:grid;grid-template-columns:1fr 1.3fr .8fr;font-size:11px;color:var(--clef-muted);padding:6px 0}
 .mt-grid b{display:block;font-size:18px;margin-top:2px}

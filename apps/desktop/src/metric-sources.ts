@@ -34,10 +34,21 @@ export function quotaPercent(used:number,part:'used'|'remaining'){
   return (part==='used'?tenths:1000-tenths)/10
 }
 
-// Clef reports exact running turns. External agents are recent, non-overlapping
-// output samples, already deduplicated against Clef by the local index.
-export function runningCount(s:{running:number; agents:{provider:string;rate:number}[]}){
-  return s.running+s.agents.filter(a=>!a.provider&&a.rate>0).length
+// Unfinished external turns can be silent during a tool call or a prompt.
+type ActivityView=Pick<import('./ports').MetricSnapshot,'running'|'agents'>
+export function runningCount(s:ActivityView){
+  return s.running+s.agents.filter(a=>!a.provider&&(a.phase||a.rate>0)).length
+}
+export function meterPhase(s:ActivityView){
+  if(s.agents.some(a=>a.phase==='waiting'))return 'waiting'
+  if(s.agents.some(a=>a.phase==='tool'))return 'tool'
+  return runningCount(s)?'generating':'idle'
+}
+export function phaseLabel(phase:ReturnType<typeof meterPhase>,english:boolean){
+  if(phase==='waiting')return english?'Awaiting input':'等待确认'
+  if(phase==='tool')return english?'Using tools':'执行工具'
+  if(phase==='generating')return english?'Generating':'生成中'
+  return english?'Idle':'待机'
 }
 export function trafficRates(rows:{rx:number;tx:number}[]){
   let rx=0,tx=0

@@ -3,7 +3,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { defaults, mergeSettings } from '../src/main/source-defaults'
 import { historyWindows, statusWindows } from '../src/main/local-quotas'
 import { pinnedQuota, quotaKey, sourceIds } from '../src/metric-sources'
-import { trayFields } from '../src/main/meter'
+import { TranscriptWatch } from '../src/main/metric-watch'
+import { runningCount, meterPhase } from '../src/metric-sources'
+import { externalAgents, trayFields } from '../src/main/meter'
 import { appendFileSync, mkdirSync, readFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -22,6 +24,126 @@ function fixture(){
 const now=Date.now()-10000
 const line=(obj:unknown)=>JSON.stringify(obj)+'\n'
 const meta=line({type:'session_meta',payload:{id:'native-1'}})
+
+const codexEvent=(type:string,at:number,extra:object={})=>line({
+  timestamp:at,type:type.startsWith('custom_tool')?'response_item':'event_msg',payload:{type,...extra},
+})
+it('tracks a silent Codex turn, tool and question independently from the speed and menu preference',()=>{
+  using f=fixture()
+  const read=(record:string,t=now)=>{
+    appendFileSync(f.path,record)
+    f.index.read(f.path,'codex')
+    return externalAgents(f.index.summary(t,true).current,t)
+  }
+  const start=now-180000
+  const agents=read(meta+codexEvent('task_started',start,{turn_id:'private-turn'})+
+    usage(1,start)+usage(2,start+1000)+codexEvent('custom_tool_call',start+2000,{name:'exec',input:'private-text'}))
+  const view={running:0,agents}
+  expect(agents).toMatchObject([{phase:'tool',rate:0}])
+  expect(runningCount(view)).toBe(1)
+  expect(meterPhase(view)).toBe('tool')
+  expect(JSON.stringify(f.index.db.prepare('SELECT state FROM cursor').all())).not.toMatch(/private-turn|private-text/)
+  expect(read(codexEvent('custom_tool_call_output',now-3000))[0].phase).toBe('generating')
+  expect(read(codexEvent('custom_tool_call',now-2000,{name:'request_user_input'}))[0].phase).toBe('waiting')
+  expect(read(codexEvent('turn_aborted',now-1000,{turn_id:'private-turn'})+usage(3))).toEqual([])
+  expect(read(codexEvent('task_started',now,{turn_id:'new'})+codexEvent('task_complete',now,{turn_id:'private-turn'}))).toHaveLength(1)
+  expect(read(codexEvent('task_complete',now,{turn_id:'new'}))).toEqual([])
+  expect(meterPhase({running:0,agents:[]})).toBe('idle')
+})
+it('recovers a pre-upgrade cursor, excludes native turns and drops closed, expired and deselected sessions',()=>{
+  using f=fixture()
+  const {index,path}=f
+  writeFileSync(path,meta+codexEvent('task_started',now))
+  index.read(path,'codex')
+  index.db.exec("UPDATE cursor SET state=json_remove(state,'$.tracked','$.activity')")
+  const current=()=>index.summary(now+90000,true).current
+  index.read(path,'codex')
+  expect(current()).toMatchObject([{phase:'generating',rate:0}])
+  expect(index.summary(now+7*3600000,true).current).toEqual([])
+  index.setNative([['native-1',now,0]])
+  expect(current()).toEqual([])
+  index.setNative([])
+  expect(current()).toHaveLength(1)
+  const copy=path+'.copy'
+  writeFileSync(copy,meta+codexEvent('task_started',now)+codexEvent('task_complete',now+50))
+  f.select(path,copy)
+  index.read(copy,'codex')
+  index.read(path,'codex')
+  expect(current()).toEqual([])
+  f.select()
+  expect(current()).toEqual([])
+})
+it('separates Code and Desktop lifecycles and honors the selected Claude source',()=>{
+  using f=fixture()
+  const {index,path}=f
+  const step=(type:string,message:object={},entrypoint='claude-desktop')=>{
+    appendFileSync(path,line({timestamp:now,sessionId:'local',type,entrypoint,message}))
+    index.read(path,'claude')
+    return index.summary(now,false).current
+  }
+  expect(step('user')[0].name).toContain('Claude Desktop')
+  expect(step('assistant',{stop_reason:'tool_use',content:[{type:'tool_use',name:'AskUserQuestion'}]})[0].phase).toBe('waiting')
+  expect(step('user')[0].phase).toBe('generating')
+  expect(step('assistant',{stop_reason:'end_turn'})).toEqual([])
+  index.select(new Map([[path,new Set<MetricSource>(['claude'])]]))
+  expect(step('user')).toEqual([])
+  expect(step('assistant',{stop_reason:'tool_use'},'cli')[0]).toMatchObject({phase:'tool',name:expect.stringContaining('Claude Code')})
+})
+it('tracks Antigravity planner tool calls, pending confirmation, and final response',()=>{
+  using f=fixture()
+  const {index,path}=f
+  index.select(new Map([[path,new Set<MetricSource>(['agy'])]]))
+  const step=(type:string,status='DONE',extra:object={})=>{
+    appendFileSync(path,line({created_at:now,type,status,...extra}))
+    index.read(path,'agy')
+    return index.summary(now,false).current
+  }
+  expect(step('USER_INPUT')[0].phase).toBe('generating')
+  expect(step('PLANNER_RESPONSE','DONE',{tool_calls:[{}]})[0].phase).toBe('tool')
+  expect(step('GENERIC','PENDING_APPROVAL')[0].phase).toBe('waiting')
+  expect(step('PLANNER_RESPONSE','DONE',{content:'answer'})).toEqual([])
+})
+it('watches the transcript itself without a recursive directory listener',async()=>{
+  using f=fixture()
+  writeFileSync(f.path,meta)
+  let changed!: (path:string)=>void
+  const notification=new Promise<string>(resolve=>{changed=resolve})
+  const watch=new TranscriptWatch(path=>changed(path))
+  try{
+    watch.add(f.path,false)
+    watch.start()
+    // Let the OS register the kqueue watcher before simulating the next append.
+    await new Promise(resolve=>setTimeout(resolve,100))
+    appendFileSync(f.path,codexEvent('task_started',now))
+    expect(await notification).toBe(f.path)
+  }finally{watch.clear()}
+})
+
+it('detects missed appends and replacements even without any directory notifications',()=>{
+  using f=fixture()
+  writeFileSync(f.path,meta)
+  const changes:string[]=[]
+  const watch=new TranscriptWatch(path=>changes.push(path))
+  try{
+    watch.add(f.path,false)
+    watch.sweep()
+    expect(changes).toEqual([])
+    appendFileSync(f.path,codexEvent('task_started',now))
+    watch.sweep()
+    expect(changes).toEqual([f.path])
+    watch.sweep()
+    expect(changes).toHaveLength(1)
+    renameSync(f.path,f.path+'.old')
+    writeFileSync(f.path,meta)
+    watch.sweep()
+    expect(changes).toHaveLength(2)
+    watch.clear()
+    appendFileSync(f.path,usage(1))
+    watch.sweep()
+    expect(changes).toHaveLength(2)
+  }finally{watch.clear()}
+})
+
 function usage(id:number,at=now){
   return line({timestamp:at,payload:{type:'token_count',rate_limits:{secondary:{window_minutes:10080,used_percent:38,resets_at:at+600000}},
    info:{total_token_usage:{total_tokens:id*100},last_token_usage:{input_tokens:70,output_tokens:30,cached_input_tokens:10}}}})

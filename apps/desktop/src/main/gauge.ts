@@ -1,6 +1,6 @@
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
-import { runningCount } from '../metric-sources'
+import { meterPhase, phaseLabel } from '../metric-sources'
 import type { MetricSnapshot } from '../ports'
 
 const markup=`<!doctype html><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -26,7 +26,7 @@ strong{color:#078c81;font:600 10px -apple-system,sans-serif;letter-spacing:.4px}
 export function floating(close:()=>void) {
   let win:BrowserWindow|undefined
   let ready=false,hidden=false
-  let latest:[number,number|null,boolean,boolean]
+  let latest:[number,string,boolean,boolean]
   function present(){
     if(!win||!ready||hidden)return
     win.webContents.send('speed',...latest)
@@ -36,7 +36,8 @@ export function floating(close:()=>void) {
     hidden=hide
     if(!s.settings.enabled||!s.settings.floating){win?.destroy();win=undefined;return}
     if(hide){win?.hide();return}
-    latest=[s.rate,s.settings.running?runningCount(s):null,s.settings.animate,en]
+    const phase=meterPhase(s)
+    latest=[s.rate,phaseLabel(phase,en),s.settings.animate,phase!=='idle']
     if(!win){
       ready=false
       // Leave room for existing bottom-corner utilities and use the current display.

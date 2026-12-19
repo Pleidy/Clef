@@ -31,7 +31,7 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
     return ()=>resize.disconnect()
   }, [])
   const metrics=useMetrics()
-  const running=metrics?.settings.enabled&&metrics.settings.running?runningCount(metrics):counts.running
+  const running=metrics?runningCount(metrics):counts.running
   const [status,setActive]=useState<RemoteStatus>()
   const active=status?.active,stats=status?.telemetry
   useEffect(()=>{

@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'n
 import { DatabaseSync } from 'node:sqlite'
 import { basename, resolve } from 'node:path'
 import { metricSources } from '../metric-sources'
+import { activityLife, activitySource, expires, transition, type Activity } from './metric-activity'
 import { snapshots, eventTime } from './source-records'
 import type { MeterQuota, MetricSource, NativeStats } from '../ports'
 
@@ -27,13 +28,21 @@ export function desktopWindows(data:unknown, now:number) {
   })
 }
 
-type Checkpoint = { sid:string; last?:number; total?:number; entry?:string; model?:string; effort?:string; skip?:boolean }
+type Checkpoint = { sid:string; last?:number; total?:number; entry?:string; model?:string; effort?:string; skip?:boolean; activity?:Activity; tracked?:boolean }
 type Cursor = { pos:number; ino:string; modified:number; state:string }
 const chunkSize=1024*1024
 const codexMarkers=['"token_count"','"session_meta"','"turn_context"'].map(s=>Buffer.from(s))
-const claudeMarkers=['"usage"','"entrypoint"'].map(s=>Buffer.from(s))
-const agyMarkers=[Buffer.from('"PLANNER_RESPONSE"')]
+const claudeMarkers=['"usage"','"entrypoint"','"call-started"','"permission_request"','"turn_duration"',
+  '"assistant"','"user"','"turn_complete"','"turn_aborted"','"interrupted"'].map(s=>Buffer.from(s))
+const agyMarkers=['"PLANNER_RESPONSE"','"USER_INPUT"','"GENERIC"','"ERROR_MESSAGE"'].map(s=>Buffer.from(s))
 const otherMarkers=[...codexMarkers,...claudeMarkers,Buffer.from('"tokenUsage"'),Buffer.from('"token_usage"')]
+const codexEvent=/"type"\s*:\s*"(?:event_msg|response_item)"[^\n]*?"payload"\s*:\s*\{\s*"type"\s*:\s*"([^"]+)"/
+function lifecycle(line:Buffer,source:MetricSource){
+  if(source!=='codex')return false
+  const type=codexEvent.exec(line.toString('utf8',0,360))?.[1]
+  return !!type&&!['item_completed','item_started','message','reasoning','token_count'].includes(type)
+}
+
 export class LocalIndex {
   db:DatabaseSync
   private put
@@ -41,6 +50,7 @@ export class LocalIndex {
   private dirty=new Set<string>()
   private cache=new Map<string,{day:NativeStats['daily'][string];ids:[MetricSource,string][]}>()
   private models=new Map<string,{model?:string;effort?:string}>()
+  private phases=new Map<string,{sid:string;activity:Activity}>()
   private spans=''
   private selection=''
   private invalidate(){
@@ -82,7 +92,47 @@ export class LocalIndex {
     this.invalidate()
     const stmt=this.db.prepare('INSERT OR IGNORE INTO selected VALUES(?,?)')
     this.db.exec('DELETE FROM selected')
-    for(const [file,sources] of files) for(const source of sources) stmt.run(hash(file),source)
+    const selected=new Set<string>()
+    for(const [file,sources] of files){
+      const fid=hash(file)
+      selected.add(fid)
+      for(const source of sources)stmt.run(fid,source)
+    }
+    for(const file of this.phases.keys())if(!selected.has(file))this.phases.delete(file)
+  }
+  private remember(fid:string,state:Checkpoint){
+    this.models.set(state.sid,{model:state.model,effort:state.effort})
+    if(state.activity&&state.activity.at>=Date.now()-activityLife)this.phases.set(fid,{sid:state.sid,activity:state.activity})
+    else this.phases.delete(fid)
+  }
+  // Recover a live turn from a pre-upgrade cursor without re-indexing the transcript.
+  private restore(file:string,source:MetricSource,old:Cursor,state:Checkpoint){
+    if(state.tracked||!activitySource(source)||old.modified<Date.now()-activityLife||!old.pos)return
+    const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
+    try{
+      const offset=Math.max(0,old.pos-chunkSize)
+      const n=readSync(fd,this.buf,0,old.pos-offset,offset)
+      const data=this.buf.subarray(0,n)
+      let from=0
+      while(from<n){
+        const end=data.indexOf(10,from)
+        if(end<0)break
+        const line=data.subarray(from,end)
+        if((from||!offset)&&(source==='codex'?lifecycle(line,source):line.length<256*1024)){
+          try{this.track(JSON.parse(line.toString()),source,state)}catch{ /* skip unrelated records */ }
+        }
+        from=end+1
+      }
+      state.tracked=true
+    }finally{closeSync(fd)}
+  }
+  private track(r:any,source:MetricSource,state:Checkpoint){
+    if(source==='claude'||source==='desktop'){
+      if(r.entrypoint)state.entry=r.entrypoint==='claude-desktop'||r.entrypoint==='desktop'?'desktop':'claude'
+      if(typeof r.sessionId==='string')state.sid=hash(r.sessionId)
+      source=state.entry==='desktop'?'desktop':'claude'
+    }
+    state.activity=transition(state.activity,r,source)
   }
   // Read bounded chunks. Checkpoints never contain transcript text, prompts or file paths.
   read(file:string, source:MetricSource): {more:boolean; changed:boolean} {
@@ -96,7 +146,11 @@ export class LocalIndex {
     }
     if(old && old.ino===ino && old.pos===stat.size && old.modified===stat.mtimeMs){
       const state:Checkpoint=JSON.parse(old.state)
-      this.models.set(state.sid,{model:state.model,effort:state.effort})
+      if(!state.tracked){
+        this.restore(file,source,old,state)
+        if(state.tracked)this.db.prepare('UPDATE cursor SET state=? WHERE file=?').run(JSON.stringify(state),fid)
+      }
+      this.remember(fid,state)
       return {more:false,changed:false}
     }
     if(/\.(json|sqlite3?|db)$/.test(file)){
@@ -117,6 +171,8 @@ export class LocalIndex {
       const reset=!old || old.ino!==ino || old.pos>s.size || (old.pos===s.size&&old.modified!==s.mtimeMs)
       let pos=reset?0:old.pos
       const state:Checkpoint=reset?{sid:hash(basename(file,'.jsonl').match(/[\da-f-]{36}$/i)?.[0]??basename(file,'.jsonl'))}:JSON.parse(old.state)
+      if(!reset)this.restore(file,source,old,state)
+      if(activitySource(source))state.tracked=true
       if(source==='agy')state.sid=hash(basename(resolve(file,'../../..')))
       const n=readSync(fd,this.buf,0,chunkSize,pos)
       this.db.exec('BEGIN')
@@ -133,7 +189,7 @@ export class LocalIndex {
             break
           }
           const line=data.subarray(from,end)
-          if(!state.skip && markers.some(m=>line.includes(m))) {
+          if(!state.skip && (markers.some(m=>line.includes(m))||lifecycle(line,source))) {
             let record
             try {record=JSON.parse(line.toString())} catch { /* incomplete or unrelated provider line */ }
             if(record && typeof record==='object') this.record(record,fid,source,state)
@@ -141,10 +197,10 @@ export class LocalIndex {
           state.skip=false
           from=end+1
         }
-        this.models.set(state.sid,{model:state.model,effort:state.effort})
         pos+=from
         this.db.prepare('INSERT OR REPLACE INTO cursor VALUES(?,?,?,?,?)').run(fid,pos,ino,s.mtimeMs,JSON.stringify(state))
         this.db.exec('COMMIT')
+        this.remember(fid,state)
         return {more:pos<s.size && n===chunkSize,changed:reset||from>0}
       } catch(e) { this.db.exec('ROLLBACK'); throw e }
     } finally {closeSync(fd)}
@@ -162,7 +218,7 @@ export class LocalIndex {
       if(typeof raw?.model==='string'&&/^[a-z0-9_+.:/-]{1,80}$/i.test(raw.model))state.model=raw.model
       if(typeof raw?.effort==='string'&&/^[a-z0-9_-]{1,24}$/i.test(raw.effort))state.effort=raw.effort
     }
-    if(r.entrypoint) state.entry=r.entrypoint==='claude-desktop'||r.entrypoint==='desktop'?'desktop':'claude'
+    if(activitySource(source))this.track(r,source,state)
     const at=eventTime(r.timestamp??r.created_at??r.createdAt??r.message?.timestamp)
     if(!Number.isFinite(at)||at<1||at>Date.now()+60000)return
     let id:string, input:number, output:number, cache:number, reasoning:number
@@ -212,7 +268,7 @@ export class LocalIndex {
   summary(now:number,codexQuota:boolean):NativeStats {
     const stats:NativeStats={daily:{},files:{},current:[],quotas:[],busy:false,errors:0}
     const seen=new Map<string,Set<string>>()
-    const recent=new Map<string,{name:string;rate:number;at:number}>()
+    const recent=new Map<string,NativeStats['current'][number]>()
     const select=`FROM samples s JOIN selected f ON f.file=s.file AND f.source=s.source
        WHERE NOT EXISTS (SELECT 1 FROM native WHERE sid=s.sid AND s.at BETWEEN start AND finish)`
     const query=this.db.prepare(`SELECT source,sid,count(*) as n,sum(inp) as inp,sum(out) as out,
@@ -250,7 +306,25 @@ export class LocalIndex {
       const name=metricSources[r.source as MetricSource][0],sid=String(r.sid)
       recent.set(sid,{...this.models.get(sid),name:name+' · '+sid.slice(0,5),rate:Number(r.out)*1000/Number(r.ms),at:Number(r.at)})
     }
-    stats.current=[...recent.values()].slice(0,32)
+    // A terminal event beats a recent speed sample, including copies in another folder.
+    const latest=new Map<string,Activity>()
+    const included=this.db.prepare('SELECT 1 FROM selected WHERE file=? AND source=?')
+    const native=this.db.prepare('SELECT 1 FROM native WHERE sid=? AND ? BETWEEN start AND finish')
+    for(const [file,{sid,activity:a}] of this.phases){
+      if(a.at<now-activityLife||a.at<(latest.get(sid)?.at??0)||!included.get(file,a.source))continue
+      latest.set(sid,a)
+    }
+    for(const [sid,a] of latest){
+      const speed=recent.get(sid)
+      if(a.phase==='done'||expires(a)<=now||native.get(sid,a.at)){
+        recent.delete(sid)
+        continue
+      }
+      const name=metricSources[a.source][0]+' · '+sid.slice(0,5)
+      recent.set(sid,{...this.models.get(sid),name,phase:a.phase,until:expires(a),
+        rate:speed?.rate??0,at:speed?.at??a.at})
+    }
+    stats.current=[...recent.values()]
     for(const [id,set] of seen)stats.files[id as MetricSource]=set.size
     if(codexQuota) for(const q of this.db.prepare(`SELECT name,used,MAX(at) as at,reset FROM windows JOIN selected USING(file)
         WHERE source='codex' GROUP BY name`).all())

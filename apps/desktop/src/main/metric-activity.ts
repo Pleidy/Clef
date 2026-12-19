@@ -1,0 +1,70 @@
+import type { MetricPhase, MetricSource } from '../ports'
+import { eventTime } from './source-records'
+import { createHash } from 'node:crypto'
+
+// Keep only state transitions and a one-way turn key. Never persist message/tool bodies.
+export type Activity={phase:MetricPhase|'done'; at:number; source:MetricSource; turn?:string}
+export const activitySource=(s:MetricSource)=>s==='codex'||s==='claude'||s==='desktop'||s==='agy'
+export const activityLife=6*3600000
+export function expires(a:Activity){
+  // Explicit Codex turns survive long tools. Bound abandoned or inferred sessions after a crash.
+  return a.at+(a.source==='codex'||a.phase==='waiting'?activityLife:a.phase==='tool'?3600000:600000)
+}
+const asks=(name:unknown)=>typeof name==='string'&&/(^|[./])(request_user_input|AskUserQuestion|ExitPlanMode|ask_user|request_approval)$/i.test(name)
+const end=new Set(['task_complete','task_completed','turn_complete','turn_completed','turn_aborted','task_aborted',
+  'turn_cancelled','turn_canceled','turn_failed','task_failed','task_cancelled','task_canceled','turn_interrupted'])
+const begin=new Set(['task_started','turn_started'])
+const waiting=new Set(['request_user_input','request_permissions','approval_request','exec_approval_request',
+  'apply_patch_approval_request','user_input_requested','permission_request','request_user_input_begin'])
+const tool=new Set(['function_call','custom_tool_call','local_shell_call','exec_command_begin','mcp_tool_call_begin',
+  'patch_apply_begin','web_search_begin','image_generation_begin'])
+const resume=new Set(['function_call_output','custom_tool_call_output','exec_command_end','mcp_tool_call_end',
+  'patch_apply_end','web_search_end','image_generation_end','user_input_response','approval_response','request_user_input_end'])
+export function transition(previous:Activity|undefined,r:any,source:MetricSource):Activity|undefined{
+  const at=eventTime(r.timestamp??r.created_at??r.createdAt)
+  if(!at||at>Date.now()+60000||at<(previous?.at??0))return previous
+  const next=(phase:Activity['phase'],turn=previous?.turn):Activity=>({phase,at,source,turn})
+  if(source==='codex'){
+    const p=r.payload
+    if(!p||!['event_msg','response_item'].includes(r.type))return previous
+    const kind=p.type
+    const turn=typeof p.turn_id==='string'?createHash('sha256').update(p.turn_id).digest('hex').slice(0,24):undefined
+    if(begin.has(kind))return {phase:'generating',at,source,turn}
+    if(turn&&previous?.turn&&turn!==previous.turn)return previous
+    if(end.has(kind))return next('done',turn)
+    // Delayed results/usage must not reopen a closed turn.
+    if(previous?.phase==='done')return previous
+    if(waiting.has(kind))return next('waiting')
+    if(tool.has(kind))return next(asks(p.name)?'waiting':'tool')
+    if(resume.has(kind))return next('generating')
+    if(previous&&(kind==='token_count'||kind==='agent_message'||kind==='reasoning'))return next(previous.phase)
+  }else if(source==='claude'||source==='desktop'){
+    if(r.type==='system'&&['turn_duration','turn_complete','interrupted','turn_aborted'].includes(r.subtype))return next('done')
+    if(r.type==='permission_request')return next('waiting')
+    if(r.type==='call-started')return next(asks(r.name)?'waiting':'tool')
+    if(r.type==='user'&&!r.isMeta)return next('generating')
+    if(r.type==='assistant'){
+      const msg=r.message
+      if(['end_turn','stop_sequence','max_tokens','refusal'].includes(msg?.stop_reason)||r.isApiErrorMessage)return next('done')
+      const calls=Array.isArray(msg?.content)?msg.content.filter((x:any)=>x?.type==='tool_use'):[]
+      if(calls.some((x:any)=>asks(x.name)))return next('waiting')
+      if(calls.length||msg?.stop_reason==='tool_use')return next('tool')
+      if(msg&&'stop_reason' in msg)return next('generating')
+    }
+  }else if(source==='agy'){
+    if(r.type==='USER_INPUT')return next('generating')
+    if(r.type==='ERROR_MESSAGE'||['CANCELLED','CANCELED','ABORTED'].includes(r.status))return next('done')
+    if(['WAITING_FOR_USER','PENDING_APPROVAL','AWAITING_USER_INPUT'].includes(r.status))return next('waiting')
+    if(r.type==='PLANNER_RESPONSE'){
+      if(r.status==='ERROR')return next('done')
+      if(Array.isArray(r.tool_calls)&&r.tool_calls.length)return next(r.tool_calls.some((c:any)=>asks(c?.name??c?.function?.name))?'waiting':'tool')
+      if(r.status==='DONE'&&r.content)return next('done')
+      if(r.status==='RUNNING')return next('generating')
+    }
+    if(r.type==='GENERIC'&&previous&&previous.phase!=='done'){
+      if(r.status==='RUNNING')return next('tool')
+      if(r.status==='DONE'||r.status==='ERROR')return next('generating')
+    }
+  }
+  return previous
+}

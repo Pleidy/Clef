@@ -3,7 +3,7 @@ import { Activity, ChevronRight, Clock, Settings, RefreshCw, Database } from '@c
 import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricSettings } from '../ports'
 import { compactTokens as compact, windowLabel } from './home/usage-summary'
 import { t } from './language'
-import { metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates } from '../metric-sources'
+import { metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, meterPhase, phaseLabel } from '../metric-sources'
 import './monitor.css'
 
 export function useMetrics(enabled=true){
@@ -84,16 +84,19 @@ export function MonitorPanel({s}:{s?:MetricSnapshot}){
   const [history,show]=useState(false)
   if(!s?.settings.enabled)return null
   const {today,trend,agents,rate,settings}=s
+  const phase=meterPhase(s)
+  const english=document.documentElement.lang==='en'
   const peak=Math.max(10,...trend)
   const points=Array.from({length:40},(_,i)=>[i*3,37-(trend[i-40+trend.length]||0)*32/peak].join(',')).join(' ')
   return <section className="mt">
     <div className="mt-head"><div><b>{rate}</b> tok/s
-      <small>{s.data.busy?t('索引本地记录中','Indexing'):rate?t('近期输出估速','Recent estimate'):t('待机','Idle')}</small></div>
+      <small>{s.data.busy&&phase==='idle'?t('索引本地记录中','Indexing'):phaseLabel(phase,english)}</small></div>
       <svg viewBox="0 0 118 40" aria-hidden="true"><polygon points={'0,39 '+points+' 117,39'} fill="currentColor" opacity=".09"/>
         <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg>
     </div>
     {agents.length>0&&<div className="mt-agents">{agents.map((a,i)=><div key={i} className="mt-line" title={a.title}>
-      <span className="clip">{a.title}</span><small className="clip">{[a.model||label(a.provider),a.effort].filter(Boolean).join(' · ')}</small>
+      <span className="clip">{a.title}</span><small className="clip" title={[a.model,a.effort].filter(Boolean).join(' · ')}>{[a.model||label(a.provider),a.effort].filter(Boolean).join(' · ')}</small>
+      <small className="mt-phase" data-state={a.phase}>{phaseLabel(a.phase??'generating',english)}</small>
       <b>{a.rate?'~'+Math.round(a.rate):'—'}</b></div>)}</div>}
     <div className="mt-line"><strong>{history?t('最近 7 天','Last 7 days'):t('今天','Today')}</strong>
       <button onClick={()=>show(!history)}><Clock/>{history?t('返回今天','Today'):t('历史','History')}</button></div>
@@ -172,7 +175,7 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
             {quotaName(q)} · {windowLabel(q.window,t)} · {q.stale?t('待更新','Stale'):left(q.usedPercent)}
           </option>)}
         </select></label>}
-      {p.enabled&&<p>{t('运行数包含 Clef 任务和最近 20 秒有输出的外部会话。动态光效仅用于 Clef 悬浮窗。','Running includes Clef tasks and external sessions with output in the last 20s. Glow applies to the floating Clef gauge.')}
+      {p.enabled&&<p>{t('运行数开关仅控制菜单栏。下拉面板始终统计 Clef 和已启用来源的活跃会话。动态光效仅用于 Clef 悬浮窗。','Running toggles the menu bar count only. The panel includes active Clef and enabled external sessions. Glow applies to the Clef gauge.')}
         {p.network&&t(' 流量每 5 秒在本机采样，含本地代理连接。',' Traffic is sampled locally every 5s and includes local proxies.')}</p>}
     </div>
     <details className="cf-card" >

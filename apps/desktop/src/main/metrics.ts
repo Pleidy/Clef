@@ -13,11 +13,11 @@ import { agyQuota } from '@clef/usage'
 import type { UsageReport } from '@clef/contracts'
 import type { MetricCommand, MetricSettings, MetricSnapshot, MetricSource, NativeStats, MeterQuota, SessionRow } from '../ports'
 import type { shellLink } from './link'
-import { freshWindows, localDay, manualRead, totals, trafficSample } from './meter'
+import { externalAgents, freshWindows, localDay, manualRead, totals, trafficSample } from './meter'
 
 const exec=promisify(execFile)
 const empty=():NativeStats=>({daily:{},files:{},current:[],quotas:[],busy:false,errors:0})
-type Live={turnId:string;session:string;at:number;start:number;output:number;provider:string;model?:string;effort?:string}
+type Live={turnId:string;session:string;native?:string;at:number;start:number;output:number;provider:string;model?:string;effort?:string}
 function ticks(){
   let idle=0,sum=0
   for(const {times} of cpus()){
@@ -55,6 +55,13 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   let sequence=0
   const live=new Map<string,Live&{rate:number}>()
   const known=new Map<string,SessionRow>()
+  // The local history snapshot may be up to 30s old. Exclude newly bound turns
+  // immediately and release those transient spans as their live meters close.
+  function currentSpans(){
+    const extra:[string,number,number][]=[]
+    for(const item of live.values())if(item.native)extra.push([item.native,item.start,0])
+    return [...spans,...extra]
+  }
   function update(detail=false,notify=false){
     if(stopped||suspended)return
     const now=Date.now()
@@ -72,10 +79,10 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     }),now)
     s.agents=[...live.values()].map(r=>{
       const row=known.get(r.turnId)
-      return {title:row?.title??r.provider,model:row?.model??r.model,effort:r.effort,provider:row?.provider??r.provider,
-        at:r.at,rate:now-r.at<20000?r.rate:0}
+      return {title:row?.title??r.provider,model:row?.model??r.model,effort:r.effort,provider:row?.provider??r.provider??'Clef',
+        phase:row?.pending||row?.state==='waiting'?'waiting':'generating',at:r.at,rate:now-r.at<20000?r.rate:0}
     })
-    for(const a of s.data.current)if(now-a.at<20000)s.agents.push({title:a.name,provider:'',model:a.model,effort:a.effort,at:a.at,rate:a.rate})
+    s.agents.push(...externalAgents(s.data.current,now))
     s.rate=Math.round(s.agents.reduce((sum,a)=>sum+a.rate,0))
     s.peak=Math.max(s.peak,s.rate)
     if(now-lastTick>=950&&(s.rate||s.trend.at(-1))){
@@ -83,7 +90,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       lastTick=now
     }
     const count=runningCount(s)
-    changed(s,detail||notify||(settings.running&&lastCount!==count))
+    changed(s,detail||notify||lastCount!==count)
     lastCount=count
   }
   function start(){
@@ -112,7 +119,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       })
     }
     s.data.busy=true
-    worker.postMessage({settings,version,spans})
+    worker.postMessage({settings,version,spans:currentSpans()})
     update(true)
   }
   async function load(){
@@ -127,7 +134,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       if(r.kind==='usage')report=r
       if(Array.isArray(n)){
         spans=n as typeof spans
-        worker?.postMessage({spans})
+        worker?.postMessage({spans:currentSpans()})
       }
       update(true)
     }catch{ /* service reconnect will refresh */ }
@@ -145,15 +152,21 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       if(suspended||!s.running||!Array.isArray(items))return
       const ids=new Set(items.map(i=>i.turnId))
       for(const id of known.keys())if(!ids.has(id))known.delete(id)
-      if(known.size<ids.size)for(const row of summaries.values())if(ids.has(row.turnId))known.set(row.turnId,row)
-      for(const id of live.keys())if(!ids.has(id))live.delete(id)
+      for(const row of summaries.values())if(ids.has(row.turnId))known.set(row.turnId,row)
+      let spansChanged=false
+      for(const [id,item] of live)if(!ids.has(id)){
+        if(item.native)spansChanged=true
+        live.delete(id)
+      }
       for(const i of items){
         const prev=live.get(i.turnId)
-        if(prev?.at===i.at)continue
+        if(i.native&&i.native!==prev?.native)spansChanged=true
+        if(prev?.at===i.at&&prev.native===i.native)continue
         const ms=i.at-(prev?.at??i.start)
         const rate=ms>0?Math.max(0,i.output-(prev?.output??0))*1000/Math.max(500,ms):0
         live.set(i.turnId,{...i,rate})
       }
+      if(spansChanged)worker?.postMessage({spans:currentSpans()})
       update()
     }catch{live.clear()}finally{fetching=false}
   }
@@ -265,7 +278,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       if(n===s.running)return
       s.running=n
       if(n&&!fast){fast=setInterval(active,1250);void active()}
-      if(!n){clearInterval(fast);fast=undefined;live.clear();known.clear()}
+      if(!n){clearInterval(fast);fast=undefined;live.clear();known.clear();worker?.postMessage({spans})}
       invalidate()
       update()
     },

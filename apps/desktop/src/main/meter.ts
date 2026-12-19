@@ -37,6 +37,12 @@ export function freshWindows(rows:MeterQuota[],now:number){
   }
   return [...latest.values()].sort((a,b)=>Number(a.stale)-Number(b.stale)||b.updatedAt-a.updatedAt)
 }
+export function externalAgents(current:NativeStats['current'],now:number):MetricSnapshot['agents']{
+  return current.filter(a=>now<(a.until??a.at+20000)).map(a=>({
+    title:a.name,provider:'',model:a.model,effort:a.effort,phase:a.phase??'generating',
+    at:a.at,rate:now-a.at<20000?a.rate:0,
+  }))
+}
 export function trayFields(snapshot:MetricSnapshot,english=false){
   const {settings:s,rate,quotas,cpu,memory}=snapshot
   const q=pinnedQuota(quotas,s.pin)

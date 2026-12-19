@@ -5,6 +5,8 @@ import { LocalIndex, desktopWindows } from './metrics-index'
 import type { MetricSettings, MetricSource, NativeStats, MeterQuota } from '../ports'
 import { historyWindows, readCache, runningServer } from './local-quotas'
 import { sourceIds } from '../metric-sources'
+import { TranscriptWatch } from './metric-watch'
+import { activitySource } from './metric-activity'
 import { cooldownMs } from './meter'
 
 const {directory,home}=workerData
@@ -19,6 +21,12 @@ let work:NodeJS.Timeout|undefined
 let files=new Map<string,Set<MetricSource>>()
 const updates=new Set<string>()
 let reload=false
+const transcripts=new TranscriptWatch((path,discover)=>{
+  if(discover||!files.has(path))reload=true
+  else updates.add(path)
+  schedule()
+})
+setInterval(()=>transcripts.sweep(),3000).unref()
 
 const agentSpeed=join(home,'Library/Application Support/AgentSpeed/quota')
 const cooldownFile=join(directory,'local-status.json')
@@ -72,7 +80,7 @@ function schedule() {
     debounce=undefined
     if(reload)scan()
     else step()
-  },800)
+  },350)
 }
 function observe(root:string,cache?:string) {
   try {
@@ -122,11 +130,13 @@ function descend(id:MetricSource,path:string){
 }
 function collect(root:string,source:MetricSource,parent='') {
   try {
+    if(activitySource(source))transcripts.add(join(root,parent),true)
     for(const entry of readdirSync(join(root,parent),{withFileTypes:true})) {
       const path=join(parent,entry.name)
       if(entry.isDirectory()&&descend(source,path))collect(root,source,path)
       else if(entry.isFile()&&accept(source,path)){
         const file=join(root,path)
+        if(!files.has(file)&&activitySource(source))transcripts.add(file,false)
         const set=files.get(file)??new Set<MetricSource>()
         set.add(source)
         files.set(file,set)
@@ -135,6 +145,7 @@ function collect(root:string,source:MetricSource,parent='') {
   }catch{errors++;failures.add(source)}
 }
 function scan(){
+  transcripts.clear()
   for(const watcher of watches.splice(0))watcher.close()
   files=new Map()
   paths={}
@@ -158,6 +169,7 @@ function scan(){
       } catch { return false }
     })
   }
+  transcripts.start()
   for(const root of roots)observe(root)
   const desktop=settings.desktopQuota&&settings.sources.desktop
   if(desktop&&existsSync(claude))observe(claude,'plan-usage-history.json')
