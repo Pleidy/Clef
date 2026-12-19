@@ -6,6 +6,7 @@ import { Acknowledgement } from '../Acknowledgement'
 import { t } from '../language'
 import { useNoted } from '../list-sync'
 import { activityLabel, rowKey, status } from '../model'
+import { useReply } from '../reply-drafts'
 import { requestText } from '../request'
 import { sessionRoute } from '../tree'
 import { Elapsed } from '../ui'
@@ -37,6 +38,7 @@ function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { 
   const { resultId } = item.delivery
   const [busy, setBusy] = useState(false)
   const [message, report] = useState('')
+  const { draft, edit } = useReply(decision)
   const [custom, expand] = useState(false)
   const title = prompt.kind === 'question' ? prompt.text : item.title
   const command = requestText(decision) || impact
@@ -60,12 +62,12 @@ function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { 
           <code className="clip">{prompt.preview.branch} → {prompt.preview.targetBranch}</code>
           {prompt.preview.files && <DiffCount files={prompt.preview.files}/>}
         </>}
-        {prompt.kind === 'question' && (custom || !prompt.options?.length ?
+        {prompt.kind === 'question' && (custom || draft?.custom || !prompt.options?.length ?
           <form className="home-line stretch" onSubmit={e => {
             e.preventDefault()
             void send({ kind: 'reply', text: e.currentTarget.reply.value })
           }}>
-            <input required name="reply" autoFocus={custom} placeholder={t('输入回答', 'Enter a reply')}/>
+            <input required name="reply" autoFocus={custom} defaultValue={draft?.custom} onChange={e => { expand(true); edit({ custom: e.target.value }) }} placeholder={t('输入回答', 'Enter a reply')}/>
             <button className="home-key primary" disabled={busy}>{t('提交', 'Send')}</button>
           </form> : prompt.options.map(option => <button key={option} className="home-key option" disabled={busy}
             onClick={() => send({ kind: 'reply', text: option })}>{option}</button>))}
@@ -80,7 +82,7 @@ function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { 
           {prompt.sessionApproval && <button className="home-key" disabled={busy} onClick={() => send({ kind: 'approve', scope: 'session' })}>{t('本次会话', 'This session')}</button>}
           <button className="home-key primary" disabled={busy} onClick={() => send({ kind: 'approve', scope: 'once' })}>{t('允许一次', 'Allow once')}</button>
         </>}
-        {prompt.kind === 'question' && !!prompt.options?.length && !custom &&
+        {prompt.kind === 'question' && !!prompt.options?.length && !custom && !draft?.custom &&
           <button className="home-key" onClick={() => expand(true)}>{t('自定义回复', 'Custom reply')}</button>}
         {prompt.kind === 'form' && <button className="home-key" onClick={() => navigate({ panel: 'inbox', resultId })}>{t('填写表单', 'Fill form')}</button>}
         {prompt.kind === 'worktree' && <button className="home-key" onClick={() => navigate(noticeRoute(item))}>{t('预览合并', 'Preview merge')}</button>}
@@ -112,7 +114,7 @@ export default function Workbench({ rows, projects, needs, notices, navigate, ma
     {!!needs.count && <section>
       <h3 className="home-line">{t('需要你处理', 'Needs you')}<small>{needs.count}</small></h3>
       <div className="home-card">{tasks.map(item =>
-        <RequestRow key={item.delivery.resultId} item={item} project={project(item.project)} navigate={navigate}/>)}
+        <RequestRow key={reminderId(item.decision!)} item={item} project={project(item.project)} navigate={navigate}/>)}
         <AttentionRows {...{ needs, navigate }}/>
         {needs.alerts.map(item => <div className="work-row" key={item.delivery.resultId}>
           <button className="work-body" onClick={() => navigate(noticeRoute(item))}>
@@ -130,7 +132,7 @@ export default function Workbench({ rows, projects, needs, notices, navigate, ma
     </section>}
     {!!running.length && <section className="work-active">
       <h3 className="home-line">{t('正在执行', 'Running')}<small>{running.length}</small>
-        <button onClick={live}>{t('实时窗格', 'Live panes')}<ArrowUpRight size={14}/></button></h3>
+        <button onClick={live}>{t('实时会话', 'Live sessions')}<ArrowUpRight size={14}/></button></h3>
       <div className="home-card">{running.map(row =>
         <div className="work-row work-run" key={rowKey(row)} onContextMenu={e => { e.preventDefault(); manage(row) }}>
           <button className="work-body home-line" onClick={() => navigate(sessionRoute(row))}>
@@ -141,7 +143,7 @@ export default function Workbench({ rows, projects, needs, notices, navigate, ma
             </span>
           </button>
           <Elapsed row={row}/>
-          <div className="home-line"><button className="home-key" aria-label={t('切入实时窗格', 'View live panes')} onClick={live}><ArrowUpRight size={16}/></button>
+          <div className="home-line"><button className="home-key" aria-label={t('切入实时会话', 'View live sessions')} onClick={live}><ArrowUpRight size={16}/></button>
             <StopTask row={row}/></div>
         </div>)}</div>
     </section>}

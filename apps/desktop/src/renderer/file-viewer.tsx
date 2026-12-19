@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Copy, ExternalLink, FolderOpen, Markdown, RefreshCw, X } from '@clef/desktop-ui'
 import type { LocalFile } from '../ports'
 import { ensureRightWidth } from './layout'
@@ -17,11 +17,23 @@ export function viewKind(file: LocalFile, source: boolean) {
   return source && (file.kind === 'markdown' || file.kind === 'html') ? 'text' : file.kind
 }
 
+type Position = { top: number; left: number }
+type TabState = { source?: boolean; zoom?: number; preview?: Position; code?: Position }
+type Snapshot = { file: LocalFile; readAt: number }
+
 export function useFileViewer(panel?: (show: boolean) => void, externalId?: string) {
+  const [positions] = useState(() => new Map<string, TabState>())
+  const [recent] = useState(() => new Map<string, Snapshot>())
   const [tabs, setTabs] = useState<string[]>([])
   const [active, select] = useState<string>()
   function open(href: string) {
     if (!/^file:\/\//i.test(href)) return void window.clef.openLink(href)
+    // Changing a line anchor must use the new target rather than the old offset.
+    for (const url of tabs) if (url !== href && url.split('#')[0] === href.split('#')[0]) {
+      positions.delete(url)
+      recent.delete(url)
+    }
+    if (!positions.has(href)) positions.set(href, {})
     setTabs(current => {
       const index = current.findIndex(url => url.split('#')[0] === href.split('#')[0])
       return index < 0 ? [...current, href] : current.with(index, href)
@@ -34,6 +46,8 @@ export function useFileViewer(panel?: (show: boolean) => void, externalId?: stri
     if (matchMedia('(max-width: 1080px)').matches) panel?.(false)
   }
   function close(href: string) {
+    positions.delete(href)
+    recent.delete(href)
     const remaining = tabs.filter(url => url !== href)
     setTabs(remaining)
     if (active === href) {
@@ -41,7 +55,7 @@ export function useFileViewer(panel?: (show: boolean) => void, externalId?: stri
       else back()
     }
   }
-  return { externalId, tabs, active, open, close, back, select }
+  return { externalId, tabs, active, open, close, back, select, positions, recent }
 }
 
 export type Viewer = ReturnType<typeof useFileViewer>
@@ -88,19 +102,37 @@ export function FileViewer({ viewer, children, onReadError }: { viewer: Viewer; 
 }
 
 function Document({ href, viewer, onReadError }: { href: string; viewer: Viewer; onReadError?(): void }) {
-  const { externalId, open, close } = viewer
-  const [file, set] = useState<LocalFile>()
-  const [source, toggle] = useState(false)
+  const { externalId, open, close, recent, positions } = viewer
+  const tab = positions.get(href)!
+  const [file, set] = useState(() => recent.get(href)?.file)
+  const [source, toggle] = useState(tab.source ?? false)
   const [revision, refresh] = useState(0)
-  const [zoom, scale] = useState(0)
+  const [zoom, scale] = useState(tab.zoom ?? 0)
   const [message, report] = useState('')
   const image = useRef<HTMLImageElement>(null)
+  const restore = useCallback((el: HTMLElement | null) => {
+    if (el && tab.preview) el.scrollTo(tab.preview.left, tab.preview.top)
+  }, [tab])
+  function mode(value: boolean) {
+    tab.source = value
+    toggle(value)
+  }
   useEffect(() => {
+    const cached = recent.get(href)
+    if (cached && Date.now() - cached.readAt < 5000) return
     let active = true
     void window.clef.readLocalFile({ href, externalId }).then(result => {
-      if (active) set(result)
+      if (!active) return
+      set(result)
+      // Keep lightweight view state for every open tab but bound file contents.
+      recent.delete(href)
+      if (result.size > 2 * 1024 * 1024) return
+      if (recent.size >= 4) recent.delete(recent.keys().next().value!)
+      recent.set(href, { file: result, readAt: Date.now() })
     }, () => {
       if (!active) return
+      recent.delete(href)
+      set(undefined)
       if (onReadError) return onReadError()
       if (externalId) {
         close(href)
@@ -121,21 +153,26 @@ function Document({ href, viewer, onReadError }: { href: string; viewer: Viewer;
   const external = browser ? t('在浏览器中打开', 'Open in browser') : t('外部打开', 'Open externally')
   const finder = t('在访达中显示', 'Show in Finder')
   const binary = file.kind === 'binary'
-  return <div className="file-viewer">
+  return <div className="file-viewer" onScrollCapture={e => {
+    const el = e.target
+    if (el instanceof HTMLElement && el.matches('.viewer-markdown, .viewer-image, .preview')) {
+      tab[el.matches('.preview') ? 'code' : 'preview'] = { top: el.scrollTop, left: el.scrollLeft }
+    }
+  }}>
     <div className="viewer-tools">
       <b className="clip stretch" title={file.path}>{file.name}</b>
       {(browser || file.kind === 'markdown') && <>
-        <button aria-pressed={!source} onClick={() => toggle(false)}>{t('预览', 'Preview')}</button>
-        <button aria-pressed={source} onClick={() => toggle(true)}>{t('源码', 'Source')}</button>
+        <button aria-pressed={!source} onClick={() => mode(false)}>{t('预览', 'Preview')}</button>
+        <button aria-pressed={source} onClick={() => mode(true)}>{t('源码', 'Source')}</button>
       </>}
       {file.kind === 'image' && <>
-        <select value={zoom} aria-label={t('缩放', 'Zoom')} onChange={e => scale(Number(e.target.value))}>
+        <select value={zoom} aria-label={t('缩放', 'Zoom')} onChange={e => { tab.zoom = Number(e.target.value); scale(tab.zoom) }}>
           <option value={0}>{t('适应宽度', 'Fit width')}</option>
           {[50, 75, 100, 125, 150, 200, 250, 300].map(n => <option key={n} value={n}>{n}%</option>)}
         </select>
         <button title={t('复制图片', 'Copy image')} onClick={copy}><Copy size={15}/></button>
       </>}
-      <button title={t('刷新', 'Refresh')} onClick={() => { set(undefined); report(''); refresh(revision + 1) }}><RefreshCw size={15}/></button>
+      <button title={t('刷新', 'Refresh')} onClick={() => { recent.delete(href); report(''); refresh(revision + 1) }}><RefreshCw size={15}/></button>
       <button title={external} onClick={() => window.clef.openLink(href)}><ExternalLink size={15}/>{binary && external}</button>
       <button title={finder} onClick={() => window.clef.revealLocalFile({ href, externalId })}><FolderOpen size={15}/>{binary && finder}</button>
     </div>
@@ -143,15 +180,15 @@ function Document({ href, viewer, onReadError }: { href: string; viewer: Viewer;
     <Suspense>
       {viewKind(file, source) === 'text' && 'text' in file ?
         <div className="file-preview"><div className="file-code">
-          <CodePreview path={file.path} text={file.text} line={file.kind === 'text' ? file.line : undefined}/>
+          <CodePreview position={tab.code} path={file.path} text={file.text} line={file.kind === 'text' ? file.line : undefined}/>
         </div></div> :
         file.kind === 'html' ? <iframe sandbox="allow-scripts" src={file.previewUrl} title={file.name}/> :
-        file.kind === 'markdown' ? <div className="viewer-markdown du">
+        file.kind === 'markdown' ? <div className="viewer-markdown du" ref={restore}>
           <Markdown text={file.text} onLink={open} locale={document.documentElement.lang === 'en' ? 'en' : 'zh-CN'}
             renderImage={(src, alt) => <InlineImage href={imageHref(file.dir, src)} alt={alt} externalId={externalId}/>}/>
         </div> :
-        file.kind === 'image' ? <div className="viewer-image">
-          <img ref={image} src={file.src} alt={file.name} style={zoom ? { zoom: zoom / 100 } : { width: '100%' }}/>
+        file.kind === 'image' ? <div className="viewer-image" ref={restore}>
+          <img ref={image} onLoad={e => restore(e.currentTarget.parentElement)} src={file.src} alt={file.name} style={zoom ? { zoom: zoom / 100 } : { width: '100%' }}/>
         </div> : <p className="viewer-note">{t('二进制或超大文件', 'Binary or oversized file')} · {file.size.toLocaleString()} B</p>}
     </Suspense>
   </div>

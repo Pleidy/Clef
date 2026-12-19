@@ -19,6 +19,7 @@ function Screen({ tab, active, size, error }: {
 }) {
   const element = useRef<HTMLDivElement>(null)
   const screen = useRef<{ terminal: Terminal; fit: FitAddon; offset: number }>(null)
+  const refit = useRef<() => void>(undefined)
   const { id } = tab
   const compact = useCompact()
 
@@ -79,29 +80,34 @@ function Screen({ tab, active, size, error }: {
         void api.terminal({ kind: 'resize', id, cols, rows }).catch(failed)
       }
     }
+    refit.current = resize
     const observer = new ResizeObserver(resize)
     observer.observe(container)
     resize()
-    terminal.focus()
     return () => {
       scheme.removeEventListener('change', update)
       input.dispose()
       observer.disconnect()
+      refit.current = undefined
       listen()
       gl.dispose()
     }
-  }, [active, id, !!tab.exit, compact])
+  }, [active, id, !!tab.exit])
+  useEffect(() => {
+    const view = screen.current
+    const fontSize = compact ? 12 : 13
+    if (view && view.terminal.options.fontSize !== fontSize) {
+      view.terminal.options.fontSize = fontSize
+      refit.current?.()
+    }
+  }, [compact])
+  // Only selecting a tab should move keyboard focus, not resizing or process exit.
+  useEffect(() => { if (active) screen.current?.terminal.focus() }, [active])
   return <div className="ts-screen" hidden={!active} ref={element} />
 }
 
 export default function TerminalPanel({ row, dismiss, disconnected }: { row?: SessionRow; dismiss?(): void; disconnected?: boolean }) {
   const [expanded, expand] = useState(false)
-  const [visible, show] = useState(!document.hidden)
-  useEffect(() => {
-    const change = () => show(!document.hidden)
-    document.addEventListener('visibilitychange', change)
-    return () => document.removeEventListener('visibilitychange', change)
-  }, [])
   function workspace(tabs: TerminalTab[]) {
     return row ? tabs.filter(tab => tab.cwd === row.projectId) : tabs
   }
@@ -123,7 +129,7 @@ export default function TerminalPanel({ row, dismiss, disconnected }: { row?: Se
   }
 
   useEffect(() => {
-    if (!visible || disconnected) return
+    if (disconnected) return
     let mounted = true
     setError('')
     void api.terminal({ kind: 'list' }).then(list => {
@@ -145,7 +151,7 @@ export default function TerminalPanel({ row, dismiss, disconnected }: { row?: Se
       remove()
       void api.terminal({ kind: 'watch', id: null, offset: 0 }).catch(() => {})
     }
-  }, [visible, disconnected, row?.projectId])
+  }, [disconnected, row?.projectId])
 
   async function close(id: string) {
     setBusy(true)
@@ -178,7 +184,7 @@ export default function TerminalPanel({ row, dismiss, disconnected }: { row?: Se
         <button aria-label={t('收起终端', 'Hide terminal')} onClick={dismiss}><X size={16}/></button>
       </>}
     </div>
-    {tabs.map(tab => <Screen key={tab.id} tab={tab} active={visible && !disconnected && tab.id === active} size={setSize} error={setError}/>)}
+    {tabs.map(tab => <Screen key={tab.id} tab={tab} active={!disconnected && tab.id === active} size={setSize} error={setError}/>)}
     {!tabs.length && <div className="ts-empty">{busy ? t('正在连接…', 'Connecting…') : <button onClick={open}>{t('新建终端', 'New terminal')}</button>}</div>}
     {(disconnected || error || activeTab?.exit) && <div className="ts-status" role="status">
       <Folder size={14}/>

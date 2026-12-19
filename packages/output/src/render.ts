@@ -38,5 +38,7 @@ export function mergeBlock(current: MessageBlock | undefined, update: MessageBlo
   if (current && (current.mode === 'final' || update.version <= current.version)) return current
   if (update.mode !== 'delta') return update
   if (update.version !== (current?.version ?? 0) + 1) return undefined
-  return { ...update, text: (current?.text ?? '') + update.text }
+  // A cached block is a complete snapshot. A fresh reader must not wait for
+  // earlier deltas that have already been folded into this text.
+  return { ...update, mode: 'replace' as const, text: (current?.text ?? '') + update.text }
 }

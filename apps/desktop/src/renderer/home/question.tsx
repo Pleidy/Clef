@@ -1,5 +1,6 @@
 import { Button, Tag } from '@clef/desktop-ui'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { useReply } from '../reply-drafts'
 import type { Answer, Decision } from '@clef/contracts'
 import { t } from '../language'
 import { Icon } from '../ui'
@@ -10,10 +11,11 @@ export function Question({ decision, send, busy, children }: {
   decision: Decision; send(answer: Answer): void; busy?: boolean; children?: ReactNode
 }) {
   const { prompt, impact, requestedAt } = decision
-  const [answer, choose] = useState<string>()
-  const [custom, setCustom] = useState('')
+  const { draft, edit } = useReply(decision)
+  const custom = draft?.custom ?? ''
+  const setCustom = (custom: string) => edit({ custom, option: draft?.option })
   if (prompt.kind !== 'question') return null
-  const selected = answer ?? prompt.options?.[0] ?? ''
+  const selected = draft?.option ?? prompt.options?.[0] ?? ''
   const raw = impact.startsWith('[')
   return <form className="home-question" onSubmit={e => {
     e.preventDefault()
@@ -26,7 +28,7 @@ export function Question({ decision, send, busy, children }: {
     {impact && impact !== prompt.text && !raw && <p>{impact}</p>}
     {raw && <details><summary>{t('原始 JSON', 'Raw JSON')}</summary><pre>{impact}</pre></details>}
     {prompt.options?.map(option => <label key={option}>
-      <input type="radio" name="option" checked={!custom && selected === option} onChange={() => { setCustom(''); choose(option) }}/>{option}
+      <input type="radio" name="option" checked={!custom && selected === option} onChange={() => edit({ option })}/>{option}
     </label>)}
     {!prompt.options?.length && <input required placeholder={t('输入回答', 'Enter a reply')} value={custom} onChange={e => setCustom(e.target.value)}/>}
     <div className="home-line">{children}<span className="stretch"/>

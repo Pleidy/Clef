@@ -1,64 +1,109 @@
-.home-board { padding-inline:24px }
-.home-board .stage-heading { margin-bottom:18px; gap:10px }
-.home-board nav { margin-left:auto }
-.home-board .home-segment button { padding:0 10px }
-.home-board .stage-status { background:var(--home-tint); border-radius:14px; padding:4px 10px; font-size:11.5px }
-.pane-pages { height:28px; border-radius:16px; background:var(--home-paper); border:1px solid var(--home-edge); box-shadow:var(--home-key-shadow); gap:4px; font:11px var(--mono); color:var(--clef-soft) }
-.pane-pages button { width:26px; height:26px; display:grid; place-items:center }
+.shell-page > .home-board { padding:0; overflow:hidden; background:var(--home-paper) }
+.home-board .home-calm + .pane-strip { flex:0 }
+.pane-pages.home-line { font:11px var(--mono); gap:3px; white-space:nowrap; color:var(--clef-soft); -webkit-app-region:no-drag }
+.pane-pages button { width:23px; height:26px; display:grid; place-items:center }
 .pane-pages button:enabled:hover { color:var(--clef-accent) }
-.pane-strip { flex: 1; display: flex; min-height: 0; overflow: auto hidden; scroll-snap-type: x mandatory; margin: -8px -8px -20px; scrollbar-width: none }
-.pane-slot { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; padding: 8px 8px 20px }
-@container (min-width: 750px) { .pane-strip[data-single=false] .pane-slot:not(:only-child) { flex-basis: 50% } }
-@container (min-width: 1170px) { .pane-strip[data-single=false]:has(:nth-child(3)) .pane-slot { flex-basis: calc(100% / 3) } }
-.pane-slot .pane { --clef-surface: var(--home-paper) }
-.pane-slot[data-current=true] .pane { border-color: color-mix(in srgb,var(--clef-accent) 58%,var(--clef-line)); box-shadow: 0 0 0 3px var(--home-rim), var(--home-shadow) }
-.pane-slot .pane-heading { position:relative; padding: 14px 16px; border-bottom: 1px solid var(--clef-line); display: grid; gap: 7px; background: transparent; line-height: 20px }
-.pane-heading button { display: flex; align-items: center; color: var(--clef-soft) }
-.pane-heading button:hover { color: var(--clef-accent) }
-.pane-heading .home-line { gap: 9px; white-space: nowrap }
-.pane-heading .home-line b { color: var(--clef-ink); font-size: 15px; line-height: 24px; font-weight: 600 }
-.pane-heading .home-line b:hover { color: inherit }
-.pane-heading small.home-line { gap:6px; font:11px/18px var(--mono) }
-.pane-heading small time { font:inherit }
-.pane-heading > div.home-line { gap:5px }
-.pane-heading > div > button:not(.home-path) { width:26px; height:26px; padding:0; flex:none; justify-content:center; border-radius:7px; background:var(--home-tint); box-shadow:var(--home-key-shadow); border:1px solid var(--home-line) }
-.pane-heading .home-state.pill { height:22px; font-size:11px; padding:0 9px }
-.pane-heading .home-divider { margin: 0 2px }
-.pane-slot .pane .live { padding-inline: 16px; padding-bottom: 16px }
-.pane-slot .pane .task-editor { padding-bottom: 0 }
-.pane-slot .pane .task-info { gap: 4px; max-width: 64% }
-.pane-slot .pane .task-info .clip { margin-right: 0 }
-.pane-slot .pane .timeline { padding-bottom: 6px; scrollbar-width: none }
-.pane .requests { order: 1; margin-top: 8px }
-.pane .turn-input { line-height: 22px; padding: 9px 14px; font-size: 14px }
-.pane .turn-activity { font-size: 12px; margin-top: 8px }
-.pane-slot .pane .du-messages { padding: 0 }
-@media (max-width: 1080px) {
-  .home-board { padding-block: 14px 20px }
-  .pane-slot .pane-heading { padding: 8px 16px; gap: 4px }
-  .pane-slot .pane .live { padding-bottom: 12px }
-  .pane-slot .pane .turn-input { margin-top: 12px }
+.pane-strip {
+  flex:1; display:flex; min-height:0; overflow:auto hidden; scroll-snap-type:x mandatory;
+  overscroll-behavior-x:contain; scrollbar-width:none
+}
+.pane-page {
+  flex:0 0 100%; display:grid; min-width:0; scroll-snap-align:start;
+  gap:1px; background:var(--clef-line)
+}
+.pane-slot { container:slot / size; background:var(--home-paper) }
+.pane-slot .pane {
+  height:100%; overflow:hidden; --clef-surface:var(--home-paper);
+  --pane-text:10.5px; --pane-leading:14.5px; --pane-pad:9px
+}
+@container slot (min-width:360px) {
+  .pane-slot .pane { --pane-text:11px; --pane-leading:15px; --pane-pad:11px }
 }
 
-.pane-provider { font-size: 13px; gap: 6px }
-.pane .du-messages .du-block:has(> .du-md) { padding: 5px 0 8px }
-.pane .du-messages .du-md { line-height: 24px }
-.pane .du-messages > header { padding: 0; margin-bottom: 3px; font-size: 12px }
-.pane .du-messages > header select { font-size: 12px; padding-block: 0 }
-.pane .du-messages .du-step-title { padding: 8px 10px }
-.pane .du-messages .success .du-step-title .du-status { display: none }
-.pane .du-messages .du-step-title .du-fill { font-size: 12px }
-.pane .du-messages .du-step-body { padding: 6px 14px 10px }
-.pane .cf-diff .du-lines { scrollbar-width: none }
-.pane .cf-diff [data-edit] { padding-inline: 9px }
-.pane .cf-diff [data-edit] span { width: 3.5ch }
-.pane .cf-review { margin-bottom: 7px }
-.pane .cf-review summary { height: 40px }
-.pane .native-agents { padding-bottom: 14px }
-@media (max-width: 1080px) {
-  .pane .cf-review summary { height: 36px }
-  .pane .du-messages .du-step-title { padding-block: 6px }
-  .pane .du-messages .du-block:has(> .du-md) { padding: 2px 0 4px }
-  .pane .du-messages .du-md { line-height: 21px }
-  .pane .pane-provider { margin-top: 6px }
+.pane-heading {
+  display:grid; grid-template:18px 21px / minmax(0,1fr); align-content:center; flex:none;
+  gap:3px; height:56px; padding:0 15px; border-bottom:1px solid var(--clef-line)
+}
+.pane-slot[data-current=true] .pane-heading {
+  background:color-mix(in srgb,var(--clef-accent) 5%,transparent);
+  box-shadow:inset 0 2px var(--clef-accent)
+}
+.pane-heading button { display:flex; align-items:center; color:var(--clef-soft) }
+.pane-heading button:enabled:hover { color:var(--clef-accent) }
+.pane-heading .home-path { font-size:11.5px; line-height:17px; opacity:1 }
+.pane-heading .home-line { gap:6px; white-space:nowrap }
+.pane-heading .home-line b { color:var(--clef-ink); font-size:14px; line-height:21px; font-weight:600 }
+.pane-heading .home-line:hover b { color:inherit }
+.pane-heading > div > button:not(.home-path) { width:21px; height:21px; flex:none; justify-content:center; border-radius:5px }
+.pane-heading .home-key.stop-task { padding:0; border:0; background:none; box-shadow:none }
+.pane-heading > div > button:enabled:hover { background:var(--clef-panel) }
+.pane-heading .home-state.pill { height:18px; font-size:10.5px; padding:0 7px; gap:5px }
+.pane-heading .home-state.running { color:var(--clef-accent) }
+
+.pane-slot .pane .live { max-width:none; padding:0 var(--pane-pad) 8px }
+.pane .live .timeline { padding:6px 2px 4px; min-height:20px; scrollbar-width:none }
+.pane .live .timeline :is(.turn-input,.du-md,.turn-activity,.step,.rich-text,.chat-actions summary,.du-step-title,.du-step-title .du-fill) {
+  font-size:var(--pane-text); line-height:var(--pane-leading)
+}
+.pane .timeline .turn-input {
+  --bubble:light-dark(#f2f2f7,#262733); color:var(--clef-ink); border-radius:7px 7px 2px 7px;
+  padding:2px 7px; margin:6px 0 4px auto; max-width:94%
+}
+.pane .timeline .turn-response { padding-bottom:0 }
+.pane .timeline .turn-activity { gap:4px; padding:0; margin-top:3px }
+.pane .timeline .step { padding:2px 0 }
+.pane .timeline .step .rich-text { padding:2px 0 }
+.pane .timeline .du-md > *, .pane .timeline .du-md p { margin-block:0 3px }
+.pane .timeline .du-md li + li { margin-top:0 }
+.pane .timeline .du-md :is(h1,h2,h3,h4,h5,h6) { margin-block:6px 3px; font-size:1.1em }
+.pane .timeline .du-md :is(table,code,pre) { font-size:inherit; line-height:inherit }
+.pane .timeline .du-md :is(td,th) { padding:2px 5px }
+.pane .timeline .du-md :is(ul,ol) { padding-left:15px }
+.pane .timeline .du-messages .du-block + .du-block { margin-top:3px }
+.pane .timeline .du-step-title { padding:3px 6px }
+.pane .timeline .du-step-body { padding:3px 7px 5px }
+.pane .timeline .du-messages > header { position:static; padding:0; margin:0; max-width:100%; opacity:1 }
+.pane .timeline .du-messages > header select { font-size:11px }
+.pane .timeline .cf-diff .du-lines { scrollbar-width:none }
+.pane .timeline .cf-review summary { min-height:22px; height:auto; padding:3px 6px; font-size:11px }
+.pane .timeline .native-agents { padding-bottom:4px }
+.pane .timeline .chat-actions[open] { margin-bottom:4px }
+
+.pane .live .requests { --card-height:min(62cqh, 460px); margin:5px 0 auto }
+.pane .requests .home-question {
+  background:light-dark(#fffbf4,#30251b); border:1px solid var(--home-line);
+  padding:5px 7px; border-radius:7px; font-size:10.5px; line-height:15px
+}
+.pane .requests .home-question .home-line:first-child { color:var(--clef-amber); margin-bottom:4px; font-size:11px }
+.pane .requests .home-question .home-line:last-child { margin-top:4px }
+.pane .requests .home-question p { margin:3px 0 }
+.pane .requests .home-question label { min-height:23px; padding:3px 6px; gap:5px }
+.pane .requests .home-question .cf-button { min-height:24px; height:auto; font-size:11px; padding:3px 7px }
+.pane .requests .decision .cf-approval { padding:8px; font-size:11px }
+.pane .requests .decision .cf-approval footer { margin-top:6px; gap:4px }
+
+.pane-slot .pane .live .task-editor { padding:5px 4px 0; flex:none }
+.pane .task-editor .du-composer .du-row.du-toolbar { padding:4px 6px 5px 0 }
+.pane .du-compact .du-settings .task-info > button { display:flex }
+.pane .du-compact .du-settings .task-info button .clip { display:block }
+.pane .du-compact .du-settings .model-trigger { max-width:100% }
+.pane .du-compact .du-queue { max-height:15cqh; padding:5px 7px; margin:0 0 4px }
+.pane .du-compact .du-queue-item .du-row { flex-wrap:wrap; gap:3px }
+.pane .du-compact .du-queue-item button { font-size:11px; padding:2px 4px }
+.pane .du-compact .du-entry > textarea { max-height:min(115px,25cqh) }
+.pane .du-compact .du-pop { max-height:min(46cqh,300px); overflow:auto }
+.pane .pane-model { flex:none; margin:6px 6px 0; font-size:11.5px; line-height:16px; text-align:left }
+@container slot (min-width:360px) {
+  .pane-heading { padding-inline:20px }
+  .pane .live .timeline { padding-top:7px }
+  .pane-slot .pane .live .task-editor { padding-inline:6px }
+  .pane .pane-model { margin-inline:9px }
+}
+.pane .timeline .prompt-actions { position:relative; height:0; margin:0 }
+.pane .timeline .prompt-actions button {
+  position:absolute; bottom:3px; width:20px; height:20px; background:var(--clef-surface);
+  opacity:0; pointer-events:none
+}
+.pane .timeline :is(.turn-input:hover + .prompt-actions,.prompt-actions:focus-within,.prompt-actions:hover) button {
+  opacity:1; pointer-events:auto
 }

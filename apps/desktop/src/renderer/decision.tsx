@@ -3,6 +3,7 @@ import { reminderId } from '@clef/contracts'
 import type { Answer, Decision, DecisionResult } from '@clef/contracts'
 import { useId, useState } from 'react'
 import { t } from './language'
+import { useReply } from './reply-drafts'
 import { Question } from './home/question'
 import { requestDetails } from './request'
 import { ApprovalCard, ArrowUp, Button, ChevronDown, Input, MessageCircleQuestion, StatusDot } from '@clef/desktop-ui'
@@ -21,7 +22,7 @@ export function Result({ result }: { result: DecisionResult }) {
 }
 
 export function DecisionCard(props: { decision: Decision; row: SessionRow; pane?: boolean }) {
-  return <div><DecisionBody {...props}/>{props.decision.state.status === 'pending' &&
+  return <div><DecisionBody key={reminderId(props.decision)} {...props}/>{props.decision.state.status === 'pending' &&
     <Acknowledgement id={reminderId(props.decision)}/>}</div>
 }
 
@@ -30,7 +31,9 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
   const { session, title, provider, projectRoot, projectId } = row
   const id = useId()
   const [message, setMessage] = useState('')
-  const [text, setText] = useState('')
+  const { draft, edit, remember } = useReply(decision)
+  const text = draft?.custom ?? draft?.option ?? ''
+  const setText = (custom: string) => edit({ custom })
   const [busy, setBusy] = useState(false)
   const [winner, setWinner] = useState<DecisionResult>()
   async function submit(answer: Answer) {
@@ -107,10 +110,10 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
           {content.body}
           {prompt.kind === 'question' && <form id={id} onSubmit={e => { e.preventDefault(); void submit({ kind: 'reply', text }) }}>
             <div className="decision-options">{prompt.options?.map(o =>
-              <Button key={o} aria-pressed={text === o} onClick={() => setText(o)}>{o}</Button>)}</div>
+              <Button key={o} aria-pressed={text === o} onClick={() => edit({ option: o })}>{o}</Button>)}</div>
             <textarea value={text} rows={3} onChange={e => setText(e.target.value)} placeholder={t('输入回答', 'Enter a reply')}/>
           </form>}
-          {prompt.kind === 'form' && <form id={id} onSubmit={e => {
+          {prompt.kind === 'form' && <form id={id} onChange={remember} onSubmit={e => {
             e.preventDefault()
             const data = new FormData(e.currentTarget)
             const values: Record<string, string | boolean> = {}
@@ -125,13 +128,13 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
               <div className="decision-options">{f.options?.map(option => {
                 const [label, ...example] = option.split('\n')
                 return <label key={option}>
-                  <input type="radio" value={option} name={f.fieldId} required={f.required}/>
+                  <input type="radio" value={option} defaultChecked={draft?.fields?.get(f.fieldId) === option} name={f.fieldId} required={f.required}/>
                   <span>{label}{example.length > 0 && <small>{example.join('\n')}</small>}</span>
                 </label>
               })}</div>
             </fieldset> : f.type === 'boolean' ?
-              <label key={f.fieldId}><input type="checkbox" name={f.fieldId}/>{f.label}</label> :
-              <div key={f.fieldId}>{f.label}<Input type="search" aria-label={f.label} required={f.required} name={f.fieldId}/></div>)}
+              <label key={f.fieldId}><input type="checkbox" defaultChecked={draft?.fields?.get(f.fieldId) === true} name={f.fieldId}/>{f.label}</label> :
+              <div key={f.fieldId}>{f.label}<Input type="search" defaultValue={draft?.fields?.get(f.fieldId)?.toString()} aria-label={f.label} required={f.required} name={f.fieldId}/></div>)}
           </form>}
         </div>
       </ApprovalCard>

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { occlude } from './occlude.mjs'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { copyFileSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -107,7 +108,8 @@ try {
   const sign = signingIdentity(home)
   const installed = await sign('Installed', product.version)
   const next = await sign('Candidate', '2.0.1')
-  const broken = await sign('Broken', '2.0.1', true)
+  // Fail after promotion so the updater must restore the previous app and data.
+  const broken = await sign('Broken', '2.0.1', 'writer')
   service = await launch(home, installed, registry)
   await boot(product.version)
   await shell().getByText(/0.177.3/).waitFor()
@@ -135,6 +137,9 @@ try {
   await button('终端').click()
   await page.locator('.xterm-screen canvas').first().waitFor()
   assert.equal(await page.locator('.terminal-page h1').count(), 0)
+  const canvas = await page.locator('.xterm-screen canvas').first().elementHandle()
+  await occlude(page)
+  assert.ok(await canvas.evaluate(el => el.isConnected), 'terminal renderer survives occlusion')
   const first = await ownTab(0)
   const tabInfo = await page.getByRole('tab').first().getAttribute('title')
   assert.ok(tabInfo.includes('PID ' + first.pid) && tabInfo.includes(' × '))
@@ -151,6 +156,7 @@ try {
   }, 'initial dimensions')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(990, 710))
   await until(async () => (await tabs())[0].cols !== first.cols, 'resize')
+  assert.ok(await canvas.evaluate(el => el.isConnected), 'compact layout keeps the same terminal renderer')
   const [changed] = await tabs()
   await sendLine('stty size')
   await until(async () => (await output()).includes(changed.rows + ' ' + changed.cols), 'resized dimensions')
@@ -181,6 +187,19 @@ try {
   assert.equal(await deepLink(scheme + '://decision/' + question.delivery.resultId), true)
   await page.locator('.home-question').getByText('保留分支？', { exact: true }).waitFor()
   await capture('notifications')
+  const answer = page.locator('.home-question .custom-reply')
+  const switchTabs = async () => {
+    await page.locator('.home-inbox .cf-tabs button', { hasText: '未读动态' }).click()
+    await page.locator('.home-inbox .cf-tabs button', { hasText: '等你决定' }).click()
+  }
+  await answer.fill('先检查这个分支')
+  await switchTabs()
+  assert.equal(await answer.inputValue(), '先检查这个分支')
+  const otherOption = page.locator('.home-question input[type=radio]').last()
+  await otherOption.check()
+  await switchTabs()
+  assert.ok(await otherOption.isChecked())
+  assert.equal(await answer.inputValue(), '')
   const menu = app.waitForEvent('window')
   await app.evaluate(() => { fixture.tray.emit('click') })
   const tray = await menu

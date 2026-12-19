@@ -33,7 +33,7 @@
   background:radial-gradient(680px 240px at 28% 0%,light-dark(#5d50d40e,#8b80ff16),transparent 72%),light-dark(#f6f7fa,#0c0d11)
 }
 :is(.home-overview,.home-board,.home-side) { --clef-muted:light-dark(#777784,#9697a8) }
-.home-card, .pane-slot .pane {
+.home-card {
   background:var(--home-paper); border-radius:14px; border:1px solid light-dark(#14142613,#ffffff13); box-shadow:var(--home-shadow)
 }
 .stage-heading { min-height:36px; gap:18px; flex-wrap:wrap }
@@ -98,15 +98,15 @@
 .home-key.option:hover,.work-name:hover,.work-active h3 button:hover,.work-run button:hover .work-name,.home-calm button:hover { color:var(--clef-accent) }
 .work-run { min-height:84px }
 .work-step { display:block; font-size:12px; color:var(--clef-muted); margin-top:5px }
-:is(.work-run,.pane-heading,.home-side) [data-provider] { --provider-color:light-dark(#697491,#9da8ca) }
-:is(.work-run,.pane-heading,.home-side) [data-provider^=claude i] { --provider-color:#d97550 }
-:is(.work-run,.pane-heading,.home-side) :is([data-provider=agy],[data-provider=Antigravity i]) { --provider-color:#5d50d4 }
-:is(.work-run,.pane-heading,.home-side) small[data-provider] { white-space:nowrap; font-size:11px }
-:is(.work-run,.pane-heading,.home-side) :is(small,span)[data-provider]::before,.usage-meter > .home-line::before {
+:is(.work-run,.home-side) [data-provider] { --provider-color:light-dark(#697491,#9da8ca) }
+:is(.work-run,.home-side) [data-provider^=claude i] { --provider-color:#d97550 }
+:is(.work-run,.home-side) :is([data-provider=agy],[data-provider=Antigravity i]) { --provider-color:#5d50d4 }
+:is(.work-run,.home-side) small[data-provider] { white-space:nowrap; font-size:11px }
+:is(.work-run,.home-side) :is(small,span)[data-provider]::before,.usage-meter > .home-line::before {
   content:''; display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:5px; vertical-align:middle; background:var(--provider-color)
 }
 .work-run time { font:12px/21px var(--mono); position:relative; color:var(--clef-soft); padding-bottom:5px }
-.work-run time::after,.pane-heading[data-running=true]::after {
+.work-run time::after {
   content:''; position:absolute; inset:auto 0 0; height:2px; border-radius:2px;
   background:linear-gradient(90deg,#5d50d41f,#6359de,#5d50d41f) center/100% 100%; animation:home-flow 2.8s ease-in-out infinite
 }

@@ -1,7 +1,7 @@
 import { PanelResizer, usePanelWidths } from './layout'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderOpen, Inbox, Layers, LayoutGrid, PanelLeft,
+  ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Inbox, Layers, LayoutGrid, PanelLeft,
   PanelRight, PanelsTopLeft, Search, Settings, SquarePen, SquareTerminal, StatusDot
 } from '@clef/desktop-ui'
 import type { DesktopNotice } from '@clef/contracts'
@@ -34,10 +34,10 @@ export type Selection = {
 }
 
 export function Shell({ activeExternalIds, children, route, current, master, run, title, navigate, back, forward, collapsed, collapse,
-  right, toggleRight, files, browsing, terminal, create, search, manage, remove, model, projects, tree, visible, notices, needs, showArchived, setShowArchived, flags, change, sync }: Selection & ListActions & {
+  right, toggleRight, files, browsing, terminal, create, manage, remove, model, projects, tree, visible, notices, needs, showArchived, setShowArchived, flags, change, sync }: Selection & ListActions & {
   children: ReactNode; route: Route; current?: SessionRow; title: string; back?: () => void; forward?: () => void
   collapsed: boolean; collapse(): void; right: boolean; toggleRight?: () => void; files?: () => void; browsing: boolean; terminal: boolean
-  projects: Map<string, string>; create(): void; search(): void; sync?: () => void
+  projects: Map<string, string>; create(): void; sync?: () => void
   model: Overview; tree: ReturnType<Overview['tree']>; visible: boolean; notices: DesktopNotice[]; needs: number
 }) {
   const shell = usePanelWidths(collapsed)
@@ -109,22 +109,21 @@ export function Shell({ activeExternalIds, children, route, current, master, run
         </> : route.away ? <>
           <button onClick={() => navigate({ panel: 'home' })}>{t('总览', 'Overview')}</button><ChevronRight size={13}/><b>{title}</b>
         </> : !master && !settings && <b className="clip">{title}</b>}
-        {overview && !route.away && <div className="home-segment">
-          <button aria-pressed={route.panel === 'home'} onClick={() => navigate({ panel: 'home' })}>{t('工作台', 'Workbench')}</button>
-          <button aria-pressed={route.panel === 'live'} onClick={() => navigate({ panel: 'live' })}>{t('实时窗格', 'Live panes')}</button>
-        </div>}
       </nav>
       <div id="chat-origin"/>
       <span className="stretch"/>
       <div id="chat-actions"/>
-      <button className="top-search" aria-label={t('搜索', 'Search')} aria-pressed={searching} onClick={search}><Search size={16}/><kbd>⌘K</kbd></button>
-      <button className={needs ? 'top-needs' : 'shell-icon'} aria-label={t('需要你', 'Needs you')} aria-pressed={inbox}
-        onClick={() => navigate({ panel: 'inbox' })}>
-        {needs ? <><i/>{t('需要你', 'Needs you')}<b data-needs>{needs}</b></> : <Inbox/>}
-      </button>
-      <button className="shell-icon terminal-toggle" aria-label={t('终端', 'Terminal')} aria-pressed={terminal || route.panel === 'terminal'}
-        onClick={() => route.panel === 'terminal' && back ? back() : navigate({ panel: 'terminal' })}><SquareTerminal/></button>
-      <button className="shell-icon" aria-label={t('项目文件', 'Files')} disabled={!files} aria-pressed={browsing} onClick={files}><FolderOpen/></button>
+      <div id="live-pages"/>
+      <nav className="home-segment top-tabs" aria-label={t('视图', 'Views')}>
+        <button aria-pressed={route.panel === 'home' && !route.away} onClick={() => navigate({ panel: 'home' })}>{t('工作台', 'Workbench')}</button>
+        <button aria-pressed={route.panel === 'live'} onClick={() => navigate({ panel: 'live' })}>{t('实时会话', 'Live sessions')}</button>
+        <button className="top-needs" aria-pressed={inbox} onClick={() => navigate({ panel: 'inbox' })}>
+          {t('待办', 'Inbox')}{needs > 0 && <b data-needs>{needs}</b>}
+        </button>
+        <button className="terminal-toggle" aria-pressed={terminal || route.panel === 'terminal'}
+          onClick={() => route.panel === 'terminal' && back ? back() : navigate({ panel: 'terminal' })}>{t('终端', 'Terminal')}</button>
+        <button disabled={!files} aria-pressed={browsing} onClick={files}>{t('文件', 'Files')}</button>
+      </nav>
       <i/>
       <button className="shell-icon" aria-label={t('切换右栏', 'Toggle right panel')} disabled={!toggleRight} aria-pressed={!!toggleRight && right} onClick={toggleRight}><PanelRight/></button>
     </header>

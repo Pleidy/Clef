@@ -1,5 +1,6 @@
 // Run after building the engine and desktop. Everything, including CLI integration files, lives in this HOME.
 import assert from 'node:assert/strict'
+import { occlude } from './occlude.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -135,6 +136,12 @@ const tests = {
     await page.keyboard.press('Meta+k')
     await page.getByPlaceholder('搜索标题、消息、工具和路径').fill('主题色')
     await page.locator('.search-groups mark').first().waitFor()
+    const hit = await page.locator('.search-groups mark').first().elementHandle()
+    await page.locator('.search-preview .cf-tabs button').last().click()
+    await occlude(page)
+    assert.ok(await hit.evaluate(el => el.isConnected))
+    assert.equal(await page.locator('.search-preview .cf-tabs button').last().getAttribute('aria-pressed'), 'true')
+    await page.locator('.search-preview .cf-tabs button').first().click()
     await page.locator('.preview-prompt').click()
     await page.locator('details pre').first().waitFor()
     await click('项目文件', page.locator('dialog.management'))

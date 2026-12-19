@@ -68,7 +68,8 @@ try {
   watcher.close()
   if (ui.exitCode === null && ui.signalCode === null) await exit
   await service.close()
-  const ids = [...new Set(readFileSync(pids, 'utf8').trim().split(/\s+/).map(Number))]
+  // A direct CLI probe records the test runner as its grandparent.
+  const ids = [...new Set(readFileSync(pids, 'utf8').trim().split(/\s+/).map(Number))].filter(pid => pid !== process.pid)
   function alive(pid) {
     try { process.kill(pid, 0); return true } catch (e) { if (e.code !== 'ESRCH') throw e; return false }
   }

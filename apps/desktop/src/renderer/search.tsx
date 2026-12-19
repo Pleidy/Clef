@@ -45,7 +45,7 @@ function Snippet({ hit }: { hit: SearchHit }) {
   return <>{hit.before}<mark>{hit.match}</mark>{hit.after}</>
 }
 
-function Preview({ result, view, open, inspect, navigate, visible, preview }: Pick<Props, 'inspect' | 'navigate' | 'visible' | 'preview'> & {
+function Preview({ result, view, open, inspect, navigate, preview }: Pick<Props, 'inspect' | 'navigate' | 'preview'> & {
   result: Result; view: View; open(): void
 }) {
   const { row, hit, master, run, project } = result
@@ -53,12 +53,12 @@ function Preview({ result, view, open, inspect, navigate, visible, preview }: Pi
   const [info, set] = useState<SessionInfo>()
   const [error, fail] = useState(false)
   useEffect(() => {
-    if (!visible || tab !== 'preview') return
+    if (tab !== 'preview') return
     let active = true
     preview(hit.sessionId)
     void window.clef.sessionInfo(hit.sessionId).then(value => { if (active) { set(value); fail(false) } }, () => { if (active) fail(true) })
     return () => { active = false; preview(undefined) }
-  }, [hit.sessionId, tab, visible, preview])
+  }, [hit.sessionId, tab, preview])
   const turn = info?.turns.find(t => t.turnId === hit.turnId)
   const data = view.turns.get(hit.turnId)
   const reply = turn?.outcome?.summary ?? data?.result ?? [...view.blocks.values()].filter(b => b.turnId === hit.turnId && b.kind === 'text').map(b => b.text).join('\n')
@@ -153,7 +153,7 @@ export default function GlobalSearch({ route, title, model, projects, rows, visi
       group.map((result, i) => ({ ...result, heading: !i })))
   }, [found, filter])
   const current = results[index]
-  useLayoutEffect(() => { selected.current?.scrollIntoView({ block: 'nearest' }) }, [index, results])
+  useLayoutEffect(() => { selected.current?.scrollIntoView({ block: 'nearest' }) }, [index, term, offset, filter, project, !!current])
   useEffect(() => {
     if (!visible || !results.length) return
     const seen = new Set<number>()
@@ -234,6 +234,6 @@ export default function GlobalSearch({ route, title, model, projects, rows, visi
       </footer>
     </main>
     {right && (current ? <Preview key={current.row.session} result={current} view={model.view(current.row.session)}
-      open={() => open(current)} {...{ inspect, navigate, visible, preview }}/> : <aside className="right-panel"><PanelResizer side="right"/></aside>)}
+      open={() => open(current)} {...{ inspect, navigate, preview }}/> : <aside className="right-panel"><PanelResizer side="right"/></aside>)}
   </>
 }

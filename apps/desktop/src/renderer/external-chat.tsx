@@ -66,6 +66,7 @@ export default function ExternalChat({ externalActivity, master, run, records, n
   const rows = childrenOf(master)
   const [page, tab] = useState('run')
   const files = useRunFiles(rows, [], visible && right && page === 'changes')
+  const [checking, check] = useState(false)
   const [reading, setHistoryState] = useState<HistoryState>({ status: 'loading' })
   const historyState: HistoryState = offline ? { ...reading, status: 'offline' } : reading
   const { session, history, status: state } = historyState
@@ -87,7 +88,9 @@ export default function ExternalChat({ externalActivity, master, run, records, n
   const canEnd = !agy && own && isLive(own)
   const upgrade = session?.loadSession === false
   const held = session?.ownership?.holder && session.cwd !== 'unresolved'
-  const blocked = upgrade || state !== 'ready' || agy || sending || !held && (!!session?.writer || inUse)
+  // Recheck ownership before sending, without blurring an editable draft.
+  const locked = state !== 'ready' || upgrade || agy || sending || !held && (!!session?.writer || inUse)
+  const blocked = !visible || checking || locked
   const origin = document.getElementById('chat-origin')
   const actions = document.getElementById('chat-actions')
   const folder = agy ? rows.find(r => r.projectRoot || r.projectId)
@@ -107,8 +110,8 @@ export default function ExternalChat({ externalActivity, master, run, records, n
   }, [agy, id, visible, offline])
 
   useLayoutEffect(() => {
-    setHistoryState(last => ({ ...last, status: 'loading' }))
     if (!visible || offline) return
+    check(true)
     let cancelled = false
     let timer: number | undefined
     async function read() {
@@ -129,6 +132,8 @@ export default function ExternalChat({ externalActivity, master, run, records, n
         loaded.current = undefined
         ask(false)
         setHistoryState(historyFailure(error))
+      } finally {
+        if (!cancelled) check(false)
       }
     }
     void read()
@@ -187,13 +192,13 @@ export default function ExternalChat({ externalActivity, master, run, records, n
     session?.writer ? t('占用中','In use') : session ? t('可继续','Available') : t('仅查看','Read only')
   const status = message || ownershipText(session?.ownership) || (upgrade ? t('当前版本仅支持查看', 'This version is read-only') : unresolved ? t('原工作目录未解析', 'Original folder unresolved') : inUse ? t('Clef 处理中', 'Clef is working') :
     agy || session?.writer ? driver + t(' 占用中', ' in use') : t('发送前需确认', 'Confirm before sending'))
-  const placeholder = held && !blocked ? t('输入要排队或发送到分叉会话的消息…', 'Enter a message…') : offline ? t('本机引擎已断开', 'Engine offline') : inUse ? t('Clef 正在处理中…', 'Clef is working…') :
+  const placeholder = held && !locked ? t('输入要排队或发送到分叉会话的消息…', 'Enter a message…') : offline ? t('本机引擎已断开', 'Engine offline') : inUse ? t('Clef 正在处理中…', 'Clef is working…') :
     upgrade || unresolved ? status : agy ? live?.active ? t('Antigravity 正在处理，当前会话已占用', 'Antigravity is working in this session') :
       t('Antigravity 占用中，请在 Antigravity 中继续对话', 'Session in use. Continue in Antigravity') :
     session?.writer ? driver + t(' 占用中，释放后即可继续对话', ' is using this session. Continue once released') :
-    blocked ? label : t('追加指令…','Message…')
+    locked ? label : t('追加指令…','Message…')
   return <section className="session external-chat">
-    {origin && createPortal(<span className="external-origin">{blocked && <LockKeyhole size={12}/>}{driver} · {label}</span>, origin)}
+    {origin && createPortal(<span className="external-origin">{locked && <LockKeyhole size={12}/>}{driver} · {label}</span>, origin)}
     {actions && createPortal(<div className="flex">
       <ChildrenButton count={rows.length} selected={right && !viewer.active && page === 'run'} show={() => right && !viewer.active && page === 'run' ? panel(false) : show()}/>
       <details><summary aria-label={t('会话操作', 'Session actions')}><Ellipsis size={17}/></summary>
@@ -208,26 +213,29 @@ export default function ExternalChat({ externalActivity, master, run, records, n
           decision.prompt.kind !== 'worktree' && <DecisionCard key={delivery.resultId} decision={decision} row={own}/>)}
         {(failure || own?.failure) && <small role="alert">{failure || own?.failure}</small>}
         <div className="external-status flex" role="status">
-          {(blocked || held) && <LockKeyhole size={13}/>}
+          {(locked || held) && <LockKeyhole size={13}/>}
           <span className="stretch">{status}</span>
           {upgrade && <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers' })}>
             {t('升级 Gemini CLI', 'Upgrade Gemini CLI')}</button>}
-          {held && !blocked && <>
-            <button disabled={!draft.trim()} onClick={() => submit('queue')}>{t('排队', 'Queue')}</button>
-            {session.ownership?.fork && <button disabled={!draft.trim()} onClick={() => submit('fork')}>{t('分叉成新会话', 'Fork session')}</button>}
+          {held && !locked && <>
+            <button disabled={blocked || !draft.trim()} onClick={() => submit('queue')}>{t('排队', 'Queue')}</button>
+            {session.ownership?.fork && <button disabled={blocked || !draft.trim()} onClick={() => submit('fork')}>{t('分叉成新会话', 'Fork session')}</button>}
           </>}
           {canEnd && <button disabled={sending} onClick={end}>{t('结束对话', 'End chat')}</button>}
           {(state !== 'ready' || !canEnd) &&
-            <button disabled={state === 'loading' || offline || sending} onClick={() => { loaded.current = undefined; refresh(n => n + 1) }}>
+            <button disabled={checking || state === 'loading' || offline || sending} onClick={() => { loaded.current = undefined; refresh(n => n + 1) }}>
               <RefreshCw size={12}/>{t('重新检查', 'Check again')}</button>}
         </div>
-        {!overview && <div className="external-entry" data-blocked={blocked}>
-          <textarea disabled={blocked} rows={1} value={draft} aria-label={t('继续外部会话', 'Continue external conversation')}
+        {!overview && <div className="external-entry" data-blocked={locked} aria-busy={checking}>
+          <textarea disabled={locked} rows={1} value={draft} aria-label={t('继续外部会话', 'Continue external conversation')}
             placeholder={placeholder} onChange={e => update(e.target.value)}
             onKeyDown={e => {
               if (!e.nativeEvent.isComposing && e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
-                if (draft.trim() && !blocked) held ? void submit('queue') : ask(true)
+                if (draft.trim() && !blocked) {
+                  if (held) void submit('queue')
+                  else ask(true)
+                }
               }
             }}/>
           <div className="flex"><GitBranch size={14}/><span className="stretch clip" title={workspace}>{workspace?.split('/').at(-1) || '—'}</span>

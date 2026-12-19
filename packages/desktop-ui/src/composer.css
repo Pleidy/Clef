@@ -52,3 +52,26 @@
 .du-composer .du-queue-item svg { color: var(--muted); width: 14px }
 .du-composer .du-queue-item textarea { min-height: 36px; padding: 6px; border: 1px solid var(--accent); font-size: 13px; border-radius: 5px }
 .du-composer .du-alert { margin-bottom: 10px }
+
+/* Attachments and notices occupy full rows above the single-line editor. */
+.du-compact .du-entry {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end;
+  border-radius:14px; box-shadow:0 2px 6px #14142608;
+}
+.du-compact .du-entry > :not(textarea,.du-toolbar) { grid-column:1/-1 }
+.du-compact .du-entry > textarea {
+  grid-column:1; min-width:0; font-size:13px; line-height:19px; padding:10px 2px 10px 12px;
+  min-height:39px; max-height:115px;
+}
+.du-compact .du-entry:has(.du-add) > textarea { padding-left:37px }
+.du-compact .du-entry .du-row.du-toolbar { padding:4px 6px 5px 0; gap:1px }
+.du-compact .du-toolbar > .du-add { position:absolute; left:4px; bottom:5px }
+.du-compact .du-toolbar > .du-settings-toggle { padding:0 4px; gap:4px }
+.du-compact .du-settings-toggle svg:last-child { width:12px; color:var(--muted) }
+.du-compact .du-settings:popover-open {
+  position:fixed; inset:auto; position-area:top span-left; position-try-fallbacks:flip-block,flip-inline;
+  display:grid; gap:4px; width:min(260px,90vw); margin:6px 0; padding:8px; border:1px solid var(--line);
+  background:var(--paper); color:var(--ink); border-radius:12px; box-shadow:var(--clef-shadow-overlay);
+}
+.du-compact .du-toolbar .du-settings > button { max-width:100%; justify-content:space-between; padding:6px 8px; height:auto }
+.du-compact .du-settings > .task-info { justify-content:space-between }

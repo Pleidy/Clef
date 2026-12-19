@@ -110,14 +110,60 @@ app.once('browser-window-created', (_, win) => {
       assert.equal(await evaluate(() => window.clocks.size), 0)
       win.show()
       await wait(() => window.clocks.size === 1 && !document.hidden)
-      await evaluate(() => document.querySelector('.crumbs .home-segment button:last-child').click())
-      await wait(() => document.querySelectorAll('.pane-slot').length === 2 && document.querySelector('.pane-heading'))
-      await evaluate(() => document.querySelector('.home-board .home-segment button:last-child').click())
-      await wait(() => document.querySelector('.pane-strip[data-single=true] .pane'))
-      await evaluate(() => document.querySelector('.crumbs .home-segment button:first-child').click())
+      assert.deepEqual(await evaluate(() => [...document.querySelectorAll('.top-tabs button')].map(b => b.firstChild.textContent)),
+        ['工作台', '实时会话', '待办', '终端', '文件'])
+      await evaluate(() => document.querySelector('.top-tabs button:nth-child(2)').click())
+      await wait(() => document.querySelectorAll('.pane-heading').length === 2 && document.querySelector('.pane .du-compact textarea'))
+      assert.ok(await evaluate(() => [...document.querySelectorAll('.pane-slot')].every(slot =>
+        slot.querySelector('.pane-heading').offsetHeight === 56 && slot.querySelector('.pane-model').textContent &&
+        slot.clientWidth >= 280 && slot.offsetHeight === document.querySelector('.pane-strip').clientHeight)))
+      await evaluate(() => document.querySelector('.pane .du-settings-toggle').click())
+      await wait(() => document.querySelector('.pane .du-settings:popover-open .cf-choice'))
+      await evaluate(() => document.querySelector('.pane .du-settings-toggle').click())
+      // A macOS window covering Clef must not destroy the reading position or draft selection.
+      await evaluate(() => {
+        window.liveTimelines = [...document.querySelectorAll('.pane .timeline')]
+        window.liveEditor = document.querySelector('.pane .du-compact textarea')
+        window.liveEditor.focus()
+        document.execCommand('insertText', false, '保留选区')
+        window.liveEditor.setSelectionRange(1, 3)
+      })
+      win.hide()
+      await evaluate(() => document.hidden || new Promise(resolve =>
+        document.addEventListener('visibilitychange', () => resolve(true), { once: true })))
+      await delay(150)
+      win.show()
+      await evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))
+      assert.ok(await evaluate(() => window.liveTimelines.length === 2 && window.liveTimelines.every(el => el.isConnected)
+        && window.liveEditor.isConnected), 'live timelines and composer must survive window occlusion')
+      assert.deepEqual(await evaluate(() => [window.liveEditor.value, window.liveEditor.selectionStart, window.liveEditor.selectionEnd]),
+        ['保留选区', 1, 3])
+      await evaluate(() => document.querySelector('.top-tabs button:first-child').click())
+      await wait(() => document.querySelector('.work-run .work-body'))
+      await evaluate(() => document.querySelector('.top-tabs button:nth-child(2)').click())
+      await wait(() => document.querySelector('.pane .du-compact textarea')?.value === '保留选区')
+      assert.deepEqual(await evaluate(() => {
+        window.liveEditor = document.querySelector('.pane .du-compact textarea')
+        return [window.liveEditor.selectionStart, window.liveEditor.selectionEnd]
+      }), [1, 3])
+      await evaluate(() => {
+        window.liveEditor.focus()
+        window.liveEditor.select()
+        document.execCommand('delete')
+        delete window.liveEditor
+        delete window.liveTimelines
+      })
+      await evaluate(() => document.querySelector('.top-tabs button:first-child').click())
       await wait(() => document.querySelector('.work-run .work-body'))
       await evaluate(() => document.querySelector('.work-run .work-body').click())
       await wait(() => document.querySelector('.timeline')?.innerText.includes('正在执行'))
+      await evaluate(() => { window.sessionTimeline = document.querySelector('.session .timeline') })
+      win.hide()
+      await evaluate(() => document.hidden || new Promise(resolve =>
+        document.addEventListener('visibilitychange', () => resolve(true), { once: true })))
+      win.show()
+      await wait(() => !document.hidden && document.querySelector('.session .timeline'))
+      assert.ok(await evaluate(() => window.sessionTimeline.isConnected))
       writeFileSync(join(home, 'subscribed'), '')
       await wait(() => document.querySelector('.session[data-status=running]') &&
         document.querySelector('.timeline')?.innerText.includes('你好，世界！'))

@@ -14,7 +14,7 @@
 
 打开应用进入按运行分组的会话列表。菜单栏只显示透明背景的 Clef 图标。点击图标可查看与主窗口同步的运行中和待处理数量。待决定筛选也列出已完成但工作树仍需处理的会话。工作树操作先向引擎取预览，确认时交回原预览。按钮和普通文字回复分别提交明确的决定类型。
 
-主进程通过 `overview` 的 `sessionSummary` 投影获取运行、父子会话、执行端、状态、用时与工作区。仅可见会话订阅 `session/<id>`，接收 `sessionTurn`、Decision、消息块和命令输出引用。切换时取消旧订阅，恢复时提交上次完整游标。跨代或回放窗口不足时，按固定水位收齐快照。实时命令字节由 `output.get` 按偏移补差，补丁用 `item.get` 按需读取。
+主进程通过 `overview` 的 `sessionSummary` 投影获取运行、父子会话、执行端、状态、用时与工作区。当前会话订阅 `session/<id>`，接收 `sessionTurn`、Decision、消息块和命令输出引用。实时会话只订阅当前页，最多八个会话。窗口被遮挡或最小化时保留当前页及其订阅，翻页或离开视图时释放不再需要的订阅。恢复订阅时提交上次完整游标。跨代或回放窗口不足时，按固定水位收齐快照。实时命令字节由 `output.get` 按偏移补差，补丁用 `item.get` 按需读取。
 
 在本包内依次执行 `pnpm --filter @clef/engine build`、`pnpm build` 和 `pnpm test:e2e`。测试使用临时 HOME、Git 仓库、隔离引擎和生产 Electron 窗口。它回放 [Codex 录制帧](../../packages/providers/test/fixtures/codex.json)，在放行完成帧之前检查实时文本，并覆盖审批、处理人、工作树预览、补丁、中断和启动错误。批准后在临时工作树写入 printf 的实际输出，不确认合并或放弃。执行 `node tests/e2e.mjs --screenshots` 会从同一流程更新[浅色与深色设计图](../../docs/next/design/desktop/)。
 

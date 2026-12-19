@@ -1,15 +1,13 @@
-import { ChevronRight, Clock, Ellipsis, Layers } from '@clef/desktop-ui'
+import { ChevronRight, displayModel, Ellipsis, Layers } from '@clef/desktop-ui'
 import type { SessionProps } from '../session'
 import { t } from '../language'
 import { status } from '../model'
-import { Elapsed } from '../ui'
-import { compactTokens } from './usage-summary'
 import { providerName, State, StopTask } from './parts'
 
-export function PaneHeading({ row, selection, open, tool, tokens }: Pick<SessionProps, 'row' | 'selection' | 'open' | 'tool'> & { tokens?: number }) {
+export function PaneHeading({ row, selection, open, tool }: Pick<SessionProps, 'row' | 'selection' | 'open' | 'tool'>) {
   const master = selection?.master
   const run = master?.runs.find(r => r.run === row.run)
-  return <header className="pane-heading" data-running={status(row.state) === 'running'}>
+  return <header className="pane-heading">
     <div className="home-line">
       <button className="home-path" disabled={!master} onClick={() => selection!.navigate({ panel: 'master', masterSessionId: master!.id, runId: row.run })}>
         <Layers size={14}/><span className="clip">{master?.title ?? t('独立会话', 'Standalone')}</span>
@@ -25,9 +23,10 @@ export function PaneHeading({ row, selection, open, tool, tokens }: Pick<Session
     <button className="home-line" onClick={() => open(row.run, row.session)}>
       <b className="clip" title={row.title}>{row.title}</b><State state={status(row.state)} badge/>
     </button>
-    <small className="home-line"><span className="clip" data-provider={row.provider}>{[providerName(row.provider), row.model].filter(Boolean).join(' · ')}</span>
-      <i className="home-divider"/><Clock size={13}/><Elapsed row={row}/>
-      {tokens != null && <><i className="home-divider"/>{compactTokens(tokens)} tokens</>}
-    </small>
   </header>
+}
+
+export function PaneModel({ provider, model }: Pick<SessionProps['row'], 'provider' | 'model'>) {
+  const label = [providerName(provider), model && displayModel(model)].filter(Boolean).join(' · ')
+  return <small className="pane-model clip" title={label}>{label}</small>
 }

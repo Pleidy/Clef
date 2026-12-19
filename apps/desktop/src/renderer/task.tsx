@@ -7,9 +7,10 @@ import { startupHint, type DispatchContext, type SessionRow, type TaskAction, ty
 import { useProviders, providerStatus } from './onboarding'
 import { perform } from './actions'
 import { ownershipText } from './external-history'
-import { sessionStateLabel } from './model'
+import { sessionStateLabel, status } from './model'
 import { cachedModels, useModelCatalog } from './model-catalog'
 import { selectedModels, selectedRoute, destination } from './bound-models'
+import { PaneModel } from './home/pane'
 import { ChildResult, delegationHint, useDelegation } from './delegate'
 import './task.css'
 
@@ -54,6 +55,18 @@ export async function upload(_session: string, file: File) {
   return { id: ref!, name: file.name, image, digest }
 }
 
+// Panes mount together. Share the in-flight project scan, never a stale settings snapshot.
+const setupRequests = new Map<string, Promise<TaskSetup>>()
+function readSetup() {
+  const recent = localStorage.getItem('chat.recent') ?? '[]'
+  let request = setupRequests.get(recent)
+  if (!request) {
+    request = api.taskSetup(JSON.parse(recent)).finally(() => setupRequests.delete(recent))
+    setupRequests.set(recent, request)
+  }
+  return request
+}
+
 export function useSetup(disconnected = false) {
   const [setup, set] = useState<TaskSetup>()
   const [error, fail] = useState('')
@@ -63,7 +76,7 @@ export function useSetup(disconnected = false) {
     const reload = () => {
       const request = ++current
       fail('')
-      void api.taskSetup(JSON.parse(localStorage.getItem('chat.recent') ?? '[]')).then(value => {
+      void readSetup().then(value => {
         if (request === current) set(value)
       }, () => { if (request === current) fail(t('无法读取项目与执行端，请检查引擎连接。', 'Check the engine connection to load projects and providers.')) })
     }
@@ -154,9 +167,9 @@ function ContextMeter({ usage }: { usage?: ContextUsage }) {
     </svg><span role="tooltip">{t('背景信息窗口','Context window')}<br/>{percent}% {t('已用','used')}<br/>
       <b>{usage.contextUsed.toLocaleString()} / {usage.contextLimit.toLocaleString()} tokens</b></span></span>
 }
-type Props = { summaryPage?: boolean; usage?: ContextUsage; disconnected?: boolean; row: SessionRow; info?: SessionInfo; open: OpenTask; inAgent?: boolean; sessions?: SessionRow[]; placeholder?: string; toolbar?: ReactNode }
+type Props = { pane?: boolean; summaryPage?: boolean; usage?: ContextUsage; disconnected?: boolean; row: SessionRow; info?: SessionInfo; open: OpenTask; inAgent?: boolean; sessions?: SessionRow[]; placeholder?: string; toolbar?: ReactNode }
 
-function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sessions, placeholder, toolbar, inAgent }: Props & { setup: TaskSetup }) {
+function Editor({ row, pane, summaryPage, usage, disconnected, info, open, setup, sessions, placeholder, toolbar, inAgent }: Props & { setup: TaskSetup }) {
   const id = useId()
   const draft = row.session
   const { delegate, proposal } = useDelegation(sessions)
@@ -166,11 +179,26 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
   useEffect(() => { setOwnership(info?.ownership) }, [info])
   useEffect(() => {
     if (!info?.ownership || disconnected) return
-    const refresh = () => void api.taskInfo(row.session).then(data => setOwnership(data.info.ownership))
+    // A focus check only needs the writer, not execution, usage or attachment roots.
+    let disposed = false
+    let pending = false
+    async function refresh() {
+      if (pending || document.hidden) return
+      pending = true
+      try {
+        const data = await api.sessionInfo(row.session)
+        if (!disposed) setOwnership(data.ownership)
+      } catch { /* Keep the last known holder until the engine responds. */ }
+      finally { pending = false }
+    }
     window.addEventListener('focus', refresh)
     const interval = held && window.setInterval(refresh, 3000)
-    return () => { window.removeEventListener('focus', refresh); if (interval) window.clearInterval(interval) }
-  }, [row.session, !!info?.ownership, !!held, disconnected])
+    return () => {
+      disposed = true
+      window.removeEventListener('focus', refresh)
+      if (interval) window.clearInterval(interval)
+    }
+  }, [row.session, info, held, disconnected])
   async function fork() {
     const result = await api.sessionAction({ kind: 'fork', sessionId: row.session })
     if (result.sessionId) open(row.run, result.sessionId)
@@ -267,7 +295,10 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
     row.dependsOn?.includes(s.taskId) && ['failed', 'unknown', 'stopped'].includes(s.state))
   const receipts = summaryPage ? [] : sessions?.filter(s => !s.reused && s.parentSessionId === row.session && s.run === row.run) ?? []
   const busy = !!row && ['queued', 'running', 'starting', 'waiting', 'responding'].includes(row.state)
-  return <div className="task-editor">
+  const options = selectedModels(provider)
+  const selected = pending.configured ? pending.execution : initial
+  const choice = options?.find(o => o.id === selected?.model)
+  return <><div className="task-editor">
     {error && <p role="alert">{error}</p>}
     {receipts.length > 1 ? <details className="child-receipts">
       <summary>{t('子会话进展','Child sessions')} · {receipts.filter(r => r.state === 'completed').length}/{receipts.length}</summary>
@@ -318,9 +349,9 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
       <button aria-label={t('移除摘要','Remove summary')} onClick={() => store.edit({handoff:undefined})}><X size={13}/></button>
     </div>}
     {!provider && <p role="alert">{picker}{t('执行端不可用，请选择已启用的执行端。', 'Provider unavailable. Choose an enabled provider.')}</p>}
-    {provider && <Composer modelCatalog={catalog.status} sessions={sessions} previewModel={previewModel} modelOptions={selectedModels(provider)} hint={text => delegationHint(setup.routes, text, current)} continuation beforeModel={picker}
+    {provider && <Composer compact={pane} modelCatalog={catalog.status} sessions={sessions} previewModel={previewModel} modelOptions={options} hint={text => delegationHint(setup.routes, text, current)} continuation beforeModel={picker}
       profiles={provider.presets} onProfile={selectProfile}
-      placeholder={held ? t('输入消息，释放后自动发送', 'Queue a message') : placeholder ?? (inAgent ? t('向「' + row.title + '」追加指令…', 'Send instructions to “' + row.title + '”…') : undefined)}
+      placeholder={held ? t('输入消息，释放后自动发送', 'Queue a message') : pane ? t('输入 / 以使用命令', 'Type / for commands') : placeholder ?? (inAgent ? t('向「' + row.title + '」追加指令…', 'Send instructions to “' + row.title + '”…') : undefined)}
       toolbar={toolbar ?? ( <span className="task-info">
         <button popoverTarget={id + '-workspace'}><GitBranch/><span className="clip">{(row.projectRoot ?? row.projectId).includes('/scratch/') ? t('临时工作区','Temporary') : (row.projectRoot ?? row.projectId).split('/').at(-1)}</span><ChevronDown/></button>
         <span id={id + '-workspace'} popover="auto">{[info?.projectId, row.branch, info?.workspaceId === info?.projectId ?
@@ -336,14 +367,17 @@ function Editor({ row, summaryPage, usage, disconnected, info, open, setup, sess
         await act(change.action === 'edit' ? { ...ids, kind: 'queueEdit', prompt: change.prompt } :
           { ...ids, kind: change.action === 'sendNow' ? 'queueSendNow' : 'queueRemove' })
       }}
-      onStop={held ? undefined : sessionId => void act({ kind: 'stop', target: { sessionId } }).catch(e => fail(String(e)))}/>}
+      onStop={held || (pane && status(row.state) === 'running') ? undefined : sessionId => void act({ kind: 'stop', target: { sessionId } }).catch(e => fail(String(e)))}/>}
   </div>
+  {pane && <PaneModel provider={choice?.group ?? provider?.name ?? row.provider}
+    model={choice?.model ?? (options ? undefined : selected?.model) ?? row.model}/>}</>
 }
 
 export function Reply(props: Props) {
   const { setup, error } = useSetup(props.disconnected)
-  if (error) return <p role="alert">{error}</p>
-  if (!setup || !props.info) return null
+  const fallback = props.pane && <PaneModel provider={props.row.provider} model={props.row.model}/>
+  if (error) return <><p role="alert">{error}</p>{fallback}</>
+  if (!setup || !props.info) return fallback
   if (props.info.status === 'archived') return <p className="handled">{t('会话已归档', 'Session archived')}</p>
   return <Suspense><Editor key={props.row.session} {...props} setup={setup}/></Suspense>
 }

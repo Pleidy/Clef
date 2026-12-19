@@ -27,7 +27,7 @@ import { useCompact, type Selection } from './shell'
 import { Connection, Failure, LastSync, Loading, Unsent, useNetwork } from './states'
 import type { FileLocation } from './files'
 import './session.css'
-import { PaneHeading } from './home/pane'
+import { PaneHeading, PaneModel } from './home/pane'
 
 const TerminalPanel = lazy(() => import('./terminal-panel'))
 
@@ -299,11 +299,11 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
       close={() => inspect(undefined)} undo={() => 'turn' in action && inspect({ ...action, kind: 'undo' })}/></Suspense></section>
   }
   const decisions = items.filter(d => d.prompt.kind !== 'worktree')
+  const pendingDecision = pane && decisions.some(d => d.state.status === 'pending')
   decisions.sort((a, b) => Number(b.state.status === 'pending') - Number(a.state.status === 'pending'))
-  const totals = detail?.usage?.totals
   const usage = detail?.usage?.turns.find(u => u.turnId === row.turnId)
   return <section data-status={row.state} className={'session' + (pane ? ' pane' : '')}>
-    {pane && <PaneHeading {...{ row, selection, open, tool }} tokens={totals?.input != null && totals.output != null ? totals.input + totals.output : undefined}/>}
+    {pane && <PaneHeading {...{ row, selection, open, tool }}/>}
     <div className="split">
       <div className="session-column">
       <section className="live">
@@ -338,10 +338,11 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
         </div>}
         {message && <p role="status">{message}</p>}
         {error && !disconnected && <p role="alert">{error}</p>}
-        {(!pane || !decisions.some(d => d.state.status === 'pending')) && (row.origin === 'provider' ? <p className="handled">{t('原生代理 · 仅可查看', 'Native agent · Read only')}</p> :
-          <Reply usage={usage} disconnected={disconnected} row={row} info={detail?.info} open={open} inAgent={inAgent} sessions={sessions}/>)}
+        {!pendingDecision && (row.origin === 'provider' ? <p className="handled">{t('原生代理 · 仅可查看', 'Native agent · Read only')}</p> :
+          <Reply pane={pane} usage={usage} disconnected={disconnected} row={row} info={detail?.info} open={open} inAgent={inAgent} sessions={sessions}/>)}
         {!row.pending && (row.state === 'waiting' || row.state === 'unknown' || row.merge === 'conflict') &&
           <Acknowledgement id={attentionFor(row).key}/>}
+        {pane && (pendingDecision || row.origin === 'provider') && <PaneModel provider={row.provider} model={row.model}/>}
         {!pane && disconnected && <Unsent session={row.session}/>}
       </section>
       {terminal && <Suspense><TerminalPanel key={row.projectId} row={row} dismiss={terminal} disconnected={disconnected}/></Suspense>}

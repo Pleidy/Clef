@@ -6,6 +6,7 @@ import {
 } from '@clef/desktop-ui'
 import type { Answer, DesktopActivity, DesktopNotice } from '@clef/contracts'
 import { noticeRoute, startupHint, type Route, type SessionRow } from '../../ports'
+import { useReply } from '../reply-drafts'
 import { useActivity } from './activity'
 import { t } from '../language'
 import type { Overview } from '../model'
@@ -38,10 +39,11 @@ function DecisionCard({ item, row, open, send }: {
   item: DesktopNotice; row?: SessionRow; open(): void; send(answer: Answer): void
 }) {
   const { prompt, impact } = item.decision!
+  const { draft, remember } = useReply(item.decision!)
   if (prompt.kind === 'question') return <Question decision={item.decision!} send={send}>
     <button type="button" className="home-link" onClick={open}>{t('查看子会话', 'Open child session')}<ArrowUpRight size={13}/></button>
   </Question>
-  if (prompt.kind === 'form') return <form className="home-form sh-group" onSubmit={event => {
+  if (prompt.kind === 'form') return <form className="home-form sh-group" onChange={remember} onSubmit={event => {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     send({ kind: 'form', values: Object.fromEntries(prompt.fields.map(f =>
@@ -49,8 +51,10 @@ function DecisionCard({ item, row, open, send }: {
   }}>
     <Request {...item.decision!}/>
     {prompt.fields.map(f => <label key={f.fieldId}>{f.label}
-      {f.options ? <select name={f.fieldId}>{f.options.map(option => <option key={option}>{option}</option>)}</select>
-        : <input type={f.type === 'boolean' ? 'checkbox' : 'text'} name={f.fieldId} required={f.required && f.type === 'text'} />}
+      {f.options ? <select name={f.fieldId} defaultValue={draft?.fields?.get(f.fieldId)?.toString()}>{f.options.map(option => <option key={option}>{option}</option>)}</select>
+        : <input type={f.type === 'boolean' ? 'checkbox' : 'text'} name={f.fieldId}
+          defaultChecked={f.type === 'boolean' ? draft?.fields?.get(f.fieldId) === true : undefined}
+          defaultValue={f.type === 'boolean' ? undefined : draft?.fields?.get(f.fieldId)?.toString()} required={f.required && f.type === 'text'} />}
     </label>)}
     <Button tone="primary" type="submit">{t('提交回答', 'Submit answer')}</Button>
   </form>
@@ -153,7 +157,7 @@ export default function Inbox({ route, needs, notices, navigate, tree, records, 
             <span className="stretch"/>{mute(item)}
             {row?.provider}<i className="home-divider"/><ClockTime at={item.decision?.requestedAt ?? row?.updatedAt}/>
           </header>
-          <div>{item.decision ? <><DecisionCard {...{ item, row, open }} send={answer => act(resultId, answer)}/><Acknowledgement id={reminderId(item.decision)}/></> : <>
+          <div>{item.decision ? <><DecisionCard key={reminderId(item.decision)} {...{ item, row, open }} send={answer => act(resultId, answer)}/><Acknowledgement id={reminderId(item.decision)}/></> : <>
             <b>{label(payload.kind)}</b>
             <pre>{payload.kind === 'failed' ? startupHint(summary, t) ?? summary : summary}</pre>
             <div className="home-line"><Button onClick={open}>{t('打开会话', 'Open session')}</Button>

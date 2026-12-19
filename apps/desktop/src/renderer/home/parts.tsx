@@ -142,7 +142,7 @@ export function HomeEmpty({ live, create, navigate }: Pick<HomeData, 'navigate'>
       t('当前没有待确认操作或运行中的任务', 'No pending decisions or running tasks')}</p>
     <div className="home-line">
       <button className="home-key" onClick={create}>{t('新建聊天', 'New chat')} <kbd>⌘N</kbd></button>
-      <button onClick={() => navigate({ panel: live ? 'home' : 'live' })}>{live ? t('返回工作台', 'Back to workbench') : t('查看实时窗格', 'View live panes')}</button>
+      <button onClick={() => navigate({ panel: live ? 'home' : 'live' })}>{live ? t('返回工作台', 'Back to workbench') : t('查看实时会话', 'View live sessions')}</button>
     </div>
   </div>
 }

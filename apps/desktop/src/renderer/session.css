@@ -50,12 +50,6 @@
 
 .session .du { color-scheme: inherit; --paper: var(--clef-surface); --wash: var(--clef-panel); --line: var(--clef-line); --ink: var(--clef-ink); --muted: var(--clef-muted); --accent: var(--clef-accent); --tint: var(--clef-active) }
 .live .du-usage .du-metrics { grid-template-columns: repeat(auto-fit, minmax(99px, 1fr)) }
-.pane { height: 100%; border: 1px solid var(--clef-line); border-radius: 13px; overflow: hidden }
-.pane .live { padding-inline: 15px }
-.pane-heading { display: grid; gap: 8px; padding: 12px 15px; border-bottom: 1px solid var(--clef-line); background: var(--clef-panel) }
-.pane-heading:hover { background: var(--clef-active) }
-.pane-heading > span { min-width: 0 }
-.pane-heading > span > small { white-space: nowrap }
 .turn-menu { display: flex; align-items: center; justify-content: end; gap: 8px; color: var(--clef-accent); font-size: 12px; flex-wrap: wrap }
 .turn-input:has(+ .prompt-actions) { margin-bottom:4px }
 .prompt-actions { display:flex; justify-content:flex-end; gap:2px; margin-bottom:10px; color:var(--clef-soft) }

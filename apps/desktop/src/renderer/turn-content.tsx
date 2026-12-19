@@ -189,7 +189,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
         ? () => inspect({ kind: 'rewind', turn, prompt: cleanUserText }) : undefined}/>}
     {entry?.steers?.map(m => <UserPrompt onLink={onLink} key={m.messageId} prefix={t('插话', 'Steer') + ' · '} text={m.prompt} resolveFile={resolveFile}/>)}
     <div className={'turn-response' + (!messages.length && steps.length && live ? ' tools-only' : '')}>
-      <div className="flex turn-head">
+      {inspect && <div className="flex turn-head">
         <details className="chat-duration"><summary>{data?.durationMs != null ?
           data.durationMs < 1000 ? t('用时不足 1 秒','Under a second') :
           t('用时 ' + (Math.round(data.durationMs/1000) >= 60 ? Math.floor(Math.round(data.durationMs/1000)/60) + ' 分 ' : '') +
@@ -197,10 +197,10 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
           live ? t('处理中', 'Working') : t('执行详情', 'Details')}</summary>
           {row.provider} · {row.model} <Time at={activity?.messages[0]?.at ?? turn.providerEndedAt}/></details>
         <span className="stretch"/>
-        {inspect && detail && entry && <FailureActions row={row} turn={turn} detail={detail} open={open}/>}
-      </div>
+        {detail && entry && <FailureActions row={row} turn={turn} detail={detail} open={open}/>}
+      </div>}
       <Suspense>
-        {data && <Usage locale={locale()} usage={data.updatedAt == null ? undefined : { source: data.source, updatedAt: data.updatedAt,
+        {inspect && data && <Usage locale={locale()} usage={data.updatedAt == null ? undefined : { source: data.source, updatedAt: data.updatedAt,
         input: data.input ?? undefined, output: data.output ?? undefined, cacheRead: data.cacheRead ?? undefined,
         cacheWrite: data.cacheWrite ?? undefined }} elapsedMs={data.durationMs ?? undefined}
         context={data.contextUsed != null && data.contextLimit != null ? { used: data.contextUsed, limit: data.contextLimit } : undefined}

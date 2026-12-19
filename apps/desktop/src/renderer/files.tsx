@@ -19,17 +19,25 @@ type Editors = Extract<FilePage['result'], { kind: 'editors.list' }>['editors']
 export function useSearch(term: string, offset: number, visible: boolean, sessionId?: string, target?: Target) {
   const [page, setPage] = useState<Extract<FilePage['result'], { kind: 'search' }>>()
   const [error, fail] = useState('')
-  useEffect(() => {
-    let active = true
+  const lastResult = useRef(0)
+  useLayoutEffect(() => {
+    lastResult.current = 0
     setPage(undefined)
     fail('')
+  }, [term, sessionId, target?.sessionId, target?.turnId, offset])
+  useEffect(() => {
+    let active = true
     const text = term.trim()
-    if (!visible || !text) return
+    if (!visible || !text || Date.now() - lastResult.current < 5000) return
     const timer = setTimeout(async () => {
       try {
         const result = await api.fileQuery({ ...(target ? { kind: 'files.search', ...target } : { kind: 'search', sessionId }), text, offset, limit: 30 })
         if (!active) return
-        if (result.kind === 'search') setPage(result)
+        if (result.kind === 'search') {
+          lastResult.current = Date.now()
+          setPage(result)
+          fail('')
+        }
         if (result.kind === 'error') fail(result.reason)
       } catch { if (active) fail(t('搜索失败', 'Search failed')) }
     }, 180)
@@ -111,14 +119,16 @@ function Preview({ path, target, line, open }: { open(): void; path: string; tar
   return <CodePreview {...{ text, path, line, offset, next, setOffset }}/>
 }
 
-export function CodePreview({ text, path, line, offset, next = null, setOffset }: {
+export function CodePreview({ text, path, line, offset, next = null, setOffset, position }: {
+  position?: { top: number; left: number }
   text: string; path: string; line?: number; offset?: number; next?: number | null; setOffset?(offset: number): void
 }) {
   const container = useRef<HTMLDivElement>(null)
   const lines = useMemo(() => text.split(/\r?\n/), [text])
   const list = useVirtualizer({ count: lines.length, getScrollElement: () => container.current, estimateSize: () => 21, paddingStart: 10, paddingEnd: 10 })
   useLayoutEffect(() => {
-    if (line && line <= lines.length) list.scrollToIndex(line - 1, { align: 'center' })
+    if (position) container.current?.scrollTo(position.left, position.top)
+    else if (line && line <= lines.length) list.scrollToIndex(line - 1, { align: 'center' })
     else if (line && next !== null) setOffset?.(next)
   }, [line, lines, list, next])
   const extension = path.split('.').at(-1)!.toLowerCase()

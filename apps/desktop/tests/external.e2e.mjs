@@ -1,6 +1,7 @@
 // Exercise the packaged renderer, native history reader and real writer ownership
 // with a temporary home, a local protocol replay and no provider credentials.
 import assert from 'node:assert/strict'
+import { occlude } from './occlude.mjs'
 import { execFileSync } from 'node:child_process'
 import { closeSync, mkdirSync, mkdtempDisposableSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -101,6 +102,15 @@ try {
   assert.equal(await page.locator('.timeline').getByText('查看全部').count(),0)
   assert.equal(await completed.evaluate(el=>getComputedStyle(el).fontWeight),'400')
   await capture('external-locked')
+  await textbox.fill('保留未发文本')
+  await textbox.evaluate(el => el.setSelectionRange(1, 3))
+  const response = await page.locator('.external-chat .turn-response').first().elementHandle()
+  await occlude(page)
+  await page.waitForFunction(() => document.querySelector('.external-entry')?.ariaBusy === 'false')
+  assert.ok(await response.evaluate(el => el.isConnected))
+  assert.deepEqual(await textbox.evaluate(el => [el.value, el.selectionStart, el.selectionEnd, el === document.activeElement]),
+    ['保留未发文本', 1, 3, true])
+  await textbox.fill('')
   await page.locator('.turn-response .du-file', { hasText:'文档' }).click()
   await page.locator('.viewer-inline').evaluate(img => img.decode())
   await page.locator('.viewer-markdown .du-file', { hasText:'Preview' }).click()
@@ -108,6 +118,9 @@ try {
   assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts')
   await frame.contentFrame().getByText('undefined').waitFor()
   await page.locator('.viewer-tools').getByText('源码').click()
+  await page.locator('.file-viewer .preview').waitFor()
+  await page.locator('.viewer-tabs').getByText('review.md').click()
+  await page.locator('.viewer-tabs').getByText('index.html').click()
   await page.locator('.file-viewer .preview').waitFor()
   await page.locator('.viewer-tabs').getByText('review.md').click()
   await page.locator('.viewer-markdown .du-file', { hasText:'Code' }).click()

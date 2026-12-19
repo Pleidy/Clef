@@ -30,12 +30,18 @@ function Dashboard({ records, notices, navigate, visible, online }: DashboardPro
   const roots = useRef(new Map<string, string>())
   const sources = useRef(new Map<string, SessionRow>())
   const finished = records.filter(r => r.state === 'completed' || r.state === 'failed')
+  const usageRead = useRef<{ key: string; time: number }>(undefined)
   const signature = JSON.stringify(finished.map(r => r.turnId))
   useEffect(() => {
     if (!visible || !online) return
+    const key = JSON.stringify([signature, revision])
+    const last = usageRead.current
+    if (last?.key === key && Date.now() - last.time < 30000) return
     let active = true
     void window.clef.providerAdmin({ kind: 'usage' }).then(report => {
-      if (active) setUsage(report.kind === 'usage' ? report : undefined)
+      if (!active) return
+      if (report.kind === 'usage') usageRead.current = { key, time: Date.now() }
+      setUsage(report.kind === 'usage' ? report : undefined)
     }, () => { if (active) setUsage(undefined) })
     return () => { active = false }
   }, [visible, online, signature, revision])

@@ -13,6 +13,7 @@ import { t } from './language'
 import './style.css'
 import { descendants, sessionRoute } from './tree'
 import { external } from './child-model'
+import { pruneReplies } from './reply-drafts'
 import { Shell, useCompact } from './shell'
 import './panel.css'
 import Workbench from './home/overview'
@@ -101,6 +102,7 @@ function App() {
   }
   const [quickNotices, setQuickNotices] = useState<QuickNotice[]>([])
   const [notices, setNotices] = useState<DesktopNotice[]>([])
+  useEffect(() => pruneReplies(notices), [notices])
   const [away, setAway] = useState<Away>()
   const [awayError, setAwayError] = useState(false)
   const [inspected, inspect] = useState<string>()
@@ -339,7 +341,9 @@ function App() {
     return groups.flatMap(group => group.map((row, index) => ({ row, index })))
       .sort((a, b) => a.index - b.index).map(item => item.row)
   }, [rows])
-  const active = visible && !settings ? ((inbox || route.away) && right ? inspected : searching && right ? previewSession : current?.session) ?? null : null
+  // Occlusion is not navigation. showSession(null) also releases the main
+  // process's turn roots, which active activity readers depend on.
+  const active = !settings ? ((inbox || route.away) && right ? inspected : searching && right ? previewSession : current?.session) ?? null : null
   useEffect(() => {
     if (!live) {
       subscriptions.current = active
@@ -393,7 +397,7 @@ function App() {
       needs={needs.count} sync={syncError ? syncProjects : undefined}
       back={history.index ? () => move(-1) : undefined} forward={history.index < history.entries.length - 1 ? () => move(1) : undefined}
       collapse={() => { if (narrowPanel) { setPanel(false); collapse(false) } else collapse(v => !v) }} toggleRight={live ? undefined : () => { if (right) setFile(undefined); setPanel(!right) }}
-      create={create} search={() => show({ page: 'search' })}
+      create={create}
       terminal={terminal} browsing={!!file}
       files={current ? () => {
         if (compact && file) setPanel(false)
@@ -429,10 +433,10 @@ function App() {
         terminal={terminal ? () => setTerminal(false) : undefined} file={file} browse={browse}
         tool={page => page === 'files' ? browse({}) : show({ page, row: current })}
         pendingChildren={descendants(tree, current.session).filter(r => r.pending && attentionFor(r, noted).phase === 'waiting')}
-        view={model.view(current.session)} visible={visible}/> :
+        view={model.view(current.session)} visible/> :
       live ? <Suspense><Live navigate={navigate} create={create} rows={panes} position={livePosition.current}
-        visible={visible} subscriptions={subscriptions} render={row =>
-          <Session row={row} view={model.view(row.session)} visible={visible} pane open={openTask}
+        subscriptions={subscriptions} render={(row, onCurrentPage) =>
+          <Session row={row} view={model.view(row.session)} visible={onCurrentPage} pane open={openTask} disconnected={model.online === false}
             selection={{ master: tree.masters.get(row.masterSessionId ?? ''), navigate }}
             tool={page => show({ page, row })}/>}/></Suspense> :
       !hasSessions && !model.online ? <Empty online={model.online} create={create}/> :

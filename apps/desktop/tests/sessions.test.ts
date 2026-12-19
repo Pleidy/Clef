@@ -112,7 +112,12 @@ it('keeps the reading position and replaces repeated deltas with the final block
   view.block(block)
   expect(view.block({ ...block, version: 3 })).toBe(false)
   view.block({ ...block, version: 2 })
-  expect([...view.blocks.values()][0].text).toBe('好好')
+  const snapshot = [...view.blocks.values()][0]
+  expect(snapshot).toMatchObject({ text: '好好', mode: 'replace', version: 2 })
+  const restored = new Overview().view('s')
+  expect(restored.block(snapshot)).toBe(true)
+  expect(restored.block({ ...block, version: 3, text: '读' })).toBe(true)
+  expect([...restored.blocks.values()][0].text).toBe('好好读')
   overview.view('other').scroll = 13
   overview.apply({ kind: 'offline' })
   view.block({ ...block, version: 3, mode: 'final', text: '好好。' })
