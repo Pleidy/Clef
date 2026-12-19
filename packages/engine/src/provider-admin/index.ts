@@ -118,9 +118,28 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       return { ownership: info, writer: holder?.kind === 'clef' ? 'headless' : holder ? 'unknown' : null, sessionId: holder?.kind === 'clef' ? holder.sessionId : undefined }
     }, roots)
   }
+  // Several visible child rows can request their usage at the same time.
+  // Index once per turn table, including historical attempts.
+  let indexed: State['turns'] | undefined
+  const byAttempt = new Map<string, Turn[]>()
+  function attemptTurns(id: string, state: State) {
+    if (indexed !== state.turns) {
+      indexed = state.turns
+      byAttempt.clear()
+      for (const turn of Object.values(indexed)) {
+        let group = byAttempt.get(turn.attemptId)
+        if (!group) byAttempt.set(turn.attemptId, group = [])
+        group.push(turn)
+      }
+    }
+    return byAttempt.get(id) ?? []
+  }
   function usage(command: Extract<ProviderAdminRequest['command'], { kind: 'usage' }>) {
     const state = read()
-    const rows = (Object.values(state.turns) as Measured[]).flatMap(turn => {
+    const selected = command.attemptId
+      ? attemptTurns(command.attemptId, state)
+      : Object.values(state.turns)
+    const rows = (selected as Measured[]).flatMap(turn => {
       const { turnId, attemptId, sessionId, startedAt, endedAt } = turn
       const { taskId, archived } = state.attempts[attemptId]
       const { runId } = state.tasks[taskId]
@@ -131,8 +150,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       return [{ turnId, attemptId, taskId, archived, runId, sessionId, parentSessionId, routeId,
         startedAt, endedAt, usage: meters.get(turnId)?.read() ?? turn.usage }]
     })
-    return usageReport(rows, now(), [...cli.quotas].flatMap(([routeId, windows]) =>
-      command.routeId && command.routeId !== routeId ? [] : windows.map(q => ({ ...q, routeId }))))
+    return usageReport(rows, now())
   }
   async function perform({ requestId, command: c }: ProviderAdminRequest, verify?: (target: NativeHistorySession) => boolean): Promise<AdminResult> {
     switch (c.kind) {
@@ -260,6 +278,34 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
     },
     recentHistory(session: NativeHistorySession, offset: number) {
       return history(session.driver).detail(session.nativeId, offset, 12, true)
+    },
+    agyResult: cli.agyResult,
+    // Desktop-only, bounded live sample. Never read history or run a provider here.
+    nativeMeters() {
+      const state = read()
+      const spans: [string, number, number][] = []
+      for (const turn of Object.values(state.turns)) {
+        const session = state.sessions[turn.sessionId] as SessionData
+        const id = session?.providerSessionId
+        if (!id || !turn.startedAt || !(meters.has(turn.turnId) || (turn as Measured).usage)) continue
+        spans.push([id, turn.startedAt, turn.endedAt ?? 0])
+      }
+      return spans
+    },
+    liveMeters() {
+      const state = read()
+      const values = []
+      for (const [turnId, meter] of meters) {
+        const turn = state.turns[turnId]
+        if (!turn || turn.endedAt != null) continue
+        const sample = meter.read()
+        if (!sample) continue
+        const session = state.sessions[turn.sessionId] as SessionData
+        values.push({ turnId, output: sample.output??0, at: sample.updatedAt, start: turn.startedAt,
+          model:session.execution?.model,effort:session.execution?.effort,
+          session: turn.sessionId, native: session.providerSessionId, provider: session.execution?.routeId })
+      }
+      return values
     },
     phoneTotals() {
       const totals = new Map<string, number>()

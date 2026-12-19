@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { occlude } from './occlude.mjs'
 import { execFileSync } from 'node:child_process'
-import { closeSync, mkdirSync, mkdtempDisposableSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, closeSync, mkdirSync, mkdtempDisposableSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
@@ -17,6 +17,15 @@ const data = join(home, 'data')
 const project = join(home, 'Clef')
 const driver = join(home, 'codex')
 const root = join(home, '.codex')
+const fakeAgy = join(home,'.local/bin/agy')
+const queryLog = join(home,'manual-quota-queries')
+mkdirSync(dirname(fakeAgy),{recursive:true})
+writeFileSync(fakeAgy,`#!/bin/sh
+case "$1" in
+  --version) echo "1.2.3" ;;
+  usage) echo checked >>"${queryLog}"; printf 'Gemini Models\\tweekly\\t81%%\\t\\n' ;;
+esac
+`,{mode:0o700})
 const record = join(root, 'sessions/history.jsonl')
 const lock = join(root, 'thread-writer-locks/external.lock')
 const env = { HOME:home, TMPDIR:home, CLEF_DATA_DIR:data, CODEX_HOME:root, CLAUDE_CONFIG_DIR:join(home,'.claude'),
@@ -63,7 +72,7 @@ createInterface({input:process.stdin}).on('line', line => {
   tape.reply.slice(4).forEach(send)
 })
 `, {mode:0o700})
-writeFileSync(join(data,'settings.json'), JSON.stringify({onboarded:true, providerPaths:{codex:driver}}))
+writeFileSync(join(data,'settings.json'), JSON.stringify({onboarded:true, providerPaths:{codex:driver,agy:fakeAgy}}))
 const service = await supervise(data,resolve('node_modules/@clef/engine/dist/index.js'))
 const cli = new LocalEngine(service.path, 'cli')
 let app, page, fd
@@ -81,6 +90,22 @@ try {
   const errors = []
   page.on('pageerror', err => errors.push(err.message))
   page.setDefaultTimeout(11000)
+  await page.waitForFunction(()=>!!window.clef?.metrics)
+  await page.evaluate(async()=>{
+    await window.clef.providerAdmin({kind:'inspect',driver:'agy'})
+    await window.clef.providerAdmin({kind:'usage'})
+    await window.clef.metrics({action:'reload'})
+    await window.clef.metrics({action:'quota'})
+  })
+  assert.equal(readFileSync(join(data,'settings.json'),'utf8').includes(fakeAgy),true)
+  assert.equal(existsSync(queryLog),false)
+  const windows=await page.evaluate(async()=>{
+    await window.clef.metrics({action:'toggle',key:'manual',value:true})
+    await Promise.all([window.clef.metrics({action:'quota'}),window.clef.metrics({action:'quota'})])
+    return (await window.clef.metrics({action:'toggle',key:'manual',value:false})).quotas
+  })
+  assert.equal(readFileSync(queryLog,'utf8'),'checked\n')
+  assert.equal(windows.find(q=>q.routeId==='agy').usedPercent,19)
   const origin = page.locator('.rail-chat[data-external=true]')
   const textbox = page.locator('.external-entry textarea')
   const button = name => page.getByRole('button',{name,exact:true})
@@ -94,7 +119,11 @@ try {
   assert.equal(await button('发送').count(),0)
   assert.equal(await page.locator('.rail-chat').count(),2)
   assert.equal(await origin.evaluate(el=>getComputedStyle(el,'::before').height),'13px')
+  const expanded = page.locator('.phase-completed h3 button[aria-expanded=true]')
   const completed = page.locator('.phase-completed h3 button[aria-expanded=false]')
+  await expanded.waitFor()
+  await page.locator('.phase-completed .child-line').getByText('8.1k').waitFor()
+  await expanded.click()
   await completed.waitFor()
   await page.locator('.phase-running .child-line').getByText('保持运行').waitFor()
   assert.deepEqual(await page.locator('.child-group h3').allTextContents(),['进行中 1','已完成 1'])
@@ -167,14 +196,14 @@ try {
   await button('发送').click()
   await button('确认并发送').click()
   await button('结束对话').waitFor()
-  await completed.click()
+  await expanded.waitFor()
   await page.locator('.phase-completed .child-line button').click()
   await page.locator('.crumbs button',{hasText:'清理旧版文件'}).click()
   await button('结束对话').click()
   await enabled()
   assert.equal(await page.locator('.rail-chat').count(),2)
   await page.locator('.rail-chat button:first-child',{hasText:'原生代理测试'}).click()
-  await completed.click()
+  await expanded.waitFor()
   await page.locator('.child-line button',{hasText:'my-relay'}).click()
   await page.locator('.native-agents[open] .agent-thread[open]').waitFor()
   await capture('native-agents')
@@ -198,7 +227,14 @@ try {
     label:taskLabel({ title:'检查图片', master_session_id:nativeId, master_source:'Antigravity', master_title:'贴图会话' }),
     execution:{routeId:'codex',model:'gpt-6.3-astra',effort:'low'} } })
   assert.equal(result.status, 'accepted', result.reason)
-  await origin.locator('button:first-child', {hasText:'贴图会话'}).click()
+  const imageOrigin=origin.locator('button:first-child', {hasText:'贴图会话'})
+  await imageOrigin.waitFor()
+  assert.equal(await imageOrigin.locator('.rail-source').count(),0)
+  await button('显示会话来源').click()
+  await imageOrigin.getByText('Antigravity：',{exact:true}).waitFor()
+  await button('显示会话来源').click()
+  assert.equal(await imageOrigin.locator('.rail-source').count(),0)
+  await imageOrigin.click()
   const inputs = page.locator('.external-chat .turn-input')
   const photos = inputs.locator('.attachment-open img[alt="paste.png"]')
   await photos.nth(1).waitFor()

@@ -4,14 +4,13 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { type Driver, type ProviderInspection, type QuotaWindow } from '@clef/contracts'
+import { type Driver, type ProviderInspection } from '@clef/contracts'
 import { geminiEnvironment } from '@clef/product'
 import { claude, codex, gemini, parseNdjson, type ProviderKeys } from '@clef/providers'
 import {
   AdminError, authEnvironment, launchAuth, cliCatalog, endpointCatalog, environmentConfigured, gatewayGrant, geminiModels,
   installSource, nativeRoot, ownershipEvidence, providerNetwork, readConfig, repairCommand, type AuthMode,
 } from '@clef/provider-admin'
-import { agyQuota } from '@clef/usage'
 import { createProviderEnvironment } from '../provider-env/index.ts'
 import type { adminSettings } from './settings.ts'
 
@@ -26,7 +25,7 @@ export function isolateGemini() {
 }
 
 const statuses: Record<Driver, string[]> = {
-  codex: ['login', 'status'], claude: ['auth', 'status'], agy: ['usage'], gemini: [], opencode: ['auth', 'list'],
+  codex: ['login', 'status'], claude: ['auth', 'status'], agy: [], gemini: [], opencode: ['auth', 'list'],
   pi: ['--list-models'], dsh: ['--profile', 'headless', '--dump-config'],
 }
 const logins: Record<Driver, string[]> = {
@@ -76,7 +75,7 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
     writeFileSync(file + '.tmp', JSON.stringify(state), { mode: 0o600 })
     renameSync(file + '.tmp', file)
   }
-  const quotas = new Map<Driver, QuotaWindow[]>()
+  let agyAuth: boolean | null = null
   function root(driver: Driver, mode: AuthMode, native = false) {
     return native || mode === 'native_env' || !['codex', 'claude'].includes(driver)
       ? nativeRoot(driver, home, parent(driver)) : join(directory, 'providers', driver)
@@ -204,7 +203,7 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
       status.reason = [status.reason, resolved.loginError].filter(Boolean).join(' · ')
     }
     if (resolved.file && status.runnable && driver !== 'gemini') await checkAuth(driver, status, resolved.file, resolved.env)
-    save({ ...await readConfig(statePath(driver)), inspection: status, authChecked: status.runnable })
+    save({ ...await readConfig(statePath(driver)), inspection: status, authChecked: status.runnable && (driver !== 'agy' || status.authorized !== null) })
     return status
   }
   async function checkAuth(driver: Driver, status: ProviderInspection, file: string, environment: Record<string, string>) {
@@ -226,23 +225,23 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
       status.environmentConfigured ||= !!(config.apiKeyHelper || config.env?.ANTHROPIC_BASE_URL ||
         config.env?.ANTHROPIC_AUTH_TOKEN || config.env?.ANTHROPIC_API_KEY)
     }
+    // Never use an allowance request as a login probe. A genuine turn can confirm auth.
+    if (driver === 'agy') {
+      status.authorized = agyAuth
+      return
+    }
     if (driver === 'dsh') return
     const env = { ...environment, ...await providerNetwork(network ?? { mode: 'system' }), ...auth }
     const result = await cli.probe(file, statuses[driver], env)
     if (driver === 'codex') status.authorized = codex.login(result)
     if (driver === 'claude') status.authorized = claude.login(result)
-    if (driver === 'agy') {
-      const records = agyQuota(result.stdout, status.updatedAt)
-      if (records.length) quotas.set(driver, records)
-      if (records.length && result.exitCode === 0) status.authorized = true
-      else if (/authentication required|unauthenticated|login required|not logged in/i.test(result.stderr + result.stdout)) status.authorized = false
-    }
     if (driver === 'opencode') status.environmentConfigured ||= /[1-9]\d* credentials?|●|✓/.test(result.stdout)
     if (driver === 'pi') status.environmentConfigured ||= /^\S+\s+\S+\s+\d/m.test(result.stdout)
     if (result.failure && status.authorized !== false) status.reason = [status.reason, result.reason].filter(Boolean).join(' · ')
   }
   return {
-    launch, inspect, installEnv, quotas, root,
+    launch, inspect, installEnv, root,
+    agyResult(valid: boolean) { agyAuth = valid },
     async ownership(driver: Driver, fork?: boolean) {
       const state: Partial<Declaration> = await readConfig(statePath(driver))
       if (!state.ownership || !state.fileChanges || fork !== undefined && state.ownership.fork !== fork) {

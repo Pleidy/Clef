@@ -15,10 +15,19 @@ const relayAddress = z.url({ protocol: /^wss$/ }).pipe(z.string().refine(value =
 }))
 
 const session = z.string().min(1)
+const metricSource = z.enum(['codex','claude','desktop','dsh'])
+const metricRequest = z.discriminatedUnion('action', [
+  z.strictObject({action:z.enum(['read','reload','quota','settings','home'])}),
+  z.strictObject({action:z.literal('toggle'),key:z.enum(['enabled','cpu','memory','speed','weekly','running',
+    'network','floating','animate','manual','all','codexQuota','desktopQuota', ...metricSource.options]),value:z.boolean()}),
+  z.strictObject({action:z.literal('resize'),height:z.int().min(100).max(4000)}),
+  z.strictObject({action:z.literal('folder'),source:metricSource,remove:z.int().nonnegative().optional(),reset:z.boolean().optional()}),
+])
 const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile']), href: z.string(), externalId: session.optional() }),
   z.strictObject({ method: z.literal('previewExternalImage'), nativeId: z.guid(), file: z.string().min(1), original: z.boolean() }),
   z.strictObject({ method: z.literal('watchExternal'), nativeId: z.guid().nullable() }),
+  z.strictObject({ method: z.literal('metrics'), command: metricRequest }),
   z.strictObject({ method: z.literal('watchSessions') }),
   z.strictObject({ method: z.literal('showTree'), turns: z.array(session).nullable() }),
   z.strictObject({ method: z.literal('showSession'), session: z.union([session, z.array(session)]).nullable(), reset: session.optional() }),
@@ -53,6 +62,7 @@ interface Frame {
 }
 
 interface Services {
+  metrics?(command: z.infer<typeof metricRequest>): Promise<unknown>
   triggers?(call: object): Promise<unknown>
   files?: ReturnType<typeof localFiles>
   sessions: Pick<Sessions, 'connect' | 'showTree' | 'show' | 'answer' | 'worktree' | 'diff' | 'readOutput' | 'moreHistory'>
@@ -69,6 +79,7 @@ interface Services {
 async function dispatch(call: DesktopRequest, services: Services) {
   const { store, keychain, engine } = services
   switch (call.method) {
+    case 'metrics': return services.metrics?.(call.command)
     case 'triggerSettings': return services.triggers!(call.config === undefined
       ? { op: 'config.get' } : { op: 'config.set', config: call.config })
     case 'triggerEvents': return services.triggers!({ op: 'events.list' })

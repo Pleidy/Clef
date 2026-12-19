@@ -13,7 +13,7 @@
 .sh-tray button { border-radius: 8px; padding: 5px 12px; width: 100%; height: 36px }
 .sh-tray button:is(:hover,:focus-visible) { background: var(--clef-active); color: var(--clef-accent) }
 .sh-tray button svg { width: 16px; height: 16px; stroke-width: 1.75 }
-.sh-tray > p { color: var(--clef-muted); font-size: 12px; margin: 5px 12px; line-height: 17px }
+.sh-tray-inner > p { color: var(--clef-muted); font-size: 12px; margin: 5px 12px; line-height: 17px }
 .sh-tray kbd { margin-left: auto; color: var(--clef-muted); font: 12px -apple-system,sans-serif }
 .sh-tray .cf-tag { margin-left: auto; height: 18px; font-size: 11px; padding: 0 6px }
 .sh-tray hr { margin: 7px 10px }

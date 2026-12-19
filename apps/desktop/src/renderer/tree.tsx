@@ -60,7 +60,7 @@ export function navigationRoots(tree: ReturnType<Overview['tree']>, noted: reado
     const children = descendants(tree, master.id)
     const replies = borrowed.get(chatRun(master.id)) ?? []
     const provider = replies.at(-1)?.provider
-    if (!master.row && (provider === 'codex' || provider === 'claude')) master.source = provider === 'codex' ? 'Codex' : 'Claude Code'
+    if (!master.row && (!master.source || master.source === 'MCP' || master.source === 'CLI') && (provider === 'codex' || provider === 'claude')) master.source = provider === 'codex' ? 'Codex' : 'Claude Code'
     const active = master.runs.find(run => run.rows.some(running))
     const run = active ?? master.runs[0]
     const row = master.row ?? run.rows.find(running) ?? run.rows[0]

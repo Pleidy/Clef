@@ -190,7 +190,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           if (timedOut || (error as Error).message === 'Provider exited') return
           // From the first prompt write onwards even an unacknowledged delivery
           // may have run. Never replay that write or downgrade an approval mode.
-          if (cli === 'agy' && authentication.test((error as Error).message)) throw new Error(agyLogin)
+          if (cli === 'agy' && authentication.test((error as Error).message)) { admin.agyResult(false); throw new Error(agyLogin) }
           if (cli === 'gemini' || needsApprovals || error instanceof IncompleteOutput || deliveryAttempted || signal.aborted || closing || sessionData.forkAt || fork ||
             !exec.capabilities(execution.routeId, cli, options).permissionModes?.includes(options.profile?.permissionMode ?? 'full-access')) throw error
           channel?.close()
@@ -385,7 +385,9 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         } else if (event.type === 'decision.requested' || event.type === 'decision.closed') {
           await requests?.handle(event)
         } else if (event.type === 'turn.completed' || (event.type === 'error' && !event.retryable)) {
+          if (cli === 'agy' && event.type === 'turn.completed') admin.agyResult(true)
           if (cli === 'agy' && event.type === 'error' && authentication.test(event.message)) {
+            admin.agyResult(false)
             if (!started) throw new Error(agyLogin)
             event.message = agyLogin
           }

@@ -3,10 +3,12 @@ import root from '../../package.json' with { type: 'json' }
 import { productName } from './src/resources'
 
 export default defineConfig({
-  main: { build: { externalizeDeps: false, minify: true } },
+  main: { build: { externalizeDeps: false, minify: true,
+    rolldownOptions: { input: { index: 'src/main/index.ts', 'metrics-worker': 'src/main/metrics-worker.ts' } }
+  } },
   // Sandboxed preloads run as a single CommonJS script even in an ESM app.
   preload: {
-    build: { minify: true, rolldownOptions: { output: { format: 'cjs', entryFileNames: 'index.cjs' } } }
+    build: { minify: true, rolldownOptions: { input: {index:'src/preload/index.ts',gauge:'src/preload/gauge.ts'}, output: { format: 'cjs', entryFileNames: '[name].cjs' } } }
   },
   renderer: {
     build: {

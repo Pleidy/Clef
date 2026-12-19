@@ -1,3 +1,6 @@
+import { monitor } from './metrics'
+import { titleFor } from './meter'
+import { floating } from './gauge'
 import { randomUUID } from 'node:crypto'
 import { LocalEngine } from '@clef/client-runtime/local'
 import type { ServiceStatus } from '@clef/contracts'
@@ -88,7 +91,7 @@ const remote = remoteController(app.isPackaged ? join(process.resourcesPath,'rem
   publish('remoteStatus',state)
   if (tray && !tray.isDestroyed()) {
     tray.setToolTip(state.active ? productName + ' · ' + t('远程控制中','Remote control active') : productName)
-    popup?.setSize(344,state.active ? 488:404)
+
     menus()
     updatePower()
   }
@@ -111,6 +114,10 @@ let initial: SessionEvent[] | undefined
 let window: BrowserWindow | undefined
 let popup: BrowserWindow | undefined
 
+let metrics: ReturnType<typeof monitor> | undefined
+const gauge=floating(()=>{void metrics?.command({action:'toggle',key:'floating',value:false})})
+let lastTitle=''
+function popupHeight(){return Math.min(screen.getDisplayMatching(tray.getBounds()).workArea.height-12,remote.status().active?774:706)}
 let tray: Tray
 let trayMenu: Menu
 let language = 'zh-CN'
@@ -144,6 +151,7 @@ function publish(channel: string, data: unknown) {
 }
 
 function publishCounts(next: Counts) {
+  metrics?.running(next.running)
   counts = next
   updatePower()
   publish('counts', counts)
@@ -216,6 +224,7 @@ function startOverview() {
   sessions = new Sessions(local, event => {
     if (event.kind === 'projection' && !event.session && !event.agentTurn) {
       if (event.reset) { summaries.clear(); runs.clear() }
+      if(event.items.some(({item})=>item.kind==='sessionSummary'&&['completed','failed','stopped'].includes(item.value.state)))metrics?.invalidate()
       for (const { item } of event.items) {
         if (item.kind === 'sessionSummary') summaries.set(JSON.stringify([item.value.run, item.value.session]), item.value)
         if (item.kind === 'orchestrationRun') {
@@ -235,7 +244,7 @@ function startOverview() {
 function createWindow(menu: boolean) {
   const win = new BrowserWindow({
     title: productName,
-    ...(menu ? { width: 344, height: remote.status().active ? 488 : 404, frame: false, alwaysOnTop: true, resizable: false, skipTaskbar: true }
+    ...(menu ? { width: 344, height: popupHeight(), frame: false, alwaysOnTop: true, resizable: false, skipTaskbar: true }
       : { width: 1440, height: 900, trafficLightPosition: { x: 17, y: 21 }, minWidth: 860, minHeight: 580, titleBarStyle: 'hiddenInset' }),
     show: false,
     webPreferences: {
@@ -259,6 +268,18 @@ function createWindow(menu: boolean) {
   const view = menu ? new Sessions(local, event => send(win, 'sessions', event)) : sessions ?? startOverview()
   const brainRoot = join(process.env.HOME ?? app.getPath('home'), '.gemini', 'antigravity', 'brain')
   contents.ipc.handle('desktop', desktopHandler(contents, page, {
+    metrics: async cmd=>{
+      if(cmd.action==='resize'){
+        if(menu&&popup===win){
+          const height=Math.min(cmd.height,screen.getDisplayMatching(tray.getBounds()).workArea.height-12)
+          if(win.getSize()[1]!==height)win.setSize(344,height)
+        }
+        return
+      }
+      if(cmd.action==='settings')setImmediate(()=>navigate({panel:'settings',settingsPage:'usage'}))
+      if(cmd.action==='home')setImmediate(()=>navigate({panel:'home'}))
+      return metrics?.command(cmd)
+    },
     store, keychain, engine, sessions: view, triggers: triggers.request,
     files: localFiles(directory, brainRoot, summaries, command =>
       link.query({ type: 'provider.admin', requestId: randomUUID(), command }), path => shell.showItemInFolder(path)),
@@ -359,6 +380,14 @@ if (!app.requestSingleInstanceLock()) {
     trayIcon.setTemplateImage(true)
     tray = new Tray(trayIcon)
     tray.setToolTip(productName)
+    metrics=monitor(directory,process.env.HOME??app.getPath('home'),link,summaries,(snapshot,detail)=>{
+      const title=titleFor(snapshot)
+      if(lastTitle!==title){tray.setTitle(title,{fontType:'monospacedDigit'});lastTitle=title}
+      if(popup)send(popup,'metrics',{...snapshot,data:{...snapshot.data,daily:{}},
+        history:Object.fromEntries(Object.entries(snapshot.history).sort(([a],[b])=>b.localeCompare(a)).slice(0,7))})
+      if(window&&detail)send(window,'metrics',snapshot)
+      gauge(snapshot,language==='en',locked)
+    })
     tray.on('click', toggleTray)
     menus()
     tray.on('right-click', () => tray.popUpContextMenu(trayMenu))
@@ -376,6 +405,7 @@ if (!app.requestSingleInstanceLock()) {
         unsubscribe = engine.subscribeCounts(publishCounts)
         void sessions?.connect()
         link.start()
+        metrics?.invalidate()
         if (connected && next.phase === 'updated' && next.version === app.getVersion()) navigate({ panel: 'updates' })
         void relayLink?.then(link => link.close(), () => {})
         const watch = relay.watchRelay(value => {
@@ -394,8 +424,17 @@ if (!app.requestSingleInstanceLock()) {
       const timer = setTimeout(action, ms)
       return () => clearTimeout(timer)
     })
-    powerMonitor.on('lock-screen', () => { locked = true; leave() })
-    powerMonitor.on('unlock-screen', () => { locked = false; returned() })
+    powerMonitor.on('lock-screen', () => {
+      locked=true
+      metrics?.suspend(true)
+      tray.setTitle('');lastTitle=''
+      popup?.close()
+      void metrics?.command({action:'read'}).then(s=>gauge(s,false,true))
+      leave()
+    })
+    powerMonitor.on('suspend',()=>metrics?.suspend(true))
+    powerMonitor.on('resume',()=>{if(!locked)metrics?.suspend(false)})
+    powerMonitor.on('unlock-screen', () => { locked = false; metrics?.suspend(false); returned() })
     powerMonitor.on('on-ac', updatePower)
     powerMonitor.on('on-battery', updatePower)
     publishCounts(counts)
@@ -415,6 +454,7 @@ if (!app.requestSingleInstanceLock()) {
       phone.close()
       actions.register('')
       unsubscribe?.()
+      metrics?.stop()
       tray.destroy()
     })
   })

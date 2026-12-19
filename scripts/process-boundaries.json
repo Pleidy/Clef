@@ -7,7 +7,7 @@
       "@clef/remote-bridge", "@clef/keychain", "@clef/updater/client",
       "apps/desktop/src/ports", "apps/desktop/src/resources", "apps/desktop/src/resources.ts", "node:fs", "node:fs/promises", "plist", "qrcode-generator",
       "electron", "electron-updater", "zod",
-      "node:buffer", "node:crypto", "node:events", "node:net", "node:os", "node:path", "node:url"
+      "node:util", "node:sqlite", "node:worker_threads", "node:child_process", "@clef/usage", "node:buffer", "node:crypto", "node:events", "node:net", "node:os", "node:path", "node:url"
     ]
   },
   "renderer": {

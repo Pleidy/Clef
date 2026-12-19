@@ -99,7 +99,16 @@ export function RunChildren({ master, navigate, current, agents = [], agentId }:
   master?: Master; navigate: Selection['navigate']; current?: string; agents?: AgentRow[]; agentId?: string
 }) {
   const key = master?.id ?? agents[0]?.owner.session
-  const [completedOpen, setCompletedOpen] = useState(false)
+  const [folded, setFolded] = useState(() => new Set<string>(JSON.parse(sessionStorage.getItem('clef:child-folded') ?? '[]')))
+  const completedOpen = !key || !folded.has(key)
+  function toggleCompleted() {
+    if (!key) return
+    const next = new Set(folded)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    sessionStorage.setItem('clef:child-folded', JSON.stringify([...next].slice(-500)))
+    setFolded(next)
+  }
   const ref = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const panel = ref.current?.closest('.panel-body')
@@ -122,7 +131,7 @@ export function RunChildren({ master, navigate, current, agents = [], agentId }:
       const heading = <>{icons[phase]}{labels[phase]} <span>{rows.length}</span></>
       return <div key={phase} className={'child-group phase-' + phase}>
         <h3>{phase === 'completed' ?
-          <button aria-expanded={completedOpen} onClick={() => setCompletedOpen(open => !open)}>
+          <button aria-expanded={completedOpen} onClick={toggleCompleted}>
             {heading}<ChevronRight size={13} aria-hidden="true"/>
           </button> : heading}</h3>
         {(phase !== 'completed' || completedOpen) && rows.map(row => 'session' in row ? <Child key={row.session} row={row} current={current} navigate={navigate}/> :

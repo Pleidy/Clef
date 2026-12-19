@@ -65,6 +65,9 @@ importers:
       '@clef/updater':
         specifier: workspace:*
         version: link:../../packages/updater
+      '@clef/usage':
+        specifier: workspace:*
+        version: link:../../packages/usage
       '@clef/wire':
         specifier: workspace:*
         version: link:../../packages/wire

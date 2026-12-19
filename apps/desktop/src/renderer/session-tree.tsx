@@ -26,6 +26,7 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
   projects: Map<string, string>; tree: ReturnType<Overview['tree']>; current?: SessionRow; route: Route
   visible: boolean; notices: DesktopNotice[]; navigate(route: Route): void
 }) {
+  const [sources, toggleSources] = useState(() => localStorage.getItem('clef:show-origins') === '1')
   const [query, search] = useState<string>()
   const [view, setView] = useState(() => readView(localStorage.getItem('sessionList')))
   const [editing, rename] = useState<string>()
@@ -149,6 +150,8 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
       const { id, title } = item
       const outside = external(item.master)
       const origin = outside ? t('外部发起的会话', 'Started outside Clef') : undefined
+      const source = item.master?.source ?? (outside ? t('外部','External') : 'Clef')
+      const prefix = sources ? (source === 'Mobile' ? t('手机','Mobile') : source) + t('：', ': ') : ''
       const state = activity(item)
       const label = item.stalled ? t('可能卡住', 'Possibly stuck') : names[state]
       const when = stamp(item.at, now, mode === 'time' && !pinned)
@@ -193,8 +196,8 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
               }).catch(()=>window.alert(t('重命名失败','Rename failed')))
             }
             rename(undefined)
-          }}/> : <button title={origin ? title + ' · ' + origin : title} aria-label={[title, origin, label, when].filter(Boolean).join(' · ')}
-          onClick={() => navigate(item.route)}><span className="clip">{title}</span>
+          }}/> : <button title={prefix + title + (origin && !prefix ? ' · ' + origin : '')} aria-label={[prefix + title, origin, label, when].filter(Boolean).join(' · ')}
+          onClick={() => navigate(item.route)}><span className="clip">{prefix && <span className="rail-source">{prefix}</span>}{title}</span>
           {flags[id]?.archived && <small>{t('已归档', 'Archived')}</small>}
           <span className="rail-stamp" data-state={item.stalled ? 'waiting' : state}>{item.stalled ? label : state === 'idle' ? when : state === 'running' ? <i className="rail-spinner" role="status" aria-label={label}/> : label}</span>
         </button>}
@@ -211,6 +214,10 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
     <div className="tree-heading list-heading">
       {filter ? t('搜索结果', 'Results') : pins.length ? t('置顶', 'Pinned') : t('会话', 'Sessions')}
       <span className="stretch"/>
+      <button className="rail-origin" aria-label={t('显示会话来源','Show conversation sources')} title={t('显示会话来源','Show conversation sources')} aria-pressed={sources}
+        onClick={() => { localStorage.setItem('clef:show-origins', sources ? '0' : '1'); toggleSources(!sources) }}>
+        <Monitor size={14}/>
+      </button>
       <button className="list-search" aria-label={t('搜索列表', 'Search list')} aria-expanded={query !== undefined}
         onClick={() => search(query === undefined ? '' : undefined)}>{query === undefined ? <Search size={14}/> : <X size={14}/>}</button>
       <ListMenu view={view} change={update} {...{ showArchived, setShowArchived }}/>

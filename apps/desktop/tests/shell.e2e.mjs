@@ -205,9 +205,11 @@ try {
   const tray = await menu
   await tray.locator('.sh-tray').waitFor()
   await tray.locator('.sh-metrics b').filter({ hasText: '2' }).first().waitFor({ timeout: 3000 })
-  assert.equal(await app.evaluate(() => fixture.tray.getTitle()), '')
+  await tray.locator('.mt-head').waitFor()
+  assert.equal(await tray.evaluate(async()=> (await window.clef.metrics()).settings.manual),false)
+  await tray.evaluate(()=>window.clef.metrics({action:'toggle',key:'running',value:true}))
   await capture('tray-menu', tray)
-  await tray.locator('.sh-tray > button').filter({ hasText: '需要你' }).click()
+  await tray.locator('.sh-tray-inner > button').filter({ hasText: '需要你' }).click()
   await until(() => app.evaluate(() => fixture.notifications.length === 2), 'native notifications')
   await app.evaluate(() => {
     fixture.notifications.find(n => n.hasReply).emit('reply', { reply: '保留' })
@@ -233,6 +235,8 @@ try {
   await app.evaluate(() => { fixture.tray.emit('click') })
   const updatedTray = await updatedMenu
   await updatedTray.locator('.sh-metrics button').filter({ hasText: '需要你' }).locator('b').filter({ hasText: /^1$/ }).waitFor({ timeout: 3000 })
+  await updatedTray.evaluate(()=>window.clef.metrics({action:'toggle',key:'enabled',value:false}))
+  await updatedTray.locator('.mt-head').waitFor({state:'hidden'})
   await updatedTray.close()
   await page.close()
   assert.equal(await app.evaluate(() => fixture.tray.getTitle()), '')

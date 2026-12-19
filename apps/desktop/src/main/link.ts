@@ -99,10 +99,18 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[], q
     requests.set(frame.requestId, pending)
     return pending.promise
   }
+  let usage: {until:number;value:Promise<Page>}|undefined
   function query(frame: FileQuery): Promise<FilePage['result']>
   function query(frame: ProviderAdminRequest): Promise<ProviderAdminResult['result']>
   async function query(frame: FileQuery | ProviderAdminRequest) {
-    const page = await request(frame)
+    const cmd=frame.type==='provider.admin'?frame.command:undefined
+    const summary=cmd?.kind==='usage'&&!cmd.attemptId&&!cmd.runId&&!cmd.routeId
+    if(summary&&(!usage||usage.until<Date.now())){
+      const value=request(frame)
+      usage={until:Date.now()+1500,value}
+      void value.catch(()=>{if(usage?.value===value)usage=undefined})
+    }
+    const page = await (summary?usage!.value:request(frame))
     if (!('result' in page)) throw Error('unexpected-response')
     return page.result
   }

@@ -1,0 +1,82 @@
+import type { UsageReport } from '@clef/contracts'
+import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from '../ports'
+
+export function localDay(at:number) {
+  const d=new Date(at)
+  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+}
+export const zero=():MetricTotal=>({input:0,output:0,cache:0,reasoning:0,count:0,ms:0,timed:0,cost:null})
+export function add(a:MetricTotal,b:MetricTotal) {
+  for(const key of ['input','output','cache','reasoning','count','ms','timed'] as const)a[key]+=b[key]
+  if(b.cost!==null)a.cost=(a.cost??0)+b.cost
+  return a
+}
+export function totals(report:UsageReport|undefined,data:NativeStats,now:number) {
+  const history:Record<string,MetricTotal>={},total=zero()
+  function accumulate(day:string,t:MetricTotal){
+    add(total,t)
+    if(day)add(history[day]??=zero(),t)
+  }
+  for(const t of report?.turns??[]){
+    if(t.input==null&&t.output==null)continue
+    accumulate(t.updatedAt?localDay(t.updatedAt):'',{input:t.input??0,output:t.output??0,cache:t.cacheRead??0,
+      reasoning:t.reasoning??0,count:1,ms:t.durationMs??0,timed:t.durationMs?t.output??0:0,cost:t.billedUsd??t.estimatedUsd})
+  }
+  for(const [day,buckets] of Object.entries(data.daily))for(const b of Object.values(buckets))accumulate(day,b)
+  return {history,total,today:history[localDay(now)]??zero()}
+}
+export function freshWindows(rows:MeterQuota[],now:number){
+  const latest=new Map<string,MeterQuota>()
+  for(const q of rows){
+    const key=JSON.stringify([q.routeId,q.family,q.window])
+    if((latest.get(key)?.updatedAt??-1)>q.updatedAt)continue
+    const remainingMs=q.resetsAt===null?null:Math.max(0,q.resetsAt-now)
+    const maxAge=q.routeId==='Claude Desktop'?3600000:24*3600000
+    latest.set(key,{...q,remainingMs,stale:q.stale||remainingMs===0||now-q.updatedAt>maxAge})
+  }
+  return [...latest.values()].sort((a,b)=>Number(a.stale)-Number(b.stale)||b.updatedAt-a.updatedAt)
+}
+export function titleFor(snapshot:MetricSnapshot){
+  const {settings:s,rate,quotas,cpu,memory,running}=snapshot
+  if(!s.enabled)return ''
+  const q=quotas.find(q=>!q.stale&&q.window==='weekly'&&q.usedPercent!=null&&q.routeId==='codex')
+    ??quotas.find(q=>!q.stale&&q.window==='weekly'&&q.usedPercent!=null)
+  return [s.speed && rate>0 && rate+' tok/s',s.cpu&&cpu!==null&&'CPU '+cpu+'%',
+    s.memory&&memory!==null&&'MEM '+memory+'%',s.running&&running>0&&'▶ '+running,
+    s.weekly&&q&&'7d '+Math.round(100-q.usedPercent!)+'%'].filter(Boolean).join('  ')
+}
+type Traffic=MetricSnapshot['traffic'][number]
+const agents:[RegExp,string][]=[
+  [/^(codex|codex[- ]|Codex Helper)/i,'Codex'],[/^(Claude|Claude Helper.*)$/,'Claude Desktop'],
+  [/^claude(-.*)?$/,'Claude Code'],[/^(agy|Antigravity.*|language_server.*)$/i,'Antigravity'],
+  [/^(gemini|gemini-cli)$/i,'Gemini'],[/^Clef( Helper.*)?$/i,'Clef'],[/^dsh$/i,'DSH']]
+export function trafficSample(text:string,at:number,previous?:{at:number;rows:Map<string,Traffic>}) {
+  const rows=new Map<string,Traffic>(),diff=new Map<string,Traffic>()
+  for(const line of text.split('\n')){
+    const m=/^(.+)\.(\d+),(\d+),(\d+),?/.exec(line.trim())
+    if(!m)continue
+    const name=agents.find(([p])=>p.test(m[1]))?.[1]
+    if(!name)continue
+    const id=name+'/'+m[2],rx=Number(m[3]),tx=Number(m[4])
+    rows.set(id,{name,rx,tx})
+    const last=previous?.rows.get(id)
+    if(!last||!previous||at<=previous.at)continue
+    const d=diff.get(name)??{name,rx:0,tx:0}
+    const sec=(at-previous.at)/1000
+    d.rx+=Math.max(0,rx-last.rx)/sec
+    d.tx+=Math.max(0,tx-last.tx)/sec
+    diff.set(name,d)
+  }
+  return {at,rows,traffic:[...diff.values()].sort((a,b)=>b.rx+b.tx-a.rx-a.tx)}
+}
+export const cooldownMs=30*60*1000
+export async function manualRead(state:{cooldown:number;settings:{manual:boolean};message:string},now:number,
+  persist:()=>void,read:()=>Promise<void>){
+  if(!state.settings.manual||state.cooldown>now)return
+  state.cooldown=now+cooldownMs
+  state.message='pending'
+  persist()
+  try{await read();state.message='ok'}
+  catch{state.message='paused';state.settings.manual=false}
+  persist()
+}

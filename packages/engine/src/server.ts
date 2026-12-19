@@ -145,7 +145,11 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
     }
     if (frame.type === 'item.get') {
       const { requestId, offset, maxBytes, ref } = frame
-      void Promise.resolve(ledger.item(ref)).then(item => {
+      const monitor = ref === 'metrics/live' || ref === 'metrics/native'
+      if (monitor && (by.source !== 'mac' || by.name !== 'desktop')) return session.close()
+      const value = ref === 'metrics/live' ? JSON.stringify(ledger.admin.liveMeters()) :
+        ref === 'metrics/native' ? JSON.stringify(ledger.admin.nativeMeters()) : ledger.item(ref)
+      void Promise.resolve(value).then(item => {
         const bytes = Buffer.from(item ?? '')
         const end = offset + maxBytes
         send({ type: 'item.page', requestId, ref, offset, data: bytes.subarray(offset, end).toString('base64'),

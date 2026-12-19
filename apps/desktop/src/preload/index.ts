@@ -17,6 +17,8 @@ function listen<T>(channel: string, listener: (value: T) => void) {
 }
 
 const api: DesktopApi = {
+  metrics: (command = {action:'read'}) => invoke({method:'metrics', command}),
+  onMetrics: listener => listen('metrics', listener),
   turnActivity(turn, live, listener) {
     const token = crypto.randomUUID()
     const remove = listen('activity/' + token, listener)

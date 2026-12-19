@@ -21,6 +21,7 @@
     "@clef/remote-bridge": "workspace:*",
     "@clef/product": "workspace:*",
     "@clef/updater": "workspace:*",
+    "@clef/usage": "workspace:*",
     "@clef/wire": "workspace:*",
     "@tanstack/react-virtual": "3.14.34",
     "@xterm/addon-fit": "0.11.0",

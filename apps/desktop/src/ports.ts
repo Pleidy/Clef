@@ -121,7 +121,36 @@ export type LocalFile = { name: string; path: string; size: number } & (
   | { kind: 'binary' }
 )
 
+export type MetricSource = 'codex' | 'claude' | 'desktop' | 'dsh'
+export type MetricSettings = {
+  enabled: boolean; cpu: boolean; memory: boolean; speed: boolean; weekly: boolean; running: boolean
+  network: boolean; floating: boolean; animate: boolean; manual: boolean; all: boolean
+  codexQuota: boolean; desktopQuota: boolean
+  sources: Record<MetricSource, boolean>; folders: Record<MetricSource, string[]>
+}
+export type MetricCommand =
+  | { action:'read' | 'reload' | 'quota' | 'settings' | 'home' }
+  | { action:'resize'; height:number }
+  | { action:'toggle'; key: Exclude<keyof MetricSettings, 'sources'|'folders'> | MetricSource; value:boolean }
+  | { action:'folder'; source:MetricSource; remove?:number; reset?:boolean }
+export type MetricTotal = { input:number; output:number; cache:number; reasoning:number; count:number; ms:number; timed:number; cost:number|null }
+export type MeterQuota = import('@clef/contracts').UsageReport['quotas'][number]
+export type NativeStats = {
+  daily: Record<string, Record<string, MetricTotal>>
+  quotas: MeterQuota[]; current: {name:string; rate:number; at:number; model?:string; effort?:string}[]
+  files: Partial<Record<MetricSource,number>>; busy:boolean; errors:number
+}
+export type MetricSnapshot = {
+  settings:MetricSettings; data:NativeStats; quotas:MeterQuota[]
+  today: MetricTotal; total:MetricTotal; history:Record<string,MetricTotal>
+  rate:number; peak:number; cpu:number|null; memory:number|null; trend:number[]
+  agents:{title:string; model?:string; effort?:string; provider:string; rate:number; at:number}[]
+  traffic:{name:string; rx:number; tx:number}[]; networkError:boolean
+  cooldown:number; message:string; running:number; updated:number
+}
 export interface DesktopApi extends SessionApi {
+  metrics(command?:MetricCommand):Promise<MetricSnapshot>
+  onMetrics(listener:(data:MetricSnapshot)=>void):()=>void
   readLocalFile(request: LocalFileRequest): Promise<LocalFile>
   revealLocalFile(request: LocalFileRequest): Promise<void>
   codexHistoryRoots(edit?: 'add' | { remove: string }): Promise<string[]>

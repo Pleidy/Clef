@@ -161,7 +161,7 @@ export class Overview {
       const id = run.masterSessionId
       const row = byId.get(id)
       const master: Master = masters.get(id) ?? { id, row, title: row?.title ?? run.masterTitle ?? run.title ?? ((run.source ?? 'CLI') + ' · ' + id.slice(0, 8)), runs: [] }
-      master.source = run.source
+      if (!master.source || master.source === 'MCP' || master.source === 'CLI') master.source = run.source ?? master.source
       master.runs.push({ ...run, number: String(number).padStart(2, '0'), rows: members })
       masters.set(id, master)
     }

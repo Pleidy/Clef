@@ -67,3 +67,5 @@
 .list-menu button[aria-expanded] svg { color: var(--clef-muted) }
 
 .rail-rename { flex:1; min-width:0; padding:4px; color:inherit; background:var(--clef-surface); border:1px solid var(--clef-accent); border-radius:5px }
+.list-heading .rail-origin[aria-pressed=true] { background:var(--clef-active); color:var(--clef-accent) }
+.rail-source { color:var(--clef-muted); font-size:0.92em }

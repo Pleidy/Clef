@@ -17,13 +17,27 @@ export function time(at: number) {
   return new Date(at).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
+// A row may re-enter the viewport repeatedly when switching between groups.
+const taskCache = new Map<string, {until:number;request:Promise<TaskInfo>}>()
+function readTask(row:SessionRow) {
+  const key=JSON.stringify([row.session,row.turnId,row.state,row.updatedAt])
+  const cached=taskCache.get(key)
+  if(cached&&cached.until>Date.now())return cached.request
+  const request=window.clef.taskInfo(row.session)
+  const complete=['completed','failed','stopped'].includes(row.state)
+  taskCache.set(key,{until:Date.now()+(complete?30000:1000),request})
+  if(taskCache.size>64)taskCache.delete(taskCache.keys().next().value!)
+  void request.catch(()=>{if(taskCache.get(key)?.request===request)taskCache.delete(key)})
+  return request
+}
+
 export function useInfo(row: SessionRow, visible: boolean) {
   const [detail, set] = useState<TaskInfo>()
   const [error, fail] = useState('')
   useEffect(() => {
     if (!visible) return
     let active = true
-    void window.clef.taskInfo(row.session).then(value => {
+    void readTask(row).then(value => {
       if (active) { set(value); fail('') }
     }, () => { if (active) fail(t('无法读取会话详情，请检查引擎连接。', 'Cannot read session. Check the engine connection.')) })
     return () => { active = false }

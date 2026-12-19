@@ -1,3 +1,4 @@
+import { MonitorPanel } from './monitor'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
 import { type RemoteStatus, type Preferences, type Route } from '../ports'
@@ -18,14 +19,23 @@ const api = window.clef
 const TerminalPanel = lazy(() => import('./terminal-panel'))
 
 export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean }) {
-  useEffect(() => { void api.showTree([]) }, [])
+  useEffect(() => {
+    void api.showTree([])
+    const content=document.querySelector('.sh-tray-inner')
+    if(!content||!api.metrics)return
+    const resize=new ResizeObserver(()=>{
+      void api.metrics({action:'resize',height:Math.ceil(content.getBoundingClientRect().height)+28})
+    })
+    resize.observe(content)
+    return ()=>resize.disconnect()
+  }, [])
   const [status,setActive]=useState<RemoteStatus>()
   const active=status?.active,stats=status?.telemetry
   useEffect(()=>{
     void api.remoteStatus().then(s=>setActive(s))
     return api.onRemoteStatus(s=>setActive(s))
   },[])
-  return <div className="sh-tray">
+  return <div className="sh-tray"><div className="sh-tray-inner">
     <header><div className="brand"><Brand/>{__PRODUCT_NAME__}</div>
       <small><StatusDot state={online ? 'completed' : 'waiting'}/>
         {online === undefined ? t('正在连接引擎', 'Connecting') : online ? t('本机引擎已连接', 'Local engine connected') : t('本机引擎已断开', 'Local engine disconnected')}</small>
@@ -44,6 +54,7 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
       <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{counts.running}</b>{t('运行中', 'Running')}</button>
       <button onClick={() => api.showPanel('inbox')}><StatusDot state="waiting"/><b>{counts.needsYou}</b>{t('需要你', 'Needs you')}</button>
     </div>
+    <MonitorPanel/>
     <button onClick={() => api.showPanel('home')}><LayoutGrid/>{t('打开工作区', 'Open workspace')}</button>
     <button onClick={() => api.showPanel('terminal')}><SquareTerminal/>{t('终端', 'Terminal')}<kbd>⌃ `</kbd></button>
     <button onClick={() => api.showPanel('inbox')}><InboxIcon/>{t('需要你', 'Needs you')}
@@ -53,7 +64,7 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
     <hr/>
     <button onClick={() => api.quit()}><Power/>{t('退出 ', 'Quit ')}{__PRODUCT_NAME__}<kbd>⌘ Q</kbd></button>
     <p>{t('任务会继续运行，托盘和本机通知将关闭。', 'Tasks will keep running. The tray and local notifications will close.')}</p>
-  </div>
+  </div></div>
 }
 
 export function useProviders(active: boolean) {
@@ -84,6 +95,7 @@ export function providerStatus(info?: ProviderInspection | null, proxy?: boolean
   if (!info.installed) return t('未安装', 'Not installed')
   if (!info.runnable) return t('无法运行', 'Cannot run')
   if (proxy) return t('已安装', 'Installed')
+  if (info.driver === 'agy' && info.authorized === null) return t('已安装 · 认证待验证', 'Installed · Sign-in unverified')
   if (info.authorized) return t('已登录', 'Signed in')
   return configured(info, credential) ? t('已配置', 'Configured') : t('未配置', 'Not configured')
 }

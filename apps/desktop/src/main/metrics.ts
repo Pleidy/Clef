@@ -1,0 +1,242 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { cpus, freemem, totalmem } from 'node:os'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { Worker } from 'node:worker_threads'
+import { dialog } from 'electron'
+import { agyQuota } from '@clef/usage'
+import type { UsageReport } from '@clef/contracts'
+import type { MetricCommand, MetricSettings, MetricSnapshot, MetricSource, NativeStats, MeterQuota, SessionRow } from '../ports'
+import type { shellLink } from './link'
+import { freshWindows, localDay, manualRead, totals, trafficSample } from './meter'
+
+const exec=promisify(execFile)
+const empty=():NativeStats=>({daily:{},files:{},current:[],quotas:[],busy:false,errors:0})
+type Live={turnId:string;session:string;at:number;start:number;output:number;provider:string;model?:string;effort?:string}
+function ticks(){
+  let idle=0,sum=0
+  for(const {times} of cpus()){
+    idle+=times.idle
+    sum+=times.user+times.nice+times.sys+times.irq+times.idle
+  }
+  return {idle,sum}
+}
+function defaults(home:string):MetricSettings{
+  const claude=join(home,'.claude/projects')
+  return {enabled:true,cpu:true,memory:false,speed:true,weekly:true,running:false,network:false,
+    floating:false,animate:true,manual:false,all:true,codexQuota:true,desktopQuota:false,
+    sources:{codex:true,claude:true,desktop:true,dsh:false},
+    folders:{codex:[join(home,'.codex/sessions')],desktop:[claude],claude:[claude],dsh:[join(home,'.dsh/sessions')]}}
+}
+export function monitor(directory:string,home:string,link:ReturnType<typeof shellLink>,summaries:Map<string,SessionRow>,
+    changed:(snapshot:MetricSnapshot,details:boolean)=>void) {
+  const file=join(directory,'local-metrics.json')
+  const settings=defaults(home)
+  let manual:MeterQuota[]=[], report:UsageReport|undefined
+  const s:MetricSnapshot={settings,rate:0,peak:0,cpu:null,memory:null,trend:[],traffic:[],networkError:false,agents:[],
+    running:0,updated:0,data:empty(),quotas:[],cooldown:0,message:'',...totals(undefined,empty(),Date.now())}
+  try{
+    const saved=JSON.parse(readFileSync(file,'utf8'))
+    if(saved.settings?.sources&&saved.settings?.folders)Object.assign(settings,saved.settings)
+    if(Number.isSafeInteger(saved.cooldown))s.cooldown=saved.cooldown
+    if(Array.isArray(saved.manual))manual=saved.manual
+    if(saved.message==='paused')s.message='paused'
+  }catch{ /* first start */ }
+  function save(){
+    writeFileSync(file+'.tmp',JSON.stringify({settings,manual,cooldown:s.cooldown,message:s.message}),{mode:0o600})
+    renameSync(file+'.tmp',file)
+  }
+  let suspended=false,stopped=false,version=0
+  let worker:Worker|undefined, spans:[string,number,number][]=[]
+  let day=localDay(Date.now()), last=ticks(), lastTick=0
+  let pending:NodeJS.Timeout|undefined, loading=false, lastLoad=0
+  let network:ReturnType<typeof trafficSample>|undefined, sampling=false
+  let sequence=0
+  const live=new Map<string,Live&{rate:number}>()
+  const known=new Map<string,SessionRow>()
+  function update(detail=false){
+    if(stopped||suspended)return
+    const now=Date.now()
+    if(day!==localDay(now)){day=localDay(now);s.peak=0;s.trend=[];detail=true}
+    if(detail){
+      Object.assign(s,totals(report,s.data,now))
+      s.updated=now
+    }
+    s.quotas=freshWindows([...(report?.quotas??[]),...s.data.quotas,...manual],now)
+    s.agents=[...live.values()].map(r=>{
+      const row=known.get(r.turnId)
+      return {title:row?.title??r.provider,model:row?.model??r.model,effort:r.effort,provider:row?.provider??r.provider,
+        at:r.at,rate:now-r.at<20000?r.rate:0}
+    })
+    for(const a of s.data.current)if(now-a.at<20000)s.agents.push({title:a.name,provider:'',model:a.model,effort:a.effort,at:a.at,rate:a.rate})
+    s.rate=Math.round(s.agents.reduce((sum,a)=>sum+a.rate,0))
+    s.peak=Math.max(s.peak,s.rate)
+    if(now-lastTick>=950&&(s.rate||s.trend.at(-1))){
+      s.trend=[...s.trend.slice(-39),s.rate]
+      lastTick=now
+    }
+    changed(s,detail)
+  }
+  function start(){
+    if(stopped||suspended)return
+    version++
+    if(!settings.all&&!settings.desktopQuota){
+      void worker?.terminate()
+      worker=undefined
+      s.data=empty()
+      update(true)
+      return
+    }
+    if(!worker){
+      const w=worker=new Worker(join(import.meta.dirname,'metrics-worker.js'),{workerData:{directory,home}})
+      w.on('message',msg=>{
+        if(w!==worker||msg.version!==version)return
+        s.data=msg.result
+        update(true)
+      })
+      w.on('error',()=>{
+        if(worker!==w)return
+        worker=undefined
+        s.data.busy=false
+        s.data.errors++
+        update(true)
+      })
+    }
+    s.data.busy=true
+    worker.postMessage({settings,version,spans})
+    update(true)
+  }
+  async function load(){
+    pending=undefined
+    if(stopped||suspended)return
+    if(loading){invalidate();return}
+    lastLoad=Date.now()
+    loading=true
+    try{
+      const [r,n]=await Promise.all([link.query({type:'provider.admin',requestId:randomUUID(),command:{kind:'usage'}}),
+        link.item('metrics/native').catch(()=>undefined)])
+      if(r.kind==='usage')report=r
+      if(Array.isArray(n)){
+        spans=n as typeof spans
+        worker?.postMessage({spans})
+      }
+      update(true)
+    }catch{ /* service reconnect will refresh */ }
+    finally{loading=false}
+  }
+  function invalidate(){
+    if(!pending&&!stopped&&!suspended)pending=setTimeout(load,Math.max(600,lastLoad+30000-Date.now()))
+  }
+  let fetching=false
+  async function active(){
+    if(fetching||!s.running||suspended||stopped)return
+    fetching=true
+    try{
+      const items=await link.item('metrics/live') as Live[]
+      if(suspended||!s.running||!Array.isArray(items))return
+      const ids=new Set(items.map(i=>i.turnId))
+      for(const id of known.keys())if(!ids.has(id))known.delete(id)
+      if(known.size<ids.size)for(const row of summaries.values())if(ids.has(row.turnId))known.set(row.turnId,row)
+      for(const id of live.keys())if(!ids.has(id))live.delete(id)
+      for(const i of items){
+        const prev=live.get(i.turnId)
+        if(prev?.at===i.at)continue
+        const ms=i.at-(prev?.at??i.start)
+        const rate=ms>0?Math.max(0,i.output-(prev?.output??0))*1000/Math.max(500,ms):0
+        live.set(i.turnId,{...i,rate})
+      }
+      update()
+    }catch{live.clear()}finally{fetching=false}
+  }
+  async function system(){
+    if(suspended||stopped)return
+    const current=ticks()
+    if(current.sum>last.sum)s.cpu=Math.max(0,Math.round(100*(1-(current.idle-last.idle)/(current.sum-last.sum))))
+    last=current
+    s.memory=Math.round(100*(1-freemem()/totalmem()))
+    const before=s.quotas.filter(q=>!q.stale).length
+    update(before!==freshWindows(s.quotas,Date.now()).filter(q=>!q.stale).length)
+    if(!settings.network||sampling||s.networkError)return
+    sampling=true
+    const seq=sequence
+    try{
+      const r=await exec('/usr/bin/nettop',['-P','-n','-x','-L','1','-J','bytes_in,bytes_out'],
+        {timeout:3000,maxBuffer:1024*1024})
+      if(!settings.network||seq!==sequence)return
+      network=trafficSample(r.stdout,Date.now(),network)
+      s.traffic=network.traffic
+    }catch{if(seq===sequence)s.networkError=true}
+    finally{sampling=false}
+    update()
+  }
+  async function command(cmd:MetricCommand){
+    if(cmd.action==='toggle'||cmd.action==='folder'){
+      let sources=false
+      if(cmd.action==='toggle'){
+        if(Object.hasOwn(settings.sources,cmd.key)){
+          settings.sources[cmd.key as MetricSource]=cmd.value
+          sources=true
+        }else{
+          settings[cmd.key as Exclude<keyof MetricSettings,'sources'|'folders'>]=cmd.value
+          sources=['all','codexQuota','desktopQuota'].includes(cmd.key)
+          if(cmd.key==='network'){sequence++;network=undefined;s.traffic=[];s.networkError=false}
+          if(cmd.key==='manual'&&cmd.value)s.message=''
+        }
+      }else{
+        const folders=settings.folders[cmd.source]
+        if(cmd.reset)settings.folders[cmd.source]=defaults(home).folders[cmd.source]
+        else if(cmd.remove!=null)folders.splice(cmd.remove,1)
+        else{
+          const {canceled,filePaths}=await dialog.showOpenDialog({properties:['openDirectory','multiSelections']})
+          if(canceled)return s
+          for(const path of filePaths)if(!folders.includes(path))folders.push(path)
+        }
+        sources=true
+      }
+      save()
+      if(sources){s.data=empty();start()}
+      else update(true)
+    }else if(cmd.action==='quota'){
+      await manualRead(s,Date.now(),save,async()=>{
+        update(true)
+        const cli=[join(home,'.local/bin/agy'),'/opt/homebrew/bin/agy','/usr/local/bin/agy'].find(p=>existsSync(p))
+        if(!cli)throw Error('missing')
+        const result=await exec(cli,['usage'],{timeout:10000,maxBuffer:128*1024})
+        const quotas=agyQuota(result.stdout,Date.now()).filter(q=>q.usedPercent!=null&&q.usedPercent>=0&&q.usedPercent<=100)
+        if(!quotas.length)throw Error('unavailable')
+        manual=quotas.map(q=>({...q,routeId:'agy',remainingMs:null,stale:false}))
+      })
+      update(true)
+    }else if(cmd.action==='reload'){
+      start()
+      invalidate()
+    }
+    return s
+  }
+  const tick=setInterval(system,5000)
+  let fast:NodeJS.Timeout|undefined
+  start()
+  invalidate()
+  return {
+    command,invalidate,
+    running(n:number){
+      if(n===s.running)return
+      s.running=n
+      if(n&&!fast){fast=setInterval(active,1250);void active()}
+      if(!n){clearInterval(fast);fast=undefined;live.clear();known.clear()}
+      invalidate()
+      update()
+    },
+    suspend(value:boolean){
+      if(value===suspended)return
+      suspended=value
+      sequence++
+      network=undefined
+      if(value){void worker?.terminate();worker=undefined}
+      else{start();invalidate()}
+    },
+    stop(){stopped=true;clearInterval(tick);clearInterval(fast);clearTimeout(pending);void worker?.terminate()},
+  }
+}

@@ -1,3 +1,4 @@
+import { useMetrics } from './monitor'
 import { useEffect, useRef, useState } from 'react'
 import type { TurnChanges, UsageReport } from '@clef/contracts'
 import { Activity, FileCode, RefreshCw } from '@clef/desktop-ui'
@@ -22,6 +23,7 @@ type DashboardProps = HomeData & { visible: boolean; online?: boolean }
 
 function Dashboard({ records, notices, navigate, visible, online }: DashboardProps) {
   const viewer = useFileViewer()
+  const metrics=useMetrics(visible)
   const [today, period] = useState(true)
   const [usage, setUsage] = useState<UsageReport>()
   const [revision, refresh] = useState(0)
@@ -74,7 +76,8 @@ function Dashboard({ records, notices, navigate, visible, online }: DashboardPro
       viewer.open(href)
     } catch { navigate(sessionRoute(row)) }
   }
-  const stats = usageSummary(records, usage?.turns ?? [], today)
+  const stats = usageSummary(records, usage?.turns ?? [], today,new Date(),metrics?.data)
+  const quotas=metrics?.quotas??usage?.quotas
   const daily = t('今日消耗', 'Today')
   const history = t('历史累计', 'All time')
   const source = viewer.active && sources.current.get(viewer.active)
@@ -86,10 +89,10 @@ function Dashboard({ records, notices, navigate, visible, online }: DashboardPro
             <button aria-pressed={today} onClick={() => period(true)}>{t('今日', 'Today')}</button>
             <button aria-pressed={!today} onClick={() => period(false)}>{t('累计', 'Total')}</button>
           </span>
-          <button className="usage-refresh" aria-label={t('刷新用量', 'Refresh usage')} onClick={() => refresh(r => r + 1)}><RefreshCw size={14}/></button>
+          <button className="usage-refresh" aria-label={t('刷新用量', 'Refresh usage')} onClick={() => {refresh(r => r + 1);void window.clef.metrics?.({action:'reload'})}}><RefreshCw size={14}/></button>
         </h3>
         <section>
-          <div className="home-line usage-label"><Activity size={13}/>{t('Token 遥测', 'Token telemetry')}</div>
+          <div className="home-line usage-label"><Activity size={13}/>{t('Token 遥测', 'Token telemetry')}<small>{metrics?.data.busy?t('正在索引…','Indexing…'):metrics?.settings.all?t('含本机记录','Incl. local'):'Clef'}</small></div>
           <div className="home-line usage-total" title={stats.tokens.toLocaleString() + ' tokens · ' + t('覆盖 ', 'Coverage ') + stats.coverage + '/' + stats.count + t(' 轮', ' turns')}>
             {today ? daily : history}<b>{compactTokens(stats.tokens)}</b>
             <span>{today ? history : daily}</span><b>{compactTokens(today ? stats.totalTokens : stats.todayTokens)}</b>
@@ -106,7 +109,7 @@ function Dashboard({ records, notices, navigate, visible, online }: DashboardPro
               <span><i className="usage-cache"/>{t('缓存命中', 'Cache hit')}</span>
               <b>{stats.cacheHitRate === null ? '—' : stats.cacheHitRate + '%'}</b>
             </div>
-            <div><span><i className="usage-output"/>{t('输出', 'Output')}</span><b>{stats.coverage ? compactTokens(stats.output) : '—'}</b></div>
+            <div><span><i className="usage-output"/>{t('输出', 'Output')}</span><b>{stats.coverage||stats.output ? compactTokens(stats.output) : '—'}</b></div>
             <div><span>↳ {t('推理', 'Reasoning')}</span><b>{stats.reasoning === null ? '—' : compactTokens(stats.reasoning)}</b></div>
           </div>
           <div className="home-line usage-input">
@@ -142,9 +145,11 @@ function Dashboard({ records, notices, navigate, visible, online }: DashboardPro
             <svg viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6"/><circle cx="12" cy="14" r="1"/></svg>
             {t('配额窗口', 'Quota windows')}<small>{t('剩余', 'Remaining')}</small>
           </div>
-          {usage?.quotas.map(q => {
-            const { remaining, minutes } = quotaSummary(q, Date.now())
-            return <div className="usage-meter" key={JSON.stringify([q.routeId, q.family, q.window])} data-stale={q.stale}
+          {quotas?.map(q => {
+            const info=quotaSummary(q,Date.now())
+            const stale=q.stale||info.minutes===0
+            const {remaining,minutes}=stale?{remaining:null,minutes:null}:info
+            return <div className="usage-meter" key={JSON.stringify([q.routeId, q.family, q.window])} data-stale={stale} title={t('更新于 ','Updated ')+new Date(q.updatedAt).toLocaleString()}
               data-low={remaining !== null && remaining <= 30} data-provider={q.family}>
               <div className="home-line">
                 <span title={q.routeId}>{providerName(q.family)}</span>
@@ -153,11 +158,12 @@ function Dashboard({ records, notices, navigate, visible, online }: DashboardPro
               </div>
               <div className="quota-detail">
                 <div className="quota-track">{remaining !== null && <i style={{ width: remaining + '%' }}/>}</div>
+                {stale&&<time>{t('已过期，待更新','Expired')}</time>}
                 {minutes !== null && <time>{resetLabel(minutes, t)}</time>}
               </div>
             </div>
           })}
-          {usage?.quotas.length === 0 && <div className="quota-empty">{t('等待执行端上报额度', 'Waiting for quota reports')}
+          {quotas?.length === 0 && <div className="quota-empty">{t('等待执行端上报额度', 'Waiting for quota reports')}
             <button onClick={() => navigate({ panel: 'settings', settingsPage: 'usage' })}>{t('设置 → 用量与额度', 'Settings → Usage & quotas')}</button>
           </div>}
         </section>

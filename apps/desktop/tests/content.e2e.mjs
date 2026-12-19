@@ -343,6 +343,7 @@ try {
   await button('停止').click()
   await page.locator('.session[data-status=stopped]').waitFor()
   const completedGroup = page.locator('.phase-completed h3 button[aria-expanded=false]')
+  await page.locator('.phase-completed h3 button[aria-expanded=true]').click()
   await completedGroup.waitFor()
   assert.equal(await page.locator('.phase-completed .child-line, .timeline .children-link').count(), 0)
   await completedGroup.click()

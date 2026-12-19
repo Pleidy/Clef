@@ -1,3 +1,4 @@
+import { MetricOptions, useMetrics } from './monitor'
 import { useEffect, useRef, useState } from 'react'
 import type { UsageReport } from '@clef/contracts'
 import { Button, ChevronDown, ChevronRight, CircleAlert, Clock, Database, RefreshCw, Tag, useVisibleClock } from '@clef/desktop-ui'
@@ -18,7 +19,7 @@ function Quotas({ quotas }: Pick<UsageReport, 'quotas'>) {
     {[...Map.groupBy(quotas, q => q.routeId)].map(([route, windows]) => <div className="quota" key={route}>
       <div className="pref-row">
         <ProviderIcon id={route}/><b className="stretch">{Object.hasOwn(names, route) ? names[route as keyof typeof names] : route}</b>
-        {[...new Set(windows.map(q => q.source))].map(source => <Tag key={source}>{t('被动监听', 'Passive')} · {source}</Tag>)}
+        {[...new Set(windows.map(q => q.source))].map(source => <Tag key={source}>{source==='agy usage'?t('手动查询','Manual'):t('本地记录','Local')} · {source}</Tag>)}
       </div>
       <div className="quota-windows">{windows.map(q => {
         const { usedPercent: used, resetsAt } = q
@@ -27,14 +28,15 @@ function Quotas({ quotas }: Pick<UsageReport, 'quotas'>) {
         const label = (q.family === route ? '' : q.family + ' · ') + windowLabel(q.window, t)
         return <div key={q.family + '/' + q.window} className={used === null ? '' : used > 90 ? 'negative' : used >= 70 ? 'warning' : 'positive'}>
           <div className="pref-row"><span className="stretch">{label}</span>
-            {used !== null && <>
+            {!stale && used !== null && <>
               <b>
                 {t('已用 ', '')}{exact(used)}%{t('', ' used')}
               </b>
               <small>{t('剩余 ', '')}{exact(100 - used)}%{t('', ' left')}</small>
             </>}
           </div>
-          {used !== null && <progress aria-label={label} max={100} value={used}/>}
+          {!stale && used !== null && <progress aria-label={label} max={100} value={used}/>}
+          <small>{t("更新于 ","Updated ")}{date(q.updatedAt)}</small>
           <small className="pref-row" data-stale={stale}>
             {stale ? <CircleAlert size={13}/> : <Clock size={13}/>}
             {stale ? t('已过期 · 等待下次会话上报', 'Expired · Awaiting next session') :
@@ -89,6 +91,7 @@ function Overview({ totals, turns, coverage }: UsageReport) {
 }
 
 export default function Usage() {
+  const metrics=useMetrics()
   const [usage, set] = useState<UsageReport>()
   const [list, load] = useState<List>()
   const [route, select] = useState('')
@@ -96,6 +99,7 @@ export default function Usage() {
   const refresh = (manual = false) => run(async () => {
     if (!list) load(await admin({ kind: 'list' }, 'list'))
     set(await admin({ kind: 'usage', routeId: route || undefined }, 'usage'))
+    if(manual)await window.clef.metrics?.({action:'reload'})
     if (manual) return t('已读取本地缓存', 'Local cache refreshed')
   })
   useEffect(() => { void refresh() }, [route])
@@ -110,13 +114,14 @@ export default function Usage() {
       </label>
       <Button onClick={() => refresh(true)} disabled={busy}><RefreshCw size={14}/>{t('刷新', 'Refresh')}</Button>
     </div>
-    <p className="pref-summary">{t('仅统计本机流式会话被动上报的数据，点击刷新只读取本地缓存，不会向厂商发起额外额度轮询。',
-      'Only data reported by local streaming sessions is included. Refresh reads the local cache without polling providers.')}</p>
+    <p className="pref-summary">{t('刷新只读取本地数据。下方执行端明细统计 Clef 会话，外部记录计入总览和菜单栏。',
+      'Refresh reads local data only. Provider details cover Clef sessions. External usage is included in Home and the menu bar.')}</p>
     <output>{message}</output>
+    <MetricOptions s={metrics}/>
     {usage && <>
       <div className="pref-head"><h2>{t('额度窗口与重置倒计时', 'Quota windows & resets')}</h2>
         <small>{t('报告时间', 'Report time')} · {date(usage.asOf)}</small></div>
-      <Quotas quotas={usage.quotas}/>
+      <Quotas quotas={metrics?.quotas.filter(q=>!route||q.routeId===route)??usage.quotas}/>
       <Overview {...usage}/>
     </>}
   </>

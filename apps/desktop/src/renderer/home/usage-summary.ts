@@ -1,10 +1,10 @@
 import type { UsageReport } from '@clef/contracts'
-import type { SessionRow } from '../../ports'
+import type { SessionRow, NativeStats } from '../../ports'
 
 type Turn = Pick<UsageReport['turns'][number], 'turnId' | 'routeId' | 'updatedAt' | 'durationMs' | 'reasoning' | 'input' | 'output' | 'cacheRead' | 'estimatedUsd' | 'billedUsd'>
 type Row = Pick<SessionRow, 'turnId' | 'updatedAt' | 'state'>
 
-export function usageSummary(rows: Row[], turns: Turn[], today: boolean, now = new Date()) {
+export function usageSummary(rows: Row[], turns: Turn[], today: boolean, now = new Date(), external?: NativeStats) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
   const isToday = (at?: number | null) => at != null && at >= start && at < end
@@ -42,6 +42,22 @@ export function usageSummary(rows: Row[], turns: Turn[], today: boolean, now = n
     const price = turn.billedUsd ?? turn.estimatedUsd
     if (price !== null) cost = (cost ?? 0) + price
     if (used > 0) byRoute.set(turn.routeId, (byRoute.get(turn.routeId) ?? 0) + used)
+  }
+  for(const [day,sources] of Object.entries(external?.daily??{})){
+    const current=isToday(new Date(day+'T12:00:00').getTime())
+    for(const [id,values] of Object.entries(sources)){
+      const used=values.input+values.output
+      totalTokens+=used
+      if(current)todayTokens+=used
+      if(today&&!current)continue
+      input+=values.input
+      output+=values.output
+      cacheRead+=values.cache
+      if(values.cache)cacheCoverage++
+      if(values.reasoning)reasoning=(reasoning??0)+values.reasoning
+      const route=id==='Codex'?'codex':id==='Claude Code'?'claude':id
+      byRoute.set(route,(byRoute.get(route)??0)+used)
+    }
   }
   const tokens = today ? todayTokens : totalTokens
   const providers = Array.from(byRoute, ([id, used]) => ({
