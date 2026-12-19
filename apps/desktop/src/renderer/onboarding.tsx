@@ -1,4 +1,4 @@
-import { MonitorPanel, useMetrics } from './monitor'
+import { MonitorPanel, SessionActivity, useMetrics } from './monitor'
 import { runningCount } from '../metric-sources'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
@@ -7,7 +7,7 @@ import { admin } from './actions'
 import { t } from './language'
 import {
   ArrowRight, ArrowUpRight, Button, ChevronRight, CircleCheck, Cpu, FolderOpen, Info, Layers, ListChecks,
-  Inbox as InboxIcon, LayoutGrid, PackageOpen, Power, RefreshCw, Settings, SquareTerminal, StatusDot, Tag,
+  PackageOpen, RefreshCw, Settings, SquareTerminal, StatusDot, Tag,
 } from '@clef/desktop-ui'
 import type { List } from './models'
 import { DispatchExample } from './welcome'
@@ -53,20 +53,15 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
         <button onClick={()=>void api.remoteDisconnect()}>{t('断开','Disconnect')}</button>
       </div>
     </section>}
+    <MonitorPanel s={metrics}/>
     <div className="sh-metrics">
       <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{running}</b>{t('运行中', 'Running')}</button>
       <button onClick={() => api.showPanel('inbox')}><StatusDot state="waiting"/><b>{counts.needsYou}</b>{t('需要你', 'Needs you')}</button>
     </div>
-    <MonitorPanel s={metrics}/>
-    <button onClick={() => api.showPanel('home')}><LayoutGrid/>{t('打开工作区', 'Open workspace')}</button>
-    <button onClick={() => api.showPanel('terminal')}><SquareTerminal/>{t('终端', 'Terminal')}<kbd>⌃ `</kbd></button>
-    <button onClick={() => api.showPanel('inbox')}><InboxIcon/>{t('需要你', 'Needs you')}
-      {!!counts.needsYou && <Tag tone="amber">{counts.needsYou}</Tag>}</button>
-    <button onClick={() => api.showPanel('settings')}><Settings/>{t('设置', 'Settings')}<kbd>⌘ ,</kbd></button>
-    <button onClick={() => api.showPanel('updates')}><RefreshCw/>{t('检查更新…', 'Check for updates…')}</button>
-    <hr/>
-    <button onClick={() => api.quit()}><Power/>{t('退出 ', 'Quit ')}{__PRODUCT_NAME__}<kbd>⌘ Q</kbd></button>
-    <p>{t('任务会继续运行，托盘和本机通知将关闭。', 'Tasks will keep running. The tray and local notifications will close.')}</p>
+    <SessionActivity s={metrics}/>
+    <footer>
+      <button onClick={() => void api.metrics({action:'settings'})}><Settings/>{t('设置', 'Settings')}</button>
+    </footer>
   </div></div>
 }
 

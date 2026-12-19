@@ -248,7 +248,10 @@ try {
   assert.equal((await tray.evaluate(()=>window.clef.metrics())).settings.pin,'')
   await tray.evaluate(()=>window.clef.metrics({action:'toggle',key:'running',value:true}))
   await capture('tray-menu', tray)
-  await tray.locator('.sh-tray-inner > button').filter({ hasText: '需要你' }).click()
+  assert.equal(await tray.locator('.sh-tray-inner > button').count(),0)
+  assert.deepEqual(await tray.locator('.sh-tray-inner > footer:last-child button').allTextContents(),['设置'])
+  assert.ok(await tray.locator('.mt-sys').evaluate(el=>el.getBoundingClientRect().bottom <= document.querySelector('.sh-metrics').getBoundingClientRect().top))
+  await tray.locator('.sh-metrics button').filter({ hasText: '需要你' }).click()
   await until(() => app.evaluate(() => fixture.notifications.length === 2), 'native notifications')
   await app.evaluate(() => {
     fixture.notifications.find(n => n.hasReply).emit('reply', { reply: '保留' })
