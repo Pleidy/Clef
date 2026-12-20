@@ -7,10 +7,11 @@ import type { LocalEngine } from '@clef/client-runtime/local'
 import type { Answer, DesktopNotice, QuickNotice } from '@clef/contracts'
 import { localHost } from '@clef/wire'
 import { noticeRoute, quickKey, quickRoute, startupHint, type Route, type SettingsStore } from '../ports'
+import { collectNeeds } from '../needs'
 import { consumerId } from './link'
 
 export function notificationCenter(directory: string, store: SettingsStore, engine: LocalEngine,
-  navigate: (route: Route) => void, publish: (items: DesktopNotice[], quickItems: QuickNotice[]) => void, t: (zh: string, en: string) => string,
+  navigate: (route: Route) => void, publish: (items: DesktopNotice[], quickItems: QuickNotice[], needsYou: number) => void, t: (zh: string, en: string) => string,
   subtitle: (delivery: DesktopNotice['delivery']) => string) {
   const file = join(directory, 'notification-cursor')
   const visible = new Map<string, Notification>()
@@ -61,9 +62,9 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
       notification.close()
       shownQuick.delete(id)
     }
-    const count = next.length + activeQuick.length
+    const { count } = collectNeeds(next, activeQuick)
     app.dock?.setBadge(count ? String(count) : '')
-    publish(next, activeQuick)
+    publish(next, activeQuick, count)
   }
 
   function show(item: DesktopNotice) {

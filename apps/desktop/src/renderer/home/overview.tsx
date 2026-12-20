@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { notedTurn, reminderId, type Answer, type DesktopNotice } from '@clef/contracts'
-import { ArrowUpRight, GitMerge, History, MessageCircleQuestion, SquareTerminal, X } from '@clef/desktop-ui'
-import { noticeRoute, startupHint, type SessionRow } from '../../ports'
+import { notedTurn, reminderId, type Answer } from '@clef/contracts'
+import { ArrowUpRight, History, MessageCircleQuestion, SquareTerminal, X } from '@clef/desktop-ui'
+import type { PendingNotice } from '../../needs'
+import { noticeRoute, type SessionRow } from '../../ports'
 import { Acknowledgement } from '../Acknowledgement'
 import { t } from '../language'
 import { useNoted } from '../list-sync'
@@ -10,14 +11,14 @@ import { useReply } from '../reply-drafts'
 import { requestText } from '../request'
 import { sessionRoute } from '../tree'
 import { Elapsed } from '../ui'
-import { type Away, awayRequests, AttentionRows, DiffCount, type HomeData, HomeEmpty, providerName, StopTask, time, Wave } from './parts'
+import { type Away, awayRequests, QuickRequests, type HomeData, HomeEmpty, providerName, StopTask, time, Wave } from './parts'
 import './home.css'
 
-function Summary({ away, notices, navigate }: Pick<HomeData, 'notices' | 'navigate'> & { away: Away }) {
+function Summary({ away, needs, navigate }: Pick<HomeData, 'needs' | 'navigate'> & { away: Away }) {
   const [closed, close] = useState(false)
   const noted = useNoted()
   const items = away.items.filter(i => i.kind !== 'failed' || !notedTurn(i.turnId, noted))
-  const requests = awayRequests(away, notices, noted)
+  const requests = awayRequests(away, needs)
   if (closed || !items.length && !requests.length) return null
   return <div className="away-bar home-line">
     <button className="home-line stretch" onClick={() => navigate({ panel: 'home', away: true })}>
@@ -32,8 +33,8 @@ function Summary({ away, notices, navigate }: Pick<HomeData, 'notices' | 'naviga
   </div>
 }
 
-function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { item: DesktopNotice; project: string }) {
-  const decision = item.decision!
+function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { item: PendingNotice; project: string }) {
+  const decision = item.decision
   const { prompt, impact, requestedAt } = decision
   const { resultId } = item.delivery
   const [busy, setBusy] = useState(false)
@@ -49,7 +50,7 @@ function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { 
     finally { setBusy(false) }
   }
   return <div className="work-row work-request" data-kind={prompt.kind}>
-    <span className="home-stamp">{prompt.kind === 'approval' ? <SquareTerminal/> : prompt.kind === 'worktree' ? <GitMerge/> : <MessageCircleQuestion/>}</span>
+    <span className="home-stamp">{prompt.kind === 'approval' ? <SquareTerminal/> : <MessageCircleQuestion/>}</span>
     <div className="work-body">
       <div className="home-line">
         <button className="work-name clip" title={title} onClick={() => navigate(noticeRoute(item))}>{title}</button>
@@ -58,10 +59,6 @@ function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { 
       <div className="home-line work-detail">
         {prompt.kind === 'approval' && <code title={command} className="clip">{command}</code>}
         {prompt.kind === 'form' && <span className="clip">{requestText(decision)}</span>}
-        {prompt.kind === 'worktree' && <>
-          <code className="clip">{prompt.preview.branch} → {prompt.preview.targetBranch}</code>
-          {prompt.preview.files && <DiffCount files={prompt.preview.files}/>}
-        </>}
         {prompt.kind === 'question' && (custom || draft?.custom || !prompt.options?.length ?
           <form className="home-line stretch" onSubmit={e => {
             e.preventDefault()
@@ -85,18 +82,15 @@ function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { 
         {prompt.kind === 'question' && !!prompt.options?.length && !custom && !draft?.custom &&
           <button className="home-key" onClick={() => expand(true)}>{t('自定义回复', 'Custom reply')}</button>}
         {prompt.kind === 'form' && <button className="home-key" onClick={() => navigate({ panel: 'inbox', resultId })}>{t('填写表单', 'Fill form')}</button>}
-        {prompt.kind === 'worktree' && <button className="home-key" onClick={() => navigate(noticeRoute(item))}>{t('预览合并', 'Preview merge')}</button>}
       </div>
       <Acknowledgement id={reminderId(decision)}/>
     </div>
   </div>
 }
 
-export default function Workbench({ rows, projects, needs, notices, navigate, manage, create, away }: Pick<HomeData, 'needs' | 'notices' | 'navigate'> & {
+export default function Workbench({ rows, projects, needs, navigate, manage, create, away }: Pick<HomeData, 'needs' | 'navigate'> & {
   rows: SessionRow[]; projects: Map<string, string>; create(): void; manage(row: SessionRow): void; away?: Away
 }) {
-  const [readError, report] = useState('')
-  const tasks = needs.pending.concat(needs.merges)
   const running = rows.filter(r => status(r.state) === 'running')
     .sort((a, b) => (b.updatedAt ?? b.startedAt ?? 0) - (a.updatedAt ?? a.startedAt ?? 0))
   const idle = !needs.count && !running.length
@@ -110,24 +104,12 @@ export default function Workbench({ rows, projects, needs, notices, navigate, ma
         needs.count + t(' 项需要关注 · ', ' need attention · ') + running.length + t(' 个任务运行中', ' running')}</span>
       <time>{now.toLocaleDateString(document.documentElement.lang, { month: 'short', day: 'numeric' })} · {time(now.getTime())}</time>
     </div>
-    {away && <Summary key={away.from} {...{ away, notices, navigate }}/>}
+    {away && <Summary key={away.from} {...{ away, needs, navigate }}/>}
     {!!needs.count && <section>
       <h3 className="home-line">{t('需要你处理', 'Needs you')}<small>{needs.count}</small></h3>
-      <div className="home-card">{tasks.map(item =>
-        <RequestRow key={reminderId(item.decision!)} item={item} project={project(item.project)} navigate={navigate}/>)}
-        <AttentionRows {...{ needs, navigate }}/>
-        {needs.alerts.map(item => <div className="work-row" key={item.delivery.resultId}>
-          <button className="work-body" onClick={() => navigate(noticeRoute(item))}>
-            <span className="home-line"><span className="home-state pill">{item.delivery.payload.kind === 'failed'
-              ? t('执行失败', 'Failed') : t('需要关注', 'Needs attention')}</span><b className="work-name clip">{item.title}</b></span>
-            <span className="work-summary">{startupHint(item.delivery.summary, t) ?? item.delivery.summary}</span>
-          </button>
-          <button className="home-key" onClick={() => {
-            report('')
-            void window.clef.markRead(item.delivery.resultId).catch(() => report(t('未能标为已读', 'Could not mark as read')))
-          }}>{t('标为已读', 'Mark as read')}</button>
-        </div>)}
-        {readError && <p role="alert">{readError}</p>}
+      <div className="home-card">{needs.pending.map(item =>
+        <RequestRow key={reminderId(item.decision)} item={item} project={project(item.project)} navigate={navigate}/>)}
+        <QuickRequests {...{ needs, navigate }}/>
       </div>
     </section>}
     {!!running.length && <section className="work-active">

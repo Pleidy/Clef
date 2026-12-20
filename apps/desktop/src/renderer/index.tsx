@@ -17,7 +17,8 @@ import { pruneReplies } from './reply-drafts'
 import { Shell, useCompact } from './shell'
 import './panel.css'
 import Workbench from './home/overview'
-import { collectNeeds, type Away } from './home/parts'
+import { collectNeeds } from '../needs'
+import type { Away } from './home/parts'
 import { Empty, Loading } from './states'
 import type { FileLocation } from './files'
 
@@ -358,7 +359,7 @@ function App() {
   const title = creating ? t('新聊天', 'New chat') : searching ? (route.sessionId ? t('搜索当前会话', 'Search this session') : t('全局搜索', 'Global search')) :
     route.away ? t('离开期间', 'While you were away') : route.panel === 'inbox' ? t('需要你', 'Needs you') : route.panel === 'terminal' ? t('终端', 'Terminal') :
     settings ? t('设置', 'Settings') : current?.title ?? master?.title ?? t('总览', 'Overview')
-  const needs = useMemo(() => collectNeeds(notices, rows, quickNotices, noted), [notices, rows, quickNotices, noted])
+  const needs = useMemo(() => collectNeeds(notices, quickNotices, noted), [notices, quickNotices, noted])
   const homeData = { records, tree, notices, navigate, needs }
   function create() {
     navigate({ panel: 'new' })
@@ -388,7 +389,7 @@ function App() {
     {preferences && <Suspense><Settings key={settingsVersion} route={preferences} open={navigate} close={() => { setPreferences(undefined); syncProjects(); window.dispatchEvent(new Event('clef:settings-closed')) }}
       records={records} masters={tree.masters} last={last} notices={notices} visible={visible} previous={route}
       online={model.online} counts={counts} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense>}
-    {palette && <Suspense><Palette {...{ master, run, current, rows, last, navigate, create }} needs={counts.needsYou}
+    {palette && <Suspense><Palette {...{ master, run, current, rows, last, navigate, create }} needs={needs.count}
       collapse={() => collapse(v => !v)} close={() => setPalette(false)}/></Suspense>}
     {tool && <Suspense><Workspace remove={remove} key={tool.row?.session} tool={managed ? { ...tool, row: managed } : tool} rows={records}
       flags={rowFlags(tool.row?.session ?? '') ?? {}} change={f => change(tool.row!.session, f)}
@@ -440,7 +441,7 @@ function App() {
             selection={{ master: tree.masters.get(row.masterSessionId ?? ''), navigate }}
             tool={page => show({ page, row })}/>}/></Suspense> :
       !hasSessions && !model.online ? <Empty online={model.online} create={create}/> :
-      <Workbench {...{ rows, needs, notices, projects, navigate, away, create }} manage={row => show({ page: 'manage', row })}/>}
+      <Workbench {...{ rows, needs, projects, navigate, away, create }} manage={row => show({ page: 'manage', row })}/>}
       {route.panel === 'home' && !route.away && right && <Suspense><HomePanel {...homeData} records={rows} visible={visible} online={model.online}/></Suspense>}
     </Shell>
   </>

@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempDisposableSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { attentionFor, reminderId, type DesktopNotice, type QuickNotice } from '@clef/contracts'
+import { reminderId, type DesktopNotice, type QuickNotice } from '@clef/contracts'
 import { quickKey } from '../src/ports'
-import { collectNeeds } from '../src/renderer/home/parts'
+import { collectNeeds } from '../src/needs'
 import type { SessionRow } from '../src/ports'
 import { projectRepositories } from '../src/main/repositories'
 import { Overview } from '../src/renderer/model'
@@ -87,20 +87,25 @@ it('groups only blocking requests under waiting', () => {
   expect(grouped.get('idle')?.map(r => r.id).sort()).toEqual(['conflict', 'failed', 'interrupted', 'ready', 'unknown'])
 })
 
-it('counts the same five attention categories across the badge, overview and inbox', () => {
-  const decision = (kind: 'approval' | 'worktree') => ({
-    decision: { requestId: kind, attemptId: 'a', revision: 1, prompt: { kind } },
+it('keeps unread outcomes, escalations and worktree actions out of the inbox', () => {
+  const activity = (kind: string, summary: string) => ({ delivery: { payload: { kind }, summary } } as DesktopNotice)
+  const merge = { decision: { state: { status: 'pending' }, prompt: { kind: 'worktree' } } } as DesktopNotice
+  const notices = [activity('failed', 'stopped'), activity('failed', 'timeout'), activity('completed', 'done'),
+    activity('escalation', 'review'), merge]
+  expect(collectNeeds(notices, [])).toEqual({ count: 0, pending: [], quickReplies: [] })
+})
+
+it('only counts open session questions, forms, approvals and active quick questions', () => {
+  const decision = (kind: 'question' | 'form' | 'approval', requestedAt: number, status = 'pending') => ({
+    decision: { requestId: kind, attemptId: 'a', revision: 1, prompt: { kind }, requestedAt, state: { status } },
   } as DesktopNotice)
-  const activity = (kind: string) => ({ delivery: { payload: { kind } } } as DesktopNotice)
-  const approval = decision('approval')
-  const merge = decision('worktree')
-  const notices = [approval, merge, activity('failed'), activity('escalation'), activity('completed')]
-  const rows = [row('conflict', 0, { merge: 'conflict' }), row('old', 0, { merge: 'conflict', reused: true })]
+  const approval = decision('approval', 3)
+  const form = decision('form', 1)
+  const question = decision('question', 2)
+  const notices = [form, approval, question, ...['decided', 'delivered', 'void'].map(status => decision('question', 4, status))]
   const quick = [{ id: 'q' } as QuickNotice]
-  const needs = collectNeeds(notices, rows, quick, [])
-  expect(needs.count).toBe(6)
-  expect(needs.pendingCount).toBe(4)
-  expect(needs.alerts).toEqual(notices.slice(2, 4))
-  const noted = [reminderId(approval.decision!), reminderId(merge.decision!), quickKey('q'), attentionFor(rows[0]).key!]
-  expect(collectNeeds(notices, rows, quick, noted)).toMatchObject({ count: 2, pendingCount: 0 })
+  expect(collectNeeds(notices, quick)).toEqual({ count: 4, pending: [approval, question, form], quickReplies: quick })
+  const noted = [reminderId(approval.decision!), reminderId(question.decision!), quickKey('q')]
+  expect(collectNeeds(notices, quick, noted)).toEqual({ count: 1, pending: [form], quickReplies: [] })
+  expect(collectNeeds([], [])).toEqual({ count: 0, pending: [], quickReplies: [] })
 })

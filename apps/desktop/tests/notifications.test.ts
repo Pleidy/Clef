@@ -40,14 +40,38 @@ it('deduplicates native quick notices, respects mute, navigates and closes dismi
   expect(shown).toHaveBeenCalledWith({ id: quickKey(q.id), title: '需要你 · Test', body: 'Choice · Pick' })
   clicked.get(quickKey(q.id))!()
   expect(navigate).toHaveBeenCalledWith({ panel: 'session', sessionId: 's', runId: 'r', turnId: 't' })
-  expect(badge).toHaveBeenLastCalledWith('4')
+  expect(badge).toHaveBeenLastCalledWith('3')
   center.setNoted([quickKey(q.id)])
   expect(center.quickList()).toEqual(items.slice(1))
   expect(closed).toHaveBeenCalledWith(quickKey(q.id))
   center.receive(unread, [])
   expect(closed).toHaveBeenCalledWith(quickKey(other.id))
-  expect(publish).toHaveBeenLastCalledWith(unread, [])
-  expect(badge).toHaveBeenLastCalledWith('1')
+  expect(publish).toHaveBeenLastCalledWith(unread, [], 0)
+  expect(badge).toHaveBeenLastCalledWith('')
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+  center.close()
+})
+
+it('clears the Dock and tray counts when only passive notices remain without marking them read', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-notice-')
+  const publish = vi.fn()
+  const read = vi.fn(async () => ({ muted: ['quiet'], providerKeys: {}, preventSleep: false, idleSleep: false }))
+  const center = notificationCenter(dir.path, { read, write: vi.fn() }, {} as LocalEngine,
+    vi.fn(), publish, zh => zh, () => '')
+  const stopped = { project: 'quiet', turnId: 't', delivery: {
+    resultId: 'stop/t', seq: 1, summary: 'stopped', payload: { kind: 'failed' },
+  } } as DesktopNotice
+  const decision = (kind: 'question' | 'worktree', seq: number) => ({
+    project: 'quiet', delivery: { resultId: kind, seq },
+    decision: { requestId: kind, attemptId: 'a', revision: 1, prompt: { kind }, state: { status: 'pending' } },
+  } as DesktopNotice)
+  const passive = [stopped, decision('worktree', 2)]
+  center.receive([...passive, decision('question', 3)])
+  expect(badge).toHaveBeenLastCalledWith('1')
+  center.receive(passive)
+  expect(badge).toHaveBeenLastCalledWith('')
+  expect(publish).toHaveBeenLastCalledWith(passive, [], 0)
+  expect(center.list()).toEqual(passive)
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
   center.close()
 })

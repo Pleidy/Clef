@@ -5,7 +5,7 @@
 .home-card > header { border-bottom: 1px solid var(--clef-line); color: var(--clef-muted); font-size: 12px; height: 46px; padding: 0 20px }
 .home-card > header > button:hover, .home-card > header > button:hover .home-path { color: var(--clef-accent) }
 .home-inbox .mute { color: var(--clef-muted); opacity: 0; white-space: nowrap; font-size: 12px }
-.home-inbox :is(.inbox-merge,.home-card):is(:hover,:focus-within) .mute { opacity: 1 }
+.home-inbox .home-card:is(:hover,:focus-within) .mute { opacity: 1 }
 .home-card > div { padding: 18px 20px }
 .home-card .home-line > h3 { line-height: 22px; font-weight: 600; font-size: 14px }
 .home-card pre { margin: 12px 0 10px; background: var(--clef-rail); padding: 10px 12px; font: 12px/20px var(--mono); border-radius: 8px; white-space: pre-wrap }
@@ -16,12 +16,7 @@
 .home-card .home-question .home-line:first-child { margin-bottom: 14px }
 .home-card .sh-group > h3 { margin: 8px 0 }
 .home-card .home-form label { display: block; margin-block: 12px }
-.inbox-merge { margin-top: 24px; border-top: 1px solid var(--clef-line); padding-top: 20px; gap: 12px }
-.inbox-merge > div { min-width: 0 }
-.inbox-merge .home-path { margin-top: 3px }
-.inbox-merge .home-line { max-width: 100% }
-.inbox-history { width: 100%; border-bottom: 1px solid var(--clef-line); padding: 16px 0 }
-.inbox-history:hover { color: var(--clef-accent) }
+.home-inbox:has(.home-calm) > div { display: flex; flex-direction: column; min-height: 100% }
 .inbox-source .panel-row > span { margin-left: 0 }
 .inbox-source + section .home-line { margin-top: 8px; color: var(--clef-soft); font-size: 12px }
 .home-inbox + .right-panel .panel-body { line-height: 20px }

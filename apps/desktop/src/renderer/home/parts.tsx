@@ -1,14 +1,13 @@
-import { getNoted } from '../list-sync'
+import type { collectNeeds } from '../../needs'
 import { Acknowledgement } from '../Acknowledgement'
 import { QuickReply } from '../quick-reply'
 import { quickKey, quickRoute } from '../../ports'
-import { attentionFor, reminderId } from '@clef/contracts'
 import { Check, ChevronRight, Layers, StatusDot, type DotState } from '@clef/desktop-ui'
-import type { DesktopNotice, QuickNotice, TurnChanges } from '@clef/contracts'
+import type { DesktopNotice, TurnChanges } from '@clef/contracts'
 import type { DesktopApi, Route, SessionRow } from '../../ports'
 import { stateCount, states, type Overview, type TreeRun } from '../model'
 import { stateLabel, t } from '../language'
-import { dot, runName, sessionRoute } from '../tree'
+import { dot, runName } from '../tree'
 
 export type HomeData = {
   tree: ReturnType<Overview['tree']>
@@ -20,51 +19,23 @@ export type HomeData = {
 
 export type Away = NonNullable<Awaited<ReturnType<DesktopApi['awayActivity']>>>
 
-export function decisions(notices: DesktopNotice[], noted = getNoted(), includeMerges = false) {
-  return notices.filter(n => n.decision && !noted.includes(reminderId(n.decision)) && (includeMerges || n.decision.prompt.kind !== 'worktree'))
-}
-
-// rows already excludes archived sessions, including inherited archive flags.
-export function collectNeeds(notices: DesktopNotice[], rows: SessionRow[], quickNotices: QuickNotice[], noted: string[]) {
-  const pending = decisions(notices, noted).sort((a, b) => b.decision!.requestedAt - a.decision!.requestedAt)
-  const merges = notices.filter(n => n.decision?.prompt.kind === 'worktree' && !noted.includes(reminderId(n.decision)))
-  const conflicts = rows.flatMap(row => {
-    if (row.reused || row.merge !== 'conflict') return []
-    const { key } = attentionFor(row, noted)
-    return key && !noted.includes(key) ? [{ row, key }] : []
-  })
-  const quickReplies = quickNotices.filter(q => !noted.includes(quickKey(q.id)))
-  const alerts = notices.filter(n => !n.decision && n.delivery.payload.kind !== 'completed')
-  const pendingCount = pending.length + merges.length + conflicts.length + quickReplies.length
-  return { pending, merges, conflicts, quickReplies, alerts, pendingCount, count: pendingCount + alerts.length }
-}
-
-export function AttentionRows({ needs, navigate, mergeOnly }: Pick<HomeData, 'needs' | 'navigate'> & { mergeOnly?: boolean }) {
-  return <>
-    {!mergeOnly && needs.quickReplies.map(q => <div className="work-row" key={quickKey(q.id)}>
-      <div className="work-body">
-        <div className="home-line">
-          <span className="home-state pill">{t('快捷询问', 'Quick question')}</span>
-          <button className="work-name clip" onClick={() => navigate(quickRoute(q))}>{q.title}</button>
-          <ClockTime at={q.at}/>
-        </div>
-        <div className="work-summary">{q.heading && <strong>{q.heading} · </strong>}{q.body}</div>
-        <QuickReply question={{ options: q.options }} body={q.body} row={{ session: q.sessionId, attempt: q.attemptId }} enabled live/>
+export function QuickRequests({ needs, navigate }: Pick<HomeData, 'needs' | 'navigate'>) {
+  return needs.quickReplies.map(q => <div className="work-row" key={quickKey(q.id)}>
+    <div className="work-body">
+      <div className="home-line">
+        <span className="home-state pill">{t('快捷询问', 'Quick question')}</span>
+        <button className="work-name clip" onClick={() => navigate(quickRoute(q))}>{q.title}</button>
+        <ClockTime at={q.at}/>
       </div>
-      <Acknowledgement id={quickKey(q.id)}/>
-    </div>)}
-    {needs.conflicts.map(({ row, key }) => <div className="work-row" key={key}>
-      <button className="work-body home-line" onClick={() => navigate({ ...sessionRoute(row), turnId: row.turnId })}>
-        <span className="home-state pill">{t('合并冲突', 'Merge conflict')}</span>
-        <b className="work-name clip">{row.title}</b>
-      </button>
-      <Acknowledgement id={key}/>
-    </div>)}
-  </>
+      <div className="work-summary">{q.heading && <strong>{q.heading} · </strong>}{q.body}</div>
+      <QuickReply question={{ options: q.options }} body={q.body} row={{ session: q.sessionId, attempt: q.attemptId }} enabled live/>
+    </div>
+    <Acknowledgement id={quickKey(q.id)}/>
+  </div>)
 }
 
-export function awayRequests(away: Away, notices: DesktopNotice[], noted = getNoted()) {
-  return decisions(notices, noted).filter(({ decision }) => decision!.requestedAt >= away.from && decision!.requestedAt <= away.to)
+export function awayRequests(away: Away, needs: HomeData['needs']) {
+  return needs.pending.filter(({ decision }) => decision.requestedAt >= away.from && decision.requestedAt <= away.to)
 }
 
 export function time(at: number) {

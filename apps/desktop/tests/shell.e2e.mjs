@@ -197,8 +197,10 @@ try {
   await capture('notifications')
   const answer = page.locator('.home-question .custom-reply')
   const switchTabs = async () => {
-    await page.locator('.home-inbox .cf-tabs button', { hasText: '未读动态' }).click()
-    await page.locator('.home-inbox .cf-tabs button', { hasText: '等你决定' }).click()
+    await page.locator('.rail-nav button:not(.new-task)').click()
+    await page.locator('.home-overview .work-request[data-kind=question]').waitFor()
+    await page.locator('.top-needs').click()
+    await answer.waitFor()
   }
   await answer.fill('先检查这个分支')
   await switchTabs()
@@ -257,9 +259,12 @@ try {
     fixture.notifications.find(n => n.hasReply).emit('reply', { reply: '保留' })
     fixture.notifications.find(n => n.actions.length).emit('action', { actionIndex: 1 })
   })
-  await page.locator('.home-inbox .cf-tabs button', { hasText: '未读动态' }).click()
-  await page.locator('.home-inbox').getByText('已批准', { exact: true }).waitFor()
-  await page.locator('.home-inbox').getByText('保留分支', { exact: true }).waitFor()
+  await page.locator('.home-inbox .home-calm').waitFor()
+  assert.equal(await page.locator('.top-needs [data-needs], .home-inbox .home-card').count(), 0)
+  await until(async () => {
+    const notices = await page.evaluate(() => window.clef.notices())
+    return ['已批准', '保留分支'].every(text => notices.some(n => !n.decision && n.delivery.summary === text))
+  }, 'completed replies stay available in notifications')
   const stale = await cli.request({ type: 'command', operationId: 'late', body: { kind: 'answer',
     sessionId: 'branch', decision: question.delivery.payload.decision, answer: { kind: 'reply', text: '放弃' } } })
   assert.equal(stale.result.status, 'alreadyDecided')

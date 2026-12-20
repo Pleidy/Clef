@@ -13,7 +13,7 @@ import type { Overview, View } from '../model'
 import { t } from '../language'
 import { requestText } from '../request'
 import { MergeTag, runName, Source } from '../tree'
-import { type Away, AwayCounts, awayRequests, ClockTime, decisions, type HomeData, Path, RunStatus, State, time } from './parts'
+import { type Away, AwayCounts, awayRequests, ClockTime, type HomeData, Path, RunStatus, State, time } from './parts'
 import './away.css'
 
 function Failure({ event, row, tree, navigate, summary, visible, view, inspect }: Pick<HomeData, 'tree' | 'navigate'> & {
@@ -82,13 +82,13 @@ function handled(event: DesktopActivity) {
   return (event.handledBy ? sources[event.handledBy] + ' · ' : '') + labels[event.kind]
 }
 
-export default function AwaySummary({ away, notices, tree, records, navigate, visible, right, awayError, inspect, model }: HomeData & {
+export default function AwaySummary({ away, needs, notices, tree, records, navigate, visible, right, awayError, inspect, model }: HomeData & {
   away?: Away; visible: boolean; right: boolean; awayError: boolean; inspect(session?: string): void; model: Overview
 }) {
   const [selected, select] = useState<string>()
   const noted = useNoted()
   if (!away || awayError) return <main className="loading">{awayError ? t('无法读取离开期间的动态。', 'Could not load activity while away.') : t('暂无新动态', 'No new activity')}</main>
-  const requests = awayRequests(away, notices, noted)
+  const requests = awayRequests(away, needs)
   const items = away.items.filter(e=>e.kind!=='failed'||!notedTurn(e.turnId,noted))
   const failures = items.filter(event => event.kind === 'failed')
   const failure = failures.find(event => event.turnId === selected) ?? failures[0]
@@ -112,7 +112,7 @@ export default function AwaySummary({ away, notices, tree, records, navigate, vi
   return <>
     <main className="home-page home-away"><div>
       <div className="home-title"><h1>{t('离开期间', 'While you were away')}</h1>
-        <Button tone="primary" onClick={() => navigate({ panel: 'inbox' })}><Inbox size={15}/>{t('需要你', 'Needs you')} · {decisions(notices, noted).length}</Button>
+        <Button tone="primary" onClick={() => navigate({ panel: 'inbox' })}><Inbox size={15}/>{t('需要你', 'Needs you')} · {needs.count}</Button>
       </div>
       <div className="home-line away-period"><Clock size={14}/>
         {day.toDateString() === new Date().toDateString() ? t('今天 ', 'Today ') : day.toLocaleDateString(document.documentElement.lang) + ' '}

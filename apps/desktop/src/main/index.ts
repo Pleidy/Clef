@@ -76,9 +76,10 @@ const triggers = triggerClient(directory, event => {
 })
 const summaries = new Map<string, SessionRow>()
 const runs = new Map<string, Set<string>>()
-const center = notificationCenter(directory, store, local, navigate, (items, quickItems) => {
+const center = notificationCenter(directory, store, local, navigate, (items, quickItems, needsYou) => {
   publish('notices', items)
   publish('quickNotices', quickItems)
+  if (counts.needsYou !== needsYou) publishCounts({ ...counts, needsYou })
 }, t, delivery => {
   const master = summaries.get(JSON.stringify([delivery.runId, delivery.sessionId]))?.masterSessionId
   if (!master) return delivery.runId
@@ -412,7 +413,9 @@ if (!app.requestSingleInstanceLock()) {
       } else if (connected || previous === 'trial' || (next.phase === 'rolledBack' && previous === 'waiting')) {
         triggers.subscribe()
         unsubscribe?.()
-        unsubscribe = engine.subscribeCounts(publishCounts)
+        // The engine includes worktrees and omits quick questions. The desktop
+        // inbox and Dock share the filtered notice count instead.
+        unsubscribe = engine.subscribeCounts(({ running }) => publishCounts({ ...counts, running }))
         void sessions?.connect()
         link.start()
         metrics?.invalidate()

@@ -53,18 +53,20 @@ app.once('browser-window-created', (_, win) => {
         document.querySelector('.work-run')?.innerText.includes('检查流式回复') &&
         document.querySelector('.work-request[data-kind=approval]') && document.querySelector('.delivery') &&
         document.querySelectorAll('.rail-chat').length === 2 &&
-        document.querySelector('.top-needs [data-needs]')?.textContent === '3')
+        document.querySelector('.top-needs [data-needs]')?.textContent === '1')
       await capture('02-overview')
       writeFileSync(join(home, 'ask-quick'), '')
       await wait(() => document.querySelector('.home-overview .turn-quick button')?.innerText === '继续检查' &&
-        document.querySelector('.top-needs [data-needs]')?.textContent === '4')
+        document.querySelector('.top-needs [data-needs]')?.textContent === '2')
       await evaluate(() => document.querySelector('.top-needs').click())
       await wait(() => document.querySelector('.home-inbox .turn-quick button') &&
         document.querySelector('.home-inbox .work-summary')?.innerText.includes('要继续检查吗？'))
       await evaluate(() => document.querySelector('.home-inbox .turn-quick button').click())
       await wait(() => !document.querySelector('.home-inbox .turn-quick') &&
-        document.querySelector('.top-needs [data-needs]')?.textContent === '3')
+        document.querySelector('.top-needs [data-needs]')?.textContent === '1')
       assert.deepEqual(await evaluate(() => window.clef.quickNotices()), [])
+      assert.equal(await evaluate(() => document.querySelectorAll('.home-inbox .home-card').length), 1)
+      assert.doesNotMatch(await evaluate(() => document.querySelector('.home-inbox').innerText), /未读动态|执行失败|stopped|标为已读/)
       await evaluate(() => [...document.querySelectorAll('.rail-chat button:first-child')].find(b => b.innerText.includes('检查中断状态')).click())
       await wait(() => document.querySelector('.session[data-status=failed]'))
       await wait(() => document.querySelector('.child-line > button')?.innerText.includes('检查启动失败'))
@@ -195,6 +197,7 @@ app.once('browser-window-created', (_, win) => {
       await wait(() => document.querySelector('.ready button'))
       await evaluate(() => document.querySelector('.ready button').click())
       await wait(() => document.querySelector('.merge-review')?.innerText.includes('report.txt'))
+      await wait(() => !document.querySelector('.top-needs [data-needs]'))
       await capture('05-merge')
       await evaluate(() => document.querySelector('.merge-review .session-title button').click())
       await wait(() => document.querySelector('.right-panel .cf-tabs button:nth-child(2)'))
@@ -206,6 +209,9 @@ app.once('browser-window-created', (_, win) => {
       await evaluate(() => document.querySelector('.rail-nav button:not(.new-task)').click())
       await wait(() => document.querySelectorAll('.delivery').length === 3 &&
         document.querySelector('.recent')?.innerText.includes('生成审批记录') && !document.querySelector('.work-run'))
+      await evaluate(() => document.querySelector('.top-needs').click())
+      await wait(() => document.querySelector('.home-inbox .home-calm') && !document.querySelector('.top-needs [data-needs]'))
+      assert.equal(await evaluate(() => document.querySelectorAll('.home-inbox .home-card').length), 0)
       console.log('Desktop E2E passed: Codex live delta, quick reply, three sessions, interrupt, error, approval, completion, merge preview and diff')
       process.exitCode = 0
     } catch (err) {
