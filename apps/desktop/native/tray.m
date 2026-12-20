@@ -32,9 +32,26 @@ static CGFloat text(NSString *s, CGFloat x, CGFloat y, CGFloat size, BOOL muted)
   return ceil(box.width);
 }
 
+// Center both rows on the same pixel grid as the CPU and memory rows.
+static CGFloat stacked(NSString *value, NSString *label, BOOL valueOnTop, CGFloat x, BOOL draw) {
+  CGFloat size=valueOnTop?9.5:8.5;
+  CGFloat number=text(value,-1,0,size,NO), caption=text(label,-1,0,8,YES);
+  CGFloat width=MAX(number,caption);
+  if (draw) {
+    text(value,x+(width-number)/2,label.length?(valueOnTop?13.5:4.5):9,size,NO);
+    if (label.length) text(label,x+(width-caption)/2,valueOnTop?4.5:13.5,8,YES);
+  }
+  return width;
+}
+
+static const CGFloat markWidth=14;
+static CGFloat columnStart(CGFloat edge) {
+  return edge + (edge==markWidth ? 2 : 5);
+}
+
 static CGFloat layout(NSString * __strong *values, BOOL draw) {
   NSString *speed=values[0], *cpu=values[1], *ram=values[2], *window=values[3], *pct=values[4];
-  CGFloat x=16;
+  CGFloat x=markWidth;
   if (draw) {
     NSBezierPath *mark = [NSBezierPath bezierPath];
     mark.lineWidth = 1.6;
@@ -51,10 +68,11 @@ static CGFloat layout(NSString * __strong *values, BOOL draw) {
     [mark stroke];
   }
   if (speed.length) {
-    x+=text(speed,draw?x:-1,9,11,NO)+2;
-    x+=text(@"tok/s",draw?x:-1,8.5,9,YES)+7;
+    x+=4;
+    x+=stacked(speed,@"tok/s",YES,x,draw);
   }
   if (cpu.length || ram.length) {
+    x=columnStart(x);
     BOOL both=cpu.length && ram.length;
     CGFloat labelWidth=MAX(text(@"CPU",-1,0,8,YES),text(values[6],-1,0,8,YES));
     CGFloat width=MAX(text(cpu,-1,0,8.5,NO),text(ram,-1,0,8.5,NO));
@@ -63,26 +81,30 @@ static CGFloat layout(NSString * __strong *values, BOOL draw) {
       if (!value.length) continue;
       CGFloat y=both?(k?4.5:13.5):9;
       text(k?values[6]:@"CPU",draw?x:-1,y,8,YES);
-      text(value,draw?x+labelWidth+3+width-text(value,-1,0,8.5,NO):-1,y,8.5,NO);
+      text(value,draw?x+labelWidth+2+width-text(value,-1,0,8.5,NO):-1,y,8.5,NO);
     }
-    x+=labelWidth+width+10;
+    x+=labelWidth+width+2;
   }
   if (pct.length) {
-    x+=text(window,draw?x:-1,9,9,YES)+3;
-    x+=text(pct,draw?x:-1,9,9,NO)+7;
+    x=columnStart(x);
+    x+=stacked(pct,window,NO,x,draw);
   }
-  if (values[5].length) x+=text(values[5],draw?x:-1,9,9,NO)+7;
+  if (values[5].length) {
+    x=columnStart(x);
+    x+=text(values[5],draw?x:-1,9,8.5,NO);
+  }
   if (values[7].length) {
+    x=columnStart(x);
     CGFloat width=MAX(text(values[7],-1,0,8.5,NO),text(values[8],-1,0,8.5,NO));
     for (int i=0;i<2;i++) {
       CGFloat y=i?4.5:13.5;
       NSString *value=values[7+i];
       text(i?@"↑":@"↓",draw?x:-1,y,9,YES);
-      text(value,draw?x+10+width-text(value,-1,0,8.5,NO):-1,y,8.5,NO);
+      text(value,draw?x+9+width-text(value,-1,0,8.5,NO):-1,y,8.5,NO);
     }
-    x+=width+17;
+    x+=width+9;
   }
-  return ceil(x)-6;
+  return ceil(x)+1;
 }
 
 // Draw only when displayed values change. The template's alpha works on both light and dark menu bars.
