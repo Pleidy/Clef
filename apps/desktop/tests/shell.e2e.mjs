@@ -145,9 +145,14 @@ try {
   await button('用量与额度').click()
   const sizes = page.getByRole('group', { name: '悬浮窗大小' })
   assert.equal(await button('中', sizes).getAttribute('aria-pressed'), 'true')
-  const opening = app.waitForEvent('window')
-  await page.getByRole('checkbox', { name: '悬浮窗', exact: true }).check()
-  const gauge = await opening
+  const floating = page.getByRole('checkbox', { name: '悬浮窗', exact: true })
+  assert.equal(await floating.isChecked(), false)
+  // This controlled checkbox updates only after the main process publishes settings.
+  const [gauge] = await Promise.all([
+    app.waitForEvent('window', { timeout: 10000 }),
+    floating.click(),
+  ])
+  await until(() => floating.isChecked(), 'gauge enabled')
   const card = gauge.locator('main')
   await card.waitFor()
   const regularSize = await card.boundingBox()
