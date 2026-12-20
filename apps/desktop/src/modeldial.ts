@@ -45,6 +45,18 @@ export function platformFor(driver?:string):Platform|undefined{
   if(driver==='claude'||driver==='claude_code')return 'claude_code'
   if(driver==='codex'||driver==='gemini')return driver
 }
+// The crowd signal belongs to the platform, independently of the model's benchmark.
+export function tierSignal(state:DialState, id:Platform, now=Date.now()){
+  const status=state.status
+  if(status?.paused)return {signal:'paused'} as const
+  if(state.failed.status)return {signal:'unavailable'} as const
+  if(!status)return {signal:state.loading?'loading':'unavailable'} as const
+  if(expired(state,now)||status.stale||now-status.observed>45*minute)return {signal:'stale'} as const
+  const product=status.products.find(p=>p.id===id)
+  if(product?.signal==='insufficient')return {signal:product.calibrating?'calibrating':'insufficient'} as const
+  if(!product||product.signal==='unknown'||product.full==null)return {signal:'unavailable'} as const
+  return {signal:product.signal, full:product.full, baseline:product.baseline}
+}
 // Only accept explicit model IDs, never a display-name substring or a nearby effort.
 export function matchScore(board:Board|undefined, model?:string, effort?:string){
   if(!board||!model)return

@@ -79,13 +79,24 @@
 .md-proposed { padding:8px;border-radius:9px;margin:6px 0 }
 .md-overlay { position:absolute;inset:0;display:grid;place-items:center;background:#11182732;z-index:5;border-radius:12px }
 .md-detail { width:min(400px,95%);padding:22px;box-shadow:0 12px 45px #0002 }
-.md-evidence { gap:10px;font-size:12px }
+.md-evidence { gap:9px;font-size:12px }
 .model-panel[data-side=left]:popover-open,.model-panel[data-side=right]:popover-open { overflow:visible }
-.model-panel:not([data-side=inside]) .md-evidence { position:absolute;width:260px;bottom:0;max-height:75vh;overflow:auto;background:var(--clef-surface);border:1px solid var(--clef-line);box-shadow:0 8px 29px #0002;border-radius:16px;padding:15px }
+.model-panel:not([data-side=inside]) .md-evidence { position:absolute;width:260px;bottom:-1px;max-height:75vh;overflow:auto;background:var(--clef-surface);border:1px solid var(--clef-line);box-shadow:0 8px 29px #0002;border-radius:17px;padding:14px }
 .model-panel[data-side=right] .md-evidence { left:calc(100% + 10px) }
 .model-panel[data-side=left] .md-evidence { right:calc(100% + 10px) }
 .model-panel[data-side=inside] .md-evidence { padding:10px 2px 0;border-top:1px solid var(--clef-line);margin-top:10px }
-.model-panel .md-evidence .md-action { color:var(--clef-accent);font-weight:550 }
+.md-evidence .md-credit { min-width:0;height:auto;padding:0;font-size:11px;color:var(--clef-muted) }
+.md-evidence .md-credit:hover { color:var(--clef-accent) }
+.md-axis-row { display:flex;justify-content:space-between;gap:4px;color:var(--clef-muted);text-align:center }
+.md-axis-row b { display:block;font-size:13px;color:var(--clef-ink) }
+.md-tier { border-top:1px solid var(--clef-line);padding-top:10px }
+.md-tier .md-line + .md-line { flex-wrap:wrap;margin-top:5px;gap:2px 5px;color:var(--clef-muted) }
+.md-tier .md-line + .md-line b { color:var(--clef-ink) }
+.md-tier [data-signal] { display:flex;align-items:center;gap:5px;color:var(--clef-muted) }
+.md-tier [data-signal=normal] { color:var(--clef-green) }
+.md-tier [data-signal=watch] { color:var(--clef-amber) }
+.md-tier [data-signal=elevated] { color:var(--clef-red) }
+.md-tier [data-signal]::before { content:'';width:6px;height:6px;border-radius:50%;background:currentColor }
 .md-strip { border-top:1px solid var(--clef-line);padding:5px 0 0 }
 .sh-tray .md-strip button { display:inline-flex;align-items:center;justify-content:flex-start;gap:5px;width:auto;min-height:24px;height:auto;padding:2px 0;background:none;font-size:12px }
 .sh-tray .md-strip button[aria-expanded] { flex:1 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronRight } from '@clef/desktop-ui'
-import { expired, matchScore, platforms, platformFor, warning, type Configuration, type DialState, type Health } from '../modeldial'
+import { expired, matchScore, platforms, platformFor, tierSignal, warning, type Configuration, type DialState, type Health, type Platform } from '../modeldial'
 import type { TaskRoute } from '../ports'
 import { t } from './language'
 import './modeldial.css'
@@ -68,35 +68,58 @@ export function Bars({row,labels=axes()}:{row:Configuration;labels?:string[]}){
     <i><i style={{width:(v??0)+'%'}}/></i><b>{number(v)}</b></div>)}</div>
 }
 
-let selected:string|undefined
-export function takeComparison(){const id=selected;selected=undefined;return id}
+let selected:Platform|undefined
+export function takePlatform(){const id=selected;selected=undefined;return id}
 export function useEvidence(route?:TaskRoute){
   const s=useDial()
   if(!s.enabled||!route)return
   const id=platformFor(route.route.kind==='native'?route.route.driver:undefined)
-  const product=s.status?.products.find(p=>p.id===id)
   return {
     score:(model:string,effort?:string)=>{
       const row=matchScore(s.board,model,effort)
       return row?<span className="md-badge" title={'ModelDial · '+row.effort+' · '+row.route}>{number(row.score)}</span>:null
     },
-    card:(model?:string,effort?:string):ReactNode=><Evidence row={matchScore(s.board,model,effort)} state={s} product={product} native={!!id}/>,
+    card:(model?:string,effort?:string):ReactNode=><Evidence row={matchScore(s.board,model,effort)} state={s} platform={id}/>,
   }
 }
-function Evidence({row,state,product,native}:{row?:Configuration;state:DialState;product?:Health;native:boolean}){
+function TierMonitor({state,platform}:{state:DialState;platform:Platform}){
+  const reading=tierSignal(state,platform)
+  const label={
+    normal:t('平稳','Stable'),watch:t('略有偏低','Watch'),elevated:t('明显偏低','Elevated'),
+    insufficient:t('样本不足','Low sample'),calibrating:t('基线校准中','Calibrating'),
+    loading:t('更新中','Updating'),paused:t('监测暂停','Paused'),stale:t('数据过期','Stale'),
+    unavailable:t('暂无数据','Unavailable'),
+  }[reading.signal]
+  return <div className="md-tier" role="status">
+    <div className="md-line">
+      <b>{platforms[platform]} {t('降智监测','tier check')}</b>
+      <span data-signal={reading.signal}>{label}</span>
+    </div>
+    {reading.full!=null&&<div className="md-line">
+      <span>{t('近 2 小时群体满血率','2h group full rate')} <b>{pct(reading.full)}</b></span>
+      {reading.baseline!=null&&<span>{t('平时','Usual')} <b>{pct(reading.baseline)}</b></span>}
+    </div>}
+  </div>
+}
+function Evidence({row,state,platform}:{row?:Configuration;state:DialState;platform?:Platform}){
   useEffect(()=>{void window.clef.modelDial('benchmarks')},[])
+  const names=axes(), labels=[t('后端','Back'),t('前端','Front'),t('交付','Delivery'),t('审美','Design'),t('维护','Maint.')]
   return <aside className="md-evidence md-scope">
-    <div className="md-line"><b>{t('五轴评测','Benchmark')}</b>{source('leaderboard/coding')}</div>
-    {row?<><div className="md-line"><span>{row.name} · {row.effort}</span><b className="md-score">{number(row.score)}</b></div>
-      <Bars row={row}/><small>{duration(row)}　{cost(row)} · {row.route}</small></>:
-      <p>{state.loading?t('正在读取评测…','Loading…'):t('此模型与档位暂无对应成绩','No exact benchmark for this configuration')}</p>}
-    {!native&&<small>{t('自定义线路，仅供参考','Custom route · reference only')}</small>}
-    {state.failed.board&&<small>{t('刷新失败 · 缓存','Refresh failed · cached')}</small>}
-    {product&&!expired(state)&&<div className="md-line"><small>{t('群体实测','Group')} · {signal(product,state.status?.stale)}</small>{source()}</div>}
-    <button type="button" className="md-action" onClick={e=>{
-      selected=row?.id
-      e.currentTarget.closest<HTMLElement>('.model-panel')?.hidePopover()
-      void window.clef.modelDial('open')
-    }}>{row?t('加入模型对比','Compare model'):t('查看模型评测','View insights')}</button>
+    <div className="md-line">
+      <div className="md-flex">
+        <b>{t('综合评分','Score')}</b>
+        {row&&<b className="md-score">{number(row.score)}</b>}
+        {row&&state.failed.board&&<small>{t('缓存','Cached')}</small>}
+      </div>
+      <button type="button" className="md-credit" title={t('在 Clef 中查看模型评测','View insights in Clef')} onClick={e=>{
+        selected=platform
+        e.currentTarget.closest<HTMLElement>('.model-panel')?.hidePopover()
+        void window.clef.modelDial('open')
+      }}>ModelDial</button>
+    </div>
+    {row?<div className="md-axis-row">{labels.map((label,i)=>
+      <span key={i} title={names[i]}>{label}<b>{number(row.axes[i])}</b></span>)}</div>:
+      <p>{state.loading?t('读取中…','Loading…'):state.failed.board?t('评测暂不可用','Benchmark unavailable'):t('该档位暂无评分','No matching score')}</p>}
+    {platform?<TierMonitor platform={platform} state={state}/>:<small>{t('此线路暂无降智监测，评分仅供参考','No tier data for this route. Reference score only.')}</small>}
   </aside>
 }

@@ -5,7 +5,7 @@ import { expect, it, vi, afterEach } from 'vitest'
 import { PhoneInsights } from '@clef/contracts'
 import { modelDial, transitions } from '../src/main/modeldial'
 import { parseBoard, parseStatus } from '../src/main/modeldial-parse'
-import { expired, matchScore, minute, warning, type DialState } from '../src/modeldial'
+import { expired, matchScore, minute, platformFor, tierSignal, warning, type DialState } from '../src/modeldial'
 
 const now=Date.now()
 const time=new Date(now).toISOString()
@@ -51,6 +51,42 @@ it('inverts lower-tier share once and leaves insufficient time buckets and produ
   expect(s.products[1].full).toBeNull()
   expect(parseStatus(sample('insufficient',0)).products[0]).toMatchObject({full:null,calibrating:true})
   expect(parseStatus(sample('normal',0)).products[0].full).toBe(100)
+})
+it('shows a platform measurement independently of benchmark coverage and official outages',()=>{
+  const s=state()
+  expect(platformFor('claude')).toBe('claude_code')
+  expect(platformFor('custom')).toBeUndefined()
+  expect(tierSignal(s,'gemini')).toEqual({signal:'unavailable'})
+  s.status=parseStatus(sample('normal',.12678,'major_outage'))
+  expect(tierSignal(s,'codex')).toEqual({signal:'normal',full:87.3,baseline:82})
+  for(const signal of ['watch','elevated']){
+    s.status=parseStatus(sample(signal,.4))
+    s.status.products[0].baseline=null
+    expect(tierSignal(s,'codex')).toEqual({signal,full:60,baseline:null})
+  }
+})
+it('only shows group rates when the current window is fresh and has enough observations',()=>{
+  const s=state()
+  s.status=parseStatus(sample('insufficient',.2))
+  expect(tierSignal(s,'codex')).toEqual({signal:'calibrating'})
+  s.status.products[0].calibrating=false
+  expect(tierSignal(s,'codex')).toEqual({signal:'insufficient'})
+  s.status=parseStatus(sample())
+  s.status.observed=now-46*minute
+  expect(tierSignal(s,'codex',now)).toEqual({signal:'stale'})
+  s.status=parseStatus(sample())
+  expect(tierSignal(s,'codex',now+36*minute)).toEqual({signal:'stale'})
+  s.status.stale=true
+  expect(tierSignal(s,'codex')).toEqual({signal:'stale'})
+  s.status.paused=true
+  expect(tierSignal(s,'codex')).toEqual({signal:'paused'})
+  s.status=parseStatus(sample())
+  s.failed.status=true
+  expect(tierSignal(s,'codex')).toEqual({signal:'unavailable'})
+  delete s.status
+  s.failed.status=false
+  s.loading=true
+  expect(tierSignal(s,'codex')).toEqual({signal:'loading'})
 })
 it('never announces a recovery on stale, missing or watch signals',()=>{
   const prev={},notify=vi.fn(),s=state()

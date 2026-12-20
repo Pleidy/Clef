@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RefreshCw, Search, X } from '@clef/desktop-ui'
-import { expired, platforms, type Board, type Configuration, type DialState, type Point, type Profile } from '../modeldial'
-import { Bars, axes, cost, duration, number, official, pct, signal, source, takeComparison, useDial } from './modeldial-view'
+import { expired, platforms, type Board, type Configuration, type DialState, type Platform, type Point, type Profile } from '../modeldial'
+import { Bars, axes, cost, duration, number, official, pct, signal, source, takePlatform, useDial } from './modeldial-view'
 import { useSetup } from './task'
 import { useModelCatalog } from './model-catalog'
 import type { Route } from '../ports'
@@ -109,12 +109,12 @@ function Trend({values}:{values:Point[]}){
     <small>{hit?stamp(hit.time)+'　'+pct(hit.full)+' / '+pct(hit.baseline):t('实线为群体满血率，虚线为平时水平。橙点标记偏低时段，缺少样本时留空。','Solid line shows measured rates, dashed line shows baseline. Gaps indicate missing samples.')}</small>
   </div>
 }
-function Stability({s}:{s:DialState}){
-  const [index,select]=useState(0),[days,period]=useState(false),[all,expand]=useState(false)
-  const status=s.status!,row=status.products[index],stale=expired(s)||status.stale
+function Stability({s,initial}:{s:DialState;initial?:Platform}){
+  const [platform,select]=useState(initial),[days,period]=useState(false),[all,expand]=useState(false)
+  const status=s.status!,row=status.products.find(p=>p.id===platform)??status.products[0],stale=expired(s)||status.stale
   return <>
     <div className="md-line md-controls">
-      <div className="md-group">{status.products.map((r,i)=><button key={r.id} aria-pressed={i===index} onClick={()=>{select(i);expand(false)}}>
+      <div className="md-group">{status.products.map(r=><button key={r.id} aria-pressed={r===row} onClick={()=>{select(r.id);expand(false)}}>
         {platforms[r.id]} {r.signal==='insufficient'&&<small>{signal(r,stale)}</small>}</button>)}</div>
       <label><input type="checkbox" checked={s.alerts} onChange={()=>void window.clef.modelDial(s.alerts?'mute':'notify')}/> {t('异常与恢复提醒','Alert & recovery')}</label>
     </div>
@@ -125,7 +125,7 @@ function Stability({s}:{s:DialState}){
         <div><small>{t('官方服务','Official service')}</small><b>{expired(s)?'—':official(row)}</b></div>
         <div className="md-group"><button aria-pressed={!days} onClick={()=>period(false)}>24h</button><button aria-pressed={days} onClick={()=>period(true)}>30d</button></div>
       </div>
-      {(days?row.days:row.hours).some(p=>p.full!=null)?<Trend key={index+String(days)} values={days?row.days:row.hours}/>:
+      {(days?row.days:row.hours).some(p=>p.full!=null)?<Trend key={row.id+String(days)} values={days?row.days:row.hours}/>:
         <div className="md-empty">{signal(row,stale)}<small>{t('数据充足后展示趋势','Trend appears when sufficient data is available')}</small></div>}
       <div className="md-line"><small>{t('群体实测仅供参考，无法判断个人账号。','Group observations cannot diagnose individual accounts.')} · {stamp(status.observed)}</small>{source()}</div>
     </div>
@@ -178,9 +178,9 @@ function Plans({profiles,open}:{profiles:Profile[];open:Open}){
 
 export default function ModelDial({open}:{open:Open}){
   const s=useDial()
-  const [seed]=useState(takeComparison)
-  const [tab,select]=useState(seed?1:0)
-  const [pair,set]=useState<string[]>(seed?[seed]:[])
+  const [platform]=useState(takePlatform)
+  const [tab,select]=useState(platform?2:0)
+  const [pair,set]=useState<string[]>([])
   const [message,report]=useState('')
   useEffect(()=>{if(s.enabled)void window.clef.modelDial('benchmarks')},[s.enabled])
   useEffect(()=>{if(s.loading)report('')},[s.loading])
@@ -200,7 +200,7 @@ export default function ModelDial({open}:{open:Open}){
         {source(tab===2?'status':tab===3?'agent#api':'leaderboard/coding')}</div>
       {!s[key]?<div className="md-empty">{s.loading?t('正在载入…','Loading…'):t('暂无数据，请稍后刷新','Data unavailable. Try refreshing later.')}</div>:
         tab===0?<Ranking b={s.board!} ids={ids} choose={choose}/>:tab===1?<Compare b={s.board!} ids={ids} choose={choose}/>:
-          tab===2?<Stability s={s}/>:<Plans profiles={s.advice!.profiles} open={open}/>}
+          tab===2?<Stability s={s} initial={platform}/>:<Plans profiles={s.advice!.profiles} open={open}/>}
       <div className="md-line"><small>{tab===2?t('每 15 分钟更新 · 仅访问公开摘要','Every 15 minutes · Public summary only'):'ModelDial · CC BY 4.0 · '+stamp(tab===3?s.advice?.published:s.board?.published)}</small>{source('data-license',t('数据许可','License'))}</div>
     </>}
   </div>
