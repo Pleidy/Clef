@@ -428,7 +428,7 @@ it('waits for a Clef commit before starting a new write in the repository', asyn
   const entered = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   const commit = workspace.commitTurn
-  using pending = vi.spyOn(workspace, 'commitTurn').mockImplementationOnce(async (...args) => {
+  using _pending = vi.spyOn(workspace, 'commitTurn').mockImplementationOnce(async (...args) => {
     entered.resolve()
     await release.promise
     return commit(...args)

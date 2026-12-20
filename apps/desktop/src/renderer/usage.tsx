@@ -7,6 +7,7 @@ import { admin, useTask } from './actions'
 import { names, ProviderIcon, type List } from './models'
 import { compactTokens, quotaSummary, resetLabel, windowLabel } from './home/usage-summary'
 import { t } from './language'
+import './settings-pages.css'
 
 const date = (time: number) => new Date(time).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })
 const exact = (n: number | null) => n === null ? '—' : n.toLocaleString(document.documentElement.lang, { maximumFractionDigits: 8 })

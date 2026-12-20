@@ -14,7 +14,6 @@ import { t } from './language'
 import './management.css'
 import './settings.css'
 import './preferences.css'
-import './settings-pages.css'
 import { canLeaveProfile } from './profile-guard'
 
 const api = window.clef

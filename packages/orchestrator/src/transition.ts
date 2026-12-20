@@ -364,7 +364,7 @@ export function transition(previous: State, command: Command, now: number): Tran
       case 'nativeReleased': {
         const turn = currentTurn(state, cmd)
         if (turn?.status !== 'queued' || !turn.waitForNative) return reject('not-queued')
-        const { waitForNative, ...ready } = turn
+        const { waitForNative: _waitForNative, ...ready } = turn
         putTurn(ready)
         schedule()
         return accepted
@@ -453,7 +453,7 @@ export function transition(previous: State, command: Command, now: number): Tran
       case 'retryCheckpoint': {
         const turn = state.turns[cmd.turnId]
         if (!turn?.base || turn.attemptId !== cmd.attemptId || turn.checkpoint !== 'failed') return reject('checkpoint-unavailable')
-        const { checkpointError, ...retry } = turn
+        const { checkpointError: _checkpointError, ...retry } = turn
         putTurn({ ...retry, checkpoint: 'pending' })
         enqueue(turn, { kind: 'checkpoint' })
         return accepted

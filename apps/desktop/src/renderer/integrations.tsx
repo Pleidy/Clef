@@ -4,6 +4,7 @@ import { admin, useTask } from './actions'
 import { Button, ChevronDown, ChevronRight, Copy, Layers, Tag, Undo2 } from '@clef/desktop-ui'
 import { names, ProviderIcon } from './models'
 import { t } from './language'
+import './settings-pages.css'
 
 type Preview = Extract<AdminResult, { kind: 'preview' }> & { driver: Driver; enabled: boolean }
 

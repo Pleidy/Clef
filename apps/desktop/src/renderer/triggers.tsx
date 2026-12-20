@@ -6,6 +6,7 @@ import {
 import type { TriggerConfig, TriggerItem } from '../ports'
 import { useTask } from './actions'
 import { t } from './language'
+import './settings-pages.css'
 
 const api = window.clef
 const inbox = '~/Library/Application Support/Clef/triggers/inbox/'
