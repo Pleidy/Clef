@@ -1,4 +1,4 @@
-import { pinnedQuota, quotaKey, quotaPercent, runningCount, trafficRates } from '../metric-sources'
+import { pinnedQuota, pinnedWindow, quotaKey, quotaPercent, runningCount, trafficRates } from '../metric-sources'
 import type { UsageReport } from '@clef/contracts'
 import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from '../ports'
 
@@ -47,18 +47,19 @@ export function trayFields(snapshot:MetricSnapshot,english=false){
   const {settings:s,rate,quotas,cpu,memory}=snapshot
   const q=pinnedQuota(quotas,s.pin)
   const pct=(n:number|null)=>n===null?'—':n+'%'
-  const span=q?.window==='weekly'?'7d':q?.window==='pool'?(english?'Left':'余'):q?.window??''
+  const period=q?.window??pinnedWindow(s.pin)
+  const span=period==='weekly'?'7d':period==='pool'?(english?'Left':'余'):period||(english?'Left':'额度')
   const remaining=!q||q.stale||q.usedPercent==null?'—':pct(quotaPercent(q.usedPercent,'remaining'))
   const [rx,tx]=!s.network?['','']:snapshot.networkReady?trafficRates(snapshot.traffic):
     snapshot.networkError?['—','—']:['…','…']
   return [s.speed?String(rate):'',s.cpu?pct(cpu):'',s.memory?pct(memory):'',s.weekly?span:'',
-    s.weekly&&(q||s.pin)?remaining:'',s.running?'▶ '+runningCount(snapshot):'',english?'RAM':'内存',rx,tx] as const
+    s.weekly?remaining:'',s.running?String(runningCount(snapshot)):'',english?'RAM':'内存',rx,tx] as const
 }
 export function titleFor(snapshot:MetricSnapshot,english=false){
   if(!snapshot.settings.enabled)return ''
   const [speed,cpu,ram,span,pct,count,caption,rx,tx]=trayFields(snapshot,english)
   return [speed&&speed+' tok/s',cpu&&'CPU '+cpu,ram&&caption+' '+ram,
-    pct&&(span+' '+pct).trim(),count,rx&&'↓ '+rx,tx&&'↑ '+tx].filter(Boolean).join('  ')
+    pct&&(span+' '+pct).trim(),count&&'▶ '+count,rx&&'↓ '+rx,tx&&'↑ '+tx].filter(Boolean).join('  ')
 }
 type Traffic=MetricSnapshot['traffic'][number]
 const agents:[RegExp,string][]=[

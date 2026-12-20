@@ -5,7 +5,7 @@ import { historyWindows, statusWindows } from '../src/main/local-quotas'
 import { pinnedQuota, quotaKey, sourceIds } from '../src/metric-sources'
 import { TranscriptWatch } from '../src/main/metric-watch'
 import { runningCount, meterPhase } from '../src/metric-sources'
-import { externalAgents, trayFields } from '../src/main/meter'
+import { externalAgents, titleFor, trayFields } from '../src/main/meter'
 import { appendFileSync, mkdirSync, readFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -274,9 +274,13 @@ it('keeps one pinned provider and window even when the selected value expires or
   hours.stale=true
   expect(trayFields(s)[4]).toBe('—')
   s.quotas=[weekly]
-  expect(trayFields(s)[4]).toBe('—')
+  expect(trayFields(s).slice(3,5)).toEqual(['5h','—'])
   settings.pin=''
-  expect(trayFields(s)[4]).toBe('13%')
+  expect(trayFields(s).slice(3,5)).toEqual(['7d','13%'])
+  s.quotas=[]
+  expect(trayFields(s).slice(3,5)).toEqual(['额度','—'])
+  settings.weekly=false
+  expect(trayFields(s).slice(3,5)).toEqual(['',''])
 })
 
 it('shows idle running count, active external sessions and independent network throughput',()=>{
@@ -285,13 +289,14 @@ it('shows idle running count, active external sessions and independent network t
   const s:MetricSnapshot={settings,data,...totals(undefined,data,now),quotas:[],rate:0,cpu:25,memory:82,
     running:0,agents:[],traffic:[],peak:0,trend:[],updated:now,cooldown:0,message:'',
     networkReady:false,networkError:false}
-  expect(trayFields(s).slice(5)).toEqual(['▶ 0','内存','…','…'])
+  expect(trayFields(s).slice(5)).toEqual(['0','内存','…','…'])
+  expect(titleFor(s)).toContain('▶ 0')
   s.running=1
   s.agents=[{provider:'codex',title:'Clef',rate:18,at:now},{provider:'',title:'external',rate:8,at:now},
     {provider:'',title:'idle',rate:0,at:now}]
   s.traffic=[{name:'Codex',rx:2048,tx:0},{name:'Clef',rx:1024,tx:25}]
   s.networkReady=true
-  expect(trayFields(s).slice(5)).toEqual(['▶ 2','内存','3.0 KB/s','25 B/s'])
+  expect(trayFields(s).slice(5)).toEqual(['2','内存','3.0 KB/s','25 B/s'])
   s.networkReady=false
   s.networkError=true
   expect(trayFields(s).slice(7)).toEqual(['—','—'])

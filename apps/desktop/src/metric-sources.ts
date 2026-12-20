@@ -60,6 +60,13 @@ export function trafficRates(rows:{rx:number;tx:number}[]){
 
 export type QuotaId={routeId:string;family:string;window:string}
 export const quotaKey=(q:QuotaId)=>JSON.stringify([q.routeId,q.family,q.window])
+export function pinnedWindow(key:string):string|undefined{
+  if(!key)return
+  try{
+    const parts=JSON.parse(key)
+    if(Array.isArray(parts)&&typeof parts[2]==='string')return parts[2]
+  }catch{ /* Unknown pin format. Keep the quota column visible. */ }
+}
 export const quotaName=(q:QuotaId)=>q.routeId==='agy'?'Antigravity · '+q.family:
   q.family==='codex'?'Codex':q.family==='claude'?'Claude Code':q.family
 export function pinnedQuota<T extends QuotaId & {stale:boolean;usedPercent:number|null}>(windows:T[],pin:string){

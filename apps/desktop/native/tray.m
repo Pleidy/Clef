@@ -22,36 +22,41 @@ static napi_value memory(napi_env env, napi_callback_info info) {
   return result;
 }
 
-static CGFloat text(NSString *s, CGFloat x, CGFloat y, CGFloat size, BOOL muted) {
+// Reserve the same slot as values change. Only enabled columns take space.
+static void text(NSString *s, CGFloat x, CGFloat width, BOOL caption) {
   NSDictionary *attrs = @{
-    NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightSemibold],
-    NSForegroundColorAttributeName: [NSColor colorWithWhite:0 alpha:muted ? 0.74 : 1]
+    NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:caption?8:8.5 weight:NSFontWeightSemibold],
+    NSForegroundColorAttributeName: [NSColor colorWithWhite:0 alpha:caption ? 0.74 : 1]
   };
   NSSize box = [s sizeWithAttributes:attrs];
-  if (x >= 0) [s drawAtPoint:NSMakePoint(x, round(2*y - box.height)/2) withAttributes:attrs];
-  return ceil(box.width);
-}
-
-// Center both rows on the same pixel grid as the CPU and memory rows.
-static CGFloat stacked(NSString *value, NSString *label, BOOL valueOnTop, CGFloat x, BOOL draw) {
-  CGFloat size=valueOnTop?9.5:8.5;
-  CGFloat number=text(value,-1,0,size,NO), caption=text(label,-1,0,8,YES);
-  CGFloat width=MAX(number,caption);
-  if (draw) {
-    text(value,x+(width-number)/2,label.length?(valueOnTop?13.5:4.5):9,size,NO);
-    if (label.length) text(label,x+(width-caption)/2,valueOnTop?4.5:13.5,8,YES);
+  CGFloat y=caption?13.5:4.5;
+  // Fit exceptionally wide rates without shifting the labels of adjacent columns.
+  CGFloat y0=round(2*y-box.height)/2;
+  if (box.width<=width) {
+    [s drawAtPoint:NSMakePoint(x+round(width-box.width)/2,y0) withAttributes:attrs];
+    return;
   }
-  return width;
+  [NSGraphicsContext saveGraphicsState];
+  NSAffineTransform *position=[NSAffineTransform transform];
+  [position translateXBy:x yBy:y0];
+  [position scaleXBy:width/box.width yBy:1];
+  [position concat];
+  [s drawAtPoint:NSZeroPoint withAttributes:attrs];
+  [NSGraphicsContext restoreGraphicsState];
 }
 
-static const CGFloat markWidth=14;
-static CGFloat columnStart(CGFloat edge) {
-  return edge + (edge==markWidth ? 2 : 5);
+static CGFloat column(NSString *label, NSString *value, CGFloat width, CGFloat x, BOOL draw) {
+  if (!value.length) return x;
+  x+=3;
+  if (draw) {
+    text(label,x,width,YES);
+    text(value,x,width,NO);
+  }
+  return x+width;
 }
 
 static CGFloat layout(NSString * __strong *values, BOOL draw) {
-  NSString *speed=values[0], *cpu=values[1], *ram=values[2], *window=values[3], *pct=values[4];
-  CGFloat x=markWidth;
+  CGFloat x=14;
   if (draw) {
     NSBezierPath *mark = [NSBezierPath bezierPath];
     mark.lineWidth = 1.6;
@@ -67,44 +72,14 @@ static CGFloat layout(NSString * __strong *values, BOOL draw) {
     [NSColor.blackColor setStroke];
     [mark stroke];
   }
-  if (speed.length) {
-    x+=4;
-    x+=stacked(speed,@"tok/s",YES,x,draw);
-  }
-  if (cpu.length || ram.length) {
-    x=columnStart(x);
-    BOOL both=cpu.length && ram.length;
-    CGFloat labelWidth=MAX(text(@"CPU",-1,0,8,YES),text(values[6],-1,0,8,YES));
-    CGFloat width=MAX(text(cpu,-1,0,8.5,NO),text(ram,-1,0,8.5,NO));
-    for (int k=0;k<2;k++) {
-      NSString *value=values[k+1];
-      if (!value.length) continue;
-      CGFloat y=both?(k?4.5:13.5):9;
-      text(k?values[6]:@"CPU",draw?x:-1,y,8,YES);
-      text(value,draw?x+labelWidth+2+width-text(value,-1,0,8.5,NO):-1,y,8.5,NO);
-    }
-    x+=labelWidth+width+2;
-  }
-  if (pct.length) {
-    x=columnStart(x);
-    x+=stacked(pct,window,NO,x,draw);
-  }
-  if (values[5].length) {
-    x=columnStart(x);
-    x+=text(values[5],draw?x:-1,9,8.5,NO);
-  }
-  if (values[7].length) {
-    x=columnStart(x);
-    CGFloat width=MAX(text(values[7],-1,0,8.5,NO),text(values[8],-1,0,8.5,NO));
-    for (int i=0;i<2;i++) {
-      CGFloat y=i?4.5:13.5;
-      NSString *value=values[7+i];
-      text(i?@"↑":@"↓",draw?x:-1,y,9,YES);
-      text(value,draw?x+9+width-text(value,-1,0,8.5,NO):-1,y,8.5,NO);
-    }
-    x+=width+9;
-  }
-  return ceil(x)+1;
+  x=column(@"tok/s",values[0],20,x,draw);
+  x=column(@"CPU",values[1],22,x,draw);
+  x=column(values[6],values[2],22,x,draw);
+  x=column(values[3],values[4],24,x,draw);
+  x=column(@"▶",values[5],16,x,draw);
+  x=column(@"↓",values[7],40,x,draw);
+  x=column(@"↑",values[8],40,x,draw);
+  return x+1;
 }
 
 // Draw only when displayed values change. The template's alpha works on both light and dark menu bars.
