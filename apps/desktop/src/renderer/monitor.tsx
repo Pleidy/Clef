@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, Clock, RefreshCw, Database } from '@clef/desktop-ui'
-import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricSettings } from '../ports'
+import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricFlag } from '../ports'
 import { compactTokens as compact, windowLabel } from './home/usage-summary'
 import { t } from './language'
-import { metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from '../metric-sources'
+import { gaugeSizes, metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from '../metric-sources'
 import './monitor.css'
 
 export function useMetrics(enabled=true){
@@ -141,7 +141,7 @@ export function SessionActivity({s}:{s?:MetricSnapshot}){
   </section>
 }
 
-type Flag=Exclude<keyof MetricSettings,'folders'|'sources'|'pin'>|MetricSource
+type Flag=MetricFlag|MetricSource
 export function MetricOptions({s}:{s?:MetricSnapshot}){
   const [busy,wait]=useState(false)
   const [failed,warn]=useState(false)
@@ -171,6 +171,13 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
         {toggle('floating',t('悬浮窗','Gauge'))}{toggle('animate',t('动态光效','Glow'),!p.floating)}
         {toggle('network',t('应用网络流量','App traffic'))}
       </fieldset>
+      <div className="mt-line">
+        <span>{t('悬浮窗大小','Gauge size')}</span>
+        <div className="mt-sizes" role="group" aria-label={t('悬浮窗大小','Gauge size')}>
+          {gaugeSizes.map((size,i)=><button type="button" key={size} aria-pressed={p.gaugeSize===size} disabled={busy}
+            onClick={()=>run({action:'gaugeSize',size})}>{[t('小','Small'),t('中','Medium'),t('大','Large')][i]}</button>)}
+        </div>
+      </div>
       {p.enabled&&(p.running||p.network||p.floating)&&<div className="mt-feedback">
         {p.running&&<span>{t('运行数','Running')} <b>{runningCount(s)}</b></span>}
         {p.floating&&<span className="mt-glow" data-glow={p.animate}>{p.animate?t('悬浮窗 · 光效开启','Gauge · Glow on'):t('悬浮窗 · 光效关闭','Gauge · Glow off')}</span>}

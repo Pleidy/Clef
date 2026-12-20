@@ -38,6 +38,9 @@
 .mt-options .mt-source{padding:10px 0;border-top:1px solid var(--clef-line)}
 .mt-source .clip{color:var(--clef-muted);font-size:12px}
 .mt-options .mt-line{gap:14px}
+.mt-sizes{display:flex;padding:3px;border-radius:8px;background:var(--clef-panel);gap:2px}
+.mt-sizes button{min-width:52px;justify-content:center;font-weight:500}
+.mt-sizes button[aria-pressed=true]{color:var(--clef-accent);background:var(--clef-active);font-weight:600}
 .mt-flags{flex-wrap:wrap;gap:10px 18px}
 .mt-switch{cursor:pointer;gap:6px;font-weight:450;font-size:13px}
 .mt-switch input[type=checkbox]{appearance:auto;width:14px;height:14px;accent-color:var(--clef-accent);cursor:pointer;margin:0}

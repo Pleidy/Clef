@@ -1,4 +1,4 @@
-import { sourceIds } from '../metric-sources'
+import { gaugeSizes, sourceIds } from '../metric-sources'
 import { service, modelSettings } from './model-config'
 import { keychainServices } from '../resources'
 import { Answer, DecisionKey, MergePreview } from '@clef/contracts'
@@ -22,6 +22,7 @@ const metricRequest = z.discriminatedUnion('action', [
   z.strictObject({action:z.literal('toggle'),key:z.enum(['enabled','cpu','memory','speed','weekly','running',
     'network','floating','animate','manual','all','codexQuota','desktopQuota','agyQuota', ...metricSource.options]),value:z.boolean()}),
   z.strictObject({action:z.literal('pin'),key:z.string().max(512)}),
+  z.strictObject({action:z.literal('gaugeSize'),size:z.enum(gaugeSizes)}),
   z.strictObject({action:z.literal('reveal'),source:metricSource,index:z.int().nonnegative()}),
   z.strictObject({action:z.literal('resize'),height:z.int().min(100).max(4000)}),
   z.strictObject({action:z.literal('folder'),source:metricSource,remove:z.int().nonnegative().optional(),reset:z.boolean().optional()}),

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { metricSources, sourceIds } from '../metric-sources'
+import { gaugeSizes, metricSources, sourceIds } from '../metric-sources'
 import type { MetricSettings } from '../ports'
 
 export function defaults(home:string):MetricSettings {
@@ -18,14 +18,14 @@ export function defaults(home:string):MetricSettings {
   }catch{ /* optional T3 installation */ }
   return {enabled:true,cpu:true,memory:true,speed:true,weekly:true,running:false,network:false,
     floating:false,animate:true,manual:false,all:true,codexQuota:true,desktopQuota:true,agyQuota:true,
-    pin:'',sources,folders}
+    pin:'',gaugeSize:'medium',sources,folders}
 }
 
 export function mergeSettings(home:string,saved?:Partial<MetricSettings>){
   const result=defaults(home)
   if(!saved)return result
   for(const key of Object.keys(result) as (keyof MetricSettings)[]){
-    if(key==='folders'||key==='sources'||key==='pin')continue
+    if(key==='folders'||key==='sources'||key==='pin'||key==='gaugeSize')continue
     if(typeof saved[key]==='boolean')result[key]=saved[key]!
   }
   for(const source of sourceIds){
@@ -35,6 +35,7 @@ export function mergeSettings(home:string,saved?:Partial<MetricSettings>){
     if(typeof saved.sources?.[source]==='boolean')result.sources[source]=saved.sources[source]
   }
   if(typeof saved.pin==='string')result.pin=saved.pin
+  if(saved.gaugeSize && gaugeSizes.includes(saved.gaugeSize))result.gaugeSize=saved.gaugeSize
   // The previous format persisted the old off-by-default values even when editing unrelated settings.
   if(!('pin' in saved)){result.memory=true;result.desktopQuota=true}
   return result

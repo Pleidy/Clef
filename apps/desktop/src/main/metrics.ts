@@ -12,7 +12,7 @@ import { systemMemory } from './tray-metrics'
 import { quotaKey, runningCount } from '../metric-sources'
 import { agyQuota } from '@clef/usage'
 import type { UsageReport } from '@clef/contracts'
-import type { MetricCommand, MetricSettings, MetricSnapshot, MetricSource, NativeStats, MeterQuota, SessionRow } from '../ports'
+import type { MetricCommand, MetricFlag, MetricSnapshot, MetricSource, NativeStats, MeterQuota, SessionRow } from '../ports'
 import type { shellLink } from './link'
 import { externalAgents, freshWindows, localDay, manualRead, totals, trafficSample } from './meter'
 
@@ -248,7 +248,11 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     update(false,true)
   }
   async function command(cmd:MetricCommand){
-    if(cmd.action==='pin'){
+    if(cmd.action==='gaugeSize'){
+      settings.gaugeSize=cmd.size
+      save()
+      update(true)
+    }else if(cmd.action==='pin'){
       if(cmd.key&&!s.quotas.some(q=>quotaKey(q)===cmd.key))return s
       settings.pin=cmd.key
       if(cmd.key)settings.weekly=true
@@ -264,7 +268,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
           settings.sources[cmd.key as MetricSource]=cmd.value
           sources=true
         }else{
-          settings[cmd.key as Exclude<keyof MetricSettings,'sources'|'folders'|'pin'>]=cmd.value
+          settings[cmd.key as MetricFlag]=cmd.value
           sources=['all','codexQuota','desktopQuota','agyQuota'].includes(cmd.key)
           if(cmd.key==='network'||cmd.key==='enabled')restartTraffic()
           if(cmd.key==='manual'&&cmd.value)s.message=''

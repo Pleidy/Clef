@@ -140,6 +140,28 @@ try {
   await shell().getByText('快捷键已保存').waitFor()
   assert.deepEqual(await app.evaluate(() => [fixture.login, ...fixture.shortcuts.keys()]), [true, 'Command+Shift+J'])
   await capture('settings')
+  await button('用量与额度').click()
+  const sizes = page.getByRole('group', { name: '悬浮窗大小' })
+  assert.equal(await button('中', sizes).getAttribute('aria-pressed'), 'true')
+  const opening = app.waitForEvent('window')
+  await page.getByRole('checkbox', { name: '悬浮窗', exact: true }).check()
+  const gauge = await opening
+  const card = gauge.locator('main')
+  await card.waitFor()
+  const regularSize = await card.boundingBox()
+  for (const [label, key, scale] of [['小','small',0.88], ['大','large',1.2], ['中','medium',1]]) {
+    await button(label, sizes).click()
+    await until(async () => Math.abs((await card.boundingBox()).width - regularSize.width * scale) < 1, 'live gauge size')
+    assert.equal(JSON.parse(readFileSync(join(data, 'local-metrics.json'), 'utf8')).settings.gaugeSize, key)
+  }
+  await button('展开详情', gauge).click()
+  await gauge.locator('#details').waitFor()
+  assert.ok((await card.boundingBox()).height > regularSize.height)
+  await button('收起详情', gauge).click()
+  await gauge.locator('#details').waitFor({ state: 'hidden' })
+  await button('关闭悬浮窗', gauge).click()
+  await until(() => gauge.isClosed(), 'gauge closes')
+  await until(async () => !(await page.evaluate(async () => (await window.clef.metrics()).settings.floating)), 'gauge disabled')
   await button('关闭设置').click()
 
   await button('终端').click()

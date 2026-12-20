@@ -28,6 +28,9 @@ export const metricSources = {
 export type SourceId=keyof typeof metricSources
 export const sourceIds=Object.keys(metricSources) as SourceId[]
 
+export const gaugeSizes = ['small', 'medium', 'large'] as const
+export type GaugeSize = typeof gaugeSizes[number]
+
 // Round once in tenths so the displayed used and remaining percentages always add up to 100.
 export function quotaPercent(used:number,part:'used'|'remaining'){
   const tenths=Math.min(1000,Math.max(0,Math.round(used*10)))
