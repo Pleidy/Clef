@@ -25,15 +25,24 @@ static napi_value memory(napi_env env, napi_callback_info info) {
 // Reserve the same slot as values change. Only enabled columns take space.
 static void text(NSString *s, CGFloat x, CGFloat width, BOOL caption) {
   NSDictionary *attrs = @{
-    NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:caption?8:8.5 weight:NSFontWeightSemibold],
+    NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:caption ? 7.5 : 9.5 weight:NSFontWeightSemibold],
     NSForegroundColorAttributeName: [NSColor colorWithWhite:0 alpha:caption ? 0.74 : 1]
   };
-  NSSize box = [s sizeWithAttributes:attrs];
+  NSMutableAttributedString *line = [[NSMutableAttributedString alloc] initWithString:s attributes:attrs];
+  // Keep the rate unit on the number's baseline and its slash inside the 18 pt icon.
+  if (!caption && [s hasSuffix:@"B/s"]) {
+    NSRange space = [s rangeOfString:@" "];
+    if (space.location != NSNotFound) {
+      [line addAttribute:NSFontAttributeName value:[NSFont systemFontOfSize:7.5 weight:NSFontWeightSemibold]
+                   range:NSMakeRange(space.location, s.length - space.location)];
+    }
+  }
+  NSSize box = line.size;
   CGFloat y=caption?13.5:4.5;
   // Fit exceptionally wide rates without shifting the labels of adjacent columns.
   CGFloat y0=round(2*y-box.height)/2;
   if (box.width<=width) {
-    [s drawAtPoint:NSMakePoint(x+round(width-box.width)/2,y0) withAttributes:attrs];
+    [line drawAtPoint:NSMakePoint(x+round(width-box.width)/2,y0)];
     return;
   }
   [NSGraphicsContext saveGraphicsState];
@@ -41,7 +50,7 @@ static void text(NSString *s, CGFloat x, CGFloat width, BOOL caption) {
   [position translateXBy:x yBy:y0];
   [position scaleXBy:width/box.width yBy:1];
   [position concat];
-  [s drawAtPoint:NSZeroPoint withAttributes:attrs];
+  [line drawAtPoint:NSZeroPoint];
   [NSGraphicsContext restoreGraphicsState];
 }
 
