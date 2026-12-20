@@ -93,19 +93,25 @@ window.addEventListener('DOMContentLoaded', () => {
     card.classList.toggle('glow', s.animate)
     card.classList.toggle('above', !!anchor?.above)
     card.classList.toggle('right', !!anchor?.alignRight)
-    card.classList.toggle('with-traffic', !!s.traffic)
-    card.style.transform = 'scale(' + s.scale + ')'
+    card.classList.toggle('with-traffic', !!s.traffic && !s.minimal)
+    card.classList.toggle('minimal', s.minimal)
+    card.classList.toggle('tiny', s.diameter < 88)
+    card.style.setProperty('--diameter', s.diameter + 'px')
+    card.style.setProperty('--scale', String(s.scale))
+    const vitals = el('vitals'), host = el(s.minimal ? 'system' : 'dial')
+    if (vitals.parentElement !== host) host.append(vitals)
     el('close').title = t('关闭悬浮窗', 'Close gauge')
     el('expand').title = s.expanded ? t('收起详情','Hide details') : t('展开详情','Show details')
     for (const id of ['expand', 'close']) el(id).setAttribute('aria-label', el(id).title)
     el('expand').setAttribute('aria-expanded', String(s.expanded))
     text(el('status'), s.dialStatus)
     el('status').title = s.status
+    el('dial').title = s.status + (s.running ? ' · ' + s.running + t(' 个会话',' active') : '')
     el('running').hidden = s.running === 0
     el('running').title = t(s.running + ' 个会话', s.running + ' active')
     text(el('count'), s.running > 99 ? '99+' : String(s.running))
     text(el('rate'), s.rate)
-    el('rate').style.fontSize = s.rate.length > 4 ? '23px' : s.rate.length > 3 ? '27px' : ''
+    el('rate').style.fontSize = s.rate.length > 4 ? (s.minimal ? '30px' : '23px') : s.rate.length > 3 ? (s.minimal ? '35px' : '27px') : ''
     scale(s.sweep)
     text(el('ram'), t('内存','RAM'))
     text(el('quotaName'), s.dialQuota)
@@ -115,7 +121,7 @@ window.addEventListener('DOMContentLoaded', () => {
     meter('memory', s.memory)
     meter('left', s.remaining)
     el('network').hidden = !s.traffic
-    el('traffic').hidden = !s.traffic
+    el('traffic').hidden = !s.traffic || s.minimal
     if (s.traffic) {
       const short = (rate: string) => rate.replace(/ (K|M)?B\/s$/, '$1').replace(/\.0([KM])$/, '$1')
       text(el('down'), short(s.traffic[0]))

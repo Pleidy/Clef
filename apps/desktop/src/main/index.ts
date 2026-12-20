@@ -279,6 +279,11 @@ function createWindow(menu: boolean) {
         }
         return
       }
+      if(cmd.action==='gaugeSize' && cmd.preview){
+        const snapshot=await metrics?.command(cmd)
+        if(snapshot)gauge(snapshot,language==='en',locked)
+        return
+      }
       if(cmd.action==='settings')setImmediate(()=>navigate({panel:'settings',settingsPage:'usage'}))
       if(cmd.action==='home')setImmediate(()=>navigate({panel:'home'}))
       return metrics?.command(cmd)

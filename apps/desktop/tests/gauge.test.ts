@@ -45,9 +45,17 @@ it('keeps all sessions scrollable, handles disabled glow and uses only the exist
   expect(detail.height).toBeGreaterThan(gaugeModel(s, true, false).height)
 })
 
-it('restores the size preference safely and keeps a resized gauge on the same display', () => {
+it('migrates old size presets, restores exact diameters and rejects corrupt preferences', () => {
+  for (const [value, expected] of [
+    ['small',127], ['medium',144], ['large',173], [undefined,144], ['unknown',144],
+    [NaN,144], [Infinity,144], [42,64], [450,200], [95.6,96], [83,83],
+  ] as const) {
+    expect(mergeSettings('/test', {gaugeSize:value}).gaugeSize).toBe(expected)
+  }
+})
+
+it('keeps a resized gauge on the same display', () => {
   const s = sample()
-  expect(mergeSettings('/test', {gaugeSize:'unknown' as 'small'}).gaugeSize).toBe('medium')
   const screen = {x:-1440,y:25,width:1440,height:850}
   const initial = gaugeBounds(screen, gaugeSize(gaugeModel(s, true, false)))
   s.settings = mergeSettings('/test', {gaugeSize:'large'})
@@ -63,11 +71,11 @@ it('restores the size preference safely and keeps a resized gauge on the same di
 
 it('keeps the dial round at all sizes with or without traffic and leaves headroom for high speeds', () => {
   const s = sample()
-  for (const size of ['small', 'medium', 'large'] as const) {
+  for (let size=64;size<=200;size++) {
     s.settings.gaugeSize = size
     s.settings.network = false
     const frame = gaugeSize(gaugeModel(s, false, false))
-    expect(frame.width).toBe(frame.height)
+    expect(frame).toEqual({width:size+24,height:size+24})
     s.settings.network = true
     expect(gaugeSize(gaugeModel(s, false, false))).toEqual(frame)
   }
@@ -76,6 +84,18 @@ it('keeps the dial round at all sizes with or without traffic and leaves headroo
   expect(sweep(100)).toBe(0.5)
   expect(sweep(500)).toBeGreaterThan(sweep(100))
   expect(sweep(500)).toBeLessThan(1)
+})
+
+it('keeps the detail panel readable and moves vitals there for small diameters', () => {
+  const s = sample()
+  s.settings.gaugeSize=64
+  const tiny = gaugeModel(s, false, true)
+  s.settings.gaugeSize=116
+  const normal = gaugeModel(s, false, true)
+  expect(tiny.minimal).toBe(true)
+  expect(normal.minimal).toBe(false)
+  expect(tiny.width).toBe(normal.width)
+  expect(tiny.height-tiny.diameter).toBe(normal.height-normal.diameter+36)
 })
 
 it('keeps the dial anchored when the expanded panel crosses the display midpoint', () => {

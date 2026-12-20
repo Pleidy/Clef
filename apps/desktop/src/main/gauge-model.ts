@@ -1,9 +1,7 @@
-import { meterPhase, phaseLabel, pinnedQuota, pinnedWindow, quotaName, quotaPercent, runningCount, trafficRates } from '../metric-sources'
+import { gaugeDiameter, meterPhase, phaseLabel, pinnedQuota, pinnedWindow, quotaName, quotaPercent, runningCount, trafficRates } from '../metric-sources'
 import type { MetricSnapshot } from '../ports'
 
 const compact = new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 1}).format
-const scaleFor = {small: 0.88, medium: 1, large: 1.2}
-const diameter = 144
 const panelWidth = 232
 const rateLabel = (value: number) => value >= 10000 ? compact(value) : String(Math.round(value))
 
@@ -11,7 +9,9 @@ const rateLabel = (value: number) => value >= 10000 ? compact(value) : String(Ma
 // drives the menu bar, including stale quota handling and silent tool calls.
 export function gaugeModel(s: MetricSnapshot, en: boolean, expanded: boolean) {
   const {settings, today} = s
-  const scale = scaleFor[settings.gaugeSize] ?? 1
+  const diameter = settings.gaugeSize
+  const scale = diameter / gaugeDiameter.standard
+  const minimal = diameter < 116
   const q = pinnedQuota(s.quotas, settings.pin)
   const period = q?.window ?? pinnedWindow(settings.pin)
   const remaining = !q || q.stale || q.usedPercent == null ? null : quotaPercent(q.usedPercent, 'remaining')
@@ -34,11 +34,11 @@ export function gaugeModel(s: MetricSnapshot, en: boolean, expanded: boolean) {
   // Fixed row heights keep geometry stable while the numbers change.
   const listHeight = 35 * Math.min(agents.length, 3)
   const width = expanded ? panelWidth : diameter
-  const height = diameter + (expanded ? 8 + 110 + listHeight + (traffic ? 23 : 0) : 0)
+  const height = diameter + (expanded ? 8 + 110 + listHeight + (minimal ? 36 : 0) + (traffic ? 23 : 0) : 0)
   // No fixed speed limit. 100 tok/s is the midpoint, with room for faster concurrent sessions.
   const speed = Math.max(0, s.rate)
   return {
-    en, expanded, dialQuota, dialStatus, scale, width, height, listHeight, agents, traffic,
+    en, expanded, dialQuota, dialStatus, diameter, scale, minimal, width, height, listHeight, agents, traffic,
     sweep: speed / (speed + 100),
     animate: settings.animate && phase !== 'idle',
     phase, status: phaseLabel(phase, en), running: runningCount(s), rate: rateLabel(s.rate),
@@ -50,7 +50,7 @@ export type GaugeModel = ReturnType<typeof gaugeModel>
 
 type Rect = { x:number; y:number; width:number; height:number }
 export function gaugeSize(model: GaugeModel) {
-  return {width: Math.ceil(model.width * model.scale) + 24, height: Math.ceil(model.height * model.scale) + 24}
+  return {width: model.width + 24, height: model.height + 24}
 }
 
 // Keep the user's chosen display and anchor the side nearest its edge.

@@ -249,9 +249,12 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   }
   async function command(cmd:MetricCommand){
     if(cmd.action==='gaugeSize'){
+      // While dragging, resize only the floating window. Commit on release.
       settings.gaugeSize=cmd.size
-      save()
-      update(true)
+      if(!cmd.preview){
+        save()
+        changed(s,true)
+      }
     }else if(cmd.action==='pin'){
       if(cmd.key&&!s.quotas.some(q=>quotaKey(q)===cmd.key))return s
       settings.pin=cmd.key

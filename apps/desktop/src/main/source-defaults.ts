@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { gaugeSizes, metricSources, sourceIds } from '../metric-sources'
+import { gaugeDiameter, metricSources, sourceIds } from '../metric-sources'
 import type { MetricSettings } from '../ports'
 
 export function defaults(home:string):MetricSettings {
@@ -18,10 +18,11 @@ export function defaults(home:string):MetricSettings {
   }catch{ /* optional T3 installation */ }
   return {enabled:true,cpu:true,memory:true,speed:true,weekly:true,running:false,network:false,
     floating:false,animate:true,manual:false,all:true,codexQuota:true,desktopQuota:true,agyQuota:true,
-    pin:'',gaugeSize:'medium',sources,folders}
+    pin:'',gaugeSize:gaugeDiameter.standard,sources,folders}
 }
 
-export function mergeSettings(home:string,saved?:Partial<MetricSettings>){
+type SavedSettings = Partial<Omit<MetricSettings,'gaugeSize'>> & {gaugeSize?:unknown}
+export function mergeSettings(home:string,saved?:SavedSettings){
   const result=defaults(home)
   if(!saved)return result
   for(const key of Object.keys(result) as (keyof MetricSettings)[]){
@@ -35,7 +36,12 @@ export function mergeSettings(home:string,saved?:Partial<MetricSettings>){
     if(typeof saved.sources?.[source]==='boolean')result.sources[source]=saved.sources[source]
   }
   if(typeof saved.pin==='string')result.pin=saved.pin
-  if(saved.gaugeSize && gaugeSizes.includes(saved.gaugeSize))result.gaugeSize=saved.gaugeSize
+  const size=saved.gaugeSize
+  // Preserve the old preset diameters (88%, 100%, 120% of 144).
+  if(size==='small')result.gaugeSize=127
+  else if(size==='large')result.gaugeSize=173
+  else if(typeof size==='number'&&Number.isFinite(size))
+    result.gaugeSize=Math.max(gaugeDiameter.min,Math.min(gaugeDiameter.max,Math.round(size)))
   // The previous format persisted the old off-by-default values even when editing unrelated settings.
   if(!('pin' in saved)){result.memory=true;result.desktopQuota=true}
   return result

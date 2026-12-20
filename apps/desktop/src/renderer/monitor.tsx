@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, Clock, RefreshCw, Database } from '@clef/desktop-ui'
 import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricFlag } from '../ports'
 import { compactTokens as compact, windowLabel } from './home/usage-summary'
 import { t } from './language'
-import { gaugeSizes, metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from '../metric-sources'
+import { gaugeDiameter, metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from '../metric-sources'
 import './monitor.css'
 
 export function useMetrics(enabled=true){
@@ -141,6 +141,37 @@ export function SessionActivity({s}:{s?:MetricSnapshot}){
   </section>
 }
 
+function GaugeSlider({initial, warn}:{initial:number; warn:(failed:boolean)=>void}){
+  const [size,setSize]=useState(initial)
+  const pending=useRef<number | null>(null)
+  const change=(value:number,preview=false)=>{
+    setSize(value)
+    pending.current=preview ? value : null
+    warn(false)
+    void window.clef.metrics({action:'gaugeSize',size:value,preview}).catch(()=>warn(true))
+  }
+  function commit(){
+    if(pending.current!==null)change(pending.current)
+  }
+  useEffect(()=>()=> {
+    if(pending.current!==null)void window.clef.metrics({action:'gaugeSize',size:pending.current}).catch(()=>{})
+  },[])
+  const label=t('悬浮窗大小','Gauge size')
+  return <div className="mt-line mt-size">
+    <span>{label}</span>
+    <div className="mt-slider">
+      <input type="range" min={gaugeDiameter.min} max={gaugeDiameter.max} step={1} value={size}
+        aria-label={label} aria-valuetext={size+t(' 像素',' pixels')}
+        onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)}
+        onChange={e=>change(e.currentTarget.valueAsNumber,true)}
+        onLostPointerCapture={commit} onKeyUp={commit} onBlur={commit}/>
+      <span className="mt-diameter" aria-hidden="true">{size} px</span>
+      <button type="button" disabled={size===gaugeDiameter.standard}
+        onClick={()=>change(gaugeDiameter.standard)}>{t('重置','Reset')}</button>
+    </div>
+  </div>
+}
+
 type Flag=MetricFlag|MetricSource
 export function MetricOptions({s}:{s?:MetricSnapshot}){
   const [busy,wait]=useState(false)
@@ -171,13 +202,7 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
         {toggle('floating',t('悬浮窗','Gauge'))}{toggle('animate',t('动态光效','Glow'),!p.floating)}
         {toggle('network',t('应用网络流量','App traffic'))}
       </fieldset>
-      <div className="mt-line">
-        <span>{t('悬浮窗大小','Gauge size')}</span>
-        <div className="mt-sizes" role="group" aria-label={t('悬浮窗大小','Gauge size')}>
-          {gaugeSizes.map((size,i)=><button type="button" key={size} aria-pressed={p.gaugeSize===size} disabled={busy}
-            onClick={()=>run({action:'gaugeSize',size})}>{[t('小','Small'),t('中','Medium'),t('大','Large')][i]}</button>)}
-        </div>
-      </div>
+      <GaugeSlider initial={p.gaugeSize} warn={warn}/>
       {p.enabled&&(p.running||p.network||p.floating)&&<div className="mt-feedback">
         {p.running&&<span>{t('运行数','Running')} <b>{runningCount(s)}</b></span>}
         {p.floating&&<span className="mt-glow" data-glow={p.animate}>{p.animate?t('悬浮窗 · 光效开启','Gauge · Glow on'):t('悬浮窗 · 光效关闭','Gauge · Glow off')}</span>}

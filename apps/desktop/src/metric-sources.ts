@@ -28,8 +28,8 @@ export const metricSources = {
 export type SourceId=keyof typeof metricSources
 export const sourceIds=Object.keys(metricSources) as SourceId[]
 
-export const gaugeSizes = ['small', 'medium', 'large'] as const
-export type GaugeSize = typeof gaugeSizes[number]
+// Diameter in logical pixels, excluding the transparent shadow margin.
+export const gaugeDiameter = {min:64, max:200, standard:144} as const
 
 // Round once in tenths so the displayed used and remaining percentages always add up to 100.
 export function quotaPercent(used:number,part:'used'|'remaining'){

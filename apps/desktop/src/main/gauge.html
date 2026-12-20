@@ -33,7 +33,8 @@
   main{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
   main.above{flex-direction:column-reverse}
   main.right{align-items:flex-end}
-  .dial{width:144px;height:144px;position:relative;text-align:center;isolation:isolate;border-radius:50%;
+  .gauge{position:relative;width:var(--diameter);height:var(--diameter)}
+  .dial{width:144px;height:144px;transform-origin:top left;transform:scale(var(--scale));position:relative;text-align:center;isolation:isolate;border-radius:50%;
     background:var(--rim);box-shadow:0 4px 9px var(--shadow),0 1px 3px var(--edge),inset 0 0 0 .5px var(--edge),inset 0 1px 1px var(--shine);
     -webkit-app-region:drag}
   .dial::before,.dial::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
@@ -84,14 +85,33 @@
   .with-traffic .label{top:27px}
   .with-traffic #rate{font-size:30px;line-height:31px}
   .with-traffic .unit{font-size:9px}
+  .minimal .speed{top:48px;height:65px}
+  .minimal #rate{font-size:42px;line-height:44px}
+  .minimal .unit{font-size:14px;line-height:16px}
+  .minimal .label{top:29px;font-size:12px}
+  .minimal .label.many{font-size:10px}
+  .minimal #running{font-size:12px}
+  .tiny .label{top:27px;gap:6px}
+  .tiny .label::before{content:"";background:currentColor;width:9px;height:9px;border-radius:50%}
+  .tiny #status,.tiny #running svg{display:none}
+  .tiny #running{font-size:17px}
+  .tiny .unit{font-size:16px;line-height:18px}
+  #system .vitals{position:static;height:36px;align-items:center;border-top:1px solid var(--rule);
+    grid-template-columns:1fr 1.3fr .8fr}
+  #system .vitals small{font-size:10px;line-height:13px}
+  #system .vitals b{font-size:12px;line-height:16px}
+  #system .stat::before{display:none}
   button{display:grid;place-items:center;cursor:pointer;background:none;border:none;color:var(--muted);
     padding:0;position:absolute;outline-offset:-1px;-webkit-app-region:no-drag}
   button:hover,button:focus-visible{color:var(--ink)}
   button:focus-visible{outline:1px solid var(--accent)}
   #close{right:1px;top:1px;width:19px;height:19px;border-radius:50%;opacity:0;background:var(--paper);
     box-shadow:0 1px 5px var(--shadow),inset 0 0 0 .5px var(--edge)}
-  .dial:hover #close,#close:focus-visible{opacity:1}
-  #expand{left:52px;bottom:4px;width:40px;height:22px;border-radius:10px}
+  .gauge:hover #close,#close:focus-visible{opacity:1}
+  #expand{left:50%;transform:translateX(-50%);bottom:calc(4px * var(--scale));width:40px;height:calc(22px * var(--scale));border-radius:10px}
+  .minimal #expand{bottom:0;height:clamp(16px,calc(27px * var(--scale)),22px);width:32px}
+  .tiny #expand svg{width:11px;height:11px}
+  .minimal #close{top:-4px;right:-4px}
   #expand:hover{background:var(--rail)}
   #expand[aria-expanded=true] svg{transform:rotate(180deg)}
   .details{width:232px;border-radius:16px;padding:10px 13px;background:var(--paper);
@@ -118,7 +138,8 @@
   .session .phase{font-size:10px;color:var(--muted)}
 </style>
 <main hidden>
-  <div class="dial">
+  <div class="gauge">
+    <div class="dial" id="dial">
     <svg class="ring" viewBox="0 0 144 144" aria-hidden="true">
       <defs>
         <linearGradient id="spectrum" gradientUnits="userSpaceOnUse" x1="12" x2="130" y1="98" y2="30">
@@ -143,10 +164,11 @@
     <div class="traffic" id="traffic" hidden>
       <span class="down">↓ <b id="down"></b></span><span class="up">↑ <b id="up"></b></span>
     </div>
-    <div class="vitals">
+    <div class="vitals" id="vitals">
       <div class="stat"><small>CPU</small><b id="cpu"></b></div>
       <div class="stat"><small id="ram"></small><b id="memory"></b></div>
       <div class="stat" id="quota"><small id="quotaName"></small><b id="left"></b></div>
+    </div>
     </div>
     <button id="expand" aria-expanded="false" aria-controls="details"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M3.5 6l4.5 4 4.5-4"/></svg></button>
     <button id="close"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"><path d="M4 4l8 8M4 12l8-8" /></svg></button>
@@ -166,6 +188,7 @@
       <div class="stat"><small id="outputLabel"></small><b id="output"></b></div>
       <div class="stat"><small id="peakLabel"></small><b id="peak"></b></div>
     </div>
+    <div id="system"></div>
     <div class="network" id="network" hidden>
       <span><b class="down">↓</b><span id="rx"></span></span><span><b class="up">↑</b><span id="tx"></span></span>
     </div>

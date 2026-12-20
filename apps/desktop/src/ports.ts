@@ -122,11 +122,10 @@ export type LocalFile = { name: string; path: string; size: number } & (
 )
 
 export type MetricSource = import('./metric-sources').SourceId
-type GaugeSize = import('./metric-sources').GaugeSize
 export type MetricSettings = {
   enabled: boolean; cpu: boolean; memory: boolean; speed: boolean; weekly: boolean; running: boolean
   network: boolean; floating: boolean; animate: boolean; manual: boolean; all: boolean
-  gaugeSize: GaugeSize
+  gaugeSize: number
   codexQuota: boolean; desktopQuota: boolean; agyQuota: boolean; pin: string
   sources: Record<MetricSource, boolean>; folders: Record<MetricSource, string[]>
 }
@@ -137,7 +136,7 @@ export type MetricCommand =
   | { action:'reveal'; source:MetricSource; index:number }
   | { action:'resize'; height:number }
   | { action:'toggle'; key: MetricFlag | MetricSource; value:boolean }
-  | { action:'gaugeSize'; size:GaugeSize }
+  | { action:'gaugeSize'; size:number; preview?:boolean }
   | { action:'folder'; source:MetricSource; remove?:number; reset?:boolean }
 export type MetricTotal = { input:number; output:number; cache:number; reasoning:number; count:number; ms:number; timed:number; cost:number|null }
 export type MeterQuota = import('@clef/contracts').UsageReport['quotas'][number]
