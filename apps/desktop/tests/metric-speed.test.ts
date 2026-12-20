@@ -58,7 +58,7 @@ it('weights the last three responses by duration and never charges predicted tok
   expect(windowRate({...trace,samples:[]},now+5000).rate).toBe(0)
   expect(speedChart([trace],now+55000).peak).toBe(0)
   const s={settings:defaults('/test'),quotas:[],rate:50,estimated:true,cpu:null,memory:null} as unknown as MetricSnapshot
-  expect(trayFields(s)[0]).toBe('≈50')
+  expect(trayFields(s)[0]).toBe('50')
   s.estimated=false
   expect(trayFields(s)[0]).toBe('50')
 })

@@ -26,7 +26,7 @@ strong{color:#078c81;font:600 10px -apple-system,sans-serif;letter-spacing:.4px}
 export function floating(close:()=>void) {
   let win:BrowserWindow|undefined
   let ready=false,hidden=false
-  let latest:[number,string,boolean,boolean,boolean]
+  let latest:[number,string,boolean,boolean]
   function present(){
     if(!win||!ready||hidden)return
     win.webContents.send('speed',...latest)
@@ -37,7 +37,7 @@ export function floating(close:()=>void) {
     if(!s.settings.enabled||!s.settings.floating){win?.destroy();win=undefined;return}
     if(hide){win?.hide();return}
     const phase=meterPhase(s)
-    latest=[s.rate,phaseLabel(phase,en),s.settings.animate,phase!=='idle',!!s.estimated]
+    latest=[s.rate,phaseLabel(phase,en),s.settings.animate,phase!=='idle']
     if(!win){
       ready=false
       // Leave room for existing bottom-corner utilities and use the current display.

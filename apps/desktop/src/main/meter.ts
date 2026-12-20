@@ -55,7 +55,7 @@ export function trayFields(snapshot:MetricSnapshot,english=false){
   const remaining=!q||q.stale||q.usedPercent==null?'—':pct(quotaPercent(q.usedPercent,'remaining'))
   const [rx,tx]=!s.network?['','']:snapshot.networkReady?trafficRates(snapshot.traffic):
     snapshot.networkError?['—','—']:['…','…']
-  return [s.speed?(snapshot.estimated?'≈':'')+rate:'',s.cpu?pct(cpu):'',s.memory?pct(memory):'',s.weekly?span:'',
+  return [s.speed?String(rate):'',s.cpu?pct(cpu):'',s.memory?pct(memory):'',s.weekly?span:'',
     s.weekly?remaining:'',s.running?String(runningCount(snapshot)):'',english?'RAM':'内存',rx,tx] as const
 }
 export function titleFor(snapshot:MetricSnapshot,english=false){

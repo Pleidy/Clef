@@ -4,8 +4,8 @@ window.addEventListener('DOMContentLoaded',()=>{
   const rate=document.querySelector('b')!
   const sub=document.querySelector('small')!
   document.querySelector('button')!.onclick=()=>ipcRenderer.send('hideGauge')
-  ipcRenderer.on('speed',(_,num:number,status:string,animate:boolean,active:boolean,estimated:boolean)=>{
-    rate.textContent=(estimated?'≈':'')+num
+  ipcRenderer.on('speed',(_,num:number,status:string,animate:boolean,active:boolean)=>{
+    rate.textContent=String(num)
     rate.style.fontSize=rate.textContent.length>4?'18px':''
     ring.style.setProperty('--arc',Math.min(360,num*1.8)+'deg')
     ring.classList.toggle('glow',animate)

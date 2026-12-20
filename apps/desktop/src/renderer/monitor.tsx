@@ -87,8 +87,8 @@ export function MonitorPanel({s}:{s?:MetricSnapshot}){
   const peak=Math.max(10,...trend)
   const points=Array.from({length:40},(_,i)=>[i*3,37-(trend[i-40+trend.length]||0)*32/peak].join(',')).join(' ')
   return <section className="mt">
-    <div className="mt-head" title={t('最近 3 秒的合计输出。≈ 表示含估算，收到用量后校正。','Combined output over 3 seconds. ≈ includes estimates, corrected as usage arrives.')}>
-      <div><b>{s.estimated?'≈':''}{rate}</b> tok/s
+    <div className="mt-head" title={t('最近 3 秒的合计输出速度，收到用量后自动校正。','Combined output rate over the last 3 seconds, corrected as usage arrives.')}>
+      <div><b>{rate}</b> tok/s
       {s.data.busy&&<small>{t('索引本地记录中','Indexing')}</small>}</div>
       <svg viewBox="0 0 118 40" aria-hidden="true"><polygon points={'0,39 '+points+' 117,39'} fill="currentColor" opacity=".09"/>
         <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg>
@@ -135,7 +135,7 @@ export function SessionActivity({s}:{s?:MetricSnapshot}){
         <span className="clip">{a.title}</span>
         <small className="clip">{model}</small>
         <small className="mt-phase" data-state={a.phase}>{phaseLabel(a.phase??'generating',english)}</small>
-        <b>{Math.round(a.rate)?(a.estimated?'≈':'')+Math.round(a.rate):'—'}</b>
+        <b>{Math.round(a.rate)||'—'}</b>
       </div>
     })}
   </section>
