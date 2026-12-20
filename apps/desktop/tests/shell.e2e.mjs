@@ -72,6 +72,8 @@ async function boot(version) {
   registry.registerDetached(app.process().pid)
   app.on('window', win => win.on('pageerror', error => { console.error(error.message); errors.push(error.message) }))
   page = await app.firstWindow()
+  // The compact onboarding layout hides provider versions on small CI displays.
+  await page.setViewportSize({ width: 1440, height: 900 })
   page.setDefaultTimeout(10000)
   await page.locator('#root h1').first().waitFor()
   assert.equal(await page.evaluate(() => [typeof window.require, typeof window.process, typeof window.clef.socket,
@@ -185,6 +187,7 @@ try {
     return (await output()).includes(rows + ' ' + cols)
   }, 'initial dimensions')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(990, 710))
+  await page.setViewportSize({ width: 990, height: 710 })
   await until(async () => (await tabs())[0].cols !== first.cols, 'resize')
   assert.ok(await canvas.evaluate(el => el.isConnected), 'compact layout keeps the same terminal renderer')
   const [changed] = await tabs()
