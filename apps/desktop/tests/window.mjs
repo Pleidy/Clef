@@ -36,7 +36,12 @@ app.once('browser-window-created', (_, win) => {
   }
   win.once('show', async () => {
     try {
+      // Small CI displays clamp the native window below the right-panel breakpoint.
+      // Exercise the same three-column layout as the 1440px desktop reference.
+      const [width] = win.getContentSize()
+      if (width < 1440) page.setZoomFactor(width / 1440)
       await wait(() => document.querySelector('.home-overview .home-calm') && !document.querySelector('.destination'))
+      await wait(() => document.querySelector('.home-side'))
       await capture('01-empty')
       await evaluate(() => {
         const { setInterval, clearInterval } = window

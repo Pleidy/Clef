@@ -108,7 +108,7 @@ try {
     await button(name).click()
     await page.getByRole('menuitemradio').filter({ hasText: value }).first().click()
   }
-  if (process.argv.includes('--screenshots')) await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.locator('.chat-start .model-trigger small', {hasText:'medium'}).waitFor()
   await capture('start')
   await button('工作区').click()

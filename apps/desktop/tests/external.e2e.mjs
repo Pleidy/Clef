@@ -87,6 +87,7 @@ try {
   app = await _electron.launch({executablePath:electron, args:[resolve('tests/shell-fixture.mjs'),'--use-mock-keychain'],cwd:home,
     env:{...env,FIXTURE_VERSION:'1.0.0',FIXTURE_MAIN:new URL('../out/main/index.js', import.meta.url).href}})
   page = await app.firstWindow()
+  await page.setViewportSize({ width: 1440, height: 900 })
   const errors = []
   page.on('pageerror', err => errors.push(err.message))
   page.setDefaultTimeout(11000)

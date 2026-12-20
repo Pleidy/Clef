@@ -355,6 +355,7 @@ try {
   } })
   registry.registerDetached(app.process().pid)
   page = await app.firstWindow()
+  await page.setViewportSize({ width: 1440, height: 900 })
   page.setDefaultTimeout(8000)
   page.on('pageerror', e => errors.push(e.message))
   await page.locator('.delivery').getByText('适配界面配色').waitFor()
