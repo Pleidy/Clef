@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { connectWebSocket, Pairing, type Check } from '@clef/wire'
+import { connectWebSocket, Pairing, versions, type Check } from '@clef/wire'
 import { expect, it, vi } from 'vitest'
 import { registerProjectMcp } from '../src/main/integrations'
 import { phoneCatalog } from '../src/main/management'
@@ -153,8 +153,14 @@ it('pairs over an isolated encrypted socket after both confirmations and the pho
     expect(invite.name).toBe((await import('node:os')).hostname())
     const phone = new Pairing({ role: 'phone', invitationKey: Buffer.from(invite.invitationKey, 'base64'),
       onCheck: mobile.resolve, async save(key) { receipt = key.toString('base64') } })
+    const initial = Promise.withResolvers<void>()
+    const confirmed = Promise.withResolvers<void>()
     const link = connectWebSocket(invite.candidates[0].address, {
-      phoneId: 'phone', macId: invite.host, pairing: phone, onMessage() {},
+      phoneId: 'phone', macId: invite.host, pairing: phone, onMessage(value) {
+        if (!value || typeof value !== 'object' || !('type' in value)) return
+        if (value.type === 'phone.summary' && 'more' in value && !value.more) initial.resolve()
+        if (value.type === 'phone.probe') confirmed.resolve()
+      },
     })
     const [left, right] = await Promise.all([mac.promise, mobile.promise])
     expect(left.code === right.code).toBe(true)
@@ -162,6 +168,11 @@ it('pairs over an isolated encrypted socket after both confirmations and the pho
     expect(saved.size).toBe(0)
     right.confirm()
     const session = await link
+    session.send({ type: 'hello', client: 'mobile', versions })
+    await initial.promise
+    expect(saved.has(invite.host + '/phone')).toBe(false)
+    session.send({ type: 'phone.probe' })
+    await confirmed.promise
     expect(!!receipt && saved.get(invite.host + '/phone') === receipt).toBe(true)
     expect(await device.devices()).toEqual(['phone'])
     expect(await device.manage({ kind: 'readOnly', deviceId: 'phone' })).toMatchObject([{ access: 'readOnly' }])

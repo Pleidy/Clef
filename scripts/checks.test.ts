@@ -39,7 +39,7 @@ it('能在嵌套产物的二进制内容中发现中继标记', () => {
 it('按进程检查模块、动态导入、转导出和跨目录引用', () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-boundaries-'))
   const files = {
-    'apps/desktop/src/main': "import 'electron'; import 'node:sqlite'",
+    'apps/desktop/src/main': "import 'electron'; import 'node:sqlite'; import '@clef/store'",
     'apps/desktop/src/renderer': "import 'react/jsx-runtime'; import('fs/promises'); import '../main/index'",
     'packages/orchestrator/src': "import '@clef/store'; export * from 'electron'",
     'packages/host/src': "import 'node:child_process'; require('@clef/orchestrator/tasks')",
@@ -49,7 +49,7 @@ it('按进程检查模块、动态导入、转导出和跨目录引用', () => {
     writeFileSync(join(dir.path, root, 'index.ts'), code)
   }
   expect(boundaryViolations(dir.path)).toEqual([
-    expect.stringContaining('main 禁止导入 node:sqlite'),
+    expect.stringContaining('main 禁止导入 @clef/store'),
     expect.stringContaining('renderer 禁止导入 fs/promises'),
     expect.stringContaining('renderer 禁止导入 ../main/index'),
     expect.stringContaining('engine 禁止导入 electron'),

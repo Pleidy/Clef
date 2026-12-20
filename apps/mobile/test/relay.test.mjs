@@ -16,6 +16,8 @@ import { composerExecution } from '../src/permissions'
 import { command } from '../src/tasks'
 import { connect } from '../src/transport'
 
+// Darwin's per-user TMPDIR plus the CI temp directory can exceed sun_path.
+const socketRoot = process.platform === 'darwin' ? '/tmp' : tmpdir()
 const secrets = vi.hoisted(() => new Map())
 vi.mock('../../../packages/keychain/src/index.ts', async original => ({
   ...await original(),
@@ -24,7 +26,7 @@ vi.mock('../../../packages/keychain/src/index.ts', async original => ({
 
 it('keeps the encrypted old relay usable until the phone confirms the replacement, then reconnects', async () => {
   await ready
-  using dir = mkdtempDisposableSync(join(tmpdir(), 'c4-phone-'))
+  using dir = mkdtempDisposableSync(join(socketRoot, 'c4-phone-'))
   const root = randomBytes(32).toString('hex')
   const key = randomBytes(32).toString('base64')
   const relay = createRelay(root, join(dir.path, 'relay.sqlite'))
@@ -103,7 +105,7 @@ it('keeps the encrypted old relay usable until the phone confirms the replacemen
 
 it('round-trips ordinary chats and named shortcuts across the encrypted phone and desktop connection', async () => {
   await ready
-  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-phone-services-'))
+  using dir = mkdtempDisposableSync(join(socketRoot, 'clef-phone-services-'))
   const host = 'catalog-host', deviceId = 'catalog-phone', key = randomBytes(32).toString('base64')
   secrets.set(host, randomBytes(32).toString('hex'))
   secrets.set(host + '/' + deviceId, key)

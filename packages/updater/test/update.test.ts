@@ -58,7 +58,8 @@ it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unre
     writeFileSync(candidate + '.sig', signature)
 
     const active = await startTurn(cwd, engine, registry, 'active')
-    writeFileSync(join(data, 'settings.json'), '{"onboarded":true}')
+    const originalSettings = { settingsVersion: 2, workspaceConflictPolicy: 'queue', onboarded: true }
+    writeFileSync(join(data, 'settings.json'), JSON.stringify(originalSettings))
     service.update(broken)
     expect(await service.wait('waiting')).toMatchObject({ pending: '1.0.1', oldHostDraining: true })
     expect(await requestInstall(data, candidate, { triggerId: 'request1', mode: 'signed', cdHash: 'abc' })).toBe('busy')
@@ -67,7 +68,7 @@ it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unre
     expect(await service.wait('trial')).toMatchObject({ oldHostDraining: false })
     await expect(receipt()).rejects.toThrow()
     expect(await service.wait('rolledBack')).toMatchObject({ version: '1.0.0', tasks: 1 })
-    expect(JSON.parse(readFileSync(join(data, 'settings.json'), 'utf8'))).toEqual({ onboarded: true })
+    expect(JSON.parse(readFileSync(join(data, 'settings.json'), 'utf8'))).toEqual(originalSettings)
     expect(await receipt()).toEqual(active)
     {
       using db = new DatabaseSync(join(data, 'clef.sqlite'), { readOnly: true })

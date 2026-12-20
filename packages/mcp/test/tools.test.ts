@@ -36,7 +36,8 @@ it("uses the local engine for the orchestration API, preserving threads, decisio
     expect(await call("agent_wait", { ...scope, timeout_sec: 10 })).toMatchObject({ pending: 0, next: { seq: 0 } });
     const before = await call("agent_view", { session_id });
     const resume = await call("agent_reply", { session_id, prompt: "文件" });
-    expect(resume).toMatchObject({ session: session_id, state: "pending", attempt: start.attempt });
+    // The preceding turn may still hold the workspace while its checkpoint finishes.
+    expect(resume).toMatchObject({ session: session_id, state: expect.stringMatching(/^(pending|queued)$/), attempt: start.attempt });
     const resumed = await call("agent_wait", { session_id, cursor: resume.cursor });
     expect(resumed.summary).toBe("续接完成");
     const launches = read("launches").trim().split("\n").map(s => JSON.parse(s));
@@ -83,7 +84,8 @@ it("dispatches once, scopes batches and binds merge and discard to the previewed
     git("-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--allow-empty", "-qm", "base");
     const run_id = "batch-run";
     const input = { cwd, operationId: "dispatch", run_id, max_parallel: 2,
-      tasks: [{ task_id: "first", prompt: "甲" }, { prompt: "乙" }, { prompt: "丙", depends_on: ["first"] }] };
+      tasks: [{ task_id: "first", prompt: "甲" }, { prompt: "乙", isolation: "worktree" },
+        { prompt: "丙", isolation: "worktree", depends_on: ["first"] }] };
     const batch = await call("agent_batch", input);
     expect(batch.started).toHaveLength(3);
     expect(batch.wait).toBe(`clef wait --batch ${batch.batch} --all 3`);

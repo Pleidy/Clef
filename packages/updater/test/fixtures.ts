@@ -66,6 +66,14 @@ if (process.argv[2] === '--writer') {
 
 export function provider(dir: string) {
   symlinkSync(process.execPath, join(dir, 'node'))
+  // Inspect the synthetic Gemini installation even when the runner has no CLI.
+  writeFileSync(join(dir, 'gemini'), `#!/bin/sh
+case "$1" in
+  --version) echo 1.0.0 ;;
+  --help) echo --acp ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 })
   writeFileSync(join(dir, 'codex'), `#!/usr/bin/env node
 const { createInterface } = require('node:readline')
 const { appendFileSync } = require('node:fs')
