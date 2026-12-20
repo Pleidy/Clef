@@ -8,7 +8,37 @@ function text(node: Element, value: string) {
 
 function meter(key: string, percent: number | null) {
   text(el(key), percent === null ? '—' : percent + '%')
-  el(key + 'Bar').style.width = (percent ?? 0) + '%'
+}
+
+// A 240° sweep leaves the bottom of the dial free for the disclosure button.
+function makeScale() {
+  const ticks = el('ticks')
+  const count = 41
+  for (let i = 0; i < count; i++) {
+    const tick = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+    const major = i % 5 === 0
+    const fraction = i / (count - 1)
+    tick.setAttribute('x', major ? '70.7' : '70.9')
+    tick.setAttribute('y', '10.5')
+    tick.setAttribute('width', major ? '2.6' : '2.2')
+    tick.setAttribute('height', major ? '7' : '4.7')
+    tick.setAttribute('rx', '1.1')
+    tick.setAttribute('transform', 'rotate(' + (240 * fraction - 120) + ' 72 72)')
+    tick.classList.toggle('major', major)
+    tick.style.setProperty('--pos', fraction * 100 + '%')
+    ticks.append(tick)
+  }
+  const arc = document.querySelector<SVGUseElement>('#arc')!
+  const bead = document.querySelector<SVGCircleElement>('#bead')!
+  let lit = 0
+  return (sweep: number) => {
+    const next = sweep > 0 ? 1 + Math.floor(sweep * (count - 1)) : 0
+    while (lit < next) ticks.children[lit++].classList.add('on')
+    while (lit > next) ticks.children[--lit].classList.remove('on')
+    arc.style.opacity = bead.style.opacity = sweep > 0 ? '1' : '0'
+    arc.style.strokeDashoffset = String(100 * (1 - sweep))
+    bead.style.transform = 'rotate(' + (240 * sweep - 120) + 'deg)'
+  }
 }
 
 function sparkline(values: number[]) {
@@ -47,41 +77,57 @@ function sessions(s: GaugeModel) {
 
 window.addEventListener('DOMContentLoaded', () => {
   const card = document.querySelector('main')!
+  const scale = makeScale()
   const toggle = () => ipcRenderer.send('toggleGauge')
   el('expand').onclick = toggle
   el('close').onclick = () => ipcRenderer.send('hideGauge')
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !el('details').hidden) toggle()
   })
-  ipcRenderer.on('gauge', (_, s: GaugeModel) => {
+  ipcRenderer.on('gauge', (_, s: GaugeModel, anchor?: { above: boolean; alignRight: boolean }) => {
     const t = (zh: string, en: string) => s.en ? en : zh
     document.documentElement.lang = t('zh-CN','en')
-    card.querySelector<HTMLElement>('.label')!.dataset.phase = s.phase
+    const label = card.querySelector<HTMLElement>('.label')!
+    label.dataset.phase = s.phase
+    label.classList.toggle('many', s.running >= 10)
     card.classList.toggle('glow', s.animate)
+    card.classList.toggle('above', !!anchor?.above)
+    card.classList.toggle('right', !!anchor?.alignRight)
+    card.classList.toggle('with-traffic', !!s.traffic)
     card.style.transform = 'scale(' + s.scale + ')'
     el('close').title = t('关闭悬浮窗', 'Close gauge')
     el('expand').title = s.expanded ? t('收起详情','Hide details') : t('展开详情','Show details')
     for (const id of ['expand', 'close']) el(id).setAttribute('aria-label', el(id).title)
     el('expand').setAttribute('aria-expanded', String(s.expanded))
-    text(el('status'), s.status)
-    text(el('running'), t(s.running + ' 个会话', s.running + ' active'))
+    text(el('status'), s.dialStatus)
+    el('status').title = s.status
+    el('running').hidden = s.running === 0
+    el('running').title = t(s.running + ' 个会话', s.running + ' active')
+    text(el('count'), s.running > 99 ? '99+' : String(s.running))
     text(el('rate'), s.rate)
     el('rate').style.fontSize = s.rate.length > 4 ? '23px' : s.rate.length > 3 ? '27px' : ''
-    sparkline(s.trend)
+    scale(s.sweep)
     text(el('ram'), t('内存','RAM'))
-    text(el('quotaName'), s.quotaLabel)
-    el('quota').title = s.source
+    text(el('quotaName'), s.dialQuota)
+    el('quota').title = [s.source, s.quotaLabel].filter(Boolean).join(' · ')
     el('quota').classList.toggle('low', s.remaining !== null && s.remaining < 10)
     meter('cpu', s.cpu)
     meter('memory', s.memory)
     meter('left', s.remaining)
     el('network').hidden = !s.traffic
+    el('traffic').hidden = !s.traffic
     if (s.traffic) {
+      const short = (rate: string) => rate.replace(/ (K|M)?B\/s$/, '$1').replace(/\.0([KM])$/, '$1')
+      text(el('down'), short(s.traffic[0]))
+      text(el('up'), short(s.traffic[1]))
+      el('traffic').title = '↓ ' + s.traffic[0] + '   ↑ ' + s.traffic[1]
       text(el('rx'), s.traffic[0])
       text(el('tx'), s.traffic[1])
     }
     el('details').hidden = !s.expanded
     if (s.expanded) {
+      sparkline(s.trend)
+      text(el('recent'), t('近 40 秒','Last 40 s'))
       text(el('today'), t('今日','Today'))
       text(el('source'), s.source ? t('额度 · ','Quota · ') + s.source : '')
       text(el('inputLabel'), t('输入','Input'))

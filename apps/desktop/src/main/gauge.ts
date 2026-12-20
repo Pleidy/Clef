@@ -9,16 +9,20 @@ export function floating(close: () => void) {
   let ready = false, hidden = false, expanded = false, english = false
   let latest: MetricSnapshot
   let width = 0, height = 0
+  let anchor: { above: boolean; alignRight: boolean } | undefined
   function present() {
     if (!win || !ready || hidden) return
     const model = gaugeModel(latest, english, expanded)
     const size = gaugeSize(model)
     if (size.width !== width || size.height !== height) {
       const bounds = win.getBounds()
-      win.setBounds(gaugeBounds(screen.getDisplayMatching(bounds).workArea, size, bounds))
+      // Preserve the dial's position even if the detail panel crosses the display midpoint.
+      const { above, alignRight, ...next } = gaugeBounds(screen.getDisplayMatching(bounds).workArea, size, bounds, anchor)
+      anchor = expanded ? { above, alignRight } : undefined
+      win.setBounds(next)
       ;({width, height} = size)
     }
-    win.webContents.send('gauge', model)
+    win.webContents.send('gauge', model, anchor)
     if (!win.isVisible()) win.showInactive()
   }
   return (s: MetricSnapshot, en: boolean, hide: boolean) => {
@@ -26,6 +30,7 @@ export function floating(close: () => void) {
     if (!s.settings.enabled || !s.settings.floating) {
       win?.destroy()
       win = undefined
+      anchor = undefined
       expanded = false
       return
     }
@@ -37,8 +42,9 @@ export function floating(close: () => void) {
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
     const size = gaugeSize(gaugeModel(s, en, expanded))
     ;({width, height} = size)
+    const {x, y} = gaugeBounds(area, size)
     const w = win = new BrowserWindow({
-      ...gaugeBounds(area, size),
+      x, y, ...size,
       frame:false, transparent:true, hasShadow:false, resizable:false, alwaysOnTop:true, skipTaskbar:true, show:false,
       webPreferences:{preload:join(import.meta.dirname,'../preload/gauge.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false},
     })

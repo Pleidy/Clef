@@ -60,3 +60,35 @@ it('restores the size preference safely and keeps a resized gauge on the same di
   expect(small.width).toBeLessThan(initial.width)
   expect(gaugeBounds(screen, small, {...initial,x:-2000,y:-100})).toMatchObject({x:-1440,y:25})
 })
+
+it('keeps the dial round at all sizes with or without traffic and leaves headroom for high speeds', () => {
+  const s = sample()
+  for (const size of ['small', 'medium', 'large'] as const) {
+    s.settings.gaugeSize = size
+    s.settings.network = false
+    const frame = gaugeSize(gaugeModel(s, false, false))
+    expect(frame.width).toBe(frame.height)
+    s.settings.network = true
+    expect(gaugeSize(gaugeModel(s, false, false))).toEqual(frame)
+  }
+  const sweep = (rate: number) => gaugeModel({...s, rate}, false, false).sweep
+  expect(sweep(0)).toBe(0)
+  expect(sweep(100)).toBe(0.5)
+  expect(sweep(500)).toBeGreaterThan(sweep(100))
+  expect(sweep(500)).toBeLessThan(1)
+})
+
+it('keeps the dial anchored when the expanded panel crosses the display midpoint', () => {
+  const s = sample()
+  const area = {x:0, y:0, width:1440, height:900}
+  const compact = gaugeSize(gaugeModel(s, false, false))
+  const detail = gaugeSize(gaugeModel(s, false, true))
+  for (const [x, y, right, above] of [[660,380,true,true], [620,350,false,false]] as const) {
+    const before = {x, y, ...compact}
+    const expanded = gaugeBounds(area, detail, before)
+    expect(expanded).toMatchObject({alignRight:right, above})
+    expect(expanded.x + (right ? detail.width - compact.width : 0)).toBe(x)
+    expect(expanded.y + (above ? detail.height - compact.height : 0)).toBe(y)
+    expect(gaugeBounds(area, compact, expanded, expanded)).toMatchObject(before)
+  }
+})
