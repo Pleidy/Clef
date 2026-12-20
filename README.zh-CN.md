@@ -2,7 +2,7 @@
 
 **面向 Apple 芯片 Mac 的本地优先 AI Agent 编排器、iPhone 协同端与原生低延迟远程控制工具。**
 
-`v1.0.0` · `Build 10049` · `Wire v23` · [English](README.md)
+`v1.0.0` · `Build 10050` · `Wire v23` · [English](README.md)
 
 ---
 

@@ -10,10 +10,15 @@ function meter(key: string, percent: number | null) {
   text(el(key), percent === null ? '—' : percent + '%')
 }
 
-// A 240° sweep leaves the bottom of the dial free for the disclosure button.
+// Stop the speed scale above the left and right readouts.
 function makeScale() {
   const ticks = el('ticks')
-  const count = 41
+  const limit = 65
+  const angle = (fraction: number) => limit * (2 * fraction - 1)
+  const radians = limit * Math.PI / 180
+  const dx = 65 * Math.sin(radians), y = 72 - 65 * Math.cos(radians)
+  el('track').setAttribute('d', `M${72 - dx} ${y} A65 65 0 0 1 ${72 + dx} ${y}`)
+  const count = 31
   for (let i = 0; i < count; i++) {
     const tick = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
     const major = i % 5 === 0
@@ -23,7 +28,7 @@ function makeScale() {
     tick.setAttribute('width', major ? '2.6' : '2.2')
     tick.setAttribute('height', major ? '7' : '4.7')
     tick.setAttribute('rx', '1.1')
-    tick.setAttribute('transform', 'rotate(' + (240 * fraction - 120) + ' 72 72)')
+    tick.setAttribute('transform', 'rotate(' + angle(fraction) + ' 72 72)')
     tick.classList.toggle('major', major)
     tick.style.setProperty('--pos', fraction * 100 + '%')
     ticks.append(tick)
@@ -37,7 +42,7 @@ function makeScale() {
     while (lit > next) ticks.children[--lit].classList.remove('on')
     arc.style.opacity = bead.style.opacity = sweep > 0 ? '1' : '0'
     arc.style.strokeDashoffset = String(100 * (1 - sweep))
-    bead.style.transform = 'rotate(' + (240 * sweep - 120) + 'deg)'
+    bead.style.transform = 'rotate(' + angle(sweep) + 'deg)'
   }
 }
 
@@ -75,11 +80,39 @@ function sessions(s: GaugeModel) {
   }
 }
 
+// Native draggable regions swallow clicks. Capture the pointer instead, with
+// a little tolerance for hand movement and a separate keyboard click path.
+function bindDial(dial: HTMLElement, toggle: () => void) {
+  let start: PointerEvent | undefined
+  let moved = false
+  dial.onpointerdown = e => {
+    if (e.button !== 0 || !e.isPrimary) return
+    start = e
+    moved = false
+    dial.setPointerCapture(e.pointerId)
+  }
+  dial.onpointermove = e => {
+    if (!start || start.pointerId !== e.pointerId) return
+    if (!moved) {
+      if (Math.hypot(e.screenX - start.screenX, e.screenY - start.screenY) < 4) return
+      moved = true
+      dial.classList.add('moving')
+    }
+    ipcRenderer.send('moveGauge', Math.round(e.screenX - start.clientX), Math.round(e.screenY - start.clientY))
+  }
+  dial.onlostpointercapture = () => {
+    start = undefined
+    dial.classList.remove('moving')
+  }
+  dial.onclick = e => { if (!moved || e.detail === 0) toggle() }
+}
+
 window.addEventListener('DOMContentLoaded', () => {
   const card = document.querySelector('main')!
   const scale = makeScale()
   const toggle = () => ipcRenderer.send('toggleGauge')
-  el('expand').onclick = toggle
+  const dial = el('dial')
+  bindDial(dial, toggle)
   el('close').onclick = () => ipcRenderer.send('hideGauge')
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !el('details').hidden) toggle()
@@ -98,20 +131,18 @@ window.addEventListener('DOMContentLoaded', () => {
     card.classList.toggle('tiny', s.diameter < 88)
     card.style.setProperty('--diameter', s.diameter + 'px')
     card.style.setProperty('--scale', String(s.scale))
-    const vitals = el('vitals'), host = el(s.minimal ? 'system' : 'dial')
-    if (vitals.parentElement !== host) host.append(vitals)
     el('close').title = t('关闭悬浮窗', 'Close gauge')
-    el('expand').title = s.expanded ? t('收起详情','Hide details') : t('展开详情','Show details')
-    for (const id of ['expand', 'close']) el(id).setAttribute('aria-label', el(id).title)
-    el('expand').setAttribute('aria-expanded', String(s.expanded))
+    el('close').setAttribute('aria-label', el('close').title)
+    dial.setAttribute('aria-label', s.expanded ? t('收起详情','Hide details') : t('展开详情','Show details'))
+    dial.setAttribute('aria-expanded', String(s.expanded))
     text(el('status'), s.dialStatus)
     el('status').title = s.status
-    el('dial').title = s.status + (s.running ? ' · ' + s.running + t(' 个会话',' active') : '')
+    dial.title = s.status + (s.running ? ' · ' + s.running + t(' 个会话',' active') : '')
     el('running').hidden = s.running === 0
     el('running').title = t(s.running + ' 个会话', s.running + ' active')
     text(el('count'), s.running > 99 ? '99+' : String(s.running))
     text(el('rate'), s.rate)
-    el('rate').style.fontSize = s.rate.length > 4 ? (s.minimal ? '30px' : '23px') : s.rate.length > 3 ? (s.minimal ? '35px' : '27px') : ''
+    el('rate').style.fontSize = s.rate.length > 4 ? '19px' : s.rate.length > 3 ? '24px' : ''
     scale(s.sweep)
     text(el('ram'), t('内存','RAM'))
     text(el('quotaName'), s.dialQuota)
@@ -132,6 +163,14 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     el('details').hidden = !s.expanded
     if (s.expanded) {
+      el('system').hidden = !s.minimal
+      if (s.minimal) {
+        text(el('detailRAM'), t('内存','RAM'))
+        text(el('detailQuota'), s.quotaLabel)
+        meter('detailCPU', s.cpu)
+        meter('detailMemory', s.memory)
+        meter('detailLeft', s.remaining)
+      }
       sparkline(s.trend)
       text(el('recent'), t('近 40 秒','Last 40 s'))
       text(el('today'), t('今日','Today'))

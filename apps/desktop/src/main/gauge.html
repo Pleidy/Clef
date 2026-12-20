@@ -36,7 +36,8 @@
   .gauge{position:relative;width:var(--diameter);height:var(--diameter)}
   .dial{width:144px;height:144px;transform-origin:top left;transform:scale(var(--scale));position:relative;text-align:center;isolation:isolate;border-radius:50%;
     background:var(--rim);box-shadow:0 4px 9px var(--shadow),0 1px 3px var(--edge),inset 0 0 0 .5px var(--edge),inset 0 1px 1px var(--shine);
-    -webkit-app-region:drag}
+    display:block;overflow:hidden;font:inherit;color:var(--ink);touch-action:none;cursor:pointer;-webkit-app-region:no-drag}
+  .dial.moving{cursor:grabbing}
   .dial::before,.dial::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
   .dial::before{inset:3px;background:radial-gradient(ellipse 28% 46% at 0% 53%,var(--light,transparent) 0%,transparent),
       linear-gradient(148deg,transparent 37%,color-mix(in srgb,var(--shine) 33%,transparent) 39%,transparent 52%),var(--face);
@@ -68,39 +69,39 @@
   .label.many #running{font-size:8.5px}
   .dot{display:inline-block;flex:none;width:5px;height:5px;border-radius:50%;background:currentColor}
   #running{display:flex;align-items:center;gap:2px;font-size:10px;font-weight:600;color:var(--muted)}
-  .speed{top:41px;flex-direction:column;height:47px}
-  #rate{font-size:33px;line-height:36px;letter-spacing:-1.35px;font-weight:680;text-shadow:0 1px 0 var(--shine)}
+  .speed{top:47px;flex-direction:column;height:50px}
+  #rate{font-size:32px;line-height:36px;letter-spacing:-1.3px;font-weight:680;text-shadow:0 1px 0 var(--shine)}
   .unit{color:var(--muted);font-size:10px;line-height:11px;font-weight:560;letter-spacing:.35px}
-  .vitals{top:94px;display:grid;grid-template-columns:repeat(3,31px);line-height:1.15}
-  .vitals small{font-size:8px;line-height:10px;letter-spacing:.15px}
-  .vitals b{font-size:9.25px;line-height:13px;font-weight:640;letter-spacing:-.15px}
-  .vitals .stat+.stat{position:relative}
-  .vitals .stat+.stat::before{content:'';position:absolute;left:0;top:4px;bottom:4px;border-left:.5px solid var(--rule)}
+  /* Centre the two instruments on the horizontal axis, with quota at six o’clock. */
+  .vitals{inset:0;pointer-events:none}
+  .vitals .stat{position:absolute;top:50%;left:16.5%;transform:translate(-50%,-50%);white-space:nowrap;pointer-events:auto}
+  .vitals .stat:nth-child(2){left:83.5%}
+  .vitals #quota{top:80%;left:50%}
+  .vitals small{font-size:9px;line-height:11px;letter-spacing:.1px}
+  .vitals b{display:block;font-size:11px;line-height:14px;font-weight:650;letter-spacing:-.2px}
   #quota.low b,.session[data-phase=waiting] .phase{color:var(--amber)}
   :lang(en) .label{font-size:9px;gap:4px}
-  .traffic{display:flex;gap:6px;top:82px;font-size:8.5px;line-height:11px;font-weight:600}
+  .traffic{display:flex;gap:6px;top:91px;font-size:8.5px;line-height:11px;font-weight:600}
   .traffic b{font-weight:600;color:var(--muted)}
-  .with-traffic .speed{top:38px;height:44px}
-  .with-traffic .vitals{top:96px}
-  .with-traffic .label{top:27px}
+  .with-traffic .speed{top:44px;height:44px}
+  .with-traffic .vitals #quota{top:83%}
   .with-traffic #rate{font-size:30px;line-height:31px}
   .with-traffic .unit{font-size:9px}
-  .minimal .speed{top:48px;height:65px}
-  .minimal #rate{font-size:42px;line-height:44px}
-  .minimal .unit{font-size:14px;line-height:16px}
-  .minimal .label{top:29px;font-size:12px}
+  .minimal .unit{font-size:11px;line-height:13px}
+  .minimal .label{top:28px;font-size:11px}
   .minimal .label.many{font-size:10px}
-  .minimal #running{font-size:12px}
+  .minimal #running{font-size:11px}
+  .minimal .vitals small{font-size:10.5px;line-height:12px}
+  .minimal .vitals b{font-size:12px;line-height:15px}
   .tiny .label{top:27px;gap:6px}
   .tiny .label::before{content:"";background:currentColor;width:9px;height:9px;border-radius:50%}
   .tiny #status,.tiny #running svg{display:none}
-  .tiny #running{font-size:17px}
-  .tiny .unit{font-size:16px;line-height:18px}
-  #system .vitals{position:static;height:36px;align-items:center;border-top:1px solid var(--rule);
-    grid-template-columns:1fr 1.3fr .8fr}
-  #system .vitals small{font-size:10px;line-height:13px}
-  #system .vitals b{font-size:12px;line-height:16px}
-  #system .stat::before{display:none}
+  .tiny #running{font-size:15px}
+  .tiny .unit{font-size:13px}
+  .tiny .vitals small{font-size:12px;line-height:14px}
+  .tiny .vitals b{font-size:12.5px;line-height:15px;letter-spacing:-.45px}
+  #system{display:grid;grid-template-columns:1fr 1.3fr .8fr;height:36px;align-items:center;border-top:1px solid var(--rule)}
+  #system b{font-size:12px;line-height:16px}
   button{display:grid;place-items:center;cursor:pointer;background:none;border:none;color:var(--muted);
     padding:0;position:absolute;outline-offset:-1px;-webkit-app-region:no-drag}
   button:hover,button:focus-visible{color:var(--ink)}
@@ -108,12 +109,7 @@
   #close{right:1px;top:1px;width:19px;height:19px;border-radius:50%;opacity:0;background:var(--paper);
     box-shadow:0 1px 5px var(--shadow),inset 0 0 0 .5px var(--edge)}
   .gauge:hover #close,#close:focus-visible{opacity:1}
-  #expand{left:50%;transform:translateX(-50%);bottom:calc(4px * var(--scale));width:40px;height:calc(22px * var(--scale));border-radius:10px}
-  .minimal #expand{bottom:0;height:clamp(16px,calc(27px * var(--scale)),22px);width:32px}
-  .tiny #expand svg{width:11px;height:11px}
   .minimal #close{top:-4px;right:-4px}
-  #expand:hover{background:var(--rail)}
-  #expand[aria-expanded=true] svg{transform:rotate(180deg)}
   .details{width:232px;border-radius:16px;padding:10px 13px;background:var(--paper);
     box-shadow:0 3px 9px var(--shadow),inset 0 0 0 .7px var(--edge);-webkit-app-region:drag}
   .summary,.history,.network{justify-content:space-between;gap:8px}
@@ -139,38 +135,37 @@
 </style>
 <main hidden>
   <div class="gauge">
-    <div class="dial" id="dial">
-    <svg class="ring" viewBox="0 0 144 144" aria-hidden="true">
-      <defs>
-        <linearGradient id="spectrum" gradientUnits="userSpaceOnUse" x1="12" x2="130" y1="98" y2="30">
-          <stop stop-color="var(--mint)"/><stop offset=".55" stop-color="var(--point)"/><stop offset="1" stop-color="var(--azure)"/>
-        </linearGradient>
-        <path id="track" d="M15.708 104.5 A65 65 0 1 1 128.292 104.5" pathLength="100"/>
-      </defs>
-      <use href="#track" fill="none" stroke="var(--rail)" stroke-width="1.5"/>
-      <use id="arc" href="#track" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="100 100"/>
-      <g id="ticks"></g>
-      <circle id="bead" cx="72" cy="7" r="2.55"/>
-    </svg>
-    <div class="label">
-      <span id="status"></span>
-      <span id="running">
-        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2">
-          <rect x="1" y="1" width="8" height="7" rx="2"/><path d="M4 10.5h4.5a2 2 0 0 0 2-2V4" stroke-linecap="round"/>
-        </svg><span id="count"></span>
+    <button type="button" class="dial" id="dial" aria-expanded="false" aria-controls="details" aria-describedby="status speed vitals">
+      <svg class="ring" viewBox="0 0 144 144" aria-hidden="true">
+        <defs>
+          <linearGradient id="spectrum" gradientUnits="userSpaceOnUse" x1="12" x2="130" y1="98" y2="30">
+            <stop stop-color="var(--mint)"/><stop offset=".55" stop-color="var(--point)"/><stop offset="1" stop-color="var(--azure)"/>
+          </linearGradient>
+          <path id="track" pathLength="100"/>
+        </defs>
+        <use href="#track" fill="none" stroke="var(--rail)" stroke-width="1.5"/>
+        <use id="arc" href="#track" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="100 100"/>
+        <g id="ticks"></g>
+        <circle id="bead" cx="72" cy="7" r="2.55"/>
+      </svg>
+      <span class="label">
+        <span id="status"></span>
+        <span id="running">
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2">
+            <rect x="1" y="1" width="8" height="7" rx="2"/><path d="M4 10.5h4.5a2 2 0 0 0 2-2V4" stroke-linecap="round"/>
+          </svg><span id="count"></span>
+        </span>
       </span>
-    </div>
-    <div class="speed"><b id="rate"></b><span class="unit">tok/s</span></div>
-    <div class="traffic" id="traffic" hidden>
-      <span class="down">↓ <b id="down"></b></span><span class="up">↑ <b id="up"></b></span>
-    </div>
-    <div class="vitals" id="vitals">
-      <div class="stat"><small>CPU</small><b id="cpu"></b></div>
-      <div class="stat"><small id="ram"></small><b id="memory"></b></div>
-      <div class="stat" id="quota"><small id="quotaName"></small><b id="left"></b></div>
-    </div>
-    </div>
-    <button id="expand" aria-expanded="false" aria-controls="details"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M3.5 6l4.5 4 4.5-4"/></svg></button>
+      <span class="speed" id="speed"><b id="rate"></b><span class="unit">tok/s</span></span>
+      <span class="traffic" id="traffic" hidden>
+        <span class="down">↓ <b id="down"></b></span><span class="up">↑ <b id="up"></b></span>
+      </span>
+      <span class="vitals" id="vitals">
+        <span class="stat"><small>CPU</small><b id="cpu"></b></span>
+        <span class="stat"><small id="ram"></small><b id="memory"></b></span>
+        <span class="stat" id="quota"><small id="quotaName"></small><b id="left"></b></span>
+      </span>
+    </button>
     <button id="close"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"><path d="M4 4l8 8M4 12l8-8" /></svg></button>
   </div>
   <section class="details" id="details" hidden>
@@ -188,7 +183,11 @@
       <div class="stat"><small id="outputLabel"></small><b id="output"></b></div>
       <div class="stat"><small id="peakLabel"></small><b id="peak"></b></div>
     </div>
-    <div id="system"></div>
+    <div id="system" hidden>
+      <div><small>CPU</small><b id="detailCPU"></b></div>
+      <div><small id="detailRAM"></small><b id="detailMemory"></b></div>
+      <div><small id="detailQuota"></small><b id="detailLeft"></b></div>
+    </div>
     <div class="network" id="network" hidden>
       <span><b class="down">↓</b><span id="rx"></span></span><span><b class="up">↑</b><span id="tx"></span></span>
     </div>

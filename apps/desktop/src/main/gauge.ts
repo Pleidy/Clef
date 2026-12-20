@@ -46,12 +46,20 @@ export function floating(close: () => void) {
     const w = win = new BrowserWindow({
       x, y, ...size,
       frame:false, transparent:true, hasShadow:false, resizable:false, alwaysOnTop:true, skipTaskbar:true, show:false,
+      acceptFirstMouse:true,
       webPreferences:{preload:join(import.meta.dirname,'../preload/gauge.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false},
     })
     w.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true,skipTransformProcessType:true})
     w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
     w.webContents.on('will-navigate', e=>e.preventDefault())
     w.webContents.ipc.on('hideGauge', close)
+    w.webContents.ipc.on('moveGauge', (_, x: number, y: number) => {
+      if (w !== win || hidden || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return
+      const target = {x, y, width, height}
+      const area = screen.getDisplayMatching(target).workArea
+      const next = gaugeBounds(area, {width, height}, target)
+      w.setPosition(next.x, next.y)
+    })
     w.webContents.ipc.on('toggleGauge', () => {
       if (w !== win || hidden) return
       expanded = !expanded
