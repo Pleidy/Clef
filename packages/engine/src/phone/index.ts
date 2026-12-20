@@ -5,8 +5,8 @@ import { scheme } from '@clef/product'
 import { join } from 'node:path'
 import { type ShellMessage, ShellRequest, WireFrame } from '@clef/contracts'
 import { keychainServices, macKeychain } from '@clef/keychain'
-import { listenWebSocket, Pairing, versions, type Check, type Clock, type Json, type WireSession } from '@clef/wire'
-import { PhoneAdmin, nearby, type LocalCatalog, type PairedDevice, type PhoneNotice } from '@clef/contracts'
+import { listenWebSocket, Pairing, systemClock, versions, type Check, type Clock, type Json, type WireSession } from '@clef/wire'
+import { PhoneAdmin, PhoneFrame, nearby, type LocalCatalog, type PairedDevice, type PhoneNotice } from '@clef/contracts'
 import { issuePhoneCredential } from '@clef/relay/auth'
 import type { openLedger } from '../ledger.ts'
 import type { relayClient } from '../relay-client/index.ts'
@@ -19,6 +19,10 @@ type Notify = (notice: PhoneNotice) => void
 type Ledger = Awaited<ReturnType<typeof openLedger>>
 type Keys = ReturnType<typeof macKeychain>
 type Invite = { pair: Pairing, notify: Notify, check?: Check, connectionId?: string }
+type Enrollment = {
+  device: PairedDevice, key: Buffer, link?: WireSession, welcomed: boolean,
+  stopTimer: () => void, list: () => void,
+}
 
 export async function phoneServer(directory: string, ledger: Ledger, paused: () => boolean,
   clock?: Clock, keys: Keys = macKeychain()) {
@@ -55,6 +59,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
       catalog: () => state.catalog, digest: id => state.browsers?.[id] }).catch(() => undefined)
   }
   let invitation: Invite | undefined
+  let enrolling: Enrollment | undefined
   let listenError: Extract<PhoneNotice, { type: 'phone.devices' }>['listenError']
   let socket: Awaited<ReturnType<typeof listenWebSocket>> | undefined
   function persist() {
@@ -71,11 +76,45 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
   function cancel() {
     const current = invitation
     invitation = undefined
+    const draft = enrolling
+    enrolling = undefined
+    draft?.stopTimer()
+    draft?.key.fill(0)
+    draft?.link?.close()
     web?.cancel()
     current?.pair.cancel()
     current?.notify({ type: 'phone.cancelled' })
   }
   function device(id: string) { return state.devices.find(d => d.deviceId === id) }
+  // No reconnectable key, device entry or relay grant until the phone has
+  // decoded its initial snapshot. Older clients then sync their list settings.
+  async function confirmEnrollment(draft: Enrollment, link: WireSession) {
+    const { device: d, key } = draft
+    const id = d.deviceId
+    const check = () => {
+      if (enrolling !== draft || paused()) throw Error('配对已中断')
+    }
+    try {
+      await keys.set(ref(id), key.toString('base64'))
+      check()
+      await relay?.registerDevice(id, ref(id), d.generation)
+      check()
+      state.devices.push(d)
+      persist()
+    } catch (error) {
+      state.devices = state.devices.filter(entry => entry !== d)
+      relay?.revoke(id)
+      await keys.delete?.(ref(id)).catch(() => {})
+      throw error
+    }
+    draft.stopTimer()
+    enrolling = undefined
+    invitation = undefined
+    secrets.set(id, key)
+    changed('activated', id)
+    draft.list()
+    relay?.paired(link)
+  }
   function disconnect(id: string) {
     for (const link of clients.keys()) if (link.phoneId === id) link.close()
   }
@@ -97,8 +136,14 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
   }
   const listener = {
     onSession(link: WireSession, remote = false) {
-      const d = device(link.phoneId!)
+      const draft = !remote && enrolling && enrolling.device.deviceId === link.phoneId ? enrolling : undefined
+      const d = draft?.device ?? device(link.phoneId!)
       if (paused() || d?.status !== 'active' || !root) return link.close()
+      if (draft) {
+        if (draft.link) return link.close()
+        draft.link = link
+        void link.closed.then(() => { if (enrolling === draft) cancel() })
+      }
       const peer = mobilePeer(directory, ledger, link, d, () => {
         // Local deployment. Only the scoped credential crosses the encrypted link.
         return issuePhoneCredential(root!, { deploymentId: state.host, roomId: state.host,
@@ -106,6 +151,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
       }, () => revoke(d.deviceId, link), state.catalog, name => {
         const renamed = name !== undefined && name !== d.name
         if (renamed) d.name = name
+        if (draft) { draft.welcomed = true; return }
         if (remote) (state.remoteVerifiedAt ??= {})[d.deviceId] = Date.now()
         if (renamed || remote) persist()
         relay?.paired(link)
@@ -125,6 +171,12 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
     onMessage(message: Json, link: WireSession) {
       void ledger.serial(async () => {
         if (paused()) return link.close()
+        const draft = enrolling
+        if (draft?.link === link && draft.welcomed) {
+          const frame = PhoneFrame.parse(message)
+          if (frame.type !== 'phone.probe' && frame.type !== 'phone.organize') return link.close()
+          await confirmEnrollment(draft, link)
+        }
         await clients.get(link)?.(message)
       }).catch(() => link.close())
     },
@@ -245,16 +297,14 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
               await keys.set(issuer, secret)
               root = secret
             }
-            await keys.set(ref(deviceId), key.toString('base64'))
             signal.throwIfAborted()
-            await relay?.registerDevice(deviceId, ref(deviceId), 1)
-            state.devices.push({ deviceId, name: deviceId, host: state.host, status: 'active',
-              access: 'control', generation: 1 })
-            persist()
-            secrets.set(deviceId, key)
-            changed('activated', deviceId)
-            invitation = undefined
-            list()
+            if (invitation?.pair !== pair || enrolling || device(deviceId)) throw Error('配对已中断')
+            const draft: Enrollment = {
+              device: { deviceId, name: deviceId, host: state.host, status: 'active', access: 'control', generation: 1 },
+              key, list, welcomed: false,
+              stopTimer: (clock ?? systemClock).schedule(30_000, () => { if (enrolling === draft) cancel() }),
+            }
+            enrolling = draft
           },
         }, clock)
         invitation = { pair, notify }

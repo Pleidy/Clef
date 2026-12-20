@@ -11,7 +11,7 @@ import { mobilePeer } from './peer.ts'
 import * as external from './external.ts'
 import { phoneServer } from './index.ts'
 
-it('binds both approvals to one connection, rejects wrong, expired and reused invites, and persists revocation', async () => {
+it.each([21, 23])('v%d binds both approvals, commits only after initial sync, rejects reused invites and persists revocation', async max => {
   using dir = mkdtempDisposableSync('/tmp/clef-mobile-')
   const ledger = await openLedger(dir.path)
   const secrets = new Map<string, string>()
@@ -44,12 +44,12 @@ it('binds both approvals to one connection, rejects wrong, expired and reused in
   }
   const phoneId = 'synthetic-phone'
   let saved: Buffer | undefined
-  function pair(info: DirectInvite) {
+  function pair(info: DirectInvite, onMessage: (message: Json) => void = () => {}) {
     const checked = Promise.withResolvers<import('@clef/wire').Check>()
     const pairing = new Pairing({ role: 'phone', invitationKey: Buffer.from(info.invitationKey, 'base64'),
       onCheck: checked.resolve, async save(key) { saved = key } }, clock)
     const connected = connectWebSocket(info.candidates[0].address, {
-      macId: info.host, phoneId, pairing, onMessage() {},
+      macId: info.host, phoneId, pairing, onMessage,
     }).catch(() => undefined).finally(() => pairing.cancel())
     return { checked: checked.promise, connected }
   }
@@ -69,10 +69,37 @@ it('binds both approvals to one connection, rejects wrong, expired and reused in
     expect(await expired.connected).toBeUndefined()
     expect(secrets.size).toBe(0)
 
+    // The two confirmations alone do not prove that the phone can read the catalog.
+    const snapshot = Promise.withResolvers<void>()
+    const interruptedInvite = await invite()
+    const interrupted = pair(interruptedInvite, value => {
+      if (value && typeof value === 'object' && 'type' in value && value.type === 'phone.summary') snapshot.resolve()
+    })
+    const firstCheck = await confirm.promise
+    await manage({ kind: 'allow', connectionId: firstCheck.connectionId, code: firstCheck.code })
+    const interruptedCheck = await interrupted.checked
+    interruptedCheck.confirm()
+    const failed = (await interrupted.connected)!
+    failed.send({ type: 'hello', client: 'mobile', versions })
+    await snapshot.promise
+    failed.close()
+    await vi.waitFor(() => expect(notice.type).toBe('phone.cancelled'))
+    expect(server.device(phoneId)).toBeUndefined()
+    expect(secrets.has(interruptedInvite.host + '/' + phoneId)).toBe(false)
+    expect(JSON.parse(readFileSync(join(dir.path, 'phones.json'), 'utf8')).devices).toHaveLength(0)
+    expect(updates).toHaveLength(1)
+    saved = undefined
+
     const info = await invite(true)
     expect(info.expiresAt).toBe(now + 600_000)
     now += 120_001
-    const current = pair(info)
+    const ack = Promise.withResolvers<void>()
+    const initial = Promise.withResolvers<void>()
+    const current = pair(info, value => {
+      if (!value || typeof value !== 'object' || !('type' in value)) return
+      if (value.type === 'phone.summary' && 'more' in value && !value.more) initial.resolve()
+      if (value.type === (max === 21 ? 'phone.preferences' : 'phone.probe')) ack.resolve()
+    })
     const check = await confirm.promise
     const local = await current.checked
     expect(local.code === check.code).toBe(true)
@@ -81,6 +108,12 @@ it('binds both approvals to one connection, rejects wrong, expired and reused in
     expect(saved).toBeUndefined()
     local.confirm()
     const link = (await current.connected)!
+    expect(server.device(phoneId)).toBeUndefined()
+    link.send({ type: 'hello', client: 'mobile', versions: { min: 21, max } })
+    await initial.promise
+    expect(server.device(phoneId)).toBeUndefined()
+    link.send(max === 21 ? { type: 'phone.organize', request: 'sync', patch: {}, seed: false } : { type: 'phone.probe' })
+    await ack.promise
     expect(secrets.size).toBe(2)
     expect(await pair(info).connected).toBeUndefined()
     await manage({kind:'remoteSecrets',deviceIds:[phoneId]})
@@ -208,8 +241,15 @@ it('negotiates v21 through v23 per peer while keeping Gemini child sessions visi
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
         device, () => ({ ...device, role: 'phone', deploymentId: 'host', roomId: 'host', ticket: 't', deviceKey: 'k', expiresAt: 1 }),
-        closed.resolve, { projects: [], profiles: [{ routeId: 'gemini' }] })
+        closed.resolve, { projects: [
+          { id: 'test', name: 'Test', path: dir.path, conflictPolicy: 'parallel' },
+          { id: 'queued', name: 'Queued', path: dir.path, conflictPolicy: 'queue' },
+        ], profiles: [{ routeId: 'gemini' }] })
       await peer({ type: 'hello', client: 'mobile', versions: { min: 21, max } })
+      expect(sent).toContainEqual(expect.objectContaining({ type: 'phone.catalog', projects: [
+        { id: 'test', name: 'Test', ...(max >= 23 && { conflictPolicy: 'parallel' }) },
+        { id: 'queued', name: 'Queued', conflictPolicy: 'queue' },
+      ] }))
       expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: 23 }, version: max })
       expect(sent).toContainEqual(expect.objectContaining({ type: 'phone.summary', sessions: [
         expect.objectContaining({ session: 'child', parentSessionId: 'master' }),

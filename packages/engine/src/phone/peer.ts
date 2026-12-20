@@ -498,7 +498,11 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     if (version) send({ type: 'phone.catalog', routes: catalog.routes?.map(route => ({ ...route,
         driver: version === 21 && route.driver === 'gemini' ? undefined : route.driver,
         models: route.models?.map(m => ({ ...m, serviceName: config.modelServices?.find(s => s.id === m.serviceId)?.name })) })), profiles: catalog.profiles,
-      projects: catalog.projects.map(({ id, name, isolation, conflictPolicy }) => ({ id, name, isolation, conflictPolicy })) })
+      // v21/22 reject the entire catalog for an unknown policy. Only the
+      // projection changes: task dispatch still uses the Mac's original policy.
+      projects: catalog.projects.map(({ id, name, isolation, conflictPolicy }) => ({
+        id, name, isolation, ...(version < 23 && conflictPolicy === 'parallel' ? {} : { conflictPolicy }),
+      })) })
   }
 
   async function receive(raw: Json, refreshed = false) {

@@ -88,7 +88,8 @@ export function connect(computer: Computer, route: Transport, events: Events, pa
     if (!approved || !pending || saving || closed || !pairing) return
     saving = true
     try {
-      await pairing.save({ host, name, deviceId, address, alternate: computer.alternate, key: b64(pending) })
+      try { await pairing.save({ host, name, deviceId, address, alternate: computer.alternate, key: b64(pending) }) }
+      catch { return close('storage') }
       if (closed || Date.now() >= deadline!) return close()
       saved = true
       send(['saved', channel!.receipt(pending)])

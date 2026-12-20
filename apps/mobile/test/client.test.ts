@@ -26,6 +26,7 @@ it('retains pairing across a manual disconnect, app launch and unexpected encryp
     keyFor: () => saved, pairing, onSession() {},
     onMessage(msg, link) {
       if (!msg || typeof msg !== 'object' || !('type' in msg)) return
+      if (msg.type === 'phone.probe') return link.send(msg)
       if (msg.type === 'phone.organize' && 'request' in msg && typeof msg.request === 'string') return link.send({type:'phone.preferences',value:{},ack:msg.request})
       if (msg.type === 'command' && 'operationId' in msg && 'body' in msg) {
         commands.push(msg.body)
@@ -42,6 +43,7 @@ it('retains pairing across a manual disconnect, app launch and unexpected encryp
         roomId: host, expiresAt: Date.now() + 1000, ticket: 'test', deviceKey: 'test' } })
       if (logins === 1) link.send({ type: 'phone.remote', enabled: true, port: 62831,
         candidates: [{ kind: 'lan', address: '192.168.1.4' }], relayPath: '/clef-remote' })
+      link.send({ type: 'phone.catalog', projects: [], profiles: [] })
       link.send({ type: 'phone.summary', sessions: [], decisions: [], more: false })
     },
   })

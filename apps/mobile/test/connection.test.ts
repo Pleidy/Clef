@@ -1,19 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { ready } from 'react-native-libsodium'
 import { PROTOCOL_VERSION, type Decision } from '@clef/contracts'
-import type { Events, Transport } from '../src/transport'
+import type { Events, Transport, Pairing } from '../src/transport'
 import { Client, decisionKey } from '../src/client'
 import { empty, launchKey, type Local } from '../src/tasks'
 import type { PhoneSummary } from '../../../packages/contracts/src/phone.ts'
 
-const links = vi.hoisted(() => [] as { events: Events, route: Transport, send: ReturnType<typeof vi.fn> }[])
+const links = vi.hoisted(() => [] as { events: Events, route: Transport, send: ReturnType<typeof vi.fn>, pairing?: Pairing }[])
 vi.mock('react-native', () => ({ AppState: { currentState: 'active' } }))
 const save = vi.hoisted(() => vi.fn(async (_key: string, _value: string) => {}))
-vi.mock('expo-secure-store', () => ({ WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1, setItemAsync: save }))
+const remove = vi.hoisted(() => vi.fn(async (_key: string) => {}))
+vi.mock('expo-secure-store', () => ({ WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1, setItemAsync: save, deleteItemAsync: remove }))
 vi.mock('../src/transport', () => ({
-  connect(_c: unknown, route: Transport, events: Events) {
+  invitation: () => ({ ...computer('one'), inviteId: 'invite', expiresAt: Date.now() + 60_000 }),
+  connect(_c: unknown, route: Transport, events: Events, pairing?: Pairing) {
     const send = vi.fn(() => true)
-    links.push({ events, route, send })
+    links.push({ events, route, send, pairing })
     return { close: events.closed, send }
   },
 }))
@@ -47,13 +49,45 @@ async function connected() {
   client.select(computer('one'))
   return { client, ...await welcome() }
 }
-it('offers phone v21 through v22 and accepts a v21 host', async () => {
+it('offers supported phone versions and accepts a v21 host', async () => {
   const { client } = await connected()
   client.select(computer('two'))
   const { send } = await welcome('two', true, 21)
-  expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'hello', versions: { min: 21, max: 22 } }))
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'hello', versions: { min: 21, max: PROTOCOL_VERSION } }))
   expect(client.online).toBe(true)
   client.disconnect()
+})
+it('does not activate until all initial pages arrive and the Mac confirms the probe', async () => {
+  await ready
+  const client = new Client(() => {})
+  client.pair('fixture')
+  await links.at(-1)!.pairing!.save(computer('one'))
+  const { events, send } = await welcome('one', false)
+  events.message({ type: 'phone.catalog', projects: [], profiles: [] })
+  events.message({ ...summary, more: true })
+  expect(send).toHaveBeenCalledTimes(1)
+  events.message({ ...summary, sessions: [] })
+  expect(send).toHaveBeenLastCalledWith({ type: 'phone.probe' })
+  expect(client.computers).toHaveLength(0)
+  events.message({ type: 'phone.probe' })
+  await vi.waitFor(() => expect(client.online).toBe(true))
+  expect(client.computers).toHaveLength(1)
+  expect(client.summary.sessions).toHaveLength(1)
+  client.disconnect()
+})
+it('discards staged credentials and reports incompatible catalog data without exposing the payload', async () => {
+  await ready
+  const client = new Client(() => {})
+  client.pair('fixture')
+  await links.at(-1)!.pairing!.save(computer('one'))
+  const { events, send } = await welcome('one', false)
+  events.message({ type: 'phone.catalog', projects: [{ id: 'p', name: 'Private', conflictPolicy: 'unknown' }], profiles: [] })
+  await vi.waitFor(() => expect(client.error).toContain('同步数据不兼容'))
+  expect(client.error).not.toContain('Private')
+  expect(client.computers).toHaveLength(0)
+  expect(client.pairing).toBe(false)
+  expect(remove).toHaveBeenCalledWith('clef.next.phone.one-device')
+  expect(send).toHaveBeenCalledTimes(1)
 })
 
 it('isolates launch drafts by project and computer, races all routes and upgrades a live relay', async () => {

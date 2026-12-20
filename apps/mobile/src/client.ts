@@ -729,11 +729,13 @@ export class Client {
       const owner = this.coordinate(invite)
       void this.open(invite, this.route, undefined, invite).then(link => {
         if (this.pairing && this.link === link) void owner.activate(link, directRoute(invite.address))
-      }).catch(() => {
+      }).catch(reason => {
         if (this.coordinator !== owner || !this.pairing) return
         if (!this.check) this.misses.set(invite.inviteId, (this.misses.get(invite.inviteId) ?? 0) + 1)
         this.stopConnection()
-        this.issue('未完成配对。请检查同一网络、电脑所选网卡、端口和 iOS 本地网络权限，并确认两端版本兼容。')
+        const cause = failureCause(new Map<Route, unknown>([['lan', reason]]))
+        const [title, hint] = connectionHint(cause, true)
+        this.issue(title + '。' + hint)
       })
     } catch {
       this.error = '邀请无效或已过期，请从电脑获取新邀请。'
@@ -752,21 +754,27 @@ export class Client {
     let lost: (() => void) | undefined
     let probe: ((ok: boolean) => void) | undefined
     const ready = Promise.withResolvers<MobileLink>()
+    let initialTimer: ReturnType<typeof setTimeout> | undefined
+    let hasCatalog = false, awaitingProbe = false
     let pending: ReturnType<typeof inbound.parse>[] | undefined = []
     const socket = connect(computer, route, {
       ready: () => {
+        if (invite) initialTimer = setTimeout(() => socket.close('sync'), 15_000)
         socket.send({ type: 'hello', client: 'mobile', deviceName: this.deviceName, versions: { min: PHONE_MIN_VERSION, max: PROTOCOL_VERSION } })
       },
       closed: reason => {
+        clearTimeout(initialTimer)
         link.failure = reason ?? 'interrupted'
-        if (staged) void SecureStore.deleteItemAsync(key(staged.deviceId))
+        if (staged) void SecureStore.deleteItemAsync(key(staged.deviceId)).catch(() => {})
         probe?.(false)
         ready.reject(reason ?? 'unavailable')
         lost?.()
       },
       message: raw => {
         if (signal?.aborted) return
-        const data = inbound.parse(raw)
+        const parsed = inbound.safeParse(raw)
+        if (!parsed.success) return socket.close('data')
+        const data = parsed.data
         if (!welcomed) {
           if (data.type === 'incompatible' || data.type === 'welcome' &&
             (data.version < PHONE_MIN_VERSION || data.version > PROTOCOL_VERSION)) return socket.close('version')
@@ -781,8 +789,23 @@ export class Client {
           if (device.host !== computer.host || device.deviceId !== computer.deviceId || device.status !== 'active'
             || credential.deviceId !== device.deviceId || credential.generation !== device.generation) return socket.close('verification')
           access = data
-          ready.resolve(link)
+          if (!invite) ready.resolve(link)
           return
+        }
+        // A new pairing is only usable after the full initial snapshot parses.
+        // The existing probe round trip also works with older Mac releases.
+        if (invite && initialTimer !== undefined) {
+          if (data.type === 'phone.catalog') hasCatalog = true
+          if (data.type === 'phone.summary' && !data.more && !awaitingProbe) {
+            if (!hasCatalog) return socket.close('data')
+            awaitingProbe = true
+            if (!socket.send({ type: 'phone.probe' })) return socket.close('interrupted')
+          } else if (data.type === 'phone.probe' && awaitingProbe) {
+            clearTimeout(initialTimer)
+            initialTimer = undefined
+            ready.resolve(link)
+            return
+          }
         }
         if (pending) pending.push(data)
         else receive(data)
@@ -801,7 +824,7 @@ export class Client {
       },
       save: async next => {
         await SecureStore.setItemAsync(key(next.deviceId), JSON.stringify(next), storage)
-        if (this.link !== link) return SecureStore.deleteItemAsync(key(next.deviceId))
+        if (this.link !== link || link.failure) return SecureStore.deleteItemAsync(key(next.deviceId))
         staged = next
       },
     })
