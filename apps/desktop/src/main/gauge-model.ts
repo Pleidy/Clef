@@ -17,8 +17,7 @@ export function gaugeModel(s: MetricSnapshot, en: boolean, expanded: boolean) {
   const remaining = !q || q.stale || q.usedPercent == null ? null : quotaPercent(q.usedPercent, 'remaining')
   const quotaLabel = period === 'weekly' ? (en ? '7d left' : '周剩余') :
     period === '5h' ? (en ? '5h left' : '5h 剩余') : (en ? 'Quota left' : '剩余额度')
-  const dialQuota = period === 'weekly' ? quotaLabel :
-    period === '5h' ? (en ? '5h left' : '5h 余') : (en ? 'Left' : '剩余')
+  const dialQuota = period === 'weekly' ? '7d' : period === '5h' ? '5h' : (en ? 'Left' : '剩余')
   const source = q ? quotaName(q) : settings.pin ? (en ? 'Pinned quota unavailable' : '固定额度暂无记录') : ''
   const phase = meterPhase(s)
   const dialStatus = en ? {generating:'Active', idle:'Idle', tool:'Tools', waiting:'Waiting'}[phase] : phaseLabel(phase, en)

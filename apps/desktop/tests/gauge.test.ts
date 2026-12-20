@@ -29,6 +29,18 @@ it('shows the pinned window, system load and silent sessions without exposing se
   expect(gaugeModel(s, false, false)).toMatchObject({remaining:null, quotaLabel:'5h 剩余'})
 })
 
+it('abbreviates the dial period while keeping the full remaining quota label for details', () => {
+  const s = sample()
+  expect(gaugeModel(s, false, false)).toMatchObject({dialQuota:'5h', remaining:0.4})
+  s.quotas[0].window = 'weekly'
+  s.quotas[0].usedPercent = 32
+  s.settings.pin = quotaKey(s.quotas[0])
+  expect(gaugeModel(s, false, false)).toMatchObject({dialQuota:'7d', remaining:68, quotaLabel:'周剩余'})
+  expect(gaugeModel(s, true, true)).toMatchObject({dialQuota:'7d', remaining:68, quotaLabel:'7d left'})
+  s.quotas = []
+  expect(gaugeModel(s, false, false)).toMatchObject({dialQuota:'7d', remaining:null})
+})
+
 it('keeps all sessions scrollable, handles disabled glow and uses only the existing network sample', () => {
   const s = sample()
   s.agents.push(...s.agents)
