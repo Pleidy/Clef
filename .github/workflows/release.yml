@@ -20,6 +20,7 @@ jobs:
       - run: pnpm check:artifacts
       - run: bash scripts/package.sh
         env:
+          CLEF_ALLOW_ADHOC: '1'
           CLEF_UPDATE_PRIVATE_KEY: ${{ secrets.CLEF_UPDATE_PRIVATE_KEY }}
       - uses: actions/upload-artifact@v4
         with:

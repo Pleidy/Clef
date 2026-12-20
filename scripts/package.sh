@@ -9,6 +9,16 @@ fi
 unset CLEF_UPDATE_PRIVATE_KEY
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 
+node_version=$(node -v)
+expected_node=$(node -p "require('./package.json').engines.node")
+if [[ "${node_version#v}" != "$expected_node" ]]; then
+  echo "Expected Node $expected_node, found ${node_version#v}" >&2
+  exit 1
+fi
+for tool in pnpm swift; do
+  command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }
+done
+
 # The suffix of an Apple Development common name is a user ID. Match the team
 # against the certificate OU, and only use identities with a valid signing key.
 clef_mac_identity() {
@@ -35,7 +45,16 @@ console.log(selected)
 JS
 }
 identity="${CLEF_MAC_SIGN_IDENTITY:-}"
-if [[ -z "$identity" ]]; then identity=$(clef_mac_identity); fi
+if [[ -z "$identity" ]]; then
+  identity=$(clef_mac_identity)
+  if [[ "$identity" == - && "${CLEF_ALLOW_ADHOC:-0}" != 1 ]]; then
+    echo "No Apple Development identity found. Ad-hoc signing invalidates macOS Screen Recording, Accessibility, Speech Recognition and Keychain permissions after rebuilds. Set CLEF_ALLOW_ADHOC=1 or CLEF_MAC_SIGN_IDENTITY=- to proceed." >&2
+    exit 1
+  fi
+fi
+if [[ "$identity" == - ]]; then
+  echo "Warning: using ad-hoc signing. macOS permissions may be lost after rebuilding." >&2
+fi
 echo "Mac signing identity: $identity"
 build_dir="${CLEF_BUILD_DIR:-$PWD/apps/desktop/dist}"
 packages/remote-host/build.sh

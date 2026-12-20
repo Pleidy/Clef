@@ -2,7 +2,7 @@
 
 **Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-`v1.0.0` · `Build 10053` · `Wire v24` · [简体中文](README.zh-CN.md)
+`v1.0.0` · `Build 10054` · `Wire v24` · [简体中文](README.zh-CN.md)
 
 ---
 
@@ -46,7 +46,7 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 | --- | --- |
 | `apps/desktop` | macOS Electron desktop shell, renderer UI, settings, remote-control bridge |
 | `apps/mobile` | iPhone client (`Expo` / React Native) + native `clef-remote` Expo module |
-| `packages/contracts` | Shared Zod schemas, wire protocol (`PROTOCOL_VERSION = 21`), snapshots |
+| `packages/contracts` | Shared Zod schemas, wire protocol (`PROTOCOL_VERSION = 24`), snapshots |
 | `packages/engine` | Background daemon (`clefd`), ledger, projections, mobile peer, file tools |
 | `packages/providers` | Provider adapters and stream parsers (Codex, Claude Code, Antigravity, etc.) |
 | `packages/mcp` | Bundled stdio MCP server and orchestration skill definitions |
@@ -81,7 +81,7 @@ Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongs
 
 ### 2. Pair an iPhone, Browser, or Private Relay
 
-1. Install the companion [iPhone client](apps/mobile/README.md) matching **Wire v24**.
+1. Install the companion [iPhone client](apps/mobile/README.md). The desktop engine accepts **Wire v21–v24** clients (ModelDial summaries require **Wire v24** on both ends).
 2. On the same LAN or Tailscale network, open **Settings → Phone & relay** on the Mac, scan the QR invitation within two minutes, verify the 6-digit code, and confirm on both devices.
 3. For LAN browser access, configure trusted HTTPS via `phone-https.json` (see [apps/mobile/README.md](apps/mobile/README.md)).
 4. For remote access outside the LAN after direct pairing, deploy the [private relay](deploy/relay/README.md) and configure its WSS URL and deployment secret on the Mac.
@@ -139,7 +139,7 @@ pnpm lint
 pnpm check:artifacts
 ```
 
-Package a local signed `.app` (automatically selects a matching local `Apple Development` identity so macOS TCC permissions persist across rebuilds, falling back to ad-hoc signing when none is installed; override via `CLEF_MAC_SIGN_IDENTITY`):
+Package a local signed `.app`. The script automatically selects a valid `Apple Development` identity so macOS TCC permissions persist across rebuilds, and fails if none is found. Set `CLEF_ALLOW_ADHOC=1` to permit falling back to ad-hoc signing, or `CLEF_MAC_SIGN_IDENTITY=-` to force ad-hoc signing:
 
 ```sh
 CLEF_APP_ONLY=1 bash scripts/package.sh

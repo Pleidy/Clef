@@ -3,7 +3,8 @@
 在根目录用 `package.json` 指定的 Node 执行 `npx --yes pnpm@10.34.10 install`。所有包共用根锁文件。根依赖 TypeScript 6 提供类型检查及解析静态导入的编译器 API，@types/node 提供 Node 24 类型，oxlint 检查代码，Vitest 串行运行工具测试及各包的 Vitest 项目。它们都仅用于开发。
 
 - `pnpm typecheck` 和 `pnpm lint` 检查工具脚本与 workspace 内各包。用临时目录执行 `HOME="$(mktemp -d)" TMPDIR="$(mktemp -d)" pnpm test`。
-- `pnpm version:generate` 从根清单同步产品元数据、手机端清单与 Expo 版本。`pnpm version:check` 检查三处是否一致。协议版本和 Node 版本独立维护。
+- `pnpm version:check` 和 `pnpm version:generate` 分别校验和同步产品元数据、手机端清单、Expo 版本以及根目录中英文 README 和手机端 README 的构建号与协议标记。
+- `node scripts/doctor.mjs` 检查本地工具链、签名身份、版本一致性和外部执行端 CLI。
 - `pnpm check:boundaries` 按 `process-boundaries.json` 检查静态可解析的模块引用。各入口的相对路径只在本源码目录内使用，跨包引用走允许的包名。引擎包含 engine、orchestrator、store、output 和 providers。
 - `pnpm check:protocol [基线提交]` 比较工作区与基线（本地默认 HEAD）。`packages/contracts/src` 有变更时，`src/version.ts` 导出的整数常量 `PROTOCOL_VERSION` 必须提高。首次加入时从正整数开始。新文件先加入 Git 索引。
 - `pnpm check:artifacts` 仅为本次构建设置带标记的 `CLEF_RELAY_URL`，生成并校验版本文件，串行执行各包的 build 脚本，逐文件扫描版本输出、根和各包的 dist、应用的 out。当前检查未压缩的构建目录。安装包的签名、fuse、原生依赖与终端资源由 `package.sh` 复核。

@@ -45,4 +45,30 @@ if (import.meta.main) {
       if (expo.version !== manifest.version || expo.ios.buildNumber !== String(manifest.buildNumber)) throw Error('Expo 产品版本不一致')
     }
   } else throw new Error('用法 product-version.ts <generate|check> [file.json]')
+
+  if (!process.argv[3]) {
+    const protocol = readFileSync('packages/contracts/src/version.ts', 'utf8').match(/PROTOCOL_VERSION = (\d+)/)![1]
+    const phoneMin = readFileSync('packages/contracts/src/phone.ts', 'utf8').match(/PHONE_MIN_VERSION = (\d+)/)![1]
+    for (const path of ['README.md', 'README.zh-CN.md', 'apps/mobile/README.md']) {
+      const markers: [RegExp, string][] = [
+        [/Build \d+/g, `Build ${manifest.buildNumber}`],
+        [/Wire v\d+\b(?!–)/g, `Wire v${protocol}`],
+        [/Wire v\d+–v\d+/g, `Wire v${phoneMin}–v${protocol}`],
+      ]
+      if (path !== 'apps/mobile/README.md') {
+        markers.push(
+          [/PROTOCOL_VERSION = \d+/g, `PROTOCOL_VERSION = ${protocol}`],
+          [/com\.clef\.clefd\.v\d+/g, `com.clef.clefd.v${protocol}`],
+        )
+      }
+      let contents = readFileSync(path, 'utf8')
+      for (const [pattern, expected] of markers) {
+        if (action === 'generate') contents = contents.replace(pattern, expected)
+        else if (!contents.match(pattern)?.every(marker => marker === expected)) {
+          throw Error(`${path} 版本标记应为 ${expected}，请运行 pnpm version:generate`)
+        }
+      }
+      if (action === 'generate') writeFileSync(path, contents)
+    }
+  }
 }
