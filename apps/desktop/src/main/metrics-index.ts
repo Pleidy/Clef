@@ -24,7 +24,8 @@ export function desktopWindows(data:unknown, now:number) {
     const used=sample.u?.[key]
     if (typeof used !== 'number' || !(used>=0 && used<=100)) return []
     // The cache has no reset time. Never invent one.
-    return [{...quota('Claude Desktop',key==='fh'?'5h':'weekly',used,sample.t,null), stale:now-sample.t>3600000}]
+    return [{...quota('Claude Desktop',key==='fh'?'5h':'weekly',used,sample.t,null),
+      source:'Claude Desktop',stale:now-sample.t>3600000}]
   })
 }
 

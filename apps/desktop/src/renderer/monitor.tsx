@@ -191,7 +191,7 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
         <small>{s.data.busy?t('正在索引…','Indexing…'):p.all?t('Clef 与本机记录','Clef + local'):t('仅 Clef','Clef only')}</small></summary>
       <div className="mt-line">{toggle('all',t('合并外部会话用量','Include external usage'))}
         <button disabled={busy||s.data.busy} onClick={()=>run({action:'reload'})}><RefreshCw size={13}/>{t('重读本地记录','Rescan local files')}</button></div>
-      <p>{t('各来源可添加多个目录，同一条用量只统计一次。Claude Code 与 Desktop 共用目录，按记录区分。额度可从本机 Agent Speed 缓存补充。','Multiple locations per source are supported. Duplicate events count once. Shared Claude logs are split by origin. Quotas can also come from the local Agent Speed cache.')}</p>
+      <p>{t('每个来源可添加多个目录，同一条记录只统计一次。Claude Code 与 Claude Desktop 共用目录，按记录区分。Codex 额度来自会话日志，Claude Desktop 额度来自其本机用量记录。','Each source can use multiple folders. Records are counted once. Claude Code and Claude Desktop share a folder and are identified by their records. Codex quotas come from session logs and Claude Desktop quotas from its own local usage history.')}</p>
       {sourceIds.map(source=>{
         const name=metricSources[source][0],enabled=p.all&&p.sources[source]
         const paths=s.data.paths?.[source]
@@ -222,7 +222,7 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
     </details>
     <div className="cf-card">
       <div className="mt-line"><strong>Antigravity</strong>{toggle('manual',t('允许手动联网查额','Allow manual online check'))}</div>
-      <p>{t('优先读取本机缓存，缺少新记录时最多每 30 分钟读取一次已运行的本机语言服务器。联网查额需单独开启并点击，至少间隔 30 分钟，失败后自动暂停。','Uses local caches first. If needed, reads a running local server at most every 30 minutes. Online checks require a click, with a 30-minute cooldown. Failure pauses checks.')}</p>
+      <p>{t('启用本地额度后，Clef 每 30 分钟最多读取一次正在运行的 Antigravity 本机服务，显示共享额度。联网查额需单独开启并点击，至少间隔 30 分钟，失败后自动暂停。','When local quotas are enabled, Clef reads shared quotas from the running Antigravity service on this Mac at most once every 30 minutes. Online checks require enabling the option and clicking the button. They have a 30-minute cooldown and pause on failure.')}</p>
       {p.manual&&<button disabled={busy||minutes>0} onClick={()=>run({action:'quota'})}>{minutes?t('可再次查询还需 ','Retry in ')+minutes+' min':t('联网查询一次','Check online once')}</button>}
       {s.message==='paused'&&<p role="alert">{t('查询失败，已暂停。请先检查 CLI、登录状态和限流提示。','Paused after failure. Check CLI, sign-in and rate limits.')}</p>}
       {s.message==='ok'&&<p>{t('已保存本次查询结果。','Saved this result.')}</p>}

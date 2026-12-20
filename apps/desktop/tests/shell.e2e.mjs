@@ -32,11 +32,11 @@ mkdirSync(data)
 const localQuotaDir = join(home, 'Library/Application Support/Claude')
 mkdirSync(localQuotaDir, { recursive:true })
 writeFileSync(join(localQuotaDir, 'plan-usage-history.json'), JSON.stringify({samples:[{t:Date.now(),u:{fh:28,sd:26}}]}))
-const cacheDir = join(home, 'Library/Application Support/AgentSpeed/quota')
-mkdirSync(cacheDir, { recursive:true })
-const observations = [['Claude/GPT',10080,64.89164233],['Gemini',10080,100],['Gemini',300,0]]
-  .map(([name,minutes,p])=>({source:'antigravity',name,minutes,p,t:Date.now(),R:Date.now()+3600000}))
-writeFileSync(join(cacheDir, 'estimate.json'), JSON.stringify({observations}))
+// Restore an earlier manual check without enabling online lookups during the test.
+const manual = [['Claude/GPT','weekly',64.89164233],['Gemini','weekly',100],['Gemini','5h',0]]
+  .map(([family,window,usedPercent])=>({routeId:'agy',family,window,usedPercent,source:'agy usage',
+    updatedAt:Date.now(),resetsAt:Date.now()+3600000,remainingMs:3600000,stale:false}))
+writeFileSync(join(data,'local-metrics.json'),JSON.stringify({manual}))
 writeFileSync(join(home, '.bash_profile'), "PS1='Atlas  › '\n")
 writeFileSync(join(home, '.zshrc'), "PROMPT='%F{green}Atlas%f  %F{cyan}›%f '\n")
 copyFileSync(new URL('./shell-fixture.mjs', import.meta.url), join(home, 'test.mjs'))

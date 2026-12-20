@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
 import { LocalIndex, desktopWindows } from './metrics-index'
 import type { MetricSettings, MetricSource, NativeStats, MeterQuota } from '../ports'
-import { historyWindows, readCache, runningServer } from './local-quotas'
+import { readCache, runningServer } from './local-quotas'
 import { sourceIds } from '../metric-sources'
 import { TranscriptWatch } from './metric-watch'
 import { activitySource } from './metric-activity'
@@ -28,7 +28,6 @@ const transcripts=new TranscriptWatch((path,discover)=>{
 })
 setInterval(()=>transcripts.sweep(),3000).unref()
 
-const agentSpeed=join(home,'Library/Application Support/AgentSpeed/quota')
 const cooldownFile=join(directory,'local-status.json')
 const failures=new Set<MetricSource>()
 let paths:NativeStats['paths']={}
@@ -36,7 +35,8 @@ let status:MeterQuota[]=[], next=0
 try{
   const cached=readCache(cooldownFile,8192)
   if(Number.isSafeInteger(cached.next)&&cached.next<=Date.now()+cooldownMs)next=cached.next
-  if(Array.isArray(cached.status))status=cached.status.filter((q:MeterQuota)=>q?.routeId==='agy'&&q.window==='pool')
+  if(Array.isArray(cached.status))status=cached.status.filter((q:MeterQuota)=>
+    q?.routeId==='agy'&&q.window==='pool'&&q.source==='Antigravity')
 }catch{ /* no status cached */ }
 function lookup(){
   next=Date.now()+cooldownMs
@@ -51,22 +51,20 @@ function lookup(){
   }).catch(()=>{ /* no running local server */ })
 }
 setInterval(()=>{if(settings?.agyQuota&&settings.sources.agy){dirty=true;schedule()}},cooldownMs).unref()
-let cacheDirty=true, cached:MeterQuota[]=[]
+let cacheDirty=true, desktopQuotas:MeterQuota[]=[]
 function publish(busy=false) {
   const now=Date.now()
   const result=index.summary(now,settings.codexQuota&&settings.sources.codex)
   const desktop=settings.desktopQuota&&settings.sources.desktop
   const agy=settings.agyQuota&&settings.sources.agy
   if(cacheDirty){
-    cached=[]
-    if(desktop)try{cached.push(...desktopWindows(readCache(join(claude,'plan-usage-history.json')),now))}
-    catch{ /* optional local history */ }
-    if(agy||desktop)try{cached.push(...historyWindows(readCache(join(agentSpeed,'estimate.json')),now,agy,desktop))}
-    catch{ /* optional secondary cache */ }
+    desktopQuotas=[]
+    if(desktop)try{desktopQuotas=desktopWindows(readCache(join(claude,'plan-usage-history.json')),now)}
+    catch{ /* Claude Desktop may not have written a local history yet. */ }
     cacheDirty=false
   }
-  result.quotas.push(...cached)
-  if(agy&&!result.quotas.some(q=>q.routeId==='agy'&&!q.stale&&now-q.updatedAt<cooldownMs)){
+  result.quotas.push(...desktopQuotas)
+  if(agy){
     result.quotas.push(...status)
     if(now>=next)lookup()
   }
@@ -173,7 +171,6 @@ function scan(){
   for(const root of roots)observe(root)
   const desktop=settings.desktopQuota&&settings.sources.desktop
   if(desktop&&existsSync(claude))observe(claude,'plan-usage-history.json')
-  if((desktop||settings.agyQuota&&settings.sources.agy)&&existsSync(agentSpeed))observe(agentSpeed,'estimate.json')
   index.select(files)
   cacheDirty=true
   // Local quota files and the previous index are usable while cold history continues in chunks.

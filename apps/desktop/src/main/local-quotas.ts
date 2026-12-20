@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { request } from 'node:http'
 import { quota } from './metrics-index'
-import { quotaKey } from '../metric-sources'
 import type { MeterQuota } from '../ports'
 
 export function readCache(path:string,limit=8*1024*1024){
@@ -13,27 +12,6 @@ export function readCache(path:string,limit=8*1024*1024){
     if(!stat.isFile()||stat.uid!==process.getuid?.()||stat.size>limit)throw Error('Invalid cache')
     return JSON.parse(readFileSync(fd,'utf8'))
   }finally{closeSync(fd)}
-}
-
-// Optional local history. Only take numeric observations from the latest account per source.
-type Observation={source:string;name?:string;account?:string;t:number;R:number;p:number;minutes:number}
-export function historyWindows(data:{observations?:Observation[]},now:number,agy:boolean,desktop:boolean){
-  const rows=new Map<string,MeterQuota>()
-  if(!Array.isArray(data?.observations))return []
-  const accounts=new Map<string,string|undefined>()
-  for(const o of data.observations.filter(o=>o&&Number.isSafeInteger(o.t)&&o.t<=now+60000&&now-o.t<=86400000)
-    .sort((a,b)=>b.t-a.t)){
-    const isAgy=o.source==='antigravity'&&agy
-    if(!isAgy&&!(o.source==='claudeDesktop'&&desktop))continue
-    if(!accounts.has(o.source))accounts.set(o.source,o.account)
-    if(accounts.get(o.source)!==o.account||!Number.isFinite(o.p)||o.p<0||o.p>100)continue
-    const window=o.minutes===10080?'weekly':o.minutes===300?'5h':''
-    const family=isAgy?(o.name==='Gemini'?'Gemini':o.name==='Claude/GPT'?'Claude/GPT':''):'Claude Desktop'
-    if(!window||!family)continue
-    const q={...quota(isAgy?'agy':family,window,o.p,o.t,Number.isSafeInteger(o.R)?o.R:null),family,source:'Agent Speed'}
-    if(!rows.has(quotaKey(q)))rows.set(quotaKey(q),q)
-  }
-  return [...rows.values()]
 }
 
 type Model={label:string;quotaInfo?:{remainingFraction:number;resetTime?:string}}

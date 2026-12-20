@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { defaults, mergeSettings } from '../src/main/source-defaults'
-import { historyWindows, statusWindows } from '../src/main/local-quotas'
+import { statusWindows } from '../src/main/local-quotas'
 import { pinnedQuota, quotaKey, sourceIds } from '../src/metric-sources'
 import { TranscriptWatch } from '../src/main/metric-watch'
 import { runningCount, meterPhase } from '../src/metric-sources'
@@ -211,7 +211,7 @@ it('separates desktop from terminal, includes cache once and updates cumulative 
 it('discards invalid quota samples, flags past resets and keeps the most recent window',()=>{
   const data=desktopWindows({samples:[{t:now,u:{fh:40,sd:112}}]},now)
   expect(data).toHaveLength(1)
-  expect(data[0]).toMatchObject({window:'5h',usedPercent:40})
+  expect(data[0]).toMatchObject({window:'5h',usedPercent:40,source:'Claude Desktop',resetsAt:null})
   const q=quota('codex','weekly',84,now,now+90000)
   expect(freshWindows([q,{...q,updatedAt:now-500,usedPercent:4}],now+100000)).toMatchObject([{stale:true,usedPercent:84}])
   expect(freshWindows(data,now+3600001)[0].stale).toBe(true)
@@ -304,21 +304,23 @@ it('shows idle running count, active external sessions and independent network t
   expect(trayFields(s).slice(7)).toEqual(['',''])
 })
 
-it('merges local observations by account, family and window, dropping invalid observations and secrets',()=>{
-  const obs={source:'antigravity',name:'Gemini',account:'secret',t:now,minutes:300,p:4,R:now+300000}
-  const data={observations:[obs,{...obs,t:now-5000,p:91},{...obs,t:now-2000,account:'other',minutes:10080},
-    {...obs,t:now-1000,name:'Claude/GPT',minutes:10080},{...obs,t:now+1000000,p:111},
-    {...obs,source:'claudeDesktop',p:32}]}
-  const windows=historyWindows(data,now,true,true)
-  expect(windows).toHaveLength(3)
-  expect(JSON.stringify(windows)).not.toContain('secret')
-  expect(windows[0]).toMatchObject({family:'Gemini',usedPercent:4,window:'5h'})
-  expect(historyWindows(data,now,false,true)).toHaveLength(1)
-  expect(historyWindows(data,now,false,false)).toHaveLength(0)
+it('uses only native Claude Desktop records and never exports account details',()=>{
+  const samples=[{t:now-5000,org:'old',u:{fh:27,sd:65}},{t:now,org:'private',u:{fh:0,sd:32}}]
+  const windows=desktopWindows({samples},now)
+  expect(windows).toMatchObject([
+    {window:'5h',usedPercent:0,source:'Claude Desktop'},
+    {window:'weekly',usedPercent:32,source:'Claude Desktop'},
+  ])
+  expect(JSON.stringify(windows)).not.toContain('private')
+  expect(desktopWindows({},now)).toEqual([])
+  expect(desktopWindows({samples},now+3600001).every(q=>q.stale)).toBe(true)
+})
+
+it('reports Antigravity shared pools without inventing reset windows',()=>{
   const local=statusWindows([{label:'GPT',quotaInfo:{remainingFraction:0.25}},
     {label:'Claude',quotaInfo:{remainingFraction:0.5}},{label:'Gemini',quotaInfo:{remainingFraction:1.2}}],now)
   expect(local).toHaveLength(1)
-  expect(local[0]).toMatchObject({family:'Claude/GPT',window:'pool',usedPercent:75})
+  expect(local[0]).toMatchObject({family:'Claude/GPT',window:'pool',usedPercent:75,source:'Antigravity',resetsAt:null})
 })
 
 it('counts Antigravity steps once and supports Pi usage without reclassifying as Claude',()=>{
