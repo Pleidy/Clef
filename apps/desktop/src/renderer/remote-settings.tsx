@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { pairingLabel } from '@clef/client-runtime'
+import { phoneLabel, phoneNote } from './phone-label'
 import {
   Button,
   Tag,
@@ -88,7 +90,7 @@ export default function RemoteSettings({ phone }: { phone(): void }) {
   const { config, devices, browserDevices, permissions, active, listening, telemetry: stats } = status
   const allowed = (id: string) => config.allowedDevices.includes(id) && !browserDevices.includes(id)
   const count = devices.filter((d) => d.access === 'control' && allowed(d.deviceId)).length
-  const name = devices.find((d) => d.deviceId === active)?.name || t('手机', 'Phone')
+  const name = active && phoneLabel(active, devices.find((d) => d.deviceId === active)?.name || t('手机', 'Phone'))
   const tone = status.error ? 'waiting' : active ? 'completed' : listening ? 'running' : 'stopped'
   const label = status.error
     ? t('同步异常', 'Sync error')
@@ -269,7 +271,8 @@ export default function RemoteSettings({ phone }: { phone(): void }) {
               <span className="pref-icon">
                 <Smartphone size={17} />
               </span>
-              <strong className="stretch clip">{d.name}</strong>
+              <strong className="stretch clip" title={phoneLabel(id, d.name)}>{phoneNote(id) || d.name}</strong>
+              <code className="pref-status">#{pairingLabel(id)}</code>
               <span className={'pref-status pill ' + (on ? 'completed' : 'stopped')}>
                 {reason || (on ? t('可控制', 'Allowed') : t('未授权', 'Not allowed'))}
               </span>

@@ -1,4 +1,5 @@
 import { MonitorPanel, SessionActivity, useMetrics } from './monitor'
+import { phoneLabel } from './phone-label'
 import { runningCount } from '../metric-sources'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
@@ -45,7 +46,7 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
     </header>
     {active && <section className="sh-remote">
       <div className="sh-remote-name"><StatusDot state="completed"/>
-        <strong className="clip">{t('正在控制 · ','Controlled by ')}{status.devices.find(d=>d.deviceId===active)?.name ?? t('手机','Phone')}</strong>
+        <strong className="clip">{t('正在控制 · ','Controlled by ')}{phoneLabel(active, status.devices.find(d=>d.deviceId===active)?.name ?? t('手机','Phone'))}</strong>
       </div>
       <small>{stats ? [stats.route, stats.rtt+' ms', stats.fps+' FPS', stats.transfer === undefined ? '' : stats.transfer+'%'].filter(Boolean).join(' · ') : t('握手成功','Connected')}</small>
       <div className="sh-remote-actions">

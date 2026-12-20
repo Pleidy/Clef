@@ -114,6 +114,7 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
     expect(server.device(phoneId)).toBeUndefined()
     link.send(max === 21 ? { type: 'phone.organize', request: 'sync', patch: {}, seed: false } : { type: 'phone.probe' })
     await ack.promise
+    expect(server.device(phoneId)?.lastSeenAt).toBe(now)
     expect(secrets.size).toBe(2)
     expect(await pair(info).connected).toBeUndefined()
     await manage({kind:'remoteSecrets',deviceIds:[phoneId]})
@@ -141,6 +142,7 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
         },
       })
     }
+    now += 61_000
     const again: WireSession = await reconnect()
     again.send({ type: 'hello', client: 'mobile', deviceName: 'Test Phone', versions })
     const auth = PhoneFrame.parse(await receive.promise)
@@ -152,6 +154,9 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
     await manage({ kind: 'catalog', projects: [{ ...project, path: '/private/path' }], profiles })
     expect(PhoneFrame.parse(await catalog.promise)).toEqual({ type: 'phone.catalog', projects: [project], profiles: [{ routeId: 'codex' }, ...profiles], routes: [{ id: 'codex', name: 'codex', driver: 'codex' }] })
     expect(server.device(phoneId)?.name).toBe('Test Phone')
+    expect(JSON.parse(readFileSync(join(dir.path, 'phones.json'), 'utf8')).devices).toMatchObject([
+      { name: 'Test Phone', lastSeenAt: now, access: 'readOnly' },
+    ])
     expect(JSON.parse(readFileSync(join(dir.path, 'phones.json'), 'utf8')).remoteVerifiedAt).toBeUndefined()
     const closed = Promise.withResolvers<void>()
     const remote: WireSession = { phoneId, closed: closed.promise, close: closed.resolve, send() {} }
@@ -170,7 +175,9 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
     expect(secrets.has(info.host + '/' + phoneId)).toBe(false)
     await again.closed
     expect(updates).toMatchObject([{revision:0,devices:[],browserDevices:[]},{revision:1,reason:'activated'},
-      {revision:2,reason:'readOnly'},{revision:3,reason:'revoked'}])
+      {revision:2,reason:'readOnly'},
+      {revision:3,type:'desktop.phoneDevicesSnapshot',devices:[{deviceId:phoneId, name:'Test Phone', lastSeenAt:now}]},
+      {revision:4,reason:'revoked'}])
     const state = readFileSync(join(dir.path, 'phones.json'), 'utf8')
     expect(state.includes(saved!.toString('base64'))).toBe(false)
     expect(JSON.parse(state).devices[0]).toMatchObject({ status: 'revoked', generation: 2 })

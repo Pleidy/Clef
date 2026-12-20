@@ -235,8 +235,24 @@ export function remoteController(
     permissions: bridge.permissions,
     devices(event: Snapshot) {
       if (stopped || event.revision <= revision) return
+      const initial = revision < 0
       revision = event.revision
-      if (event.type === 'desktop.phoneDevicesSnapshot') return refresh(event)
+      if (event.type === 'desktop.phoneDevicesSnapshot') {
+        // A phone reconnect updates its display metadata. Leave the remote
+        // bridge running when the authorized identities and access match.
+        const active = event.devices.filter(d => d.status === 'active')
+        if (!initial && active.length === state.devices.length &&
+          active.every((d, i) => {
+            const prev = state.devices[i]
+            return d.deviceId === prev.deviceId && d.host === prev.host && d.generation === prev.generation &&
+              d.access === prev.access && event.browserDevices.includes(d.deviceId) === state.browserDevices.includes(d.deviceId)
+          })) {
+          state.devices = active
+          state.browserDevices = event.browserDevices
+          return update()
+        }
+        return refresh(event)
+      }
       if (event.reason !== 'activated' && authorized.includes(event.deviceId)) pause()
       refresh()
     },

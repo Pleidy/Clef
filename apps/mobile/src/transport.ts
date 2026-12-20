@@ -23,6 +23,14 @@ export function computerName(computer: Computer, computers: Computer[]) {
     ? computer.name + ' · ' + computer.host.slice(0, 6) : computer.name
 }
 
+export function phoneName(modelName?: string | null, deviceName?: string | null) {
+  const model = modelName?.trim()
+  const name = deviceName?.trim()
+  if (!model) return name || undefined
+  if (!name || /^(iPhone|iPad|iPod touch)$/i.test(name)) return model
+  return name.includes(model) ? name : name + ' · ' + model
+}
+
 export type Transport = { kind: 'direct', address?: string } | {
   kind: 'relay'
   open(credential: PhoneCredential): WebSocket

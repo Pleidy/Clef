@@ -1,4 +1,5 @@
 import { attentionFor, reminderId } from '@clef/contracts'
+import { pairingLabel } from '@clef/client-runtime'
 import { useCallback, useEffect, useReducer, useState, useMemo } from 'react'
 import { Alert, AppState, Image, KeyboardAvoidingView, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
@@ -9,6 +10,7 @@ import { Projects } from './Projects'
 import { DrawerFooter } from './DrawerMenu'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import Constants from 'expo-constants'
+import { modelName } from 'expo-device'
 import { addNetworkStateListener, NetworkStateType } from 'expo-network'
 import { DirectAddress } from '@clef/contracts'
 import { Client } from './client'
@@ -22,7 +24,7 @@ import { DispatchButton, DispatchPanel } from './DispatchPanel'
 import { dispatches, openList, type TaskList } from './dispatch'
 import { Task, Decisions } from './Session'
 import { Button, Icon, ink, muted, s } from './ui'
-import { computerName, type Computer } from './transport'
+import { computerName, phoneName, type Computer } from './transport'
 
 type Page = '首页' | '等你决定' | '设置' | '配对'
 function Pair({ client }: { client: Client }) {
@@ -102,7 +104,7 @@ function ComputerCard({ client, computer, remote }: { client: Client, computer: 
     <View style={s.row}><View style={s.circle}><Icon name="laptopcomputer" size={25}/></View>
       <View style={s.col}><Text style={s.title}>{computerName(computer, client.computers)}</Text>
         <Text style={s.caption}>{active ? client.device?.access === 'control' ? '可控制' : '只读' : selected
-          ? status + (client.cause && client.reconnecting ? ' · 自动重连中' : '') : '未连接'}</Text>
+          ? status + (client.cause && client.reconnecting ? ' · 自动重连中' : '') : '未连接'} · 配对编号 {pairingLabel(computer.deviceId)}</Text>
       </View></View>
     {selected && !active && !!hint && <View style={{ gap: 5 }}>
       <Text style={s.muted}>{hint}</Text>
@@ -136,7 +138,7 @@ function ComputerCard({ client, computer, remote }: { client: Client, computer: 
 
 function Screens() {
   const [, changed] = useReducer(x => x + 1, 0)
-  const [client] = useState(() => new Client(changed, storage, Constants.deviceName))
+  const [client] = useState(() => new Client(changed, storage, phoneName(modelName, Constants.deviceName)))
   const [page, setPage] = useState<Page>('首页')
   useEffect(() => {
     const open = ({ url }: { url: string }) => { setPage('配对'); client.pair(url) }

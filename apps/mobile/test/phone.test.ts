@@ -4,7 +4,17 @@ import { encodeFrame } from '@clef/wire'
 import { DirectAddress } from '../../../packages/contracts/src/phone.ts'
 import { frame, reader } from '../src/crypto'
 import { Timeline } from '../src/timeline'
+import { phoneName } from '../src/transport'
 import { verifyVectors } from './vectors'
+
+it('uses hardware models for generic iOS names and preserves custom names', () => {
+  expect(phoneName('iPhone 13', 'iPhone')).toBe('iPhone 13')
+  expect(phoneName('iPhone 13 Pro', 'iPhone')).toBe('iPhone 13 Pro')
+  expect(phoneName('iPhone 13 Pro', '主力机')).toBe('主力机 · iPhone 13 Pro')
+  expect(phoneName('iPhone 13', '我的 iPhone 13')).toBe('我的 iPhone 13')
+  expect(phoneName(null, 'iPhone')).toBe('iPhone')
+  expect(phoneName(null, null)).toBeUndefined()
+})
 
 it('matches the existing Node/libsodium handshake, encrypted packets, proof and replay vectors', async () => {
   await ready

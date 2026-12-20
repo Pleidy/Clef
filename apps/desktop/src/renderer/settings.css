@@ -183,6 +183,12 @@ button.pref-item:hover { color: var(--clef-accent) }
 .device { padding: 14px 12px 14px 18px; min-height: 80px; display: grid; align-content: center; gap: 12px }
 .device + .device { margin-top: 8px }
 .device small { display: block; padding-top: 6px }
+.phone-page .pairing-help { margin-bottom: 10px; font-size: 12px; color: var(--clef-muted) }
+.phone-page .device .phone-identity { gap: 8px }
+.phone-identity code { font: 500 12px var(--mono); color: var(--clef-soft) }
+.phone-identity > :not(strong) { flex: none }
+.phone-identity button { justify-content: center; width: 22px; height: 22px }
+.phone-identity button:hover { background: var(--clef-panel); border-radius: 5px }
 .relay-card { padding-block: 24px }
 .relay-card input { font: 12px var(--mono) }
 .relay-card .pref-row { margin-top: 20px }

@@ -6,6 +6,12 @@ export type * from "./ports.ts";
 export type { Window } from "./streams.ts";
 export type { LocalReceipt } from "./outbox.ts";
 
+// The phone generates a new random ID for each pairing. This label is for
+// display only, never for authorizing a device or looking up its credentials.
+export function pairingLabel(deviceId: string) {
+  return deviceId.replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase();
+}
+
 // A preference is meaningful only for the exact model and service being displayed.
 export function chooseEffort(levels: readonly string[], ...preferences: (string | undefined)[]) {
   for (const value of preferences) if (value && levels.includes(value)) return value;

@@ -52,6 +52,9 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
     revision++
     for (const send of watchers) send({ type: 'desktop.phoneDevicesChanged', revision, deviceId, reason })
   }
+  function snapshot(send: (message: ShellMessage) => void) {
+    send({ type: 'desktop.phoneDevicesSnapshot', revision, devices: state.devices, browserDevices: browserDevices() })
+  }
   let web: Awaited<ReturnType<typeof webPairing>>
   async function prepareWeb() {
     if (web && web.address !== state.address) { web.close(); web = undefined }
@@ -149,11 +152,19 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
         return issuePhoneCredential(root!, { deploymentId: state.host, roomId: state.host,
           deviceId: d.deviceId }, d.generation, Date.now())
       }, () => revoke(d.deviceId, link), state.catalog, name => {
+        const now = (clock ?? systemClock).now()
         const renamed = name !== undefined && name !== d.name
         if (renamed) d.name = name
+        // Only a compatible, authenticated hello counts. Coalesce rapid retries.
+        const seen = !d.lastSeenAt || now < d.lastSeenAt || now - d.lastSeenAt >= 60_000
+        if (seen || renamed) d.lastSeenAt = now
         if (draft) { draft.welcomed = true; return }
-        if (remote) (state.remoteVerifiedAt ??= {})[d.deviceId] = Date.now()
-        if (renamed || remote) persist()
+        if (remote) (state.remoteVerifiedAt ??= {})[d.deviceId] = now
+        if (renamed || seen || remote) persist()
+        if (renamed || seen) {
+          revision++
+          watchers.forEach(snapshot)
+        }
         relay?.paired(link)
       }, (routeId,profiles,previous)=>{
         if(!state.catalog)return
@@ -338,7 +349,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
     manage, listener, device, revoke, watchers,
     subscribe(send: (message: ShellMessage) => void) {
       watchers.add(send)
-      send({ type: 'desktop.phoneDevicesSnapshot', revision, devices: state.devices, browserDevices: browserDevices() })
+      snapshot(send)
     },
     async activate() { if (active.length) await prepareWeb() },
     useRelay(client: ReturnType<typeof relayClient>) { relay = client },

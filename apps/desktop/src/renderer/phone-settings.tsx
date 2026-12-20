@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react'
-import { Button, ChevronRight, ChevronDown, Link2, QrCode, RefreshCw, Smartphone, Tag, Wifi } from '@clef/desktop-ui'
+import { pairingLabel } from '@clef/client-runtime'
+import { Button, ChevronRight, ChevronDown, Link2, Pencil, QrCode, RefreshCw, Smartphone, Tag, Wifi } from '@clef/desktop-ui'
 import type { RemoteStatus, PairState, PhoneSettings as PhoneStatus } from '../ports'
 import { RelayForm } from './RelayForm'
 import { useTask } from './actions'
 import { t } from './language'
+import { phoneLabel, phoneNote, savePhoneNote } from './phone-label'
 
 const api = window.clef
+
+function connectionTime(time: number) {
+  const date = new Date(time)
+  const day = date.toDateString() === new Date().toDateString() ? t('今天', 'today at') : date.toLocaleDateString(document.documentElement.lang)
+  return day + ' ' + date.toTimeString().slice(0, 5)
+}
 
 export default function PhoneSettings({ visible, remote }: { visible: boolean; remote():void }) {
   const [control,setControl]=useState<RemoteStatus>()
@@ -30,6 +38,7 @@ export default function PhoneSettings({ visible, remote }: { visible: boolean; r
   }, [expires])
   const [waiting, wait] = useState(false)
   const [action, confirm] = useState<{ deviceId: string; kind: 'readOnly' | 'revoke' }>()
+  const [editing, edit] = useState<string>()
   const { busy, message, run } = useTask()
   const relay = useTask()
   const pairing = !!qr || copied || pair?.kind === 'verify'
@@ -132,20 +141,28 @@ export default function PhoneSettings({ visible, remote }: { visible: boolean; r
     </section>
     <div className="pref-head"><h2>{t('已配对设备', 'Paired devices')}<Tag tone="count">{devices.length}</Tag></h2></div>
     {!devices.length && <p>{t('尚未配对手机。', 'No paired phones.')}</p>}
+    {!!devices.length && <p className="pairing-help">{t('在手机 Clef 的「设置 → 设备与连接」核对配对编号。备注仅保存在这台 Mac 上。', 'Match the pairing ID in Clef → Settings → Devices on your phone. Notes stay on this Mac.')}</p>}
     {devices.map(d => {
       const blocked = phone?.browserDevices.includes(d.deviceId) || d.access !== 'control'
       const on = !blocked && control?.config.enabled && control.config.allowedDevices.includes(d.deviceId)
       const verified = phone?.remoteVerifiedAt[d.deviceId]
-      const date = verified && new Date(verified)
+      const latest = control?.devices.find(item => item.deviceId === d.deviceId)
+      const { name, lastSeenAt } = latest && (latest.lastSeenAt ?? 0) > (d.lastSeenAt ?? 0) ? latest : d
+      const note = phoneNote(d.deviceId)
+      const label = phoneLabel(d.deviceId, name)
       return <section className="cf-card device" key={d.deviceId}>
         <div className="pref-row">
           <span className="pref-icon"><Smartphone size={19}/></span>
           <div className="stretch">
-            <div className="pref-row"><strong className="clip" title={d.deviceId}>{d.name}</strong>
-              <Tag>{d.access === 'control' ? t('完全控制', 'Control') : t('只读', 'Read only')}</Tag></div>
-            <small>{t('手机经中继访问', 'Phone via relay')} · {date ?
-              t('', 'Verified ') + (date.toDateString() === new Date().toDateString() ? t('今天', 'today at') : date.toLocaleDateString(document.documentElement.lang)) +
-              ' ' + date.toTimeString().slice(0, 5) + t(' 验证成功', '') : t('尚未验证', 'Not verified yet')}</small>
+            <div className="pref-row phone-identity">
+              <strong className="clip" title={label}>{note || name}</strong>
+              <code>#{pairingLabel(d.deviceId)}</code>
+              <button type="button" className="pref-bare" title={t('编辑备注', 'Edit note')} aria-label={t('编辑备注 ', 'Edit note for ') + label}
+                onClick={() => { confirm(undefined); edit(d.deviceId) }}><Pencil size={14}/></button>
+              <Tag>{d.access === 'control' ? t('完全控制', 'Control') : t('只读', 'Read only')}</Tag>
+            </div>
+            <small>{note && name + ' · '}{!!lastSeenAt && t('最近连接 ', 'Last connected ') + connectionTime(lastSeenAt) + ' · '}
+              {verified ? t('中继验证 ', 'Relay verified ') + connectionTime(verified) : t('中继尚未验证', 'Relay not verified yet')}</small>
             <button className="remote-jump" onClick={remote}>
               <span className={'pref-status pill ' + (on ? 'completed' : 'stopped')}>
                 {t('远程控制 · ', 'Remote control · ')}
@@ -153,12 +170,23 @@ export default function PhoneSettings({ visible, remote }: { visible: boolean; r
               </span><ChevronRight size={14}/>
             </button>
           </div>
-          {d.access === 'control' && <Button onClick={() => confirm({ deviceId: d.deviceId, kind: 'readOnly' })}>{t('设为只读', 'Make read only')}</Button>}
-          <Button tone="danger" onClick={() => confirm({ deviceId: d.deviceId, kind: 'revoke' })}>{t('撤销配对', 'Revoke')}</Button>
+          {d.access === 'control' && <Button onClick={() => { edit(undefined); confirm({ deviceId: d.deviceId, kind: 'readOnly' }) }}>{t('设为只读', 'Make read only')}</Button>}
+          <Button tone="danger" onClick={() => { edit(undefined); confirm({ deviceId: d.deviceId, kind: 'revoke' }) }}>{t('撤销配对', 'Revoke')}</Button>
         </div>
+        {editing === d.deviceId && <form className="pref-row" onSubmit={e => {
+          e.preventDefault()
+          savePhoneNote(d.deviceId, String(new FormData(e.currentTarget).get('note') ?? ''))
+          edit(undefined)
+        }}>
+          <input className="stretch" type="text" name="note" autoFocus maxLength={32} defaultValue={note}
+            aria-label={t('设备备注', 'Device note')} placeholder={t('添加备注，留空恢复设备名称', 'Add a note or leave blank to restore the device name')}
+            onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); edit(undefined) } }}/>
+          <button type="button" className="pref-bare" onClick={() => edit(undefined)}>{t('取消', 'Cancel')}</button>
+          <button type="submit" className="pref-link">{t('保存', 'Save')}</button>
+        </form>}
         {phone?.missingKeys.includes(d.deviceId) && <p role="alert">{t('配对凭据不可用，请检查钥匙串或撤销后重新配对。', 'Pairing key unavailable. Check Keychain or revoke access and pair again.')}</p>}
         {action?.deviceId === d.deviceId && <div className="pref-row">
-          <p>{action.kind === 'revoke' ? t('撤销将立即断开连接，无法抹除离线缓存。', 'Disconnects immediately. Offline caches remain.') :
+          <p><strong>{label}</strong> · {action.kind === 'revoke' ? t('撤销将立即断开连接，无法抹除离线缓存。', 'Disconnects immediately. Offline caches remain.') :
             t('恢复控制权需要重新配对。', 'Pair again to regain control.')}</p>
           <Button onClick={() => confirm(undefined)}>{t('取消', 'Cancel')}</Button>
           <Button disabled={busy} onClick={() => run(async () => {
