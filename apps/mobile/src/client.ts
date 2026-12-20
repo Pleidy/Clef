@@ -1,7 +1,7 @@
 import { ConnectionCoordinator, type Route } from '@clef/client-runtime'
 import * as SecureStore from 'expo-secure-store'
 import { nearby, PROTOCOL_VERSION, WireFrame, type Decision, type DecisionResult, type Command } from '@clef/contracts'
-import { PHONE_TOOLS_VERSION, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
+import { PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
 import { randomId } from './crypto'
 import { connect, invitation, type Computer, type Transport } from './transport'
 import { Transfer } from './photos'
@@ -207,6 +207,7 @@ export class Client {
     this.persist()
     this.syncList()
   }
+  get supportsInsights() { return this.protocol >= PHONE_INSIGHTS_VERSION }
   get enhanced() { return this.protocol >= PHONE_TOOLS_VERSION }
   private pendingTools = new Map<string,(data:string,more:boolean,disconnected?:boolean)=>void>()
   private infoCache?: {key:string,until:number,promise:Promise<any>}

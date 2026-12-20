@@ -9,6 +9,7 @@ export interface Attachment {
 }
 export interface Draft {
   operationId?: string
+  worker?: {routeId:string;model:string;effort:string}
   prompt: string
   references: string[]
   attachments: Attachment[]

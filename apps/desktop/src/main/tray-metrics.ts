@@ -21,9 +21,9 @@ export function systemMemory(){
   if(!total||fileBacked==null)return null
   return Math.max(0,Math.round(100*(1-(free+fileBacked+(purgeable??0))/total)))
 }
-export function trayImage(s:MetricSnapshot,english:boolean){
+export function trayImage(s:MetricSnapshot,english:boolean,alarm=false){
   if(!native)return
-  const buffer=native.draw(...trayFields(s,english))
+  const buffer=native.draw(...trayFields(s,english),alarm?'1':'')
   if(!buffer?.length)return
   const icon=nativeImage.createFromBuffer(buffer,{scaleFactor:2})
   if(icon.isEmpty())return

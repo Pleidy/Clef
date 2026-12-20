@@ -28,7 +28,10 @@ export function useDelegation(sessions?: SessionRow[]) {
   const busy = useRef(false)
   useEffect(() => () => { plan?.approve() }, [plan?.approve])
   async function delegate(message: Submission, setup: TaskSetup, target: string, project: string | undefined, parent: () => Promise<Parent>) {
+    const {worker}=message
     const intent = resolveDelegation(message.prompt, setup.routes, target)
+    if(worker&&(!intent||intent.profile||intent.count!==1||intent.route?.id!==worker.routeId||intent.route.route.kind!=='native'))
+      throw Error(t('请保留原派发指令，或先移除子会话配置。','Keep the delegation prefix or remove the worker settings first.'))
     if (!intent) return false
     if (message.mode !== 'send') throw new Error(t('当前会话忙碌，请在本轮结束后发送派发指令。','Send delegation requests when this turn finishes.'))
     if (busy.current) throw new Error(t('请先确认当前的派发方案', 'Confirm the pending proposal first'))
@@ -55,8 +58,13 @@ export function useDelegation(sessions?: SessionRow[]) {
         if (!available)
           throw new Error(t('请先在设置中配置此执行端的密钥。','Configure provider credentials in Settings first.'))
       }
-      if (multiple) {
-        const reviewed = await new Promise<Job[] | undefined>(approve => set({ jobs, provider: route.name, project: setup.worktreeRoot || project! + "/.clef/worktrees", approve }))
+      if(worker){
+        const catalog=await window.clef.taskModels(route.id)
+        if(!catalog.some(m=>!m.builtin&&m.id===worker.model&&m.efforts.includes(worker.effort)))
+          throw Error(t('模型或档位已不可用，请重新选择。','Model or effort no longer available.'))
+      }
+      if (multiple||worker) {
+        const reviewed = await new Promise<Job[] | undefined>(approve => set({ jobs, provider: worker?[route.name,worker.model,worker.effort].join(' · '):route.name, project: setup.worktreeRoot || project! + "/.clef/worktrees", approve }))
         set(undefined)
         if (!reviewed) throw new Error(t('已取消，草稿已保留。', 'Cancelled. Draft retained.'))
         jobs = reviewed
@@ -65,7 +73,7 @@ export function useDelegation(sessions?: SessionRow[]) {
       const context = { masterSessionId: sessionId, operationId: 'delegate/' + id, batchAttachments: jobs.map(() => message.attachments.map(a => a.id)) }
       const tasks = jobs.map(job => ({ ...job, label: job.prompt.slice(0, 48),
         prompt: [job.prompt, ...message.references.map(path => '@' + path)].join('\n'),
-        projectId: project || undefined, parentAttemptId: attemptId, execution: { routeId: route.id, profile: name ? preset?.id : undefined },
+        projectId: project || undefined, parentAttemptId: attemptId, execution: worker?{routeId:route.id,model:worker.model,effort:worker.effort}:{ routeId: route.id, profile: name ? preset?.id : undefined },
         isolation: project ? 'worktree' as const : 'auto' as const }))
       if (multiple) await act({ kind: 'batch', runId, tasks }, context)
       else await act({ kind: 'dispatch', runId, ...tasks[0], attachments: context.batchAttachments[0] }, context)

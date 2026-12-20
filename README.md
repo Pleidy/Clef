@@ -2,13 +2,15 @@
 
 **Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-`v1.0.0` · `Build 10051` · `Wire v23` · [简体中文](README.zh-CN.md)
+`v1.0.0` · `Build 10052` · `Wire v24` · [简体中文](README.zh-CN.md)
 
 ---
 
 Clef runs multi-provider coding agents locally on your Mac behind a persistent background engine (`clefd`), allowing you to dispatch parallel subtasks, inspect diffs and checks in isolated Git worktrees before merging, supervise progress from a paired iPhone or LAN browser, and take direct low-latency remote control of your Mac when away from the desk.
 
 ## Core Capabilities
+
+- **Model insights** are optional under **Settings → Model insights**. Clef reads the [ModelDial leaderboard](https://modeldial.com/leaderboard/coding) and [group monitoring](https://modeldial.com/status) without sending prompts, API keys or account details. Group measurements cannot diagnose an individual account. Worker recommendations require confirmation. See the [data license](https://modeldial.com/data-license) before distribution.
 
 - **Multi-Provider Agent Orchestration**: Coordinate Codex, Claude Code, Antigravity, OpenCode, Pi, and DSH from a unified conversation ledger. Closing the desktop window does not interrupt active runs; `clefd` keeps tasks running in the background.
 - **Worktree Isolation & Review Gates**: Execute edits in isolated Git worktrees, review per-turn file diffs and check outcomes before merging, fork/rewind turns, and answer inline quick-reply prompts or blocking approvals.
@@ -25,7 +27,7 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 ```text
 ┌───────────────────────────── macOS (Apple silicon) ─────────────────────────────┐
 │                                                                                 │
-│  Clef.app (Electron Shell)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v23)    │
+│  Clef.app (Electron Shell)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v24)    │
 │       │                                          ├── Providers (Codex/Claude/…) │
 │       │ stdio JSON-RPC                           ├── SQLite Ledger & Outputs    │
 │       ▼                                          ├── CLI & MCP Server           │
@@ -65,7 +67,7 @@ codesign --verify --deep --strict "$PWD/Clef.app"
 "$res/node-runtime/bin/node" "$res/clefd/install.mjs"
 ```
 
-The installer deploys `/Applications/Clef.app`, registers the per-user LaunchAgent `com.clef.clefd.v23`, and launches Clef. Node `24.23.0`, `clefd`, `clef-remote-host`, the `clef` CLI, and the MCP server are bundled inside the app.
+The installer deploys `/Applications/Clef.app`, registers the per-user LaunchAgent `com.clef.clefd.v24`, and launches Clef. Node `24.23.0`, `clefd`, `clef-remote-host`, the `clef` CLI, and the MCP server are bundled inside the app.
 
 Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongside the extracted app when selecting a local update). The updater verifies the update signature, drains active work, and retains a rollback snapshot until activation succeeds.
 
@@ -79,7 +81,7 @@ Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongs
 
 ### 2. Pair an iPhone, Browser, or Private Relay
 
-1. Install the companion [iPhone client](apps/mobile/README.md) matching **Wire v23**.
+1. Install the companion [iPhone client](apps/mobile/README.md) matching **Wire v24**.
 2. On the same LAN or Tailscale network, open **Settings → Phone & relay** on the Mac, scan the QR invitation within two minutes, verify the 6-digit code, and confirm on both devices.
 3. For LAN browser access, configure trusted HTTPS via `phone-https.json` (see [apps/mobile/README.md](apps/mobile/README.md)).
 4. For remote access outside the LAN after direct pairing, deploy the [private relay](deploy/relay/README.md) and configure its WSS URL and deployment secret on the Mac.

@@ -1,3 +1,5 @@
+import { modelDial } from './modeldial'
+import { warning, platforms } from '../modeldial'
 import { monitor } from './metrics'
 import { titleFor } from './meter'
 import { trayImage } from './tray-metrics'
@@ -117,6 +119,7 @@ let initial: SessionEvent[] | undefined
 let window: BrowserWindow | undefined
 let popup: BrowserWindow | undefined
 
+let dial:ReturnType<typeof modelDial>
 let metrics: ReturnType<typeof monitor> | undefined
 const gauge=floating(()=>{void metrics?.command({action:'toggle',key:'floating',value:false})})
 let lastTitle=''
@@ -150,7 +153,7 @@ function send(win: BrowserWindow, channel: string, data: unknown) {
 
 function publish(channel: string, data: unknown) {
   if (window) send(window, channel, data)
-  if (popup && (channel === 'counts' || channel === 'service')) send(popup, channel, data)
+  if (popup && (channel === 'modelDial' || channel === 'counts' || channel === 'service')) send(popup, channel, data)
 }
 
 function publishCounts(next: Counts) {
@@ -271,6 +274,10 @@ function createWindow(menu: boolean) {
   const view = menu ? new Sessions(local, event => send(win, 'sessions', event)) : sessions ?? startOverview()
   const brainRoot = join(process.env.HOME ?? app.getPath('home'), '.gemini', 'antigravity', 'brain')
   contents.ipc.handle('desktop', desktopHandler(contents, page, {
+    modelDial:cmd=>{
+      if(cmd==='open')setImmediate(()=>navigate({panel:'settings',settingsPage:'modeldial'}))
+      return dial.command(cmd)
+    },
     metrics: async cmd=>{
       if(cmd.action==='resize'){
         if(menu&&popup===win){
@@ -281,7 +288,7 @@ function createWindow(menu: boolean) {
       }
       if(cmd.action==='gaugeSize' && cmd.preview){
         const snapshot=await metrics?.command(cmd)
-        if(snapshot)gauge(snapshot,language==='en',locked)
+        if(snapshot)gauge(snapshot,language==='en',locked,warning(dial.command('read')))
         return
       }
       if(cmd.action==='settings')setImmediate(()=>navigate({panel:'settings',settingsPage:'usage'}))
@@ -380,6 +387,13 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => { /* The menu bar remains available. */ })
   startOverview()
   app.whenReady().then(() => {
+    dial=modelDial(directory,s=>publish('modelDial',s),(id,active)=>{
+      if(locked||!Notification.isSupported())return
+      const n=new Notification({title:platforms[id]+' · ModelDial',
+        body:active?t('服务或群体实测出现异常，点击查看。','Service or group signal changed. View details.'):t('监测已恢复正常','Monitoring has returned to normal'),silent:true})
+      n.on('click',()=>navigate({panel:'settings',settingsPage:'modeldial'}))
+      n.show()
+    })
     protocol.handle('clef-preview', previewResponse)
     openWindow()
     const assets = app.isPackaged ? process.resourcesPath : join(import.meta.dirname, '../../assets')
@@ -391,9 +405,10 @@ if (!app.requestSingleInstanceLock()) {
     metrics=monitor(directory,process.env.HOME??app.getPath('home'),link,summaries,(snapshot,detail)=>{
       const title=titleFor(snapshot,language==='en')
       const q=snapshot.settings.weekly&&pinnedQuota(snapshot.quotas,snapshot.settings.pin)
-      const tooltip=title?' · '+title+(q?' · '+quotaName(q):''):''
+      const alarm=warning(dial.command('read'))
+      const tooltip=(title?' · '+title+(q?' · '+quotaName(q):''):'')+(alarm?t(' · 模型监测异常',' · Model alert'):'')
       if(lastTitle!==tooltip){
-        const icon=title&&trayImage(snapshot,language==='en')
+        const icon=title&&trayImage(snapshot,language==='en',alarm)
         tray.setImage(icon||trayIcon)
         tray.setTitle(icon?'':title,{fontType:'monospacedDigit'})
         tray.setToolTip(productName+(remote.status().active?' · '+t('远程控制中','Remote control active'):'')+tooltip)
@@ -402,7 +417,7 @@ if (!app.requestSingleInstanceLock()) {
       if(popup)send(popup,'metrics',{...snapshot,data:{...snapshot.data,daily:{}},
         history:Object.fromEntries(Object.entries(snapshot.history).sort(([a],[b])=>b.localeCompare(a)).slice(0,7))})
       if(window&&detail)send(window,'metrics',snapshot)
-      gauge(snapshot,language==='en',locked)
+      gauge(snapshot,language==='en',locked,warning(dial.command('read')))
     })
     tray.on('click', toggleTray)
     menus()
@@ -444,15 +459,16 @@ if (!app.requestSingleInstanceLock()) {
     })
     powerMonitor.on('lock-screen', () => {
       locked=true
+      dial.suspend(true)
       metrics?.suspend(true)
       tray.setTitle('');tray.setImage(trayIcon);tray.setToolTip(productName);lastTitle=''
       popup?.close()
       void metrics?.command({action:'read'}).then(s=>gauge(s,false,true))
       leave()
     })
-    powerMonitor.on('suspend',()=>metrics?.suspend(true))
-    powerMonitor.on('resume',()=>{if(!locked)metrics?.suspend(false)})
-    powerMonitor.on('unlock-screen', () => { locked = false; metrics?.suspend(false); returned() })
+    powerMonitor.on('suspend',()=>{dial.suspend(true);metrics?.suspend(true)})
+    powerMonitor.on('resume',()=>{if(!locked){dial.suspend(false);metrics?.suspend(false)}})
+    powerMonitor.on('unlock-screen', () => { locked = false; dial.suspend(false); metrics?.suspend(false); returned() })
     powerMonitor.on('on-ac', updatePower)
     powerMonitor.on('on-battery', updatePower)
     publishCounts(counts)
@@ -472,6 +488,7 @@ if (!app.requestSingleInstanceLock()) {
       phone.close()
       actions.register('')
       unsubscribe?.()
+      dial?.stop()
       metrics?.stop()
       tray.destroy()
     })

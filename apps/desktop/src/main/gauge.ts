@@ -7,12 +7,13 @@ import markup from './gauge.html?raw'
 export function floating(close: () => void) {
   let win: BrowserWindow | undefined
   let ready = false, hidden = false, expanded = false, english = false
+  let alert=false
   let latest: MetricSnapshot
   let width = 0, height = 0
   let anchor: { above: boolean; alignRight: boolean } | undefined
   function present() {
     if (!win || !ready || hidden) return
-    const model = gaugeModel(latest, english, expanded)
+    const model = gaugeModel(latest, english, expanded,alert)
     const size = gaugeSize(model)
     if (size.width !== width || size.height !== height) {
       const bounds = win.getBounds()
@@ -25,7 +26,8 @@ export function floating(close: () => void) {
     win.webContents.send('gauge', model, anchor)
     if (!win.isVisible()) win.showInactive()
   }
-  return (s: MetricSnapshot, en: boolean, hide: boolean) => {
+  return (s: MetricSnapshot, en: boolean, hide: boolean, alarm=false) => {
+    alert=alarm
     hidden = hide
     if (!s.settings.enabled || !s.settings.floating) {
       win?.destroy()

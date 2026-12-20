@@ -11,6 +11,7 @@ import { sessionStateLabel, status } from './model'
 import { cachedModels, useModelCatalog } from './model-catalog'
 import { selectedModels, selectedRoute, destination } from './bound-models'
 import { PaneModel } from './home/pane'
+import { useEvidence } from './modeldial-view'
 import { ChildResult, delegationHint, useDelegation } from './delegate'
 import './task.css'
 
@@ -210,6 +211,7 @@ function Editor({ row, pane, summaryPage, usage, disconnected, info, open, setup
   const current = selectedRoute(setup.routes,row.provider)?.id ?? row.provider
   const routeId = pending.configured ? pending.execution?.routeId ?? current : current
   const provider = setup.routes.find(r => r.id === routeId)
+  const evidence=useEvidence(provider)
   const catalog = useModelCatalog(provider, !disconnected)
   function select(id: string, handoff?: string) {
     if (preview?.execution) {
@@ -349,7 +351,7 @@ function Editor({ row, pane, summaryPage, usage, disconnected, info, open, setup
       <button aria-label={t('移除摘要','Remove summary')} onClick={() => store.edit({handoff:undefined})}><X size={13}/></button>
     </div>}
     {!provider && <p role="alert">{picker}{t('执行端不可用，请选择已启用的执行端。', 'Provider unavailable. Choose an enabled provider.')}</p>}
-    {provider && <Composer compact={pane} modelCatalog={catalog.status} sessions={sessions} previewModel={previewModel} modelOptions={options} hint={text => delegationHint(setup.routes, text, current)} continuation beforeModel={picker}
+    {provider && <Composer evidence={evidence} compact={pane} modelCatalog={catalog.status} sessions={sessions} previewModel={previewModel} modelOptions={options} hint={text => delegationHint(setup.routes, text, current)} continuation beforeModel={picker}
       profiles={provider.presets} onProfile={selectProfile}
       placeholder={held ? t('输入消息，释放后自动发送', 'Queue a message') : pane ? t('输入 / 以使用命令', 'Type / for commands') : placeholder ?? (inAgent ? t('向「' + row.title + '」追加指令…', 'Send instructions to “' + row.title + '”…') : undefined)}
       toolbar={toolbar ?? ( <span className="task-info">

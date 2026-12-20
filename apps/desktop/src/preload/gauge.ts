@@ -121,7 +121,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const t = (zh: string, en: string) => s.en ? en : zh
     document.documentElement.lang = t('zh-CN','en')
     const label = card.querySelector<HTMLElement>('.label')!
-    label.dataset.phase = s.phase
+    label.dataset.phase = s.alarm?'waiting':s.phase
     label.classList.toggle('many', s.running >= 10)
     card.classList.toggle('glow', s.animate)
     card.classList.toggle('above', !!anchor?.above)
@@ -137,7 +137,7 @@ window.addEventListener('DOMContentLoaded', () => {
     dial.setAttribute('aria-expanded', String(s.expanded))
     text(el('status'), s.dialStatus)
     el('status').title = s.status
-    dial.title = s.status + (s.running ? ' · ' + s.running + t(' 个会话',' active') : '')
+    dial.title = (s.alarm?t('模型监测异常 · ','Model alert · '):'') + s.status + (s.running ? ' · ' + s.running + t(' 个会话',' active') : '')
     el('running').hidden = s.running === 0
     el('running').title = t(s.running + ' 个会话', s.running + ' active')
     text(el('count'), s.running > 99 ? '99+' : String(s.running))

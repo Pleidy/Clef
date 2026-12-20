@@ -30,11 +30,31 @@ export const PHONE_BINDINGS_VERSION = 12
 export const PHONE_ASSET_VERSION = 13
 export const PHONE_CHILD_ASSETS_VERSION = 14
 export const PHONE_TOOLS_VERSION = 16
+export const PHONE_INSIGHTS_VERSION = 24
+// The Mac exposes a small read-only projection of published data, never its cache file.
+export const PhoneInsights = z.object({
+  status:z.object({
+    generated:count, observed:count, stale:z.boolean(), paused:z.boolean(),
+    products:z.array(z.object({
+      id:z.enum(['codex','claude_code','gemini']),
+      official:z.enum(['operational','unknown','degraded_performance','partial_outage','major_outage']),
+      stale:z.boolean(), signal:z.enum(['insufficient','watch','normal','elevated','unknown']),
+      full:z.number().min(0).max(100).nullable(),calibrating:z.boolean(),
+    })).max(3),
+  }).optional(),
+  board:z.object({
+    published:count,entries:z.array(z.object({
+      model:id.max(240),effort:id.max(40),score:z.number().min(0).max(100),
+    })).max(2000),
+  }).optional(),
+})
+export type PhoneInsights=z.infer<typeof PhoneInsights>
 const group = z.strictObject({removed:z.boolean().optional(),name: id.max(80).optional(), order: count.optional(), pinned: z.boolean().optional()})
 const sid = {session: id}
 const tid = {...sid, turn: id}
 const mobileJob = z.strictObject({routeId: id, profile: id.optional(), prompt: id.max(32000), after: z.array(count).max(12)})
 export const PhoneAction = z.discriminatedUnion('kind', [
+  z.strictObject({kind:z.literal('modelInsights')}),
   z.strictObject({kind: z.literal('delete'), ...sid, external: z.boolean().optional()}),
   z.strictObject({kind: z.literal('rename'), ...sid, title: id.max(80), external: z.boolean().optional()}),
   z.strictObject({kind:z.literal('profile'),routeId:id,previous:id.optional(),alias:id.max(80).optional(),

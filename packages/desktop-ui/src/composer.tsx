@@ -23,6 +23,7 @@ export interface ComposerProps extends Appearance {
   beforeModel?: ReactNode
   hint?(prompt: string): ReactNode
   previewModel?(next: Execution): boolean
+  evidence?: { score(model:string,effort?:string):ReactNode; card(model?:string,effort?:string):ReactNode }
   modelOptions?: { id:string; model:string; group:string }[]
   modelCatalog?: { loading: boolean; failed: boolean; builtin?: boolean; refresh(): void }
   continuation?: boolean
@@ -98,7 +99,7 @@ export default function Composer(props: ComposerProps) {
 }
 
 function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: initial, capabilities, onSubmit, onUpload, findFiles,
-  preview, compact, toolbar, beforeModel, hint, modelOptions, modelCatalog, previewModel, continuation, onProfile, dispatchLabel, more, placeholder, sessions, targets, onTarget, queue, onQueueChange, onStop, onDictate, ...appearance }: ComposerProps) {
+  preview, compact, toolbar, beforeModel, hint, evidence, modelOptions, modelCatalog, previewModel, continuation, onProfile, dispatchLabel, more, placeholder, sessions, targets, onTarget, queue, onQueueChange, onStop, onDictate, ...appearance }: ComposerProps) {
   const t = labels(appearance.locale)
   const store = draftFor(sessionId)
   const { draft, error, failures, uploading } = useSyncExternalStore(store.subscribe, store.read)
@@ -270,7 +271,7 @@ function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: 
   const settings = <>
     {!dispatchLabel && <>
       {beforeModel}
-      {caps.models && <ModelPanel catalog={modelCatalog} options={modelOptions} models={caps.models} efforts={caps.efforts ?? []} model={execution.model} effort={execution.effort}
+      {caps.models && <ModelPanel evidence={evidence} catalog={modelCatalog} options={modelOptions} models={caps.models} efforts={caps.efforts ?? []} model={execution.model} effort={execution.effort}
         change={configure} fast={execution.fast} toggle={supports('fast') ? () => store.edit({ configured: continuation, execution: { ...execution, fast: !execution.fast } }) : undefined}
         reset={() => {
           const next = { ...execution, model: initial?.model, effort: initial?.effort, fast: initial?.fast }

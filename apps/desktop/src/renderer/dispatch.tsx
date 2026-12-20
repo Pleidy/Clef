@@ -1,3 +1,4 @@
+import { useEvidence } from './modeldial-view'
 import { useModelCatalog } from './model-catalog'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { allowedExecution, Button, Check, ChevronDown, Choice, draftFor, Composer, Folder, Input, SquareTerminal, type Submission } from '@clef/desktop-ui'
@@ -76,7 +77,7 @@ function Project({ setup, project, label, pick }: { setup: TaskSetup; project: s
   </>
 }
 
-export default function NewChat({ open, visible, sessions, initialProject, example, clearExample }: { example?:string; clearExample?():void; initialProject?: string; open: OpenTask; visible: boolean; sessions: SessionRow[] }) {
+export default function NewChat({ open, visible, sessions, initialProject, example, clearExample, worker }: { worker?:import('../ports').WorkerDraft;example?:string; clearExample?():void; initialProject?: string; open: OpenTask; visible: boolean; sessions: SessionRow[] }) {
   const { proposal, delegate } = useDelegation(sessions)
   const { setup, error } = useSetup()
   const [picked, pick] = useState(initialProject)
@@ -85,12 +86,14 @@ export default function NewChat({ open, visible, sessions, initialProject, examp
   const label = setup?.projects.find(p => p.projectId === project)?.name || project.split('/').at(-1) || t('临时工作区', 'Temporary workspace')
   const target = setup?.routes.find(p => p.id === route)?.id ?? setup?.routes[0]?.id
   const provider = setup?.routes.find(p => p.id === target)
+  const evidence=useEvidence(provider)
   const draft = draftFor('new/' + project)
   const { draft: saved } = useSyncExternalStore(draft.subscribe, draft.read)
+  const suggestion=saved.worker
   useEffect(() => {
     if (!setup || !example) return
     if (!draft.read().draft.prompt.trim() || window.confirm(t('用派发示例替换当前草稿文字？','Replace the current draft with the example?')))
-      draft.edit({prompt:example})
+      draft.edit({prompt:example,worker})
     clearExample?.()
   },[setup,example])
   const findFiles = useCallback((_id: string, query: string) => api.taskFiles(project, query), [project])
@@ -132,9 +135,11 @@ export default function NewChat({ open, visible, sessions, initialProject, examp
     <div className="chat-greeting"><Brand/><h1>{project ? t('你想让我们在 ' + label + ' 中构建什么？', 'What should we build in ' + label + '?') :
       t('你想让我们构建什么？', 'What should we build?')}</h1></div>
     <div className="chat-dock">
+      {suggestion&&<div className="md-line md-proposed"><span>{t('子会话草稿','Worker draft')} · {suggestion.routeId} · {suggestion.model} · {suggestion.effort}</span>
+        <button onClick={()=>draft.edit({worker:undefined})}>{t('移除配置','Remove suggestion')}</button></div>}
       {proposal}
       {!provider && <p role="alert">{t('请选择可用的执行端', 'Choose an available provider')}</p>}
-      {provider && <Composer modelCatalog={catalog.status} modelOptions={selectedModels(provider)} hint={text => delegationHint(setup.routes, text, provider.id)} sessionId={'new/' + project} busy={false} autoFocus toolbar={<></>}
+      {provider && <Composer evidence={evidence} modelCatalog={catalog.status} modelOptions={selectedModels(provider)} hint={text => delegationHint(setup.routes, text, provider.id)} sessionId={'new/' + project} busy={false} autoFocus toolbar={<></>}
         beforeModel={<Choice label={t('执行端', 'Provider')} value={target ?? ''} choices={setup.routes.map(p => ({ id: p.id, label: p.name }))}
           change={id => { select(id); localStorage.setItem('chat.provider', id); draft.edit({ execution: undefined, selectedProfile: undefined }) }}>{provider.name}<ChevronDown size={12}/></Choice>}
         placeholder={t('随心输入', 'Ask anything')} profiles={presets} onProfile={setProfile} targets={setup.routes}

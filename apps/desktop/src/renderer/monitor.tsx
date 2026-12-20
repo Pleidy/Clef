@@ -5,6 +5,7 @@ import { compactTokens as compact, windowLabel } from './home/usage-summary'
 import { t } from './language'
 import { gaugeDiameter, metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from '../metric-sources'
 import './monitor.css'
+import { DialSummary } from './modeldial-view'
 
 export function useMetrics(enabled=true){
   const [data,set]=useState<MetricSnapshot>()
@@ -113,6 +114,7 @@ export function MonitorPanel({s}:{s?:MetricSnapshot}){
       </div>
     </>}
     <QuotaGroups s={s}/>
+    <DialSummary/>
     <div className="mt-line mt-sys"><span>CPU <b>{s.cpu==null?'—':s.cpu+'%'}</b></span>
       <span title={t('应用、系统常驻和压缩内存，不含可回收文件缓存','App, wired and compressed memory. Excludes file cache.')}>{t('内存','RAM')} <b>{s.memory==null?'—':s.memory+'%'}</b></span></div>
     {settings.network&&<div className="mt-list">

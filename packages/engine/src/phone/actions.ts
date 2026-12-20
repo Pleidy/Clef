@@ -1,7 +1,7 @@
 import { temporary } from '../projects/index.ts'
 import { history, type TurnData } from '../session-features/state.ts'
 import { settings, owner } from '../provider-env/settings.ts'
-import { Driver } from '@clef/contracts'
+import { Driver, PhoneInsights } from '@clef/contracts'
 import { targets } from '../delete.ts'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -29,6 +29,17 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     if (!live() || device.access !== 'control') throw Error('当前设备仅可查看')
   }
   async function execute(a: PhoneAction, request: string) {
+    if(a.kind==='modelInsights'){
+      if(!live())return {}
+      try{
+        const file=join(directory,'modeldial.json')
+        if((await stat(file)).size>1024*1024)return {}
+        const cache=JSON.parse(await readFile(file,'utf8'))
+        if(cache.version!==1||cache.data?.enabled!==true||!live())return {}
+        const {status,board,failed}=cache.data
+        return PhoneInsights.parse({status:failed?.status?undefined:status,board:failed?.board?undefined:board})
+      }catch{return {}}
+    }
     if(a.kind==='profile') return ledger.serial(async () => {
       guard()
       if(!publishProfiles)throw Error('电脑未启用配置管理')

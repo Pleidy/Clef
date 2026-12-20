@@ -19,6 +19,7 @@ import { canLeaveProfile } from './profile-guard'
 const api = window.clef
 const NativeHistory = lazy(() => import('./native-history'))
 const Providers = lazy(() => import('./providers'))
+const ModelDial = lazy(()=>import('./modeldial-page'))
 const Usage = lazy(() => import('./usage'))
 const Integrations = lazy(() => import('./integrations'))
 const Remote = lazy(() => import('./remote-settings'))
@@ -73,7 +74,7 @@ function directory() {
   return [
     [t('会话', 'Sessions'), [
       ['providers', SquareTerminal, t('执行端', 'Providers')], ['models', Boxes, t('模型服务', 'Model services')],
-      ['history', History, t('原生历史', 'Native history')],
+      ['modeldial', Activity, t('模型评测','Model insights')], ['history', History, t('原生历史', 'Native history')],
     ]],
     [t('设备与数据', 'Devices & data'), [
       ['phone', Smartphone, t('手机与中继', 'Phone & relay')], ['remote', Monitor, t('远程控制', 'Remote control')], ['power', BatteryCharging, t('电源与休眠', 'Power & sleep')],
@@ -113,6 +114,7 @@ export function SettingsLocation({ route, open }: { route: Route; open(route: Ro
 }
 
 const keywords: Partial<Record<SettingsPage,string>> = {
+  modeldial:'ModelDial 能力榜单 模型对比 稳定监测 降智 编排推荐 benchmarks status',
   models:'接口 服务商 API 地址 密钥 模型目录 model services',
   providers:'快捷配置 思考强度 默认模型 别名 行为约束 权限 快速模式 instructions permissions effort 认证 网络 密钥 代理端 登录 安装 codex claude endpoint network key',
   appearance:'项目 文件夹 主题 深色 语言 theme language project',
@@ -174,6 +176,7 @@ export default function Settings({ close, counts, service, online, route, open, 
               {page === 'appearance' && <Appearance languageChanged={languageChanged}/>}
               {page === 'general' && <ShellPage route={route} online={online} open={open} configure={configure}/>}
             </div>}
+            {page === 'modeldial' && <ModelDial open={open}/>}
             {page === 'usage' && <Usage/>}
             {page === 'integrations' && <Integrations/>}
             {page === 'history' && <NativeHistory upgrade={() => configure('gemini')} open={(runId, sessionId) => open({ panel: 'session', runId, sessionId })}/>}

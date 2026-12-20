@@ -17,6 +17,8 @@ function listen<T>(channel: string, listener: (value: T) => void) {
 }
 
 const api: DesktopApi = {
+  modelDial: (command='read')=>invoke({method:'modelDial',command}),
+  onModelDial: listener=>listen('modelDial',listener),
   metrics: (command = {action:'read'}) => invoke({method:'metrics', command}),
   onMetrics: listener => listen('metrics', listener),
   turnActivity(turn, live, listener) {

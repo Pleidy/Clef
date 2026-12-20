@@ -2,13 +2,15 @@
 
 **面向 Apple 芯片 Mac 的本地优先 AI Agent 编排器、iPhone 协同端与原生低延迟远程控制工具。**
 
-`v1.0.0` · `Build 10051` · `Wire v23` · [English](README.md)
+`v1.0.0` · `Build 10052` · `Wire v24` · [English](README.md)
 
 ---
 
 Clef 将多执行端编程 Agent 统一托管在本地后台引擎（`clefd`）之上：你可以在一个主会话中并行派发子任务、在独立 Git 工作树中审阅文件差异与检查结果后再合并；关闭桌面窗口后任务持续运行；离开电脑时既可通过配对的 iPhone 或局域网浏览器实时跟进与审批，也可以直接远程控制 Mac 屏幕与键鼠。
 
 ## 核心能力
+
+- 在 **设置 → 模型评测** 中可开启 [ModelDial 能力榜单](https://modeldial.com/leaderboard/coding)和[稳定监测](https://modeldial.com/status)。电脑匿名读取公开数据，不发送会话、账号或密钥。群体表现不能用于判断个人账号是否降档。编排建议可带入草稿，派发前需确认。对外分发前请核对[数据许可](https://modeldial.com/data-license)。
 
 - **多执行端本地编排**：统一调度 Codex、Claude Code、Antigravity、OpenCode、Pi 与 DSH。桌面窗口关闭不中断执行，本地引擎 `clefd` 持续维护任务账本与输出流。
 - **工作树隔离与审阅合并**：支持在独立 Git 工作树中执行修改，按轮次查看差异与检查状态后再确认合并；支持分叉、回退，以及阻塞审批与内联快捷选项回复。
@@ -25,7 +27,7 @@ Clef 将多执行端编程 Agent 统一托管在本地后台引擎（`clefd`）�
 ```text
 ┌───────────────────────────── macOS (Apple silicon) ─────────────────────────────┐
 │                                                                                 │
-│  Clef.app (Electron 桌面壳)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v23)   │
+│  Clef.app (Electron 桌面壳)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v24)   │
 │       │                                          ├── 执行端适配 (Codex/Claude…) │
 │       │ stdio JSON-RPC                           ├── SQLite 账本与输出归档      │
 │       ▼                                          ├── CLI 与 MCP 服务            │
@@ -65,7 +67,7 @@ codesign --verify --deep --strict "$PWD/Clef.app"
 "$res/node-runtime/bin/node" "$res/clefd/install.mjs"
 ```
 
-安装脚本会将应用部署至 `/Applications/Clef.app`，注册当前用户的 LaunchAgent `com.clef.clefd.v23` 并启动应用。应用内已完整打包 Node `24.23.0`、`clefd`、`clef-remote-host`、`clef` CLI 与 MCP 服务。
+安装脚本会将应用部署至 `/Applications/Clef.app`，注册当前用户的 LaunchAgent `com.clef.clefd.v24` 并启动应用。应用内已完整打包 Node `24.23.0`、`clefd`、`clef-remote-host`、`clef` CLI 与 MCP 服务。
 
 后续版本可通过应用内更新器升级（选择本地更新包时需保留同级 `Clef.app.sig`）。更新器会校验签名、等待活跃任务排空，并保留回滚快照直至新版本激活成功。
 
@@ -79,7 +81,7 @@ codesign --verify --deep --strict "$PWD/Clef.app"
 
 ### 2. 配对 iPhone、局域网网页与自建中继
 
-1. 安装匹配 **Wire v23** 的 [iPhone 客户端](apps/mobile/README.md)。
+1. 安装匹配 **Wire v24** 的 [iPhone 客户端](apps/mobile/README.md)。
 2. 确保设备位于同一局域网或 Tailscale 网络，在 Mac 打开 **设置 → 手机与中继** 生成邀请，2 分钟内扫码并核对 6 位验证码完成双向确认。
 3. 局域网浏览器控制可参考 [apps/mobile/README.md](apps/mobile/README.md) 配置 `phone-https.json` 与受信任 HTTPS 证书。
 4. 首次直连配对完成后，如需公网远程使用，可部署 [自建中继](deploy/relay/README.md) 并在 Mac 端填写 WSS 地址与部署密钥。

@@ -31,6 +31,7 @@ const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile']), href: z.string(), externalId: session.optional() }),
   z.strictObject({ method: z.literal('previewExternalImage'), nativeId: z.guid(), file: z.string().min(1), original: z.boolean() }),
   z.strictObject({ method: z.literal('watchExternal'), nativeId: z.guid().nullable() }),
+  z.strictObject({method:z.literal('modelDial'),command:z.enum(['read','enable','disable','notify','mute','refresh','benchmarks','open'])}),
   z.strictObject({ method: z.literal('metrics'), command: metricRequest }),
   z.strictObject({ method: z.literal('watchSessions') }),
   z.strictObject({ method: z.literal('showTree'), turns: z.array(session).nullable() }),
@@ -66,6 +67,7 @@ interface Frame {
 }
 
 interface Services {
+  modelDial?(command:import('../modeldial').DialCommand):unknown
   metrics?(command: z.infer<typeof metricRequest>): Promise<unknown>
   triggers?(call: object): Promise<unknown>
   files?: ReturnType<typeof localFiles>
@@ -83,6 +85,7 @@ interface Services {
 async function dispatch(call: DesktopRequest, services: Services) {
   const { store, keychain, engine } = services
   switch (call.method) {
+    case 'modelDial': return services.modelDial?.(call.command)
     case 'metrics': return services.metrics?.(call.command)
     case 'triggerSettings': return services.triggers!(call.config === undefined
       ? { op: 'config.get' } : { op: 'config.set', config: call.config })

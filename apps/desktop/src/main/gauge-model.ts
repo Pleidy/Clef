@@ -7,7 +7,7 @@ const rateLabel = (value: number) => value >= 10000 ? compact(value) : String(Ma
 
 // Only presentation data crosses into the floating window. The same snapshot
 // drives the menu bar, including stale quota handling and silent tool calls.
-export function gaugeModel(s: MetricSnapshot, en: boolean, expanded: boolean) {
+export function gaugeModel(s: MetricSnapshot, en: boolean, expanded: boolean, alarm=false) {
   const {settings, today} = s
   const diameter = settings.gaugeSize
   const scale = diameter / gaugeDiameter.standard
@@ -37,7 +37,7 @@ export function gaugeModel(s: MetricSnapshot, en: boolean, expanded: boolean) {
   // No fixed speed limit. 100 tok/s is the midpoint, with room for faster concurrent sessions.
   const speed = Math.max(0, s.rate)
   return {
-    en, expanded, dialQuota, dialStatus, diameter, scale, minimal, width, height, listHeight, agents, traffic,
+    en, expanded, alarm, dialQuota, dialStatus, diameter, scale, minimal, width, height, listHeight, agents, traffic,
     sweep: speed / (speed + 100),
     animate: settings.animate && phase !== 'idle',
     phase, status: phaseLabel(phase, en), running: runningCount(s), rate: rateLabel(s.rate),

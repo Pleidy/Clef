@@ -149,9 +149,11 @@ it('round-trips ordinary chats and named shortcuts across the encrypted phone an
       const updates = []
       const disconnected = Promise.withResolvers()
       const received = Promise.withResolvers(), sessions = new Map(), receipts = new Map()
+      const insights = new Map()
       const link = connect(computer, { kind: 'direct' }, {
         ready() { link.send({ type: 'hello', client: 'mobile', versions: { min: max, max } }) },
         message(value) {
+          if (value.type === 'phone.result') insights.set(value.request,JSON.parse(value.data))
           if (value.type === 'incompatible') received.resolve(value)
           if (value.type === 'phone.catalog') { updates.push(value); received.resolve(value) }
           if (value.type === 'phone.summary') for (const row of value.sessions) sessions.set(row.session, row)
@@ -169,6 +171,17 @@ it('round-trips ordinary chats and named shortcuts across the encrypted phone an
         }
         expect(catalog.routes[0].models.map(m => m.label)).toEqual(['same · one', 'same · two'])
         expect(JSON.stringify(catalog)).not.toContain('fixture only')
+        if(max>=24){
+          const board={published:1000,entries:[{model:'example',effort:'high',score:76,route:'internal'}]}
+          save('modeldial',{version:1,data:{enabled:true,board,alerts:true}})
+          link.send({type:'phone.action',request:'insights',action:{kind:'modelInsights'}})
+          await vi.waitFor(()=>expect(insights.get('insights')).toEqual({
+            board:{published:1000,entries:[{model:'example',effort:'high',score:76}]}
+          }))
+          save('modeldial',{version:1,data:{enabled:false,board}})
+          link.send({type:'phone.action',request:'disabled',action:{kind:'modelInsights'}})
+          await vi.waitFor(()=>expect(insights.get('disabled')).toEqual({}))
+        }
         const send = async (id, execution) => {
           link.send(command({ id, key: 'new:test', sent: false, draft: { text: 'test', project: 'test', execution } }))
           await vi.waitFor(() => expect([...receipts.keys()], id).toContain(id))

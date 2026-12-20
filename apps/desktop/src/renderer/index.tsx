@@ -410,7 +410,7 @@ function App() {
         if (history.index) move(-1)
         else home()
       }}><Suspense>
-        {creating ? <NewTask key={route.projectId} initialProject={route.projectId} example={route.query} clearExample={() => updatePage({...route,query:undefined})} sessions={rows} visible={visible} open={openTask}/> :
+        {creating ? <NewTask key={route.projectId} initialProject={route.projectId} worker={route.worker} example={route.query} clearExample={() => updatePage({...route,query:undefined,worker:undefined})} sessions={rows} visible={visible} open={openTask}/> :
           <GlobalSearch key={route.sessionId} {...{ route, title, model, projects, right, visible, navigate }} rows={records} change={updatePage}
             preview={setPreviewSession} inspect={(row, hit) => {
               if (!hit.path) return show({ page: 'manage', row, hit })

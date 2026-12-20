@@ -80,6 +80,10 @@ static CGFloat layout(NSString * __strong *values, BOOL draw) {
     [mark lineToPoint:NSMakePoint(12,9)];
     [NSColor.blackColor setStroke];
     [mark stroke];
+    if (values[9].length) {
+      [NSColor.blackColor setFill];
+      [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(0,0,4,4)] fill];
+    }
   }
   x=column(@"tok/s",values[0],20,x,draw);
   x=column(@"CPU",values[1],22,x,draw);
@@ -94,11 +98,11 @@ static CGFloat layout(NSString * __strong *values, BOOL draw) {
 // Draw only when displayed values change. The template's alpha works on both light and dark menu bars.
 static napi_value draw(napi_env env, napi_callback_info info) {
   @autoreleasepool {
-    size_t n=9;
-    napi_value args[9], result;
+    size_t n=10;
+    napi_value args[10], result;
     napi_get_cb_info(env,info,&n,args,NULL,NULL);
-    if (n!=9 || !NSThread.isMainThread) return NULL;
-    NSString *values[9];
+    if (n!=10 || !NSThread.isMainThread) return NULL;
+    NSString *values[10];
     for (size_t i=0;i<n;i++) {
       char value[64]={0};
       if (napi_get_value_string_utf8(env,args[i],value,sizeof(value),NULL)!=napi_ok) return NULL;

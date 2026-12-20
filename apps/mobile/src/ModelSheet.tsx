@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Switch, Text, TextInput, View } from 'react-native'
-import type { Execution } from '@clef/contracts'
+import { Linking, Switch, Text, TextInput, View } from 'react-native'
+import { PhoneInsights, type Execution } from '@clef/contracts'
 import type { Client } from './client'
 import { useDismissal, easeLayout } from './Motion'
 import { effortLevels, modelProviders, modelSelection, providerDefault, selectModel } from './models'
@@ -40,6 +40,17 @@ export function ModelSheet({ client, initial, close, apply }: {
   const { catalog } = client.local
   const providers = modelProviders(catalog)
   const [draft, setDraft] = useState(initial)
+  const [insights,update]=useState<PhoneInsights>()
+  useEffect(()=>{
+    if(!client.online||!client.supportsInsights){update(undefined);return}
+    let active=true
+    const load=()=>void client.tool({kind:'modelInsights'}).then(data=>{
+      if(active)update(PhoneInsights.parse(data))
+    }).catch(()=>{if(active)update(undefined)})
+    load()
+    const timer=setInterval(load,15*60000)
+    return ()=>{active=false;clearInterval(timer)}
+  },[client,client.online,client.supportsInsights])
   const [page, open] = useState<'执行端'|'模型'>()
   const [query, search] = useState('')
   const pending = draft ?? providerDefault(catalog, providers[0])
@@ -60,6 +71,11 @@ export function ModelSheet({ client, initial, close, apply }: {
   const retry = () => client.requestModels(id, true)
   const back = () => { easeLayout();open(undefined); search('') }
   const level = execution.effort ?? levels[0]
+  const scores=insights?.board?.entries.filter(r=>r.model===model?.id&&r.effort===(level||'default'))
+  const score=scores?.length===1?scores[0].score:undefined
+  const health=insights?.status
+  const platform=health?.products.find(p=>p.id===(id==='claude'?'claude_code':id))
+  const fresh=health&&!health.paused&&Date.now()-health.generated<35*60000
   const status = !client.online ? '已离线，显示缓存的模型' : loading ? '正在刷新模型目录…' :
     route?.failed ? '模型目录刷新失败' : !route?.models?.length ? '暂无可用模型' : ''
   const modelTitle = model?.serviceName ? model.serviceName + ' · ' + model.id :
@@ -86,6 +102,10 @@ export function ModelSheet({ client, initial, close, apply }: {
       <View style={s.line}/>
       <Option next icon="cube" title="模型" detail={modelTitle} onPress={()=>open('模型')}/>
       {!!status && <Text style={s.caption}>{status}</Text>}
+      {score!=null&&<Text style={s.caption}>五轴参考分 {Math.round(score*10)/10} · {level||'default'} · <Text accessibilityRole="link" style={{color:colors.blue}}
+        onPress={()=>void Linking.openURL('https://modeldial.com/leaderboard/coding')}>ModelDial ↗</Text></Text>}
+      {platform&&fresh&&<Text style={s.caption}>官方{platform.stale?'已过期':platform.official==='operational'?'正常':platform.official==='unknown'?'未知':'异常'} · 群体实测{health.stale||Date.now()-health.observed>45*60000?'已过期':platform.full==null?(platform.calibrating?'校准中':'样本不足'):platform.full+'%'} · <Text
+        accessibilityRole="link" style={{color:colors.blue}} onPress={()=>void Linking.openURL('https://modeldial.com/status')}>ModelDial ↗</Text></Text>}
       {!!levels.length && <>
         <View style={s.line}/>
         <View style={[s.option,{paddingHorizontal:7}]}><Icon name="speedometer" size={17}/>

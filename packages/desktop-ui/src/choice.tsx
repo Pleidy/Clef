@@ -3,7 +3,7 @@ import { Zap, RotateCcw, RefreshCw, Check, ChevronDown, Hand, ShieldAlert, Squar
 import { labels } from './ui.tsx'
 import './choice.css'
 
-export type Option = { group?: string; id: string; label: string; detail?: string; disabled?: boolean; icon?: ReactNode; warning?: boolean }
+export type Option = { group?: string; id: string; label: string; suffix?: ReactNode; detail?: string; disabled?: boolean; icon?: ReactNode; warning?: boolean }
 type Props = { label: string; value: string; choices: Option[]; change(id: string): void; title?: string
   search?: boolean; custom?: boolean; permission?: boolean; children?: ReactNode; disabled?: boolean; reason?: string }
 
@@ -93,7 +93,7 @@ export function Choice({ label, value, choices, change, title, search, custom, p
         {o.group && matches[i-1]?.group !== o.group && <div className="choice-heading">{o.group}</div>}
         <button role="menuitemradio" aria-checked={value === o.id} type="button"
         className={o.warning ? 'cf-risk' : undefined} disabled={o.disabled} onClick={() => choose(o)}>
-        {o.icon}<span>{o.label}{o.detail && <small>{o.detail}</small>}</span>{o.id === value && <Check size={16}/>}
+        {o.icon}<span>{o.label}{o.detail && <small>{o.detail}</small>}</span>{o.suffix}{o.id === value && <Check size={16}/>}
       </button></Fragment>)}
       {custom && <button type="button" onClick={() => { setInput(true); setFilter('') }}>{t('自定义模型', 'Custom model')}</button>}
       </>}
@@ -101,10 +101,10 @@ export function Choice({ label, value, choices, change, title, search, custom, p
   </>
 }
 
-export function ModelChoice({ values, value, change, custom = false }: { values: string[]; value?: string; change(id: string): void; custom?: boolean }) {
+export function ModelChoice({ values, value, change, custom = false, score }: { score?(model:string):ReactNode; values: string[]; value?: string; change(id: string): void; custom?: boolean }) {
   const t = labels(undefined)
   return <Choice label={t('模型','Model')} value={value ?? ''} search custom={custom} change={change}
-    choices={[{ id: '', label: t('跟随默认','Default') }, ...Array.from(new Set(values.filter(Boolean)), id => ({ id, label: displayModel(id), icon: <Box size={16}/> }))]}/>
+    choices={[{ id: '', label: t('跟随默认','Default') }, ...Array.from(new Set(values.filter(Boolean)), id => ({ id, label: displayModel(id), suffix:score?.(id), icon: <Box size={16}/> }))]}/>
 }
 export function EffortChoice({ values, value, change }: { values: string[]; value?: string; change(id: string): void }) {
   const t = labels(undefined)
@@ -130,7 +130,8 @@ export function displayModel(id: string) {
   return id.replace(/^gpt-([0-9.]+)-([a-z])/, (_, version, letter) => 'GPT-' + version + ' ' + letter.toUpperCase())
 }
 
-export function ModelPanel({ catalog, options, models, efforts, model, effort, fast, toggle, change, reset }: {
+export function ModelPanel({ evidence, catalog, options, models, efforts, model, effort, fast, toggle, change, reset }: {
+  evidence?: { score(model:string,effort?:string):ReactNode; card(model?:string,effort?:string):ReactNode }
   catalog?: { loading: boolean; failed: boolean; builtin?: boolean; refresh(): void }
   options?: { id:string; model:string; group:string }[]
   models: string[]; efforts: string[]; model?: string; effort?: string; fast?: boolean; toggle?: () => void
@@ -142,8 +143,22 @@ export function ModelPanel({ catalog, options, models, efforts, model, effort, f
   const last = levels.length - 1
   const value = effort || t('选择强度','Choose effort')
   const selected = options?.find(o => o.id === model)
+  const [side,place]=useState('')
+  useEffect(()=>{
+    const root=document.getElementById(id)
+    if(!root||!evidence)return
+    const fit=()=>{
+      if(!root.matches(':popover-open'))return place('')
+      const rect=root.getBoundingClientRect()
+      place(innerWidth-rect.right>280?'right':rect.left>280?'left':'inside')
+    }
+    fit()
+    root.addEventListener('toggle',fit)
+    window.addEventListener('resize',fit)
+    return ()=>{root.removeEventListener('toggle',fit);window.removeEventListener('resize',fit)}
+  },[id,!!evidence])
   if (options && !catalog && !levels.length && !toggle) return <Choice label={t('模型','Model')} search value={model ?? ''}
-    change={v => change('model',v)} choices={options.map(o=>({id:o.id,label:o.model,group:o.group}))}>
+    change={v => change('model',v)} choices={options.map(o=>({id:o.id,label:o.model,group:o.group,suffix:evidence?.score(o.model,effort)}))}>
     <span>{selected ? displayModel(selected.model) : t('选择模型','Select model')}</span>
     {selected && options.some(o=>o.model===selected.model && o.id!==selected.id) && <small>{selected.group}</small>}
     <ChevronDown size={12}/>
@@ -160,14 +175,14 @@ export function ModelPanel({ catalog, options, models, efforts, model, effort, f
       {catalog?.loading && !levels.length && <small>{t('加载中…','Loading…')}</small>}
       {catalog?.failed && <small>{t('刷新失败','Refresh failed')}</small>}
     </button>
-    <div id={id} popover="auto" className="model-panel" onKeyDown={e => e.stopPropagation()}>
+    <div id={id} popover="auto" className="model-panel" data-side={side} onKeyDown={e => e.stopPropagation()}>
       <div>{toggle && <button type="button" aria-label={t('快速模式','Fast mode')} aria-pressed={!!fast} onClick={toggle}><Zap size={16}/></button>}
         <strong>{levels.length ? value : t('模型','Model')}</strong>
         <button type="button" title={t('恢复默认','Reset')} aria-label={t('恢复默认','Reset')} onClick={reset}><RotateCcw size={16}/></button>
       </div>
       {options ? <Choice label={t('模型','Model')} search value={model ?? ''} change={v => change('model',v)}
-        choices={options.map(o => ({ id:o.id, label:o.model, group:o.group }))}/> :
-        <ModelChoice values={models} value={model} change={v => change('model',v)}/>}
+        choices={options.map(o => ({ id:o.id, label:o.model, group:o.group, suffix:evidence?.score(o.model,effort) }))}/> :
+        <ModelChoice score={name=>evidence?.score(name,effort)} values={models} value={model} change={v => change('model',v)}/>}
       {levels.length > 1 && <label className="effort-track">
         <span style={{ width: 'calc(15px + (100% - 30px) * ' + index / Math.max(1, last) + ')' }}/>
         <i>{levels.map(level => <b key={level}/>)}</i>
@@ -179,6 +194,7 @@ export function ModelPanel({ catalog, options, models, efforts, model, effort, f
         {levels.map(level => <button type="button" key={level} aria-pressed={level === effort}
           onClick={() => change('effort', level)}>{level}</button>)}
       </div>}
+      {side&&evidence?.card(selected?.model??model,effort)}
       {catalog && <div className="catalog-action" role="status">
         {catalog.loading ? t('正在读取模型目录…','Refreshing models…') : catalog.failed
           ? t('模型目录刷新失败','Could not refresh models') : catalog.builtin ? t('内置，未经执行端确认','Built-in, unverified') : null}

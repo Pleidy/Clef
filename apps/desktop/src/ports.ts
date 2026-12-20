@@ -71,8 +71,9 @@ export interface Engine {
 
 export type Panel = 'home' | 'welcome' | 'settings' | 'terminal' | 'inbox' | 'updates' | 'phone' | 'session'
 export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remote' | 'power' | 'storage' | 'notifications' | 'triggers' | 'updates' | 'diagnostics'
-  | 'appearance' | 'general' | 'usage' | 'integrations'
-export type Route = { panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
+  | 'appearance' | 'general' | 'usage' | 'modeldial' | 'integrations'
+export type WorkerDraft = {routeId:string;model:string;effort:string}
+export type Route = { worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
 export const quickKey = (id: string) => JSON.stringify(['quick', id])
 export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {
   return { panel: 'session', sessionId, runId, turnId }
@@ -157,6 +158,8 @@ export type MetricSnapshot = {
   cooldown:number; message:string; running:number; updated:number
 }
 export interface DesktopApi extends SessionApi {
+  modelDial(command?:import('./modeldial').DialCommand):Promise<import('./modeldial').DialState>
+  onModelDial(listener:(state:import('./modeldial').DialState)=>void):()=>void
   metrics(command?:MetricCommand):Promise<MetricSnapshot>
   onMetrics(listener:(data:MetricSnapshot)=>void):()=>void
   readLocalFile(request: LocalFileRequest): Promise<LocalFile>
