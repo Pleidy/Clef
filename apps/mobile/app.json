@@ -8,7 +8,7 @@
     "platforms": ["ios"],
     "userInterfaceStyle": "automatic",
     "ios": {
-      "buildNumber": "10041",
+      "buildNumber": "10042",
       "bundleIdentifier": "com.clef.app",
       "infoPlist": {
         "NSPhotoLibraryAddUsageDescription": "将你选择的聊天图片保存到相册。",

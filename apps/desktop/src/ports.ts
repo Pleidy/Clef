@@ -140,15 +140,16 @@ export type MeterQuota = import('@clef/contracts').UsageReport['quotas'][number]
 export type MetricPhase = 'generating'|'tool'|'waiting'
 export type NativeStats = {
   daily: Record<string, Record<string, MetricTotal>>
-  quotas: MeterQuota[]; current: {name:string; rate:number; at:number; model?:string; effort?:string; phase?:MetricPhase; until?:number}[]
+  nativeTiming?:Record<string,{ms:number;timed:number}>
+  quotas: MeterQuota[]; current: {sid?:string; name:string; estimated?:boolean; rate:number; at:number; model?:string; effort?:string; phase?:MetricPhase; until?:number}[]
   paths?:Partial<Record<MetricSource,boolean[]>>; failures?:MetricSource[]
   files: Partial<Record<MetricSource,number>>; busy:boolean; errors:number
 }
 export type MetricSnapshot = {
   settings:MetricSettings; data:NativeStats; quotas:MeterQuota[]
   today: MetricTotal; total:MetricTotal; history:Record<string,MetricTotal>
-  rate:number; peak:number; cpu:number|null; memory:number|null; trend:number[]
-  agents:{title:string; model?:string; effort?:string; provider:string; rate:number; at:number; phase?:MetricPhase}[]
+  rate:number; estimated?:boolean; peak:number; cpu:number|null; memory:number|null; trend:number[]
+  agents:{title:string; model?:string; effort?:string; provider:string; rate:number; estimated?:boolean; at:number; phase?:MetricPhase}[]
   traffic:{name:string; rx:number; tx:number}[]; networkError:boolean; networkReady:boolean
   cooldown:number; message:string; running:number; updated:number
 }

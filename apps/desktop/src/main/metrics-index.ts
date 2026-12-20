@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { basename, resolve } from 'node:path'
 import { metricSources } from '../metric-sources'
 import { activityLife, activitySource, expires, transition, type Activity } from './metric-activity'
+import { chartSeconds, duration, referenceMs, windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import { snapshots, eventTime } from './source-records'
 import type { MeterQuota, MetricSource, NativeStats } from '../ports'
 
@@ -29,10 +30,12 @@ export function desktopWindows(data:unknown, now:number) {
   })
 }
 
-type Checkpoint = { sid:string; last?:number; total?:number; entry?:string; model?:string; effort?:string; skip?:boolean; activity?:Activity; tracked?:boolean }
+type Checkpoint = {
+  request?:number; modern?:boolean; metadata?:boolean; firstOrdinal?:number; created?:number
+  sid:string; last?:number; total?:number; entry?:string; model?:string; effort?:string; skip?:boolean; activity?:Activity; tracked?:boolean }
 type Cursor = { pos:number; ino:string; modified:number; state:string }
 const chunkSize=1024*1024
-const codexMarkers=['"token_count"','"session_meta"','"turn_context"'].map(s=>Buffer.from(s))
+const codexMarkers=['"token_usage_record"','"token_count"','"session_meta"','"turn_context"'].map(s=>Buffer.from(s))
 const claudeMarkers=['"usage"','"entrypoint"','"call-started"','"permission_request"','"turn_duration"',
   '"assistant"','"user"','"turn_complete"','"turn_aborted"','"interrupted"'].map(s=>Buffer.from(s))
 const agyMarkers=['"PLANNER_RESPONSE"','"USER_INPUT"','"GENERIC"','"ERROR_MESSAGE"'].map(s=>Buffer.from(s))
@@ -41,17 +44,20 @@ const codexEvent=/"type"\s*:\s*"(?:event_msg|response_item)"[^\n]*?"payload"\s*:
 function lifecycle(line:Buffer,source:MetricSource){
   if(source!=='codex')return false
   const type=codexEvent.exec(line.toString('utf8',0,360))?.[1]
-  return !!type&&!['item_completed','item_started','message','reasoning','token_count'].includes(type)
+  if(type==='message')return /"role"\s*:\s*"(?:user|developer|system)"/.test(line.toString('utf8',0,512))
+  return !!type&&!['item_completed','item_started','reasoning','token_count'].includes(type)
 }
 
 export class LocalIndex {
   db:DatabaseSync
   private put
   private putWindow
+  private recorded
   private dirty=new Set<string>()
-  private cache=new Map<string,{day:NativeStats['daily'][string];ids:[MetricSource,string][]}>()
+  private cache=new Map<string,{native:{ms:number;timed:number};day:NativeStats['daily'][string];ids:[MetricSource,string][]}>()
   private models=new Map<string,{model?:string;effort?:string}>()
-  private phases=new Map<string,{sid:string;activity:Activity}>()
+  private phases=new Map<string,{sid:string;activity:Activity;request?:number}>()
+  private modern=new Set<string>()
   private spans=''
   private selection=''
   private invalidate(){
@@ -75,6 +81,7 @@ export class LocalIndex {
       CREATE INDEX temp.time ON native(sid,start);
     `)
     this.put=db.prepare('INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    this.recorded=db.prepare('SELECT 1 FROM samples WHERE file=? AND id=?')
     this.putWindow=db.prepare('INSERT OR REPLACE INTO windows VALUES (?,?,?,?,?)')
   }
   setNative(spans:[string,number,number][]) {
@@ -103,8 +110,9 @@ export class LocalIndex {
   }
   private remember(fid:string,state:Checkpoint){
     this.models.set(state.sid,{model:state.model,effort:state.effort})
-    if(state.activity&&state.activity.at>=Date.now()-activityLife)this.phases.set(fid,{sid:state.sid,activity:state.activity})
+    if(state.activity&&state.activity.at>=Date.now()-activityLife)this.phases.set(fid,{sid:state.sid,activity:state.activity,request:state.request})
     else this.phases.delete(fid)
+    if(state.modern)this.modern.add(state.sid)
   }
   // Recover a live turn from a pre-upgrade cursor without re-indexing the transcript.
   private restore(file:string,source:MetricSource,old:Cursor,state:Checkpoint){
@@ -138,7 +146,9 @@ export class LocalIndex {
   // Read bounded chunks. Checkpoints never contain transcript text, prompts or file paths.
   read(file:string, source:MetricSource): {more:boolean; changed:boolean} {
     const fid=hash(file)
-    const old=this.db.prepare('SELECT * FROM cursor WHERE file=?').get(fid) as Cursor|undefined
+    const stored=this.db.prepare('SELECT * FROM cursor WHERE file=?').get(fid) as Cursor|undefined
+    // Old Codex samples included tool time. Rebuild each affected file once, in bounded chunks.
+    const old=source==='codex'&&stored&&JSON.parse(stored.state).modern===undefined?undefined:stored
     const stat=statSync(file)
     let ino=String(stat.dev)+'/'+stat.ino
     if(/\.(sqlite3?|db)$/.test(file)){
@@ -174,6 +184,7 @@ export class LocalIndex {
       const state:Checkpoint=reset?{sid:hash(basename(file,'.jsonl').match(/[\da-f-]{36}$/i)?.[0]??basename(file,'.jsonl'))}:JSON.parse(old.state)
       if(!reset)this.restore(file,source,old,state)
       if(activitySource(source))state.tracked=true
+      if(source==='codex')state.modern??=false
       if(source==='agy')state.sid=hash(basename(resolve(file,'../../..')))
       const n=readSync(fd,this.buf,0,chunkSize,pos)
       this.db.exec('BEGIN')
@@ -213,23 +224,54 @@ export class LocalIndex {
   }
   private record(r:any,file:string,source:MetricSource,state:Checkpoint) {
     const p=r.payload
-    if((r.type==='session_meta'||p?.type==='session_meta') && typeof p.id==='string') {state.sid=hash(p.id);return}
+    if((r.type==='session_meta'||p?.type==='session_meta') && typeof p.id==='string'){
+      if(state.metadata)return
+      state.metadata=true
+      state.sid=hash(p.id)
+      if(source==='codex'){
+        state.created=eventTime(r.timestamp)
+        if(Number.isSafeInteger(p.subagent_history_start_ordinal))state.firstOrdinal=p.subagent_history_start_ordinal
+      }
+      return
+    }
+    const at=eventTime(r.timestamp??r.created_at??r.createdAt??r.message?.timestamp)
+    if(source==='codex'&&((state.firstOrdinal!=null&&r.ordinal<state.firstOrdinal)||
+      (state.created&&at&&at<state.created-1000)))return
     if(r.type==='turn_context'||r.message?.model){
       const raw=r.type==='turn_context'?p:r.message
       if(typeof raw?.model==='string'&&/^[a-z0-9_+.:/-]{1,80}$/i.test(raw.model))state.model=raw.model
       if(typeof raw?.effort==='string'&&/^[a-z0-9_-]{1,24}$/i.test(raw.effort))state.effort=raw.effort
     }
+    const previous=state.activity
     if(activitySource(source))this.track(r,source,state)
-    const at=eventTime(r.timestamp??r.created_at??r.createdAt??r.message?.timestamp)
     if(!Number.isFinite(at)||at<1||at>Date.now()+60000)return
+    if(source==='codex'){
+      const kind=p?.type
+      const input=r.type==='event_msg'&&['task_started','turn_started','user_message'].includes(kind)||
+        r.type==='response_item'&&(kind?.endsWith?.('_output')||
+          kind==='message'&&['user','developer','system'].includes(p.role))
+      if(input&&state.activity?.phase!=='done')state.request=at
+      if(state.activity!==previous&&state.activity?.phase==='done')state.request=undefined
+    }else if(state.activity!==previous&&state.activity?.phase==='generating'&&
+      (previous?.phase!=='generating'||r.type==='user'||r.type==='USER_INPUT'))state.request=at
     let id:string, input:number, output:number, cache:number, reasoning:number
-    if(p?.type==='token_count' && (source==='codex'||source==='dsh')) {
+    const modern=source==='codex'&&r.type==='token_usage_record'
+    if(modern){
+      const u=p?.usage
+      if(!u||!num(u.input_tokens)&&!num(u.output_tokens))return
+      id='response:'+String(p.response_id??p.thread_token_usage?.total_tokens??at)
+      state.modern=true
+      input=num(u.input_tokens);output=num(u.output_tokens)
+      cache=num(u.cached_input_tokens);reasoning=num(u.reasoning_output_tokens)
+    }else if(p?.type==='token_count' && (source==='codex'||source==='dsh')) {
       for (const w of [p.rate_limits?.primary,p.rate_limits?.secondary]) {
         if(!w || typeof w.used_percent!=='number' || w.used_percent<0 || w.used_percent>100 || !num(w.window_minutes))continue
         const key=w.window_minutes===10080?'weekly':w.window_minutes===300?'5h':w.window_minutes+'m'
         const reset=num(w.resets_at)
         if (source==='codex') this.putWindow.run(file,key,w.used_percent,at,reset?(reset<1e12?reset*1000:reset):null)
       }
+      // Modern logs repeat usage after tool execution. Keep quotas, never count that output twice.
+      if(state.modern)return
       const u=p.info?.last_token_usage, total=p.info?.total_token_usage?.total_tokens
       if(!u || (total!=null && total===state.total))return
       state.total=num(total)||undefined
@@ -260,25 +302,38 @@ export class LocalIndex {
       reasoning=num(u.output_tokens_details?.thinking_tokens??u.reasoning_tokens??u.reasoning??u.thoughts)
     } else return
     if(!input&&!output)return
-    const diff=num(r.duration)||(state.last&&source!=='hermes'&&source!=='opencode'?at-state.last:0)
+    const key=hash(source+':'+state.sid+':'+id)
+    if(modern&&this.recorded.get(file,key))return
+    // Legacy records without a start can only approximate short gaps between reports.
+    const gap=state.last&&source!=='hermes'&&source!=='opencode'?at-state.last:0
+    const ms=num(r.duration)||(state.request!=null||modern?duration(state.request,at):
+      gap>=500&&gap<=120000?gap:0)
     state.last=at
+    state.request=undefined
     this.dirty.add(localDay(at))
-    this.put.run(file,hash(source+':'+state.sid+':'+id),state.sid,source,at,localDay(at),input,output,cache,reasoning,
-      diff>=500 && diff<=120000?diff:0)
+    this.put.run(file,key,state.sid,source,at,localDay(at),input,output,cache,reasoning,ms)
   }
-  summary(now:number,codexQuota:boolean):NativeStats {
-    const stats:NativeStats={daily:{},files:{},current:[],quotas:[],busy:false,errors:0}
+  summary(now:number,codexQuota:boolean) {
+    const speeds=new Map<string,SpeedTrace>()
+    const stats:NativeStats & {speeds:Map<string,SpeedTrace>}={daily:{},files:{},current:[],quotas:[],busy:false,errors:0,speeds}
     const seen=new Map<string,Set<string>>()
     const recent=new Map<string,NativeStats['current'][number]>()
-    const select=`FROM samples s JOIN selected f ON f.file=s.file AND f.source=s.source
-       WHERE NOT EXISTS (SELECT 1 FROM native WHERE sid=s.sid AND s.at BETWEEN start AND finish)`
-    const query=this.db.prepare(`SELECT source,sid,count(*) as n,sum(inp) as inp,sum(out) as out,
+    const select=`FROM samples s JOIN selected f ON f.file=s.file AND f.source=s.source`
+    const bound='EXISTS (SELECT 1 FROM native WHERE sid=s.sid AND s.at BETWEEN start AND finish)'
+    // Clef already accounts for native token totals. Only use the request timing from their logs.
+    const query=this.db.prepare(`SELECT source,sid,owned,count(*) as n,sum(inp) as inp,sum(out) as out,
        sum(cache) as cache,sum(reason) as reason,sum(ms) as ms,sum(case when ms>0 then out else 0 end) as timed
-       FROM (SELECT s.*,MAX(s.at) ${select} AND s.day=? GROUP BY s.id) GROUP BY source,sid`)
+       FROM (SELECT s.*,MAX(s.at),${bound} AS owned ${select} WHERE s.day=? GROUP BY s.id) GROUP BY source,sid,owned`)
     for(const date of this.dirty){
       const day:NativeStats['daily'][string]={}
       const ids:[MetricSource,string][]=[]
+      const native={ms:0,timed:0}
       for(const r of query.iterate(date)){
+        if(r.owned){
+          native.ms+=Number(r.ms)
+          native.timed+=Number(r.timed)
+          continue
+        }
         const source=r.source as MetricSource
         const name=metricSources[source][0]
         const b=day[name]??={input:0,output:0,cache:0,reasoning:0,count:0,ms:0,timed:0,cost:null}
@@ -291,39 +346,63 @@ export class LocalIndex {
         b.timed+=Number(r.timed)
         ids.push([source,String(r.sid)])
       }
-      if(ids.length)this.cache.set(date,{day,ids})
+      if(ids.length||native.ms)this.cache.set(date,{day,ids,native})
       else this.cache.delete(date)
     }
     this.dirty.clear()
-    for(const [date,{day,ids}] of this.cache){
-      stats.daily[date]=day
+    for(const [date,{day,ids,native}] of this.cache){
+      if(ids.length)stats.daily[date]=day
+      if(native.ms)(stats.nativeTiming??={})[date]=native
       for(const [source,sid] of ids){
         if(!seen.has(source))seen.set(source,new Set())
         seen.get(source)!.add(sid)
       }
     }
-    for(const r of this.db.prepare(`SELECT s.sid,s.source,s.out,s.ms,MAX(s.at) as at ${select}
-      AND s.at>? AND s.ms>0 AND s.out>0 GROUP BY s.sid ORDER BY at DESC LIMIT 32`).iterate(now-30000)){
-      const name=metricSources[r.source as MetricSource][0],sid=String(r.sid)
-      recent.set(sid,{...this.models.get(sid),name:name+' · '+sid.slice(0,5),rate:Number(r.out)*1000/Number(r.ms),at:Number(r.at)})
+    // Keep the chart plus at most three older reference requests per session.
+    const samples=this.db.prepare(`SELECT s.sid,s.source,s.out,s.ms,MAX(s.at) as at,${bound} AS owned ${select}
+      WHERE s.at>? AND s.at<=? AND s.ms>0 AND s.out>0 GROUP BY s.id ORDER BY at DESC`)
+    for(const r of samples.iterate(now-referenceMs,now)){
+      const sid=String(r.sid),at=Number(r.at),source=r.source as MetricSource
+      let trace=speeds.get(sid)
+      if(!trace){
+        trace={samples:[],inferred:!this.modern.has(sid)}
+        speeds.set(sid,trace)
+        if(!r.owned&&at>now-windowMs)recent.set(sid,{...this.models.get(sid),sid,
+          name:metricSources[source][0]+' · '+sid.slice(0,5),at,rate:0,until:at+windowMs})
+      }
+      if(trace.samples.length<3||at>now-chartSeconds*1000-windowMs)
+        trace.samples.push({at,ms:Number(r.ms),out:Number(r.out)})
     }
-    // A terminal event beats a recent speed sample, including copies in another folder.
-    const latest=new Map<string,Activity>()
+    for(const trace of speeds.values())trace.samples.reverse()
+    // A terminal event closes the row, but completed output still belongs to its 3s window.
+    const latest=new Map<string,{activity:Activity;request?:number}>()
     const included=this.db.prepare('SELECT 1 FROM selected WHERE file=? AND source=?')
     const native=this.db.prepare('SELECT 1 FROM native WHERE sid=? AND ? BETWEEN start AND finish')
-    for(const [file,{sid,activity:a}] of this.phases){
-      if(a.at<now-activityLife||a.at<(latest.get(sid)?.at??0)||!included.get(file,a.source))continue
-      latest.set(sid,a)
+    for(const [file,{sid,activity:a,request}] of this.phases){
+      if(a.at<now-activityLife||a.at<(latest.get(sid)?.activity.at??0)||!included.get(file,a.source))continue
+      latest.set(sid,{activity:a,request})
     }
-    for(const [sid,a] of latest){
-      const speed=recent.get(sid)
-      if(a.phase==='done'||expires(a)<=now||native.get(sid,a.at)){
+    for(const [sid,{activity:a,request}] of latest){
+      const trace=speeds.get(sid)
+      if(a.phase==='done'||expires(a)<=now){
+        recent.delete(sid)
+        continue
+      }
+      if(trace)trace.phase=a.phase
+      if(trace&&request&&a.phase==='generating'){
+        trace.start=request
+        trace.lastEvent=Math.max(request,a.at)
+      }
+      if(native.get(sid,a.at)){
         recent.delete(sid)
         continue
       }
       const name=metricSources[a.source][0]+' · '+sid.slice(0,5)
-      recent.set(sid,{...this.models.get(sid),name,phase:a.phase,until:expires(a),
-        rate:speed?.rate??0,at:speed?.at??a.at})
+      recent.set(sid,{...this.models.get(sid),sid,name,phase:a.phase,until:expires(a),rate:0,at:a.at})
+    }
+    for(const [sid,row] of recent){
+      const trace=speeds.get(sid)
+      if(trace)Object.assign(row,windowRate(trace,now))
     }
     stats.current=[...recent.values()]
     for(const [id,set] of seen)stats.files[id as MetricSource]=set.size

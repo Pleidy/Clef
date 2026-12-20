@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { cpus } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { Worker } from 'node:worker_threads'
 import { dialog, shell } from 'electron'
 import { defaults, mergeSettings } from './source-defaults'
+import { duration, speedChart, windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import { systemMemory } from './tray-metrics'
 import { quotaKey, runningCount } from '../metric-sources'
 import { agyQuota } from '@clef/usage'
@@ -53,7 +54,9 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   let sampleAbort:AbortController|undefined
   let lastCount=0
   let sequence=0
-  const live=new Map<string,Live&{rate:number}>()
+  const live=new Map<string,Live&{trace:SpeedTrace;sid?:string}>()
+  let speeds=new Map<string,SpeedTrace>()
+  let speedTick:NodeJS.Timeout|undefined
   const known=new Map<string,SessionRow>()
   // The local history snapshot may be up to 30s old. Exclude newly bound turns
   // immediately and release those transient spans as their live meters close.
@@ -77,18 +80,41 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       if(q.routeId==='claude')return settings.sources.claude
       return true
     }),now)
+    const traces=new Map(speeds)
+    const bound=new Set<string>()
     s.agents=[...live.values()].map(r=>{
       const row=known.get(r.turnId)
+      const sid=r.sid??r.turnId
+      bound.add(sid)
+      const raw=speeds.get(sid)
+      const native=s.data.current.find(a=>a.sid===sid)
+      // Prefer the original per-request intervals over cumulative engine counters.
+      let trace=raw&&Math.max(raw.start??0,raw.samples.at(-1)?.at??0)>=r.start?raw:r.trace
+      const phase=row?.pending||row?.state==='waiting'?'waiting':trace.phase??native?.phase??'generating'
+      if(phase!=='generating'&&trace.start)trace={...trace,start:undefined}
+      traces.set(sid,trace)
       return {title:row?.title??r.provider,model:row?.model??r.model,effort:r.effort,provider:row?.provider??r.provider??'Clef',
-        phase:row?.pending||row?.state==='waiting'?'waiting':'generating',at:r.at,rate:now-r.at<20000?r.rate:0}
+        phase,at:r.at,...windowRate(trace,now)}
     })
-    s.agents.push(...externalAgents(s.data.current,now))
-    s.rate=Math.round(s.agents.reduce((sum,a)=>sum+a.rate,0))
-    s.peak=Math.max(s.peak,s.rate)
-    if(now-lastTick>=950&&(s.rate||s.trend.at(-1))){
-      s.trend=[...s.trend.slice(-39),s.rate]
-      lastTick=now
+    s.agents.push(...externalAgents(s.data.current.filter(a=>!a.sid||!bound.has(a.sid)),now,speeds))
+    let rate=0,estimated=false,advance=false
+    for(const trace of traces.values()){
+      const value=windowRate(trace,now)
+      rate+=value.rate
+      estimated ||= value.estimated
+      advance ||= value.rate>0||(trace.samples.at(-1)?.at??0)>now-windowMs||
+        !!trace.start&&now-trace.start<windowMs
     }
+    s.rate=Math.round(rate)
+    s.estimated=s.rate>0&&estimated
+    if(detail||now-lastTick>=950||!advance&&s.trend.at(-1)){
+      lastTick=now
+      const chart=speedChart([...traces.values()],now)
+      s.trend=chart.trend
+      s.peak=Math.max(s.peak,chart.peak)
+    }
+    // Advance partial windows in memory. No new filesystem, engine or network calls.
+    if(advance&&!speedTick) speedTick=setTimeout(()=>{speedTick=undefined;update()},500)
     const count=runningCount(s)
     changed(s,detail||notify||lastCount!==count)
     lastCount=count
@@ -99,6 +125,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     if(!settings.all){
       void worker?.terminate()
       worker=undefined
+      speeds.clear()
       s.data=empty()
       update(true)
       return
@@ -107,6 +134,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       const w=worker=new Worker(join(import.meta.dirname,'metrics-worker.js'),{workerData:{directory,home}})
       w.on('message',msg=>{
         if(w!==worker||msg.version!==version)return
+        speeds=msg.speeds
         s.data=msg.result
         update(true)
       })
@@ -161,10 +189,16 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       for(const i of items){
         const prev=live.get(i.turnId)
         if(i.native&&i.native!==prev?.native)spansChanged=true
-        if(prev?.at===i.at&&prev.native===i.native)continue
-        const ms=i.at-(prev?.at??i.start)
-        const rate=ms>0?Math.max(0,i.output-(prev?.output??0))*1000/Math.max(500,ms):0
-        live.set(i.turnId,{...i,rate})
+        if(prev?.at===i.at&&prev.native===i.native&&prev.output===i.output)continue
+        const sid=i.native?createHash('sha256').update(i.native).digest('hex').slice(0,32):undefined
+        const trace:SpeedTrace=prev?.trace??{samples:[],inferred:true}
+        const out=i.output-(prev?.output??0)
+        const ms=duration(trace.samples.at(-1)?.at??i.start,i.at)
+        if(out>0&&ms){
+          trace.samples=trace.samples.filter(s=>s.at>i.at-45000)
+          trace.samples.push({at:i.at,ms,out})
+        }
+        live.set(i.turnId,{...i,trace,sid})
       }
       if(spansChanged)worker?.postMessage({spans:currentSpans()})
       update()
@@ -247,7 +281,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
         sources=true
       }
       save()
-      if(sources){s.data=empty();start()}
+      if(sources){speeds.clear();s.data=empty();start()}
       else update(true)
     }else if(cmd.action==='quota'){
       await manualRead(s,Date.now(),save,async()=>{
@@ -286,9 +320,9 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       if(value===suspended)return
       suspended=value
       restartTraffic()
-      if(value){void worker?.terminate();worker=undefined}
+      if(value){clearTimeout(speedTick);speedTick=undefined;void worker?.terminate();worker=undefined}
       else{start();invalidate()}
     },
-    stop(){stopped=true;restartTraffic();clearInterval(tick);clearInterval(fast);clearTimeout(pending);void worker?.terminate()},
+    stop(){stopped=true;clearTimeout(speedTick);restartTraffic();clearInterval(tick);clearInterval(fast);clearTimeout(pending);void worker?.terminate()},
   }
 }

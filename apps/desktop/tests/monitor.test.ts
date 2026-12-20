@@ -158,7 +158,8 @@ it('resumes at the last newline, counts a cumulative event only once and exclude
   appendFileSync(path,'\n')
   index.read(path,'codex')
   expect(index.read(path,'codex')).toEqual({more:false,changed:false})
-  expect(data().current[0].rate).toBe(15)
+  expect(data().current[0].rate).toBe(10) // 30 tokens in the trailing 3 seconds
+  expect(data().daily[localDay(now)].Codex).toMatchObject({ms:2000,timed:30})
   expect(totals(undefined,data(),now).total.count).toBe(2)
   expect(data().quotas[0]).toMatchObject({usedPercent:38,window:'weekly'})
   index.setNative([['native-1',now,now]])

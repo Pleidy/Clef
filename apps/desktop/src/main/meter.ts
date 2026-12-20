@@ -1,4 +1,5 @@
 import { pinnedQuota, pinnedWindow, quotaKey, quotaPercent, runningCount, trafficRates } from '../metric-sources'
+import { windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import type { UsageReport } from '@clef/contracts'
 import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from '../ports'
 
@@ -21,9 +22,10 @@ export function totals(report:UsageReport|undefined,data:NativeStats,now:number)
   for(const t of report?.turns??[]){
     if(t.input==null&&t.output==null)continue
     accumulate(t.updatedAt?localDay(t.updatedAt):'',{input:t.input??0,output:t.output??0,cache:t.cacheRead??0,
-      reasoning:t.reasoning??0,count:1,ms:t.durationMs??0,timed:t.durationMs?t.output??0:0,cost:t.billedUsd??t.estimatedUsd})
+      reasoning:t.reasoning??0,count:1,ms:0,timed:0,cost:t.billedUsd??t.estimatedUsd})
   }
   for(const [day,buckets] of Object.entries(data.daily))for(const b of Object.values(buckets))accumulate(day,b)
+  for(const [day,timing] of Object.entries(data.nativeTiming??{}))accumulate(day,{...zero(),...timing})
   return {history,total,today:history[localDay(now)]??zero()}
 }
 export function freshWindows(rows:MeterQuota[],now:number){
@@ -37,11 +39,12 @@ export function freshWindows(rows:MeterQuota[],now:number){
   }
   return [...latest.values()].sort((a,b)=>Number(a.stale)-Number(b.stale)||b.updatedAt-a.updatedAt)
 }
-export function externalAgents(current:NativeStats['current'],now:number):MetricSnapshot['agents']{
-  return current.filter(a=>now<(a.until??a.at+20000)).map(a=>({
-    title:a.name,provider:'',model:a.model,effort:a.effort,phase:a.phase??'generating',
-    at:a.at,rate:now-a.at<20000?a.rate:0,
-  }))
+export function externalAgents(current:NativeStats['current'],now:number,speeds?:Map<string,SpeedTrace>):MetricSnapshot['agents']{
+  return current.filter(a=>now<(a.until??a.at+windowMs)).map(a=>{
+    const trace=a.sid&&speeds?.get(a.sid)
+    const rate=trace?windowRate(trace,now):{rate:now-a.at<windowMs?a.rate:0,estimated:a.estimated}
+    return {title:a.name,provider:'',model:a.model,effort:a.effort,phase:a.phase??'generating',at:a.at,...rate}
+  })
 }
 export function trayFields(snapshot:MetricSnapshot,english=false){
   const {settings:s,rate,quotas,cpu,memory}=snapshot
@@ -52,7 +55,7 @@ export function trayFields(snapshot:MetricSnapshot,english=false){
   const remaining=!q||q.stale||q.usedPercent==null?'—':pct(quotaPercent(q.usedPercent,'remaining'))
   const [rx,tx]=!s.network?['','']:snapshot.networkReady?trafficRates(snapshot.traffic):
     snapshot.networkError?['—','—']:['…','…']
-  return [s.speed?String(rate):'',s.cpu?pct(cpu):'',s.memory?pct(memory):'',s.weekly?span:'',
+  return [s.speed?(snapshot.estimated?'≈':'')+rate:'',s.cpu?pct(cpu):'',s.memory?pct(memory):'',s.weekly?span:'',
     s.weekly?remaining:'',s.running?String(runningCount(snapshot)):'',english?'RAM':'内存',rx,tx] as const
 }
 export function titleFor(snapshot:MetricSnapshot,english=false){

@@ -54,7 +54,7 @@ setInterval(()=>{if(settings?.agyQuota&&settings.sources.agy){dirty=true;schedul
 let cacheDirty=true, desktopQuotas:MeterQuota[]=[]
 function publish(busy=false) {
   const now=Date.now()
-  const result=index.summary(now,settings.codexQuota&&settings.sources.codex)
+  const {speeds,...result}=index.summary(now,settings.codexQuota&&settings.sources.codex)
   const desktop=settings.desktopQuota&&settings.sources.desktop
   const agy=settings.agyQuota&&settings.sources.agy
   if(cacheDirty){
@@ -68,7 +68,7 @@ function publish(busy=false) {
     result.quotas.push(...status)
     if(now>=next)lookup()
   }
-  port.postMessage({version,result:{...result,busy,errors,paths,failures:[...failures]}})
+  port.postMessage({version,speeds,result:{...result,busy,errors,paths,failures:[...failures]}})
   dirty=busy
 }
 

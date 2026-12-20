@@ -1,0 +1,104 @@
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { LocalIndex, localDay } from '../src/main/metrics-index'
+import { speedChart, windowRate, type SpeedTrace } from '../src/main/metric-speed'
+import { totals, trayFields } from '../src/main/meter'
+import { defaults } from '../src/main/source-defaults'
+import type { MetricSnapshot } from '../src/ports'
+
+const now=Date.now()-60000
+const event=(ms:number,type:string,payload:object)=>JSON.stringify({timestamp:now+ms,type,payload})+'\n'
+const msg=(ms:number,type:string)=>event(ms,'event_msg',{type})
+const item=(ms:number,type:string,name?:string)=>event(ms,'response_item',{type,name})
+const start=event(0,'session_meta',{id:'sample'})+msg(0,'task_started')
+const usage=(ms:number,id:string,out:number)=>event(ms,'token_usage_record',{
+  response_id:id,usage:{input_tokens:91,output_tokens:out,cached_input_tokens:50,reasoning_output_tokens:12},
+  thread_token_usage:{total_tokens:90000,output_tokens:8000},
+})
+const duplicate=event(10000,'event_msg',{type:'token_count',info:{total_token_usage:{total_tokens:9999},
+  last_token_usage:{input_tokens:91,output_tokens:200}},rate_limits:{secondary:{used_percent:10,window_minutes:10080}}})
+
+function fixture(){
+  const dir=mkdtempSync(join(tmpdir(),'clef-rate-'))
+  const index=new LocalIndex(join(dir,'test.sqlite')),path=join(dir,'test.jsonl')
+  index.select(new Map([[path,new Set(['codex' as const])]]))
+  const read=(data:string,at:number)=>{
+    appendFileSync(path,data)
+    index.read(path,'codex')
+    return index.summary(now+at,true)
+  }
+  return {index,path,read,[Symbol.dispose](){index.db.close();rmSync(dir,{recursive:true,force:true})}}
+}
+
+it('uses individual request usage, skips duplicate counters but preserves quotas and excludes tool time',()=>{
+  using f=fixture()
+  const first=f.read(start+item(3900,'custom_tool_call','exec')+usage(4000,'one',200),4000)
+  expect(first.current[0]).toMatchObject({phase:'tool',rate:50,estimated:false})
+  expect(f.read('',7500).current[0]).toMatchObject({phase:'tool',rate:0})
+  const pending=f.read(item(10000,'custom_tool_call_output')+duplicate+usage(4000,'one',200),13000)
+  expect(pending.current[0]).toMatchObject({phase:'generating',rate:50,estimated:true})
+  expect(pending.quotas[0]).toMatchObject({window:'weekly',usedPercent:10})
+  const done=f.read(usage(14000,'two',320)+msg(14005,'task_complete'),14005)
+  expect(done.current).toEqual([])
+  expect(totals(undefined,done,now).total).toMatchObject({ms:8000,timed:520,count:2,input:182,output:520,reasoning:24})
+  const traces=[...done.speeds.values()]
+  expect(windowRate(traces[0],now+13000)).toMatchObject({rate:80,estimated:false})
+  expect(speedChart(traces,now+14000).trend.at(-2)).toBe(80)
+  expect(windowRate(traces[0],now+17000).rate).toBe(0)
+})
+
+it('weights the last three responses by duration and never charges predicted tokens to history or peak',()=>{
+  const trace={samples:[{at:now-20000,out:900,ms:1000},{at:now-13000,out:60,ms:2000},
+    {at:now-10000,out:100,ms:2000},{at:now-5000,out:240,ms:4000}],start:now}
+  expect(windowRate(trace,now+1500)).toEqual({rate:25,estimated:true})
+  expect(windowRate(trace,now+3000)).toEqual({rate:50,estimated:true})
+  expect(windowRate(trace,now+300001).rate).toBe(0)
+  expect(windowRate({...trace,samples:[]},now+5000).rate).toBe(0)
+  expect(speedChart([trace],now+55000).peak).toBe(0)
+  const s={settings:defaults('/test'),quotas:[],rate:50,estimated:true,cpu:null,memory:null} as unknown as MetricSnapshot
+  expect(trayFields(s)[0]).toBe('≈50')
+  s.estimated=false
+  expect(trayFields(s)[0]).toBe('50')
+})
+
+it('reconstructs simultaneous requests by overlap and corrects earlier points when both records arrive',()=>{
+  const a:SpeedTrace={samples:[{at:now+13866,out:1009,ms:22753}]}
+  const b:SpeedTrace={samples:[{at:now+8770,out:222,ms:7337},{at:now+26111,out:572,ms:17226}]}
+  expect(windowRate(a,now+8000).rate+windowRate(b,now+8000).rate).toBeCloseTo(74.603,3)
+  expect(windowRate(a,now+9773).rate+windowRate(b,now+9773).rate).toBeCloseTo(74.32,2)
+  expect(speedChart([a,b],now+27000).trend.at(-20)).toBe(75)
+})
+
+it('preserves the pending request on resume, clears estimates on approval, and honors native ownership',()=>{
+  using f=fixture()
+  f.read(start+item(3000,'function_call','exec')+usage(3000,'a',90)+item(7000,'function_call_output'),8000)
+  expect(f.read('',10500).current[0]).toMatchObject({estimated:true,rate:30})
+  const waiting=f.read(item(11000,'function_call','request_user_input')+usage(11020,'b',180),14500)
+  expect(waiting.current[0]).toMatchObject({phase:'waiting',rate:0,estimated:false})
+  f.index.setNative([['sample',now,0]])
+  const native=f.index.summary(now+14500,false)
+  expect(native.current).toEqual([])
+  expect([...native.speeds.values()][0].phase).toBe('waiting')
+  expect(native.daily).toEqual({})
+  expect(native.nativeTiming?.[localDay(now+11020)]?.ms).toBeGreaterThanOrEqual(4020)
+  expect(totals(undefined,native,now).total).toMatchObject({count:0,output:0,timed:270,ms:7020})
+})
+
+it('upgrades legacy cursors once and keeps a second copy of a transcript from doubling the speed',()=>{
+  using f=fixture()
+  const rows=start+usage(3000,'one',180)+duplicate
+  f.read(rows,10000)
+  f.index.db.exec("UPDATE cursor SET state=json_remove(state,'$.modern'); UPDATE samples SET ms=10000")
+  expect(f.index.read(f.path,'codex').changed).toBe(true)
+  expect(f.index.read(f.path,'codex').changed).toBe(false)
+  const copy=f.path+'.copy'
+  writeFileSync(copy,rows)
+  f.index.select(new Map([copy,f.path].map(path=>[path,new Set(['codex' as const])])))
+  f.index.read(copy,'codex')
+  const data=f.index.summary(now+10000,true)
+  expect(data.speeds.size).toBe(1)
+  expect([...data.speeds.values()][0].samples).toHaveLength(1)
+  expect(totals(undefined,data,now).total).toMatchObject({count:1,timed:180,ms:3000})
+})

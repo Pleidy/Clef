@@ -87,7 +87,8 @@ export function MonitorPanel({s}:{s?:MetricSnapshot}){
   const peak=Math.max(10,...trend)
   const points=Array.from({length:40},(_,i)=>[i*3,37-(trend[i-40+trend.length]||0)*32/peak].join(',')).join(' ')
   return <section className="mt">
-    <div className="mt-head"><div><b>{rate}</b> tok/s
+    <div className="mt-head" title={t('最近 3 秒的合计输出。≈ 表示含估算，收到用量后校正。','Combined output over 3 seconds. ≈ includes estimates, corrected as usage arrives.')}>
+      <div><b>{s.estimated?'≈':''}{rate}</b> tok/s
       {s.data.busy&&<small>{t('索引本地记录中','Indexing')}</small>}</div>
       <svg viewBox="0 0 118 40" aria-hidden="true"><polygon points={'0,39 '+points+' 117,39'} fill="currentColor" opacity=".09"/>
         <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg>
@@ -98,14 +99,14 @@ export function MonitorPanel({s}:{s?:MetricSnapshot}){
       const d=new Date(); d.setDate(d.getDate()-i)
       const id=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
       const day=s.history[id]
-      return <div className="mt-line" key={id}><span>{id.slice(5)}</span><small>↓ {compact(day?.input??0)}</small><b>↑ {compact(day?.output??0)}</b></div>
+      return <div className="mt-line" key={id}><span>{id.slice(5)}</span><small>{day?.ms?Math.round(day.timed*1000/day.ms):'—'} tok/s</small><small>↓ {compact(day?.input??0)}</small><b>↑ {compact(day?.output??0)}</b></div>
     })}</div>:<>
       <div className="mt-grid">
         <span>{t('输出','Output')}<b>{compact(today.output)}</b></span>
         <span>{t('输入含缓存','Input incl. cache')}<b>{compact(today.input)}</b></span>
         <span>{t('记录数','Records')}<b>{compact(today.count)}</b></span>
       </div>
-      <div className="mt-line mt-dim" title={t('包含工具用时，峰值自启动起统计','Includes tool time. Peak since launch.')}>
+      <div className="mt-line mt-dim" title={t('均速按有计时的请求加权计算，不计生成中的预测。峰值按最近 3 秒的实测输出统计。','Average uses timed requests only. Peak uses measured 3-second output.')}>
         <span>{t('平均','Avg')} {today.ms?Math.round(today.timed*1000/today.ms):'—'} tok/s</span>
         <span>{t('峰值','Peak')} {s.peak||'—'}</span>
         <span>{t('已报费用','Reported')} {today.cost===null?'—':'$'+today.cost.toFixed(2)}</span>
@@ -134,7 +135,7 @@ export function SessionActivity({s}:{s?:MetricSnapshot}){
         <span className="clip">{a.title}</span>
         <small className="clip">{model}</small>
         <small className="mt-phase" data-state={a.phase}>{phaseLabel(a.phase??'generating',english)}</small>
-        <b>{a.rate?'~'+Math.round(a.rate):'—'}</b>
+        <b>{Math.round(a.rate)?(a.estimated?'≈':'')+Math.round(a.rate):'—'}</b>
       </div>
     })}
   </section>
