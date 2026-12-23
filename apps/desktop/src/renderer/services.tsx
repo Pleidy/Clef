@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowLeft, Box, Button, ChevronRight, Globe, Input, Plus, RefreshCw, Search, Tag, X } from '@clef/desktop-ui'
 import { driverProtocols, supportsProtocol as supports, type ApiProtocol, type Driver } from '@clef/contracts'
 import type { Endpoint, ModelEdit, ModelSettings } from '../ports'
-import { useTask } from './actions'
+import { exitHint, useTask } from './actions'
 import { names, type Save } from './models'
 import { t } from './language'
 import { canLeaveProfile } from './profile-guard'
@@ -78,7 +78,7 @@ export function Services({ data, save, back }: { data:ModelSettings; save:Save; 
           const ids = await window.clef.testModels(value,secret||undefined)
           if(!ids.length) return t('未返回模型，可手动添加。','No models returned. Add one manually.')
           change({models:[...new Set([...ids,...f.models])]});test(true)
-        } catch {return t('无法读取目录，请检查地址、密钥或手动添加模型。','Check the URL and key, or enter a model manually.')}
+        } catch (error) {return exitHint((error as Error).message) ?? t('无法读取目录，请检查地址、密钥或手动添加模型。','Check the URL and key, or enter a model manually.')}
       })}><RefreshCw size={14}/>{t('测试连接','Test connection')}</Button></div>
     <div className="pref-row"><Input placeholder={t('输入模型 ID','Model ID')} value={manual} onChange={e=>enter(e.target.value)}
       onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.closest('.pref-row')?.querySelector('button')?.click()}}}/>

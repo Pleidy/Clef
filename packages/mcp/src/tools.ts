@@ -1,7 +1,6 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolName } from "@clef/client-runtime/orchestration";
 
-const receipt = "列 session_id title [桌面端打开](clef://session/<session_id>)"
 const sessionLink = '简明列出每个子会话的 session_id 和 title，附 [桌面端打开](clef://session/<session_id>)，用实际会话 ID 替换 <session_id>。'
 const batchLookup = 'agent_batch 回执的 started 仅含 attempt ID。用 run_id 调用 agent_list_sessions，按 attempt 匹配 session 和 title 后生成链接。'
 
@@ -34,12 +33,12 @@ function tool(name: ToolName, properties: Record<string, object>, required?: str
 }
 
 export const tools: Tool[] = [
-  tool("agent_start", { ...dispatch, ...operation }, ["prompt"], "派发后" + receipt),
-  tool("agent_reply", { ...run, ...prompt, decision: obj, answer: obj, ...operation }, ["session_id"], "续接后" + receipt),
+  tool("agent_start", { ...dispatch, ...operation }, ["prompt"], "列会话链接"),
+  tool("agent_reply", { ...run, ...prompt, decision: obj, answer: obj, ...operation }, ["session_id"], "列会话链接"),
   tool("agent_batch", {
     ...group, ...run, ...execution, ...operation, max_parallel: num,
     tasks: { type: "array", items: { type: "object", properties: task, required: ["prompt"] } },
-  }, ["tasks"], "started 仅 attempt ID，agent_list_sessions(run_id) 按 attempt 查 session/title。" + receipt),
+  }, ["tasks"], "按 run_id 查会话链接"),
   tool("agent_wait", {
     ...target, ...wait, turn_id: str, all: num, master_session_id: str, session_ids: { type: "array", items: str }, since_ms: num, cursor: obj, peek: bool,
   }),
@@ -58,4 +57,5 @@ export const tools: Tool[] = [
   tool("agent_merge_worktree", worktree, ["session_id"]),
   tool("agent_discard_worktree", worktree, ["session_id"]),
   tool("agent_check_update", { force: bool }),
+  tool("agent_workflow", { action: { type: "string", enum: ["list", "get"] }, name: str, id: str }, ["action"], "查询工作流"),
 ];

@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -31,3 +32,10 @@ export async function existingCommit(cwd: string, ref: string, shadow?: string) 
 
 export const pathsOf = (files: { path: string; from?: string }[]) =>
   [...new Set(files.flatMap(f => f.from ? [f.from, f.path] : [f.path]))]
+
+export function keyFile(path: string) {
+  const name = basename(path).toLowerCase()
+  if (name === '.env' || name.startsWith('.env.')) return !/\.(example|sample|template|dist)$/.test(name)
+  return /\.(pem|key|p8|p12|pfx|jks|keystore)$/.test(name) ||
+    /^(id_rsa|id_dsa|id_ecdsa|id_ed25519|\.netrc|\.pypirc|credentials\.json|service-account.*\.json)$/.test(name)
+}

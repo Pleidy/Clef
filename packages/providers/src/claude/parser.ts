@@ -30,8 +30,16 @@ interface Result {
   };
 }
 
+const retryReasons: Record<string, string> = {
+  authentication_failed: "登录失效", oauth_org_not_allowed: "组织未授权", account_on_hold: "账号已暂停",
+  billing_error: "额度不足", rate_limit: "请求受限", overloaded: "服务繁忙", invalid_request: "请求无效",
+  model_not_found: "模型不可用", server_error: "服务器错误", max_output_tokens: "输出达到上限",
+  cloud_credential_error: "云服务凭据无效", unknown: "未知错误",
+};
+
 type Frame = { session_id?: string; parent_tool_use_id?: string | null } & (
-  | { type: "system"; subtype: string }
+  | { type: "system"; subtype: string; attempt?: number; max_retries?: number; retry_delay_ms?: number;
+      error_status?: number | null; error?: string; no_response?: boolean; usage_limit?: { resets_at: number } }
   | { type: "stream_event"; api_message_id?: string; event: StreamEvent }
   | { type: "assistant"; message: { id: string; content: Content[] }; error?: string; isApiErrorMessage?: boolean }
   | { type: "user"; message: { content: Content[] | string } }
@@ -103,6 +111,12 @@ export function createClaudeParser(context: ParserContext) {
     const turn = { attemptId, sessionId, turnId };
     switch (frame.type) {
       case "system":
+        if (frame.subtype === "api_retry") {
+          const status = frame.no_response || frame.error_status == null ? "无响应" : "HTTP " + frame.error_status;
+          const reason = retryReasons[frame.error ?? "unknown"];
+          return [{ ...turn, type: "error", retryable: true,
+            message: "正在重试 " + frame.attempt + "/" + frame.max_retries + " · " + reason + "（" + status + "）" }];
+        }
         if (frame.subtype !== "init") return [];
         return [
           { type: resumeSessionId ? "session.resumed" : "session.started", attemptId, sessionId },
@@ -135,7 +149,8 @@ export function createClaudeParser(context: ParserContext) {
         return stream(turn, frame.event, frame.api_message_id);
       case "assistant": {
         if (frame.error || frame.isApiErrorMessage) {
-          return [{ ...turn, type: "error", message: frame.error ?? "API error", retryable: !!frame.isApiErrorMessage }];
+          const text = frame.message.content.flatMap(b => b.type === "text" ? [b.text] : []).join("\n");
+          return [{ ...turn, type: "error", message: [frame.error ?? "API error", text].filter(Boolean).join(": "), retryable: false }];
         }
         const { id, content } = frame.message;
         if (id !== messageId) lastTextBlock = "0";

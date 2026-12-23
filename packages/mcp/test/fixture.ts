@@ -19,8 +19,10 @@ export async function fixture(realTimeouts = false) {
     copyFileSync(new URL("./provider.cjs", import.meta.url), join(cwd, provider));
     chmodSync(join(cwd, provider), 0o700);
   }
+  const { mockExit, exitNetwork } = await import(new URL("../../engine/test/trace.ts", import.meta.url).href);
+  const { url } = await mockExit();
   const child = fork(new URL("./engine.mjs", import.meta.url), [], {
-    cwd, detached: true, execArgv: [], env: { ...(realTimeouts && { CLEF_TEST_TIMEOUTS: "real" }), PATH: cwd + ":/usr/bin:/bin", HOME: cwd, TMPDIR: cwd, GIT_CONFIG_GLOBAL: "/dev/null" },
+    cwd, detached: true, execArgv: [], env: { TRACE_URL: url, EXIT_NETWORK: JSON.stringify(exitNetwork), ...(realTimeouts && { CLEF_TEST_TIMEOUTS: "real" }), PATH: cwd + ":/usr/bin:/bin", HOME: cwd, TMPDIR: cwd, GIT_CONFIG_GLOBAL: "/dev/null" },
   });
   registry.registerGroup(child.pid!);
   const exited = once(child, "exit");

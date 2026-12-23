@@ -16,6 +16,7 @@ const queries:Partial<Record<MetricSource,string>>={
   hermes:`SELECT id,id AS session_id,coalesce(ended_at,started_at) AS timestamp,input_tokens,output_tokens,
     reasoning_tokens,cache_read_tokens AS cache_read_input_tokens,cache_write_tokens AS cache_creation_input_tokens FROM sessions`,
   opencode:`SELECT id,session_id,time_updated AS timestamp,
+    json_extract(data,'$.modelID') AS model,json_extract(data,'$.providerID') AS provider,
     json_extract(data,'$.tokens.input') AS input_tokens,json_extract(data,'$.tokens.output') AS output_tokens,
     json_extract(data,'$.tokens.reasoning') AS reasoning_tokens,json_extract(data,'$.tokens.cache.read') AS cache_read_input_tokens,
     json_extract(data,'$.tokens.cache.write') AS cache_creation_input_tokens FROM message WHERE json_valid(data)`,
@@ -29,8 +30,10 @@ function numericQuery(db:DatabaseSync){
     const id=pick('id','message_id','request_id'),sid=pick('session_id','conversation_id','thread_id')??id
     const time=pick('timestamp','completed_at','updated_at','created_at','time_created')
     const input=pick('input_tokens','prompt_tokens'),output=pick('output_tokens','completion_tokens')
+    const model=pick('model','model_id','model_name'),provider=pick('provider','provider_id')
     if(id&&sid&&time&&input&&output)
-      return `SELECT ${id} AS id,${sid} AS session_id,${time} AS timestamp,${input} AS input_tokens,${output} AS output_tokens FROM ${table}`
+      return `SELECT ${id} AS id,${sid} AS session_id,${time} AS timestamp,${input} AS input_tokens,${output} AS output_tokens,
+        ${model??'NULL'} AS model,${provider??'NULL'} AS provider FROM ${table}`
   }
   throw Error('Unrecognized usage schema')
 }
@@ -43,8 +46,15 @@ export function* snapshots(path:string,source:MetricSource){
     const db=new DatabaseSync(uri,{readOnly:true,allowExtension:false})
     try{
       db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=100')
-      for(const r of db.prepare(queries[source]??numericQuery(db)).iterate()){
-        yield {id:r.id,sessionId:r.session_id,timestamp:r.timestamp,usage:r,duration:r.duration_ms}
+      let query=queries[source]??numericQuery(db)
+      if(source==='zcode'||source==='hermes'){
+        const table=source==='zcode'?'model_usage':'sessions'
+        const fields=new Set(db.prepare('PRAGMA table_info('+table+')').all().map(r=>r.name))
+        const columns=['model','model_id','provider'].filter(name=>fields.has(name))
+        if(columns.length)query=query.replace(' FROM ',','+columns.join(',')+' FROM ')
+      }
+      for(const r of db.prepare(query).iterate()){
+        yield {id:r.id,model:r.model??r.model_id,sessionId:r.session_id,timestamp:r.timestamp,usage:r,duration:r.duration_ms}
       }
     }finally{db.close()}
     return
@@ -58,6 +68,7 @@ export function* snapshots(path:string,source:MetricSource){
     const usage=row.usage??row.tokens??row.tokenUsage??row.token_usage??row
     yield {id:row.id??row.requestId??row.timestamp??basename(path),
       sessionId:row.sessionId??data.sessionId??row.session_id??basename(path,'.settings.json'),
+      model:row.model??data.model,provider:row.provider??data.provider,
       timestamp:row.timestamp??row.updatedAt??row.created_at??stat.mtimeMs,usage,duration:row.duration_ms}
   }
 }

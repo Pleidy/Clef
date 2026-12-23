@@ -1,11 +1,13 @@
 import type { TriggerConfig } from '@clef/engine/src/triggers/schema.ts'
+import type { WorkflowPreset } from '@clef/engine/src/workflows/schema.ts'
+export type { WorkflowPreset, WorkflowStep, WorkflowSummary } from '@clef/engine/src/workflows/schema.ts'
 export type { TriggerConfig }
 export type TriggerItem = {
   id: string; revision: number; source: string; action: string; status: string; updatedAt: number
   summary: Record<string, unknown> | null; error: string | null
 }
 import type {
-  QuickNotice, QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
+  ProviderNetwork, QuickNotice, QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
   AdminResult, Driver, FeatureProgress, FileAction, FilePage, FileQuery, GitAction, PairedDevice, PhoneNotice, ProjectList,
   ProviderAdminCommand, Receipt, SessionInfo, AgentPage, Answer, Counts, LocalCatalog, StorageUsage, DesktopActivity, DesktopNotice, ProviderHealth, ServiceStatus, TerminalCommand, TerminalEvent, TerminalTab,
 } from '@clef/contracts'
@@ -43,7 +45,7 @@ export interface Settings {
   muted?: string[]
   pairedPhones?: string[]
   relay?: RelaySettings
-  providers?: Partial<Record<Driver, { enabled?: boolean; authMode?: string; modelProfiles?: Model[] }>>
+  providers?: Partial<Record<Driver, { enabled?: boolean; authMode?: string; network?: ProviderNetwork; modelProfiles?: Model[] }>>
   modelServices?: import('./main/model-config').ModelService[]
   customProviders?: (Endpoint & { modelProfiles?: Model[] })[]
   codexHistoryRoots?: string[]
@@ -71,9 +73,10 @@ export interface Engine {
 
 export type Panel = 'home' | 'welcome' | 'settings' | 'terminal' | 'inbox' | 'updates' | 'phone' | 'session'
 export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remote' | 'power' | 'storage' | 'notifications' | 'triggers' | 'updates' | 'diagnostics'
+  | 'report'
   | 'appearance' | 'general' | 'usage' | 'modeldial' | 'integrations'
 export type WorkerDraft = {routeId:string;model:string;effort:string}
-export type Route = { worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
+export type Route = { worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
 export const quickKey = (id: string) => JSON.stringify(['quick', id])
 export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {
   return { panel: 'session', sessionId, runId, turnId }
@@ -86,11 +89,43 @@ export function noticeRoute({ delivery, decision, turnId }: DesktopNotice): Rout
 }
 
 export function startupHint(reason: string, t: (zh: string, en: string) => string) {
-  switch (reason) {
+  const [code] = reason.split(':', 1)
+  const original = reason === code ? '' : '\n' + reason
+  switch (code) {
+    case 'exit-changed':
+      return t('运行期间出口不再符合限制，Claude 已停止。已完成的内容已保留，修好代理后可继续。', 'The exit no longer meets your rules. Claude stopped. Completed work is preserved. Fix the proxy to continue.')
+    case 'exit-lost':
+      return t('运行期间无法确认出口，Claude 已停止。已完成的内容已保留，修好代理后可继续。', 'The exit could no longer be verified. Claude stopped. Completed work is preserved. Fix the proxy to continue.')
+    case 'exit-required':
+      return t('消息未发出。请在设置 > Claude > 网络中指定允许的地区或 IP。', 'Message not sent. Set an allowed region or IP in Settings > Claude > Network.')
+    case 'exit-blocked':
+      return t('当前出口不符合限制，消息未发出。请检查设置 > Claude > 网络。', 'The current exit is blocked. Message not sent. Check Settings > Claude > Network.')
+    case 'exit-unavailable':
+      return t('无法确认当前出口，消息未发出。请检查设置 > Claude > 网络。', 'Could not verify the current exit. Message not sent. Check Settings > Claude > Network.')
     case 'provider-unavailable': case 'unsupported-provider':
       return t('执行端无法启动，请在设置中检查安装和登录状态后重试。', 'Could not start the provider. Check installation and sign-in in Settings, then retry.')
     case 'authentication_failed':
-      return t('认证失败，请在执行端设置中重新登录或更新密钥。', 'Authentication failed. Sign in again or update the key in provider settings.')
+      return t('登录已失效，请在终端运行 claude 重新登录。', 'Your sign-in expired. Run claude in Terminal to sign in again.') + original
+    case 'oauth_org_not_allowed':
+      return t('当前组织不允许此登录方式，请联系组织管理员。', 'Your organization does not allow this sign-in method. Contact your administrator.') + original
+    case 'account_on_hold':
+      return t('账号已暂停使用，请检查账号状态。', 'Your account is on hold. Check your account status.') + original
+    case 'billing_error':
+      return t('可用额度不足，请检查余额或账单后再试。', 'Insufficient credits. Check your balance or billing and retry.') + original
+    case 'rate_limit':
+      return t('请求已达限额，请等额度恢复后再试。', 'Rate limit reached. Wait for the limit to reset and try again.') + original
+    case 'overloaded':
+      return t('服务繁忙，请稍后再试。', 'The service is busy. Try again later.') + original
+    case 'model_not_found':
+      return t('当前模型不可用，请切换模型后再试。', 'This model is unavailable. Choose another model and retry.') + original
+    case 'invalid_request':
+      return t('请求无效，请检查输入和模型设置。', 'Invalid request. Check your input and model settings.') + original
+    case 'max_output_tokens':
+      return t('回复已达到输出上限，请要求 Claude 继续。', 'The output limit was reached. Ask Claude to continue.') + original
+    case 'cloud_credential_error':
+      return t('云服务认证失败，请检查云服务凭据。', 'Cloud authentication failed. Check your cloud credentials.') + original
+    case 'server_error': case 'unknown': case 'API error':
+      return t('网络或服务器出错，请检查代理和服务状态后再试。', 'Network or server error. Check your proxy and service status, then retry.') + original
     case 'missingKey':
       return t('缺少密钥，请在执行端设置中重新录入。', 'Enter the missing key in provider settings.')
     case '请先在终端运行 agy 完成登录，再重试':
@@ -158,6 +193,8 @@ export type MetricSnapshot = {
   cooldown:number; message:string; running:number; updated:number
 }
 export interface DesktopApi extends SessionApi {
+  report(command?:import('./report').ReportCommand):Promise<import('./report').ReportState>
+  onReport(listener:(state:import('./report').ReportState)=>void):()=>void
   modelDial(command?:import('./modeldial').DialCommand):Promise<import('./modeldial').DialState>
   onModelDial(listener:(state:import('./modeldial').DialState)=>void):()=>void
   metrics(command?:MetricCommand):Promise<MetricSnapshot>
@@ -220,6 +257,10 @@ export interface DesktopApi extends SessionApi {
   onQuickNotices(listener: (items: QuickNotice[]) => void): () => void
   notices(): Promise<DesktopNotice[]>
   onPreferences(listener:(value:ListPatch)=>void):()=>void
+  workflowsList(): Promise<WorkflowPreset[]>
+  workflowSave(workflow: WorkflowPreset): Promise<WorkflowPreset>
+  workflowDelete(id: string): Promise<void>
+  onWorkflowsChanged(listener: () => void): () => void
   triggerSettings(config?: TriggerConfig): Promise<TriggerConfig>
   triggerEvents(): Promise<TriggerItem[]>
   triggerDecide(triggerId: string, revision: number, decision: 'approve' | 'reject'): Promise<TriggerItem>

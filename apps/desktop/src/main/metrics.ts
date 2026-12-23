@@ -9,7 +9,8 @@ import { dialog, shell } from 'electron'
 import { defaults, mergeSettings } from './source-defaults'
 import { duration, speedChart, windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import { systemMemory } from './tray-metrics'
-import { quotaKey, runningCount } from '../metric-sources'
+import type { Sample } from './report-body'
+import { metricSources, sourceIds, quotaKey, runningCount } from '../metric-sources'
 import { agyQuota } from '@clef/usage'
 import type { UsageReport } from '@clef/contracts'
 import type { MetricCommand, MetricFlag, MetricSnapshot, MetricSource, NativeStats, MeterQuota, SessionRow } from '../ports'
@@ -55,6 +56,40 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   let lastCount=0
   let sequence=0
   const live=new Map<string,Live&{trace:SpeedTrace;sid?:string}>()
+  let reportAgents:Map<string,Sample['agents'][number]>|undefined
+  let reportSince:number|undefined, counters:Sample['counters']=[]
+  let latest=new Map<string,SpeedTrace>(),networkMs=0
+  const identify=(name:string)=>sourceIds.find(id=>name===id||name===metricSources[id][0]||name.startsWith(metricSources[id][0]+' · '))
+  function sample():Sample{
+    const agents:Sample['agents']=[]
+    const bound=new Set<string>()
+    for(const r of live.values()){
+      const id=r.sid??r.turnId,trace=latest.get(id),row=known.get(r.turnId)
+      const source=trace?.source??identify(row?.provider??r.provider)
+      bound.add(id)
+      if(source&&settings.sources[source])agents.push({source,at:r.at,phase:row?.pending||row?.state==='waiting'?'waiting':trace?.phase??'generating',model:row?.model??r.model})
+    }
+    if(reportAgents)for(const [sid,a] of reportAgents){
+      if(!bound.has(sid)&&settings.sources[a.source])agents.push(a)
+    }
+    else for(const a of s.data.current){
+      if(a.sid&&bound.has(a.sid))continue
+      const source=identify(a.name)
+      if(source&&settings.sources[source])agents.push({source,at:a.at,phase:a.phase,model:a.model})
+    }
+    const traces=[...latest.values()].filter(t=>t.source&&settings.sources[t.source])
+    const traffic=network&&s.networkReady?{at:network.at,ms:networkMs,rows:s.traffic.flatMap(r=>{
+      const source=identify(r.name)
+      return source&&settings.sources[source]?[{source,rx:r.rx,tx:r.tx}]:[]
+    })}:undefined
+    return {counters,traces,agents,network:settings.enabled&&settings.network,error:s.networkError,traffic}
+  }
+  function reporting(since?:number){
+    reportAgents=undefined
+    reportSince=since
+    counters=[]
+    worker?.postMessage({reportSince})
+  }
   let speeds=new Map<string,SpeedTrace>()
   let speedTick:NodeJS.Timeout|undefined
   const known=new Map<string,SessionRow>()
@@ -97,6 +132,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
         phase,at:r.at,...windowRate(trace,now)}
     })
     s.agents.push(...externalAgents(s.data.current.filter(a=>!a.sid||!bound.has(a.sid)),now,speeds))
+    latest=traces
     let rate=0,estimated=false,advance=false
     for(const trace of traces.values()){
       const value=windowRate(trace,now)
@@ -125,15 +161,22 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     if(!settings.all){
       void worker?.terminate()
       worker=undefined
+      counters=[]
+      reportAgents=undefined
       speeds.clear()
       s.data=empty()
       update(true)
       return
     }
     if(!worker){
+      if(reportSince!=null)reportSince=Date.now()
       const w=worker=new Worker(join(import.meta.dirname,'metrics-worker.js'),{workerData:{directory,home}})
       w.on('message',msg=>{
         if(w!==worker||msg.version!==version)return
+        if(msg.report&&msg.report.since===reportSince){
+          counters=msg.report.counters
+          reportAgents=msg.report.agents
+        }
         speeds=msg.speeds
         s.data=msg.result
         update(true)
@@ -147,7 +190,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       })
     }
     s.data.busy=true
-    worker.postMessage({settings,version,spans:currentSpans()})
+    worker.postMessage({settings,version,reportSince,spans:currentSpans()})
     update(true)
   }
   async function load(){
@@ -191,7 +234,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
         if(i.native&&i.native!==prev?.native)spansChanged=true
         if(prev?.at===i.at&&prev.native===i.native&&prev.output===i.output)continue
         const sid=i.native?createHash('sha256').update(i.native).digest('hex').slice(0,32):undefined
-        const trace:SpeedTrace=prev?.trace??{samples:[],inferred:true}
+        const trace:SpeedTrace=prev?.trace??{source:identify(i.provider),samples:[],inferred:true}
         const out=i.output-(prev?.output??0)
         const ms=duration(trace.samples.at(-1)?.at??i.start,i.at)
         if(out>0&&ms){
@@ -233,7 +276,9 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
         {timeout:3000,maxBuffer:1024*1024,signal:controller.signal})
       if(seq!==sequence)return
       s.networkReady=network!==undefined
-      network=trafficSample(r.stdout,Date.now(),network)
+      const at=Date.now()
+      networkMs=network?at-network.at:0
+      network=trafficSample(r.stdout,at,network)
       s.traffic=network.traffic
       s.networkError=false
     }catch{
@@ -314,7 +359,8 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   start()
   invalidate()
   return {
-    command,invalidate,
+    command,invalidate,sample,reporting,
+    network:()=>settings.enabled&&settings.network,all:()=>settings.all,
     running(n:number){
       if(n===s.running)return
       s.running=n

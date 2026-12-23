@@ -4,7 +4,7 @@
 
 ## 配对与撤销
 
-Clef 1.0.0（Build 10054）使用 Wire v24，兼容窗口为 Wire v21–v24。模型评测摘要需要两端均支持 v24，手机仅从配对电脑读取。原生 App 支持内置扫码、粘贴与 `clef://` 唤起。外部扫码需要引擎先验证 HTTPS 服务，当前实现限于局域网。设备已配对后的加密中继与首次配对网页是两套入口。仅设置中继地址不会生成通用扫码页。
+Clef 1.0.0（Build 10061）使用 Wire v25，兼容窗口为 Wire v21–v25。模型评测摘要需要两端均支持 v24，手机仅从配对电脑读取。原生 App 支持内置扫码、粘贴与 `clef://` 唤起。外部扫码需要引擎先验证 HTTPS 服务，当前实现限于局域网。设备已配对后的加密中继与首次配对网页是两套入口。仅设置中继地址不会生成通用扫码页。
 
 局域网网页可选配置为 Clef 数据目录下的 `phone-https.json`。以下为格式示例，请使用自有证书和设备可达的端口。
 
@@ -14,7 +14,7 @@ Clef 1.0.0（Build 10054）使用 Wire v24，兼容窗口为 Wire v21–v24。�
 
 证书必须覆盖选中的局域网 IP，电脑引擎和手机均需信任证书链。私钥只放本机。引擎在该 IP 上启动服务并校验 HTTPS，失败则只提供 App 直连。网页码的片段只含一次性随机引用，两分钟内使用。网页核对六位码，双方确认后保存设备凭据。网页可读会话，控制设备还可新聊或回复。撤销后再次访问会被拒绝。网页不开放审批和合并。App 专用的 `clef://pair` 邀请含临时材料，只在 App 内使用。
 
-电脑侧通过引擎私有 Unix 套接字，以 `desktop` 完成 Wire v24 问候。设备管理协议见 [phone.ts](../../packages/contracts/src/phone.ts)，桌面配对入口见 [phone.ts](../desktop/src/main/phone.ts)。
+电脑侧通过引擎私有 Unix 套接字，以 `desktop` 完成 Wire v25 问候。设备管理协议见 [phone.ts](../../packages/contracts/src/phone.ts)，桌面配对入口见 [phone.ts](../desktop/src/main/phone.ts)。
 
 1. 发送 `phone.manage`，action 为 `{kind: "invite", address, name}`。address 是电脑本机的局域网或 Tailscale IPv4 地址，模拟器可用回环。只在请求后监听该网卡，首次由系统分配端口。把返回的 `phone.invite.link` 编为二维码或直接交给手机。二维码 120 秒有效，复制的 App 专用邀请最长 10 分钟有效。不要记录、持久化或转发链接。
 2. 收到 `phone.check` 后，展示六位数字。用户明确允许才在原管理连接发送 `{kind: "allow", connectionId, code}`，不一致则用 `{kind: "cancel", connectionId}`。手机也要点击确认。引擎收到手机完成保存的证明后返回 `phone.devices`。

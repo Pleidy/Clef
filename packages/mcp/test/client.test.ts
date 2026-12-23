@@ -24,7 +24,7 @@ function fixture(reply: EngineReply = {}, frames: WaitFrame[] = []) {
 }
 
 it("includes queue management and keeps a bounded discovery response", () => {
-  expect(new Set(tools.map(t => t.name)).size).toBe(16);
+  expect(new Set(tools.map(t => t.name)).size).toBe(17);
   expect(Buffer.byteLength(JSON.stringify(tools))).toBeLessThanOrEqual(8000);
 });
 

@@ -12,8 +12,8 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v24 retains Gemini history, takeover and integration while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([24, 21, 21])
+test("v25 retains Gemini history, takeover and integration while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([25, 21, 21])
   for (const command of [{ kind: "history" }, { kind: "takeover", nativeId: "s", runId: "r", prompt: "continue" },
     { kind: "preview", enabled: true }]) {
     ProviderAdminRequest.parse({ type: "provider.admin", requestId: "1", command: { ...command, driver: "gemini" } })

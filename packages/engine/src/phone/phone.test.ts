@@ -228,7 +228,7 @@ it('passes Antigravity activity and bounded changes through phone.external and e
   }
 })
 
-it('negotiates v21 through v23 per peer while keeping Gemini child sessions visible', async () => {
+it('negotiates v21 through v25 per peer while keeping Gemini child sessions visible', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-phone-')
   const ledger = await openLedger(dir.path)
   const state = ledger.desktopState()
@@ -242,8 +242,8 @@ it('negotiates v21 through v23 per peer while keeping Gemini child sessions visi
     name: taskLabel({ title: 'Child', master_session_id: 'master', master_source: 'CLI' })! }, 1)
   vi.spyOn(ledger, 'desktopState').mockReturnValue(child.state)
   try {
-    expect(versions).toEqual({ min: 23, max: 23 })
-    for (const max of [21, 22, 23]) {
+    expect(versions).toEqual({ min: 25, max: 25 })
+    for (const max of [21, 22, 23, 24, 25]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
@@ -257,7 +257,7 @@ it('negotiates v21 through v23 per peer while keeping Gemini child sessions visi
         { id: 'test', name: 'Test', ...(max >= 23 && { conflictPolicy: 'parallel' }) },
         { id: 'queued', name: 'Queued', conflictPolicy: 'queue' },
       ] }))
-      expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: 23 }, version: max })
+      expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: 25 }, version: max })
       expect(sent).toContainEqual(expect.objectContaining({ type: 'phone.summary', sessions: [
         expect.objectContaining({ session: 'child', parentSessionId: 'master' }),
       ] }))

@@ -81,6 +81,8 @@ export interface ViewEvent {
 }
 
 export interface EngineReply {
+  workflows?: object[];
+  workflow?: object;
   operationId?: string;
   executable?: string;
   run?: string;

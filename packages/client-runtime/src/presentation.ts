@@ -33,6 +33,7 @@ function page<T>(base: Args, key: string, rows: T[], limit: number, json: boolea
 }
 
 export function receipt(name: string, args: Args, r: EngineReply, json: boolean) {
+  if (name === "agent_workflow") return format({ workflows: r.workflows, workflow: r.workflow }, json);
   const { operationId, run, batch, attempt, turn, session, state, checks, ref, cursor, decision, summary } = r;
   const offset = Number(args.offset ?? 0);
   const bin = r.executable === "clef" ? r.executable : r.executable && "'" + r.executable.replaceAll("'", "'\\''") + "'";

@@ -36,7 +36,8 @@ export function adminSettings(directory: string) {
   function profile(routeId: string, settings = read()): Profile {
     if (nativeDriver(settings, routeId) === routeId) {
       const provider = settings.providers?.[routeId as Driver] ?? {}
-      if ((routeId === 'claude' || routeId === 'gemini') && !settings.providerKeys?.[routeId]) provider.authMode ??= 'native_env'
+      if (routeId === 'claude') return { ...provider, authMode: 'native_env' }
+      if (routeId === 'gemini' && !settings.providerKeys?.[routeId]) provider.authMode ??= 'native_env'
       return provider
     }
     const custom = owner(settings, routeId)
@@ -57,13 +58,13 @@ export function adminSettings(directory: string) {
         driver => nativeDriver(settings, driver)).map(driver => {
         const p = profile(driver, settings)
         return { driver, enabled: p.enabled !== false, methods: installMethods(driver), authMode: p.authMode,
-          network: p.network ?? { mode: 'system' as const }, hasCredential: Boolean(settings.providerKeys?.[driver]) }
+          network: p.network ?? { mode: 'system' as const }, hasCredential: driver !== 'claude' && Boolean(settings.providerKeys?.[driver]) }
       }) }
     },
     configure(routeId: string, update: Profile) {
       const settings = read()
-      if (update.authMode === 'gateway' && routeId !== 'claude') throw new AdminError('unsupported-auth')
-      if (update.authMode === 'oauth' && ['dsh', 'pi'].includes(routeId)) throw new AdminError('unsupported-auth')
+      if (update.authMode === 'gateway') throw new AdminError('unsupported-auth')
+      if (update.authMode === 'oauth' && ['claude', 'dsh', 'pi'].includes(routeId)) throw new AdminError('unsupported-auth')
       const merged = Object.assign(profile(routeId, settings), update)
       if (nativeDriver(settings, routeId) === routeId) (settings.providers ??= {})[routeId as Driver] = merged
       save(settings)

@@ -13,8 +13,9 @@
 .prefs-sidebar .rail-search { margin:0 0 6px; flex:none; height:32px; background:var(--clef-rail) }
 .prefs-sidebar .rail-search input { font-size:13px }
 .prefs-sidebar nav { overflow:auto; scrollbar-width:thin; flex:1; overscroll-behavior:contain }
-.prefs-sidebar nav > div + div { margin-top:10px; padding-top:10px; border-top:1px solid var(--clef-line) }
+.prefs-sidebar nav > div + div { margin-top:5px; padding-top:5px; border-top:1px solid var(--clef-line) }
 .prefs-sidebar button { display:flex; gap:12px; align-items:center; height:34px; padding:0 11px; font-size:13px; width:100%; border-radius:8px }
+.prefs-sidebar nav button { height:32px }
 .prefs-sidebar button:hover,.prefs-dialog > header button:hover { background:var(--clef-rail) }
 .prefs-sidebar button[aria-current=true] { background:color-mix(in srgb,var(--clef-ink) 10%,transparent); font-weight:550 }
 .prefs-sidebar .setup-again { color:var(--clef-soft); flex:none }
@@ -49,6 +50,7 @@
   .prefs-dialog .prefs { grid-template-columns:166px minmax(0,1fr) }
   .prefs-dialog .pref-scroll { padding-inline:16px }
   .prefs-dialog .prefs-sidebar { padding-inline:8px }
+  .prefs-sidebar .setup-again { gap:6px; padding-inline:8px; white-space:nowrap }
   .prefs-dialog .profile-item button.stretch { grid-template-columns:22px 1fr 1.45fr minmax(50px,1fr) }
 }
 

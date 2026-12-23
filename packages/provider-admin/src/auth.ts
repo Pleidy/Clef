@@ -1,12 +1,8 @@
-import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
-import { lstat, open, readFile } from 'node:fs/promises'
-import { isIP } from 'node:net'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import type { Driver, ProviderAdminCommand } from '@clef/contracts'
 import { keychainServices, type KeyRef } from '@clef/keychain'
-import { AdminError } from './network.ts'
 
 export type AuthMode = Extract<ProviderAdminCommand, { kind: 'configure' }>['authMode']
 export const credentialRef = (routeId: string): KeyRef => ({ service: keychainServices.provider, account: routeId })
@@ -30,38 +26,6 @@ export function nativeRoot(driver: Driver, home: string, env = process.env) {
     case 'agy': return join(home, '.antigravity')
     case 'opencode': return env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode')
     case 'dsh': return env.DSH_HOME || join(home, '.dsh')
-  }
-}
-
-// The issuer binds this grant to the currently applied Desktop listener, including its path.
-export async function gatewayGrant(home: string) {
-  const support = join(home, 'Library/Application Support')
-  const desktop = await readConfig(join(support, 'Claude/claude_desktop_config.json'))
-  if (desktop.deploymentMode !== '3p') return
-  const library = join(support, 'Claude-3p/configLibrary')
-  const { appliedId } = await readConfig(join(library, '_meta.json'))
-  if (!/^[\w-]+$/.test(appliedId ?? '')) return
-  const profile = await readConfig(join(library, appliedId + '.json'))
-  if (profile.inferenceProvider !== 'gateway') return
-  const url = new URL(profile.inferenceGatewayBaseUrl)
-  const host = url.hostname
-  if (url.protocol !== 'http:' || url.search || url.hash || url.username || url.password ||
-    !(host === 'localhost' || host === '[::1]' || isIP(host) === 4 && host.startsWith('127.'))) return
-  const baseUrl = url.href.replace(/\/+$/, '')
-  const dir = join(home, '.cc-switch-clients')
-  const file = 'clef-' + createHash('sha256').update(baseUrl).digest('hex') + '.json'
-  try {
-    const uid = process.geteuid!()
-    const info = await lstat(dir)
-    if (!info.isDirectory() || info.uid !== uid || info.mode & 0o077) return
-    await using fd = await open(join(dir, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    const stat = await fd.stat()
-    if (!stat.isFile() || stat.uid !== uid || stat.mode & 0o077) return
-    const grant = JSON.parse(await fd.readFile('utf8'))
-    if (grant.version === 1 && grant.client === 'clef' && grant.scope === 'claude-desktop:inference' &&
-      grant.baseUrl === baseUrl && /^ccsl1_[0-9a-f]{64}$/.test(grant.token)) return { baseUrl, token: String(grant.token) }
-  } catch (error) {
-    if (!['ENOENT', 'ELOOP'].includes((error as NodeJS.ErrnoException).code!)) throw error
   }
 }
 
@@ -100,13 +64,6 @@ export async function launchAuth(driver: Driver, mode: AuthMode, root: string, h
       }
     }
     for (const name of fields) if (parent[name]) env[name] = parent[name]
-  }
-  if (mode === 'gateway') {
-    const grant = driver === 'claude' && await gatewayGrant(home)
-    if (!grant) throw new AdminError('missing-grant')
-    env.ANTHROPIC_BASE_URL = grant.baseUrl
-    env.ANTHROPIC_AUTH_TOKEN = grant.token
-    env.NO_PROXY = env.no_proxy = new URL(grant.baseUrl).hostname
   }
   return { env, secretEnvKey }
 }

@@ -83,7 +83,7 @@ async function claim(path: string) {
   }
   function shell(id: string, mode: 'pipe' | 'pty', script: string, args: string[] = []) {
     send({ type: 'spawn', id, generation, mode, file: '/bin/sh', args: ['-c', script, 'sh', ...args],
-      cwd: dir, env: { ...env(), UNLISTED: 'should-be-absent' } })
+      cwd: dir, env: { ...env(), HTTPS_PROXY: 'http://127.0.0.1:8000', UNLISTED: 'should-be-absent' } })
     return wait('spawned')
   }
   return { offer, generation, messages, wait, send, confirm, shell }
@@ -170,6 +170,7 @@ it('freezes in-flight pipe input, replays the bounded tail and idles only after 
   const frozen = await old.wait('frozen')
   expect(old.messages.at(-2)).toMatchObject({ type: 'inputAccepted', inputSeq: 1 })
   expect(frozen.watermarks[0]).toMatchObject({ id, inputSeq: 1 })
+  expect(frozen.watermarks[0]?.proxyEnv).toEqual({ HTTPS_PROXY: 'http://127.0.0.1:8000' })
   const next = await claim(host.path)
   expect(next.offer.watermarks).toEqual(frozen.watermarks)
   old.send({ ...input, inputSeq: 2 })

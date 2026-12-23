@@ -46,6 +46,7 @@ export class Child {
   readonly terminal?: pty.IPty & { ptsName: string }
   private readonly cwd: string
   private readonly shell: string
+  private readonly proxyEnv?: Record<string, string>
   private stopGroups?: Set<number>
   private cancelStop?: () => void
   private closed = false
@@ -60,6 +61,7 @@ export class Child {
     this.cwd = cwd
     this.shell = file
     const env = environment(request)
+    if (request.mode === 'pipe') this.proxyEnv = Object.fromEntries(Object.entries(env).filter(([key]) => /^(http|https|all|no)_proxy$/i.test(key)))
     if (request.mode === 'pty') {
       // forkpty / POSIX_SPAWN_SETSID creates a separate session and group.
       const terminal = pty.spawn(file, args, { cwd, env, encoding: null, cols: request.cols, rows: request.rows })
@@ -151,7 +153,7 @@ export class Child {
   watermark(id: string): Watermark {
     const { sent, acknowledged, outputId, stdoutOffset } = this.backlog
     const terminal = this.terminal && { cwd: this.cwd, shell: this.shell, cols: this.terminal.cols, rows: this.terminal.rows }
-    return { id, pid: this.pid, sent, acknowledged, outputId, stdoutOffset, inputSeq: this.inputSeq, terminal }
+    return { id, pid: this.pid, sent, acknowledged, outputId, stdoutOffset, inputSeq: this.inputSeq, terminal, proxyEnv: this.proxyEnv }
   }
 
   async input(seq: number, data?: string) {

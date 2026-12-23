@@ -1,0 +1,55 @@
+.workflows { overflow: auto; background: var(--clef-rail); font-size: var(--clef-font-small) }
+.workflows > div { max-width: 1024px; margin: auto; padding: 34px clamp(20px, 4vw, 52px) 48px }
+.workflows header, .workflows footer, .workflow-name, .workflow-flow, .workflow-tip, .workflow-fields, .workflow-step aside {
+  display: flex; align-items: center; gap: 8px;
+}
+.workflows header { margin-bottom: 24px; color: var(--clef-muted) }
+.workflows :is(h1,h2) { color: var(--clef-ink); line-height: 1.4 }
+.workflows h1 { margin-bottom: 6px }
+.workflows header > button:first-child:hover { color: var(--clef-accent) }
+.workflows [role=alert] { margin-bottom: 16px; color: var(--clef-red) }
+.workflows section {
+  background: var(--clef-surface); border: 1px solid var(--clef-line); border-radius: var(--clef-radius-lg);
+  box-shadow: 0 2px 5px var(--clef-low-shadow); padding: 21px 24px; margin-bottom: 16px;
+}
+.workflow-name, .workflow-flow, .workflow-fields { flex-wrap: wrap }
+.workflow-name { gap: 12px; overflow-wrap: anywhere }
+.workflows code { font: 12px var(--mono); color: var(--clef-soft) }
+.workflow-name code { color: var(--clef-muted) }
+.workflow-name .cf-tag { margin-left: auto }
+.workflow-flow { margin: 18px 0; color: var(--clef-muted) }
+.workflow-flow span {
+  padding: 4px 12px; border-radius: 20px; font-weight: 500; color: var(--clef-green);
+  background: var(--clef-add); overflow-wrap: anywhere;
+}
+.workflow-flow [data-mode=master] { color: var(--clef-accent); background: var(--clef-active) }
+.workflow-flow [data-mode=write] { color: light-dark(#2167bc,#8cc3ff); background: color-mix(in srgb,currentColor 10%,transparent) }
+.workflows footer { color: var(--clef-soft) }
+.workflows footer [data-tone=danger] { margin-left: auto }
+.workflow-tip { color: var(--clef-muted); padding: 12px 16px; background: var(--clef-panel); border-radius: 9px }
+.workflow-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 18px }
+.workflow-meta label { display: grid; gap: 6px; font-weight: 500; min-width: 0 }
+.workflow-meta label:last-child input { font-family: var(--mono) }
+.workflows input, .workflows select {
+  min-width: 0; color: var(--clef-ink); font-weight: 400; border: 1px solid var(--clef-dim);
+  border-radius: 7px; background: var(--clef-surface); height: 34px; padding: 0 10px;
+}
+.workflows input { width: 100% }
+.workflows input:read-only { color: var(--clef-muted); background: var(--clef-rail) }
+.workflows :is(input,select):focus { outline: 2px solid var(--clef-active); border-color: var(--clef-accent) }
+.workflows section + h2 { margin: 24px 0 12px }
+.workflows h2 small { font-weight: 400; margin-left: 6px }
+.workflows .workflow-step { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; padding: 16px; margin-bottom: 12px }
+.workflow-step > b {
+  display: grid; place-items: center; height: 26px; width: 26px; margin-top: 4px; border-radius: 50%;
+  color: var(--clef-accent); background: var(--clef-active);
+}
+.workflow-fields { margin-bottom: 8px }
+.workflow-fields input { flex: 1 1 120px }
+.workflow-fields select { max-width: min(200px,100%) }
+.workflow-fields select[aria-label=模型] { flex: 1 1 116px }
+.workflow-step aside { align-self: start; gap: 0; color: var(--clef-soft) }
+.workflow-step aside button { display: grid; place-items: center; width: 28px; height: 34px; border-radius: 6px }
+.workflow-step aside button:enabled:hover { background: var(--clef-panel) }
+.workflow-step aside button:last-child:enabled:hover { color: var(--clef-red) }
+.workflow-step aside svg { width: 16px; height: 16px }

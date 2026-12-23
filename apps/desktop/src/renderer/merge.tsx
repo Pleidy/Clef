@@ -46,6 +46,7 @@ function quote(path: string) {
 export default function Merge({ row, view, action, selection, notices = [], right, visible, act, busy, message, close, undo }: Props) {
   const preview = 'preview' in action ? action.preview : undefined
   const turn = 'turn' in action ? action.turn : view.turns.get(row.turnId)
+  const impact = preview && view.decisions(row.attempt).findLast(d => d.turnId === row.turnId && d.prompt.kind === 'worktree')?.impact
   const conflict = action.kind === 'conflict'
   const discard = action.kind === 'discard'
   const { master, run } = selection ?? {}
@@ -139,6 +140,7 @@ export default function Merge({ row, view, action, selection, notices = [], righ
               t('确认时将复核两个分支的提交。', 'Both branch heads will be checked again.')}
               <span className="stretch"/>{status}</div>
           </div>
+          {impact && !impact.startsWith('{') && <pre className="amber">{impact}</pre>}
           {discard && <p>{t('放弃本次合并，保留工作树、分支和变更。可稍后单独清理工作树。', 'Skip this merge and keep the worktree, branch and changes. You can remove the worktree separately.')}</p>}
           {turn?.result && <div className="merge-summary">
             <div className="flex"><CornerUpLeft size={15}/><b>{master ? t('回传摘要', 'Result for master') : t('执行结果', 'Result')}</b>

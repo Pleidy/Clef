@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempDisposableSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempDisposableSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
@@ -10,8 +10,8 @@ import classic from '../../providers/test/fixtures/gemini-0.20.0.json' with { ty
 import { claude, codex, gemini, startProvider } from '@clef/providers'
 import { expect, it, vi } from 'vitest'
 import {
-  authEnvironment, checkExit, cliCatalog, credentialRef, endpointCatalog, gatewayGrant, geminiModels, installers, installPlan,
-  nativeHistory, nativeRoot, networkEnv, providerFetch, templates,
+  authEnvironment, checkExit, cliCatalog, credentialRef, endpointCatalog, geminiModels, installers, installPlan,
+  nativeHistory, nativeRoot, networkEnv, providerFetch, requiresExit, templates,
 } from '../src/index.ts'
 
 const temporary = () => mkdtempDisposableSync('/tmp/admin-')
@@ -20,31 +20,17 @@ function json(file: string, data: unknown) {
   writeFileSync(file, JSON.stringify(data), { mode: 0o600 })
 }
 
-it('separates OAuth, inherited provider variables and a private grant bound to the applied local gateway', async () => {
+it('separates OAuth from inherited provider variables and respects the native Claude configuration directory', async () => {
   using home = temporary()
   const env = { OPENAI_API_KEY: 'a', ANTHROPIC_AUTH_TOKEN: 'b', GITHUB_TOKEN: 'unrelated' }
   expect(await authEnvironment('codex', 'oauth', home.path, home.path, env)).toEqual({ CODEX_HOME: home.path })
-  expect(Object.keys(await authEnvironment('claude', 'native_env', home.path, home.path, env)).sort())
-    .toEqual(['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CONFIG_DIR'])
+  const root = nativeRoot('claude', home.path, env)
+  expect(await authEnvironment('claude', 'native_env', root, home.path, env)).toEqual({ ANTHROPIC_AUTH_TOKEN: 'b' })
+  const explicit = { CLAUDE_CONFIG_DIR: root }
+  expect(await authEnvironment('claude', 'native_env', root, home.path, explicit)).toEqual(explicit)
   const gateway = { AGY_LLM_GATEWAY_URL: 'http://127.0.0.1:8081', AGY_LLM_GATEWAY_WIRE_PROTOCOL: 'openai' }
   expect(await authEnvironment('agy', 'native_env', home.path, home.path, { ...env, ...gateway })).toEqual(gateway)
   expect(await authEnvironment('agy', 'oauth', home.path, home.path, gateway)).toEqual({})
-  const support = join(home.path, 'Library/Application Support')
-  json(join(support, 'Claude/claude_desktop_config.json'), { deploymentMode: '3p' })
-  json(join(support, 'Claude-3p/configLibrary/_meta.json'), { appliedId: 'local' })
-  const baseUrl = 'http://127.0.0.1:8081/a'
-  json(join(support, 'Claude-3p/configLibrary/local.json'), { inferenceProvider: 'gateway', inferenceGatewayBaseUrl: baseUrl })
-  const file = join(home.path, '.cc-switch-clients/clef-' + createHash('sha256').update(baseUrl).digest('hex') + '.json')
-  const grant = { version: 1, client: 'clef', scope: 'claude-desktop:inference', baseUrl, token: 'ccsl1_' + randomBytes(32).toString('hex') }
-  json(file, grant)
-  const child = await authEnvironment('claude', 'gateway', home.path, home.path, env)
-  expect(child.ANTHROPIC_AUTH_TOKEN === grant.token).toBe(true)
-  expect(child.NO_PROXY).toBe('127.0.0.1')
-  json(file, { ...grant, baseUrl: baseUrl + '/other' })
-  expect(Boolean(await gatewayGrant(home.path))).toBe(false)
-  json(file, grant)
-  chmodSync(file, 0o644)
-  expect(Boolean(await gatewayGrant(home.path))).toBe(false)
 })
 
 it('uses a simulated package manager for install, update, failure, cancellation and post-install inspection', async () => {
@@ -139,10 +125,47 @@ it('shares an isolated HTTP proxy with CLI children and direct requests, without
   expect((await networkEnv({ mode: 'direct' }, { HTTPS_PROXY: proxyUrl })).HTTPS_PROXY).toBe('')
   expect((await networkEnv({ mode: 'system' }, {}, async () => ({ http: proxyUrl }))).HTTPS_PROXY).toBe(proxyUrl)
   const trace = vi.fn(async () => new Response('loc=NL\n'))
-  expect(await checkExit(network, env, trace)).toEqual({ allowed: true, region: null })
+  expect(await checkExit(network, env, trace)).toEqual({ allowed: true, region: null, ip: null })
   expect(trace).not.toHaveBeenCalled()
   expect(await checkExit({ ...network, exitCheck: { enabled: true, allowedRegions: ['us'], blockedRegions: [] } }, env, trace))
-    .toEqual({ allowed: false, region: 'NL' })
+    .toEqual({ allowed: false, region: 'NL', ip: null })
+  expect(trace).toHaveBeenCalledWith('https://www.cloudflare.com/cdn-cgi/trace', expect.anything(), env)
+})
+
+it('requires a matching exit on native Claude and Anthropic hosts, including IP-only checks', async () => {
+  expect(requiresExit('claude')).toBe(true)
+  expect(requiresExit('direct', 'https://anthropic.com')).toBe(true)
+  expect(requiresExit('service', 'https://api.anthropic.com/v1')).toBe(true)
+  expect(requiresExit('custom', 'https://otheranthropic.com')).toBe(false)
+  const network = ProviderNetwork.parse({ mode: 'direct', exitCheck: {
+    enabled: true, allowedRegions: [], blockedRegions: [], allowedIps: ['192.0.2.1', '2001:db8::1'],
+  } })
+  const env = await networkEnv(network)
+  const trace = vi.fn(async () => new Response('loc=US\nip=192.0.2.2\n'))
+  const guard = network.exitCheck!
+  for (const exitCheck of [{ ...guard, enabled: false }, { ...guard, allowedIps: [] }]) {
+    await expect(checkExit({ ...network, exitCheck }, env, trace, true)).rejects.toThrow('exit-required')
+  }
+  expect(trace).not.toHaveBeenCalled()
+  expect(await checkExit(network, env, trace, true)).toEqual({ allowed: false, region: 'US', ip: '192.0.2.2' })
+  for (const blocked of ['api.anthropic.com', 'claude.ai']) {
+    const result = await checkExit(network, env, async url =>
+      new Response('ip=' + (new URL(url).hostname === blocked ? '192.0.2.2' : '192.0.2.1')), true)
+    expect(result).toEqual({ allowed: false, ip: '192.0.2.2', region: null })
+  }
+  trace.mockResolvedValueOnce(new Response('ip=2001:db8::1\n')).mockResolvedValueOnce(new Response('ip=192.0.2.1\n'))
+  expect(await checkExit(network, env, trace, true)).toMatchObject({ allowed: true, region: null })
+  guard.allowedRegions.push('US')
+  expect((await checkExit(network, env, trace, true)).allowed).toBe(false)
+  trace.mockRejectedValueOnce(new DOMException('timeout', 'AbortError'))
+  expect(await checkExit(network, env, trace, true)).toEqual({ allowed: false, region: 'US', ip: '192.0.2.2' })
+  trace.mockImplementation(async () => new Response('loc=US\nip=192.0.2.1\n'))
+  for (const body of ['loc=US\n', 'ip=192.0.2.1\n']) {
+    trace.mockResolvedValueOnce(new Response(body))
+    await expect(checkExit(network, env, trace, true)).rejects.toThrow('exit-unavailable')
+  }
+  trace.mockRejectedValueOnce(new DOMException('timeout', 'AbortError'))
+  await expect(checkExit(network, env, trace, true)).rejects.toThrow('exit-unavailable')
 })
 
 it('checks authenticated catalogs without inference and never projects a credential or error body', async () => {

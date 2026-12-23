@@ -9,7 +9,7 @@ import builder from '../electron-builder.config'
 import { desktopHandler } from '../src/main/ipc'
 import { clefdPlist } from '../src/main/launchd'
 import { fileSettings, phonePort } from '../src/main/settings'
-import type { Engine, KeyRef } from '../src/ports'
+import { startupHint, type Engine, type KeyRef } from '../src/ports'
 import {
   bundleId, dataDirectory, isDeepLink, keychainServices, launchAgentLabel,
   productName, protocolVersion, socketName
@@ -87,6 +87,20 @@ async function shell() {
   const call = async (body: object) => JSON.parse(await handle(event, JSON.stringify(body)))
   return { directory, owner, event, handle, call, store, secrets, keychain, engine, subscribeCounts }
 }
+
+it('blocks Anthropic service discovery without exit rules and explains unsent messages', async () => {
+  const { call, store } = await shell()
+  await store.write({ ...await store.read(), providers: { claude: { network: { mode: 'direct' } } } })
+  using fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [{ id: 'model' }] }))
+  const service = { id: 'svc', name: 'service', baseUrl: 'https://api.anthropic.com', protocol: 'anthropic', models: [] }
+  expect(await call({ method: 'testModels', service })).toEqual({ error: 'exit-required' })
+  expect(fetch).not.toHaveBeenCalled()
+  expect(await call({ method: 'testModels', service: { ...service, baseUrl: 'https://other.invalid' } })).toEqual({ value: ['model'] })
+  for (const reason of ['exit-required', 'exit-blocked', 'exit-unavailable']) {
+    expect(startupHint(reason, zh => zh)).toContain('消息未发出')
+    expect(startupHint(reason, (_, en) => en)).toContain('Settings > Claude > Network')
+  }
+})
 
 it('accepts only the owning window, its main frame and the exact trusted page', async () => {
   const { owner, event, handle, call, subscribeCounts } = await shell()

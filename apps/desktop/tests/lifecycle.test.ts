@@ -16,7 +16,7 @@ it('keeps the tray on window close, relaunches after activation and quits only t
   let invoke!: (call: object) => Promise<string>
   const app = Object.assign(new EventEmitter(), {
     getPath: () => home.path, setName() {}, setPath() {}, requestSingleInstanceLock: () => true,
-    whenReady: () => Promise.resolve(), quit: vi.fn(), relaunch: vi.fn(),
+    isReady: () => true, whenReady: () => Promise.resolve(), quit: vi.fn(), relaunch: vi.fn(),
   })
   const windows: EventEmitter[] = []
   const trayIcon = vi.fn()

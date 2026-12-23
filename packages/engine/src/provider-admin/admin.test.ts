@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
@@ -19,8 +19,10 @@ import { initialState, transition } from '@clef/orchestrator'
 import { externalReader } from '../phone/external.ts'
 import classic from '../../../providers/test/fixtures/gemini-0.20.0.json' with { type: 'json' }
 import current from '../../../providers/test/fixtures/gemini-0.74.0.json' with { type: 'json' }
+import { exitNetwork, mockExit } from '../../test/trace.ts'
+import { effects } from '../effects.ts'
 import { providerAdmin } from './index.ts'
-import { launchAuth } from '@clef/provider-admin'
+import { credentialRef, launchAuth } from '@clef/provider-admin'
 import { startEngine } from '../server.ts'
 
 afterEach(() => vi.unstubAllEnvs())
@@ -111,6 +113,40 @@ it('uses desktop Wire to inspect, disable and verify a saved service by route ID
     expect(result).toMatchObject({ kind: 'catalog', authorized: true, modelListed: true, modelUsable: null })
     expect(paths).toEqual(['GET /v1/models'])
     expect((readFileSync(file, 'utf8') + JSON.stringify(result)).includes(key)).toBe(false)
+    const claude = join(home.path, 'claude')
+    writeFileSync(claude, `#!/bin/sh
+[ -z "\${CLAUDE_CONFIG_DIR+x}" ] || exit 1
+case "$*" in
+  --version) echo '2.0.1' ;;
+  *'auth status') echo status >> "$HOME/status"; echo '{"loggedIn":true}' ;;
+esac
+`, { mode: 0o700 })
+    mkdirSync(join(home.path, '.claude'), { recursive: true })
+    writeFileSync(join(home.path, '.claude/settings.json'), JSON.stringify({ availableModels: ['local'] }))
+    const config = JSON.parse(readFileSync(file, 'utf8'))
+    config.customProviders.push({ id: 'official', runMode: 'direct', protocol: 'anthropic',
+      baseUrl: 'https://anthropic.com', network: { mode: 'direct' } })
+    config.providerPaths.claude = claude
+    config.providerKeys.claude = credentialRef('claude')
+    const { trace } = await mockExit()
+    writeFileSync(file, JSON.stringify(config))
+    expect(await request({ kind: 'inspect', driver: 'claude' }))
+      .toMatchObject({ installed: true, version: '2.0.1', authorized: null, reason: 'exit-required' })
+    expect(existsSync(join(home.path, 'status'))).toBe(false)
+    expect(await request({ kind: 'catalog', routeId: 'official' })).toEqual({ kind: 'error', code: 'exit-required' })
+    expect(trace.urls).toEqual([])
+    const unsupported = { kind: 'error', code: 'unsupported-auth' }
+    for (const authMode of ['oauth', 'gateway', undefined] as const) {
+      config.providers.claude = { authMode, network: exitNetwork }
+      writeFileSync(file, JSON.stringify(config))
+      expect(await request({ kind: 'list' })).toMatchObject({ providers: expect.arrayContaining([
+        expect.objectContaining({ driver: 'claude', authMode: 'native_env', hasCredential: false }),
+      ]) })
+      expect(await request({ kind: 'check', routeId: 'claude', model: 'local' }))
+        .toMatchObject({ authorized: true, modelListed: true })
+      if (authMode) expect(await request({ kind: 'configure', driver: 'claude', authMode })).toEqual(unsupported)
+    }
+    expect(await request({ kind: 'credential', routeId: 'claude', enabled: true })).toEqual(unsupported)
     const action = { driver: 'claude', enabled: true } as const
     const preview = await request({ kind: 'preview', ...action })
     if (preview.kind !== 'preview') throw new Error(JSON.stringify(preview))
@@ -327,4 +363,176 @@ it('distinguishes Gemini configuration from verified ACP authorization and permi
     await once(terminal, 'exit')
     await admin.close()
   }
+})
+
+it('checks the exit once per turn before launching or writing to a resident Claude stub', async () => {
+  using home = mkdtempDisposableSync('/tmp/cf-guard-')
+  const directory = setup(home.path)
+  const { trace } = await mockExit()
+  const binary = join(home.path, 'claude')
+  const log = join(home.path, 'writes')
+  writeFileSync(binary, `#!${process.execPath}
+const fs = require('node:fs')
+const log = value => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(value) + '\\n')
+log(process.argv.slice(2))
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const frame = JSON.parse(line)
+  if (frame.request_id === 'initialize') console.log(JSON.stringify({ type:'control_response', response:{ request_id:'initialize', subtype:'success' } }))
+  if (frame.type === 'user') {
+    log(frame.uuid)
+    console.log(JSON.stringify({type:'system', subtype:'init', session_id:'thread'}))
+    if (frame.uuid === 'failure') {
+      console.log(JSON.stringify({type:'assistant', error:'server_error', message:{id:'m',content:[{type:'text',text:'HTTP 526'}]}}))
+    } else if (frame.uuid.startsWith('hold')) {
+      console.log(JSON.stringify({type:'system', subtype:'api_retry', attempt:3, max_retries:10, error_status:526, error:'server_error'}))
+    } else console.log(JSON.stringify({type:'result', subtype:'success'}))
+  }
+})
+`, { mode: 0o700 })
+  const configure = (network: object) => writeFileSync(join(directory, 'settings.json'), JSON.stringify({
+    providerPaths: { claude: binary }, providers: { claude: { network } },
+  }))
+  configure({ mode: 'direct' })
+  const execution = { routeId: 'claude', fast: true }
+  const state = initialState()
+  Object.assign(state.sessions, { s: { execution, access: 'read-only' } })
+  Object.assign(state.attempts, { a: { taskId: 'task' } })
+  Object.assign(state.tasks, { task: { workspaceId: home.path } })
+  const admin = providerAdmin(directory, () => state, work => work(), vi.fn())
+  const submit = vi.fn(async () => true)
+  const timers = new Map<() => void, number>()
+  const clock = { now: Date.now, schedule(ms: number, callback: () => void) {
+    timers.set(callback, ms)
+    return () => { timers.delete(callback) }
+  } }
+  async function tick(ms: number) {
+    expect([...timers.values()]).toEqual([ms])
+    const [callback] = timers.keys()
+    timers.delete(callback)
+    await callback()
+  }
+  const retry = vi.fn()
+  const desktop = { received: vi.fn(), output: { retry, command: vi.fn(), finish: vi.fn(), children: () => ({ observe: vi.fn() }) } }
+  const runtime = effects(directory, submit, () => state, {} as Parameters<typeof effects>[3],
+    desktop as unknown as Parameters<typeof effects>[4], admin, clock, vi.fn())
+  const run = (turnId: string, thread?: string) => {
+    Object.assign(state.turns, { [turnId]: { sessionId: 's' } })
+    return runtime.run({
+      sessionId: 's', attemptId: 'a', turnId, effectId: turnId, workspaceId: home.path, status: 'sent', recoveries: 0,
+      intent: { kind: 'start', input: turnId, access: 'read-only' },
+    }, execution, thread)
+  }
+  try {
+    await run('unconfigured')
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ reason: 'exit-required' }))
+    expect(existsSync(log)).toBe(false)
+    expect(trace.urls).toEqual([])
+    const proxy = 'http://127.0.0.1:7890'
+    configure({ ...exitNetwork, mode: 'proxy', proxyUrl: proxy })
+    await run('first')
+    expect(runtime.idle.has('s')).toBe(true)
+    const [args, sent] = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    expect(sent).toBe('first')
+    expect(args.filter((arg: string) => arg === '--settings')).toHaveLength(1)
+    expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ fastMode: true, env: {
+      HTTP_PROXY: proxy, http_proxy: proxy, HTTPS_PROXY: proxy, https_proxy: proxy, ALL_PROXY: '', all_proxy: '',
+      NO_PROXY: 'localhost,127.0.0.1,::1,[::1]', no_proxy: 'localhost,127.0.0.1,::1,[::1]',
+    } })
+    trace.ip = '192.0.2.2'
+    await run('second', 'thread')
+    const hosts = ['https://api.anthropic.com/cdn-cgi/trace', 'https://claude.ai/cdn-cgi/trace']
+    expect(trace.urls).toEqual([...hosts, ...hosts])
+    expect(timers.size).toBe(0)
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ reason: 'exit-blocked' }))
+    expect(runtime.idle.has('s')).toBe(false)
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2)
+    trace.ip = '192.0.2.1'
+    await run('third', 'thread')
+    configure(exitNetwork)
+    await run('fourth', 'thread')
+    const writes = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    expect(writes.slice(2)).toEqual([expect.any(Array), 'third', expect.any(Array), 'fourth'])
+    expect(JSON.parse(writes[4][writes[4].indexOf('--settings') + 1]).env.HTTPS_PROXY).toBe('')
+    expect(trace.urls).toHaveLength(8)
+    trace.claudeIp = '192.0.2.2'
+    const before = submit.mock.calls.length
+    await tick(300_000)
+    expect(runtime.idle.has('s')).toBe(false)
+    expect(submit).toHaveBeenCalledTimes(before)
+    expect(timers.size).toBe(0)
+    trace.claudeIp = ''
+    await run('failure', 'thread')
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ type: 'finish', summary: 'server_error: HTTP 526' }))
+    const active = run('hold-1', 'thread')
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledWith('hold-1', '正在重试 3/10 · 服务器错误（HTTP 526）'))
+    trace.unavailable = true
+    await tick(60_000)
+    await tick(10_000)
+    trace.unavailable = false
+    await tick(10_000)
+    configure({ ...exitNetwork, exitCheck: { ...exitNetwork.exitCheck, allowedIps: ['192.0.2.3'] } })
+    await tick(60_000)
+    await active
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ turnId: 'hold-1', completed: false, summary: 'exit-changed' }))
+    configure(exitNetwork)
+    const lost = run('hold-2', 'thread')
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledWith('hold-2', expect.any(String)))
+    trace.unavailable = true
+    await tick(60_000)
+    await tick(10_000)
+    await tick(10_000)
+    await lost
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ turnId: 'hold-2', completed: false, summary: 'exit-lost' }))
+    expect(readFileSync(log, 'utf8').split('\n').filter(line => line.includes('hold-'))).toEqual(['"hold-1"', '"hold-2"'])
+    expect(timers.size).toBe(0)
+    trace.unavailable = false
+    await run('last', 'thread')
+    expect(timers.size).toBe(1)
+  } finally { await runtime.close(false) }
+  expect(timers.size).toBe(0)
+})
+
+it('shares the runtime check across direct streams and aborts both when the Claude exit changes', async () => {
+  using home = mkdtempDisposableSync('/tmp/cf-direct-')
+  const directory = setup(home.path)
+  const { trace } = await mockExit()
+  const execution = { routeId: 'official', model: 'fixture' }
+  writeFileSync(join(directory, 'settings.json'), JSON.stringify({ customProviders: [{
+    id: execution.routeId, protocol: 'anthropic', runMode: 'direct', baseUrl: 'https://api.anthropic.com', network: exitNetwork,
+  }] }))
+  const state = initialState()
+  const admin = providerAdmin(directory, () => state, work => work(), vi.fn(), {
+    reference: () => 'fixture', resolveSecret: async () => 'fixture',
+  })
+  const submit = vi.fn(async () => true)
+  const desktop = { received: vi.fn(), output: { finish: vi.fn() } }
+  const timers = new Set<() => void>()
+  const runtime = effects(directory, submit, () => state, {} as Parameters<typeof effects>[3],
+    desktop as unknown as Parameters<typeof effects>[4], admin, { now: Date.now, schedule(_, check) {
+      timers.add(check)
+      return () => { timers.delete(check) }
+    } }, vi.fn())
+  try {
+    const runs = ['one', 'two'].map(id => {
+      Object.assign(state.sessions, { [id]: { sessionId: id, execution, access: 'read-only' } })
+      Object.assign(state.attempts, { [id]: { taskId: id } })
+      Object.assign(state.tasks, { [id]: { workspaceId: home.path } })
+      return runtime.run({
+        sessionId: id, attemptId: id, turnId: id, effectId: id, workspaceId: home.path, status: 'sent', recoveries: 0,
+        intent: { kind: 'start', input: id, access: 'read-only' },
+      }, execution)
+    })
+    await vi.waitFor(() => expect(submit.mock.calls).toMatchObject([
+      [{ type: 'confirmed' }], [{ type: 'confirmed' }],
+    ]))
+    expect(timers.size).toBe(1)
+    expect(trace.urls).toHaveLength(4)
+    trace.claudeIp = '192.0.2.2'
+    await [...timers][0]()
+    await Promise.all(runs)
+    expect(trace.urls).toHaveLength(6)
+    for (const turnId of ['one', 'two']) expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'finish', turnId, completed: false, summary: 'exit-changed',
+    }))
+  } finally { await runtime.close(false) }
 })

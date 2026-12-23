@@ -20,6 +20,7 @@ export type Resident = {
   frames: AsyncGenerator<object>
   children: Set<string>
   session?: ReturnType<typeof agy.createSession | typeof pi.createSession>
+  unwatchExit?: () => void
   cancel?: () => void
 }
 
@@ -37,6 +38,8 @@ export function idleSessions(directory: string, read: () => State, clock: Clock 
     const entry = idle.get(sessionId)
     if (entry) {
       idle.delete(sessionId)
+      entry.unwatchExit?.()
+      entry.unwatchExit = undefined
       entry.cancel?.()
       entry.cancel = undefined
     }

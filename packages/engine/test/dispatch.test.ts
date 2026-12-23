@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempDisposableSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cli } from '@clef/cli'
@@ -12,6 +12,7 @@ import { localSocketPath } from '@clef/wire'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { expect, it } from 'vitest'
+import { exitNetwork, mockExit } from './trace.ts'
 
 // Only this directory is on PATH. Respond after the real driver has written its prompt.
 function fixture(dir: string, provider: string) {
@@ -43,8 +44,21 @@ it.each(['codex', 'claude'])('dispatches %s once and persists both the receipt a
   const registry = new ProcessRegistry('clefd-' + provider)
   symlinkSync(process.execPath, join(cwd, 'node'))
   fixture(cwd, provider)
+  let entry = fileURLToPath(new URL('../src/index.ts', import.meta.url))
+  if (provider === 'claude') {
+    const { url } = await mockExit()
+    mkdirSync(data)
+    writeFileSync(join(data, 'settings.json'), JSON.stringify({ providers: { claude: { network: exitNetwork } } }))
+    // The supervisor forks this same entry with an empty execArgv for the writer.
+    entry = join(cwd, 'engine.ts')
+    writeFileSync(entry, `import https from 'node:https'
+import http from 'node:http'
+import { runService } from '${new URL('../src/lifecycle/service.ts', import.meta.url)}'
+https.request = (_, options, cb) => http.request('${url}', { signal: options.signal }, cb)
+await runService(process.env.CLEF_DATA_DIR, import.meta.filename)`)
+  }
   async function launch() {
-    const child = spawn(process.execPath, [fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
+    const child = spawn(process.execPath, [entry], {
       cwd, detached: true, stdio: ['ignore', 'pipe', 'inherit'],
       env: { PATH: cwd, HOME: cwd, TMPDIR: cwd, CLEF_DATA_DIR: data },
     })

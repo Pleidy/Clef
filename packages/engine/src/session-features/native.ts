@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { mergeStream, type Stream } from '@clef/orchestrator'
+import { requiresExit } from '@clef/provider-admin'
 import { agy, dsh, gemini, opencode, buildDriverLaunch, claude, codex, parseNdjson, startDriver, type CodexOptions,
   type DriverLaunch, type ProviderEvent } from '@clef/providers'
 import { launchOptions, route, settings } from '../provider-env/settings.ts'
 import type { ProviderAdmin } from '../provider-admin/index.ts'
+import type { exitMonitor } from '../lifecycle/exits.ts'
 import type { connectHost } from '../host.ts'
 import type { Message, SessionData } from './state.ts'
 
@@ -25,7 +27,7 @@ export function forkLaunch(spec: DriverLaunch, session: SessionData) {
 }
 
 export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeof connectHost>, admin: ProviderAdmin,
-  release: (id: string) => Promise<void>) {
+  release: (id: string) => Promise<void>, exits: ReturnType<typeof exitMonitor>) {
   const live = new Map<string, (message: Message) => Promise<void>>()
 
   function bind(turnId: string, isCodex: boolean, send: Send, current: () => Native,
@@ -117,11 +119,18 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
     const isCodex = cli === 'codex'
     const driver = isCodex ? codex : claude
     if (generate && isCodex) options.profile!.permissionMode = 'read-only'
+    const net = await admin.network(provider)
+    if (requiresExit(provider.id, provider.baseUrl)) options.proxyEnv = net
     const spec = buildDriverLaunch(cli, options)
     if (!isCodex && generate) spec.args.push('--tools', '')
     const host = await hostFor()
-    const port = await startDriver(spec, { start: async cmd => host.start(id, await admin.launch(cmd, session.sessionId)),
+    const port = await startDriver(spec, { start: async cmd => host.start(id, await admin.launch(cmd, session.sessionId, net)),
       resolveSecret: admin.resolveSecret })
+    let exitReason: string | undefined
+    const unwatch = options.proxyEnv && exits.watch(provider.id, net, false, reason => {
+      exitReason = reason
+      void host.stop(id)
+    })
     const send = (value: object) => port.writeStdin(JSON.stringify(value) + '\n')
     const parse = driver.createParser({ turnId: id, attemptId: session.attemptId, resumeSessionId }) as
       (frame: object) => ProviderEvent[]
@@ -165,6 +174,7 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
       let compactTurn: string | undefined
       let accepted = false
       for await (const frame of frames) {
+        if (frame.type === 'system' && frame.subtype === 'api_retry') continue
         if (frame.error || frame.response?.subtype === 'error') throw new Error('provider-rejected')
         if (action.kind === 'fork') {
           if (frame.id !== id) continue
@@ -205,7 +215,11 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
         }
       }
       throw new Error('provider-exited')
+    } catch (error) {
+      if (exitReason) throw new Error(exitReason)
+      throw error
     } finally {
+      unwatch?.()
       await host.stop(id)
     }
   }

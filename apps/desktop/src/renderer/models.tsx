@@ -7,7 +7,7 @@ import {
   Pencil, Plus, RefreshCw, Tag, Trash2, Box, SquareTerminal, Terminal, Globe,
 } from '@clef/desktop-ui'
 import type { Model, ModelEdit, TaskGroup, TaskModel } from '../ports'
-import { admin, useTask } from './actions'
+import { admin, OperationError, useTask } from './actions'
 import { t } from './language'
 
 export const names = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', gemini: 'Gemini CLI', opencode: 'OpenCode', pi: 'pi', dsh: 'dsh' }
@@ -56,8 +56,8 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
       const result = await admin(check ? { kind: 'check', routeId: source, model: model || undefined } : { kind: 'catalog', routeId: source }, 'catalog')
       if ((result.httpStatus ?? 200) >= 300 || !result.models.length) throw new Error('catalog-unavailable')
       if (generation.current === rev) { setCatalog(result); setHint('') }
-    } catch {
-      if (generation.current === rev) setHint(t('未能读取模型目录，请检查执行端后重试。','Could not load models. Check the provider and retry.'))
+    } catch (error) {
+      if (generation.current === rev) setHint(error instanceof OperationError ? error.message : t('未能读取模型目录，请检查执行端后重试。','Could not load models. Check the provider and retry.'))
     } finally {
       if (generation.current === rev) setLoading(false)
     }

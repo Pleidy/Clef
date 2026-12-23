@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { applyDecision, beginTurn, checkpoint, openWorktree, preview, removeWorktree, turnDiff } from '../src/index.ts'
+import { applyDecision, beginTurn, checkpoint, commitFiles, commitTurn, openWorktree, preview, removeWorktree, turnDiff } from '../src/index.ts'
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -89,6 +89,62 @@ it('reuses the dirty worktree, refreshes a moved target and merges only the revi
   expect(await applyDecision(tree, 'retry', { kind: 'merge', preview: stale.preview! })).toEqual({ status: 'merged' })
   expect(readFileSync(join(tree.project, 'prior'), 'utf8')).toBe('incomplete')
   expect(readFileSync(join(tree.project, 'new'), 'utf8')).toBe('change')
+})
+
+it('leaves new key files in the checkout across checkpoints and merge but refuses removal', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-skip-')
+  const tree = repository(dir.path)
+  await openWorktree(tree)
+  const base = (await beginTurn(tree.path, 'first'))!
+  writeFileSync(join(tree.path, '.env'), 'private')
+  writeFileSync(join(tree.path, 'client.PEM'), 'private')
+  writeFileSync(join(tree.path, '.env.example'), 'public')
+  const first = await checkpoint(tree.path, { turnId: 'first', attemptId: 'a', base }, tree)
+  expect(first.skipped).toEqual(['.env', 'client.PEM'])
+  expect(first.files.map(file => file.path)).toEqual(['.env.example'])
+  const next = await checkpoint(tree.path, { turnId: 'next', attemptId: 'a', base: (await beginTurn(tree.path, 'next'))! }, tree)
+  expect(next.commit).toBe(first.commit)
+  expect(next.files).toEqual([])
+  const review = await preview(tree, 'next')
+  expect(await applyDecision(tree, 'next', { kind: 'merge', preview: review })).toEqual({ status: 'merged' })
+  expect(git(tree.project, 'ls-tree', '-r', '--name-only', 'HEAD')).toBe('.env.example\nfile')
+  expect(readFileSync(join(tree.path, '.env'), 'utf8')).toBe('private')
+  await expect(removeWorktree(tree)).rejects.toThrow('worktree-changed')
+})
+
+it('keeps tracked .env changes and excludes new credentials from the generated diff and commit', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-publish-')
+  const { project } = repository(dir.path)
+  writeFileSync(join(project, '.env'), 'tracked')
+  git(project, 'add', '.env')
+  git(project, 'commit', '-qm', 'tracked')
+  const base = (await beginTurn(project, 'share'))!
+  writeFileSync(join(project, '.env'), 'updated')
+  writeFileSync(join(project, 'credentials.json'), 'private')
+  const changes = await checkpoint(project, { turnId: 'share', attemptId: 'a', base })
+  const selected = await commitFiles(project, changes)
+  expect(selected.skipped).toEqual(['credentials.json'])
+  expect(await turnDiff(project, selected.changes)).not.toContain('private')
+  await commitTurn(project, { changes }, 'main', 'update')
+  expect(git(project, 'show', 'HEAD:.env')).toBe('updated')
+  expect(git(project, 'status', '--porcelain')).toBe('?? credentials.json')
+  expect(readFileSync(join(project, 'credentials.json'), 'utf8')).toBe('private')
+})
+
+it('uses HEAD for a staged .env addition and removal, leaving the local file in place', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-index-')
+  const { project } = repository(dir.path)
+  const base = (await beginTurn(project, 'add'))!
+  writeFileSync(join(project, '.env'), 'local')
+  git(project, 'add', '.env')
+  const changes = await checkpoint(project, { turnId: 'add', attemptId: 'a', base })
+  await expect(commitTurn(project, { changes }, 'main', 'add')).rejects.toThrow('skipped-files')
+  git(project, 'commit', '-qm', 'track explicitly')
+  git(project, 'rm', '--cached', '.env')
+  const removal = { ...changes, base: git(project, 'rev-parse', 'HEAD'), commit: git(project, 'write-tree') }
+  await commitTurn(project, { changes: removal }, 'main', 'remove')
+  expect(git(project, 'ls-tree', 'HEAD', '--', '.env')).toBe('')
+  expect(readFileSync(join(project, '.env'), 'utf8')).toBe('local')
 })
 
 it('retains the branch, worktree, merge state and conflict markers', async () => {

@@ -46,7 +46,7 @@ export async function connectHost(output: OutputStore, dataDirectory: string) {
 export async function attachHost(output: OutputStore, path: string, dataDirectory: string, owner?: { closed: Promise<void>; close(): void; release(): void },
   restoredOutputs?: Map<string, string>) {
   const socket = createConnection(path)
-  const restored = new Map<string, ProcessPort & { stdout: PassThrough }>()
+  const restored = new Map<string, ProcessPort & { stdout: PassThrough; proxyEnv?: Record<string, string> }>()
   const closed = owner?.closed ?? new Promise<void>(resolve => socket.once('close', resolve))
   const reader = new FrameReader()
   reader.limit = MAX_BYTES
@@ -65,8 +65,8 @@ export async function attachHost(output: OutputStore, path: string, dataDirector
         if (mark.terminal) terminals.restore(mark)
         else {
           const outputId = restoredOutputs?.get(mark.id) ?? mark.outputId ?? mark.id
-          restored.set(mark.id, await start(mark.id, undefined, mark.inputSeq, outputId,
-            mark.outputId === outputId ? mark.stdoutOffset : 0, mark.pid))
+          restored.set(mark.id, Object.assign(await start(mark.id, undefined, mark.inputSeq, outputId,
+            mark.outputId === outputId ? mark.stdoutOffset : 0, mark.pid), { proxyEnv: mark.proxyEnv }))
         }
       }
       send({ type: 'confirm', generation })

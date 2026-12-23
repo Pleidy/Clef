@@ -1,0 +1,32 @@
+.md-scope.report p:not(.md-warn) { color:var(--clef-muted) }
+.report .md-block:not(.report-intro,.report-device) { gap:10px }
+.report .md-block.report-no-stats:not(.report-device) { gap:7px }
+.report .report-no-stats .report-divider { padding-top:9px; margin-top:0 }
+.report .report-stats { display:grid; grid-template-columns:1.15fr 1fr .7fr }
+.report-stats>div { display:grid; gap:4px }
+.report-stats>div>b { font-size:var(--clef-font-heading); line-height:33.6px }
+.report-stats .md-flex { align-items:baseline }
+.report .md-block label:has(:disabled) { color:var(--clef-muted) }
+.report-links { gap:16px; flex-wrap:wrap }
+.report-divider { border-top:1px solid var(--clef-line); padding-top:13px; margin-top:2px }
+.report .cf-input { width:220px }
+.report .report-url { width:auto; flex:1 }
+.report .md-line { flex-wrap:wrap }
+.report.md-page:has(.report-id) { gap:12px }
+.report:has(.report-id)>.md-block { padding-block:16px }
+.report .md-block.report-device { gap:6px; padding-block:12px }
+.report-id { flex-wrap:wrap }
+.report-id code { font:12px/18px var(--mono); user-select:text }
+.report-id .md-link { gap:4px; margin-left:auto }
+.report .md-link.forget,.report .md-action.forget { color:var(--clef-red) }
+.report .md-action { white-space:nowrap }
+.report .md-group button { min-height:26px }
+.pref-scroll:has(.report) { position:relative }
+.report.md-page { container-type:normal }
+.report .md-overlay { border-radius:0 }
+.report .md-detail { max-height:95%; overflow:auto }
+.report .report-preview { width:min(540px,95%) }
+.report-preview pre { font:12px/20px var(--mono); height:min(400px,50vh); overflow:auto; scrollbar-width:thin; scrollbar-color:var(--clef-dim) transparent; white-space:pre-wrap }
+.report-paper { background:var(--clef-rail); border-radius:8px; padding:14px 6px 14px 14px }
+.report .md-detail .cf-input { flex:1 }
+.report .md-detail .md-line { flex-wrap:wrap }

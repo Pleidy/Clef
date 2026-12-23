@@ -2,6 +2,7 @@ import { SNAPSHOT_PAGE_SIZE, type ShellRequest, WireFrame, type Counts, type Rec
 import { digest } from '@clef/orchestrator'
 import type { ProviderKeys } from '@clef/providers'
 import { listenUnix, inboxStream, desktopSocketPath, localHost, localSocketPath, versions, type Listener, type WireSession } from '@clef/wire'
+import { workflowService } from './workflows/index.ts'
 import { triggerService } from './triggers/index.ts'
 import { queuedMessages } from './commands/queries.ts'
 import type { CommandServices } from './commands/workspace.ts'
@@ -181,6 +182,11 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
 export async function startEngine(directory: string, path = localSocketPath(directory), keys?: ProviderKeys, services: CommandServices = {}, paused = false) {
   let ledger!: Ledger
   let triggers: Awaited<ReturnType<typeof triggerService>> | undefined
+  let workflows: Awaited<ReturnType<typeof workflowService>> | undefined
+  async function startServices() {
+    triggers = await triggerService(directory, ledger)
+    workflows = await workflowService(directory)
+  }
   let relay!: ReturnType<typeof relayClient>
   const peers = new WeakMap<WireSession, ReturnType<typeof managementPeer>>()
   let socket: Awaited<ReturnType<typeof listenUnix>> | undefined
@@ -202,7 +208,7 @@ export async function startEngine(directory: string, path = localSocketPath(dire
     }, undefined, mobile.revoke)
     mobile.useRelay(relay)
     if (paused) await mobile.activate()
-    if (paused) triggers = await triggerService(directory, ledger)
+    if (paused) await startServices()
     paused = false
     void relay.reload()
   }
@@ -219,7 +225,7 @@ export async function startEngine(directory: string, path = localSocketPath(dire
       },
     }
     socket = await listenUnix(path, listener)
-    if (!paused) triggers = await triggerService(directory, ledger)
+    if (!paused) await startServices()
     const desktop = await listenUnix(desktopPath, {
       onSession(session) {
         if (paused) return session.close()
@@ -232,12 +238,15 @@ export async function startEngine(directory: string, path = localSocketPath(dire
       get relay() { return relay },
       handover: () => triggers!.handover(),
       async drain() {
+        await workflows?.close()
+        workflows = undefined
         await triggers?.drain()
         await ledger.drain()
       },
       status: () => ledger?.status() ?? preflightStatus(directory),
       get listeners() { return ledger?.listeners },
       async close() {
+        await workflows?.close()
         await triggers?.close()
         await relay?.close()
         await desktop.close()
@@ -247,6 +256,7 @@ export async function startEngine(directory: string, path = localSocketPath(dire
       },
     }
   } catch (error) {
+    await workflows?.close()
     await triggers?.close()
     await socket?.close()
     await relay?.close()

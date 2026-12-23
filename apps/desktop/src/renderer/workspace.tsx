@@ -21,6 +21,7 @@ function Git({ sessionId, turn }: { sessionId: string; turn: Turn }) {
   const [prepared, setPrepared] = useState<FeatureProgress>()
   const [result, setResult] = useState<FeatureProgress>()
   const { busy, run, message } = useTask()
+  const skipped = prepared?.files ?? result?.files
   const published = result?.hash ? result : turn.published
   function perform(git: GitAction) {
     return run(async () => {
@@ -29,6 +30,7 @@ function Git({ sessionId, turn }: { sessionId: string; turn: Turn }) {
       if (reply.state !== 'completed') {
         const reasons: Record<string, string> = {
           'workspace-busy': t('工作区正在使用，请稍后再试。', 'Workspace busy. Try again later.'),
+          'skipped-files': t('本轮只有疑似密钥文件，没有可自动提交的改动。', 'Only potential key files were found. Nothing can be committed automatically.'),
           'no-changes': t('此轮没有可提交的改动。', 'No changes to commit in this turn.'),
           'commit-failed': t('提交失败，请检查分支、Git 身份和暂存区冲突。', 'Check the branch, Git identity and staged changes.'),
           'push-failed': t('推送失败，请检查 origin 和访问权限。', 'Push failed. Check origin and access.'),
@@ -42,11 +44,12 @@ function Git({ sessionId, turn }: { sessionId: string; turn: Turn }) {
         setPrepared(reply)
         setBranch(reply.branch || '')
       }
-      if (reply.message) setText(reply.message)
+      if (git.action === 'generate' && reply.message) setText(reply.message)
     })
   }
   useEffect(() => { if (!turn.published) void perform({ action: 'prepare' }) }, [])
   return <fieldset disabled={busy}>
+    {skipped?.length && <pre className="amber">{t('以下文件可能包含密钥，已跳过。如有需要，请自行提交。', 'Potential key files were skipped. Commit them manually if needed.') + '\n' + skipped.join('\n')}</pre>}
     {published ? <>
       <div className="row"><Icon name="branch"/><strong>{published.branch}</strong>
         <code>{published.hash?.slice(0, 12)}</code>

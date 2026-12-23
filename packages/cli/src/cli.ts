@@ -10,7 +10,7 @@ const aliases: Record<string, string> = {
 const numbers = new Set(["after", "all", "timeout_sec", "since_ms", "offset", "limit", "max_parallel"]);
 const encoded = new Set(["tasks", "cursor", "decision", "session_ids", "answer", "preview", "depends_on"]);
 const strings = [
-  "after", "all", "batch", "run", "attempt", "timeout", "since", "operation-id",
+  "id", "name", "after", "all", "batch", "run", "attempt", "timeout", "since", "operation-id",
   "session-id", "session-ids", "run-id", "attempt-id", "batch-id", "consumer",
   "provider", "cwd", "model-profile", "model", "effort", "label", "isolation",
   "master-title", "master-source", "message-id", "turn-id", "action", "master-session-id", "master-cwd", "run-title", "workflow-stage", "conflict-policy", "custom-provider-id",
@@ -43,6 +43,7 @@ export async function cli(argv: string[], engine: Engine, signal = new AbortCont
   const [command, ...sessions] = positionals;
   if (values.help || !command) {
     return cliName + " <" + names.map(n => n.slice(6).replaceAll("_", "-")).join("|") + "> [--json]\n" +
+      cliName + " workflow list | workflow show <名称或 ID> [--id ID | --name 名称] [--json]\n" +
       cliName + " wait [SESSION ...] [--batch ID | --run ID | --attempt ID] [--cursor JSON] [--timeout SEC] [--peek] [--after SEQ] [--all N]\n" +
       cliName + " wait --turn-id ID [--timeout SEC]\n" +
       cliName + " queue SESSION --action list|edit|remove|sendNow [--message-id ID] [--prompt TEXT]\n" +
@@ -61,7 +62,14 @@ export async function cli(argv: string[], engine: Engine, signal = new AbortCont
         : encoded.has(field) ? JSON.parse(String(value)) : value;
     } catch { throw new Error("参数格式无效"); }
   }
-  if (name === "agent_wait" && sessions.length > 1) args.session_ids = sessions;
+  if (name === "agent_workflow") {
+    const [action, key] = sessions;
+    if (action === "list") args.action = "list";
+    else if (action === "show" && (key || args.id || args.name)) {
+      args.action = "get";
+      if (!args.id && !args.name) args.id = args.name = key;
+    } else throw new Error("参数格式无效");
+  } else if (name === "agent_wait" && sessions.length > 1) args.session_ids = sessions;
   else if (name === "agent_finish_run" && sessions.length) args.run_id = sessions[0];
   else if (sessions.length) args.session_id = sessions[0];
   const client = new Orchestrator(engine);

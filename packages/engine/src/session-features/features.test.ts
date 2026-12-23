@@ -9,6 +9,7 @@ import { ProcessRegistry } from '@clef/host/ownership'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as workspace from '@clef/workspace'
 import * as projects from '../projects/index.ts'
+import { exitNetwork, mockExit } from '../../test/trace.ts'
 import { startEngine } from '../server.ts'
 
 type Body = Command['body']
@@ -34,7 +35,7 @@ async function fixture(root: string, queue = false, source: 'desktop' | 'cli' = 
   const driver = join(root, 'codex')
   const baseUrl = 'https://example.invalid/v1'
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ settingsVersion: 2, workspaceConflictPolicy: queue ? 'queue' : undefined,
-    providerPaths: { codex: driver, claude: join(root, 'claude') },
+    providers: { claude: { network: exitNetwork } }, providerPaths: { codex: driver, claude: join(root, 'claude') },
     customProviders: [{ id: 'responses', driver: 'codex', protocol: 'openai-responses', baseUrl },
       { id: 'messages', driver: 'claude', protocol: 'anthropic', baseUrl }] }))
   const script = `#!/usr/bin/env node
@@ -356,6 +357,7 @@ it('edits, retracts and steers on Wire, then drains the FIFO on the original thr
   expect(current.turns[0].steers?.[0].prompt).toBe('release')
   expect(current.providerSessionId).toBe(original.providerSessionId)
   expect(await f.item('diff/' + c.ref)).toContain('-edited\n+last')
+  await mockExit()
   const claude = await f.start('hold', { execution: { routeId: 'claude' } })
   await f.running(claude.sessionId)
   expect((await f.release(claude)).state).toBe('completed')

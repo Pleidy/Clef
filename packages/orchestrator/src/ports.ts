@@ -131,7 +131,7 @@ export type Action =
   | { type: 'stop' | 'archive'; sessionId: string }
   | { type: 'processDied'; sessionId: string; reason: string; recovering?: boolean }
   | { type: 'sent' | 'unknown'; effectId: string; inputSeq?: number; waitForNative?: boolean }
-  | { type: 'confirmed'; effectId: string; commit?: string; base?: string; changes?: TurnChanges; checkpointError?: string
+  | { type: 'confirmed'; effectId: string; commit?: string; base?: string; changes?: TurnChanges; skipped?: string[]; checkpointError?: string
       checkpoint?: 'none' | 'failed'; merge?: 'merged' | 'discarded' | 'conflict' | 'stale' | 'review'; preview?: MergePreview }
   | { type: 'recover'; maxRecoveries?: number }
 

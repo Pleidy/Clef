@@ -5,8 +5,9 @@ import type { MetricPhase } from '../ports'
 export const windowMs=3000
 export const referenceMs=10*60*1000
 export const chartSeconds=40
-export type SpeedSample={at:number;ms:number;out:number}
+export type SpeedSample={at:number;ms:number;out:number;inp?:number}
 export type SpeedTrace={
+  source?:import('../metric-sources').SourceId
   samples:SpeedSample[] // oldest first
   phase?:MetricPhase
   start?:number
@@ -20,12 +21,18 @@ export function duration(start:number|undefined,end:number){
 }
 
 export function windowRate(trace:SpeedTrace,now:number){
+  const {rate,estimatedRate}=windowSpeed(trace,now)
+  return {rate,estimated:estimatedRate>0}
+}
+
+export function windowSpeed(trace:SpeedTrace,now:number,total=false){
   const left=now-windowMs
   let measured=0,estimated=0,tokens=0,elapsed=0,used=0
   const {samples,start,lastEvent}=trace
   const generating=start!=null&&start<=now&&now-(lastEvent??start)<300000
   for(let i=samples.length-1;i>=0;i--){
-    const {at,ms,out}=samples[i]
+    const {at,ms}=samples[i]
+    const out=samples[i].out+(total?samples[i].inp??0:0)
     if(at<=left&&(!generating||used===3||at<now-referenceMs))break
     if(ms<=0)continue
     const overlap=Math.min(at,now)-Math.max(left,at-ms)
@@ -45,7 +52,7 @@ export function windowRate(trace:SpeedTrace,now:number){
     const since=Math.max(left,start,samples.at(-1)?.at??0)
     if(now>since)estimated+=tokens*(now-since)/elapsed
   }
-  return {rate:(measured+estimated)*1000/windowMs,estimated:estimated>0}
+  return {rate:(measured+estimated)*1000/windowMs,estimatedRate:estimated*1000/windowMs}
 }
 
 // Recompute recent points when an actual usage record replaces an in-flight estimate.

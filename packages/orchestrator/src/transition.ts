@@ -249,7 +249,7 @@ export function transition(previous: State, command: Command, now: number): Tran
           putDecision({ ...decision, status: 'void', reason: cmd.merge === 'review' ? 'review' : 'preview-changed' })
           if (!attempt.archived && session.status === 'open' && session.attemptId === attempt.attemptId &&
             attempt.currentTurnId === turn.turnId) {
-            ask(turn, mergeRequest(turn.attemptId, cmd.preview!, decision.request.revision + 1))
+            ask(turn, mergeRequest(turn.attemptId, cmd.preview!, decision.request.revision + 1, turn.skipped))
           }
         } else {
           if (decision.status === 'decided') putDecision({ ...decision, status: 'delivered', deliveredAt: now })
@@ -271,7 +271,7 @@ export function transition(previous: State, command: Command, now: number): Tran
             return [{ ...file, possible: true as const }]
           }) }
         }
-        putTurn({ ...turn, checkpoint: cmd.checkpoint ?? 'committed',
+        putTurn({ ...turn, checkpoint: cmd.checkpoint ?? 'committed', ...(cmd.skipped && { skipped: cmd.skipped }),
           ...(cmd.checkpointError && { checkpointError: cmd.checkpointError }), ...(changes && { changes }) })
         if (commit !== undefined) {
           const artifact = { attemptId: attempt.attemptId, turnId: turn.turnId, kind: 'commit', ref: commit } as const
@@ -489,7 +489,7 @@ export function transition(previous: State, command: Command, now: number): Tran
             d.request.kind === 'worktree' && d.status === 'pending')
           if (!prior) return reject('inactive-request')
           putDecision({ ...prior, status: 'void', reason: 'preview-changed' })
-          ask(turn, mergeRequest(turn.attemptId, cmd.preview, prior.request.revision + 1))
+          ask(turn, mergeRequest(turn.attemptId, cmd.preview, prior.request.revision + 1, turn.skipped))
           return accepted
         }
         const expected = cmd.type === 'mergeReady' ? 'unavailable' : 'ready'
@@ -503,7 +503,7 @@ export function transition(previous: State, command: Command, now: number): Tran
           }
         }
         putTurn({ ...turn, merge: cmd.type === 'mergeReady' ? 'ready' : 'merged' })
-        if (cmd.type === 'mergeReady' && cmd.preview) ask(turn, mergeRequest(cmd.attemptId, cmd.preview, 1))
+        if (cmd.type === 'mergeReady' && cmd.preview) ask(turn, mergeRequest(cmd.attemptId, cmd.preview, 1, turn.skipped))
         return accepted
       }
       case 'ask': {

@@ -2,7 +2,7 @@
   "name": "@clef/provider-admin",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": { ".": "./src/index.ts", "./network": "./src/network.ts" },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism"

@@ -50,7 +50,8 @@ export async function capture(state: State, effect: Effect, submit: Submit) {
   } catch (error) {
     return submit({ type: 'confirmed', effectId, checkpoint: 'failed', checkpointError: (error as Error).message })
   }
-  if (await submit({ type: 'confirmed', effectId, changes })) await mergeReady(state, turn, submit)
+  const { skipped, ...captured } = changes
+  if (await submit({ type: 'confirmed', effectId, changes: captured, skipped })) await mergeReady(state, turn, submit)
 }
 
 export async function applyWorktree(state: State, effect: Effect, choice: WorktreeDecision, submit: Submit, workspace: Workspace) {

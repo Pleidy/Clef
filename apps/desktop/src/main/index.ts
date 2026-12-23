@@ -1,3 +1,4 @@
+import { liveReport } from './report'
 import { modelDial } from './modeldial'
 import { warning, platforms } from '../modeldial'
 import { monitor } from './metrics'
@@ -21,6 +22,7 @@ import { dataDirectory, dataVariable, productName } from '../resources'
 import { Sessions } from './sessions'
 import { previewExternalImage } from './attachment-preview'
 import { localFiles, previewResponse } from './local-file'
+import { workflowClient } from './workflows'
 import { triggerClient } from './triggers'
 import { desktopHandler } from './ipc'
 import { remoteController } from './remote'
@@ -68,6 +70,7 @@ const store = fileSettings(directory, setPreventSleep, async command => {
   const result = await link.query({type:'provider.admin',requestId:randomUUID(),command})
   if (result.kind !== 'ok') throw Error(result.kind === 'error' ? result.code : 'settings-failed')
 })
+const workflows = workflowClient(directory, () => publish('workflowsChanged', true))
 const triggers = triggerClient(directory, event => {
   if (event.type !== 'notify') publish('triggerChanged', true)
   if (event.type === 'changed' || !Notification.isSupported()) return
@@ -119,6 +122,7 @@ let initial: SessionEvent[] | undefined
 let window: BrowserWindow | undefined
 let popup: BrowserWindow | undefined
 
+let reporting:ReturnType<typeof liveReport>
 let dial:ReturnType<typeof modelDial>
 let metrics: ReturnType<typeof monitor> | undefined
 const gauge=floating(()=>{void metrics?.command({action:'toggle',key:'floating',value:false})})
@@ -202,10 +206,11 @@ function navigate(route: Route) {
   popup?.close()
   if (window && ready.has(window)) send(window, 'panel', route)
   else pending = route
-  if (app.isReady()) openWindow()
+  openWindow()
 }
 
 function openWindow() {
+  if (!app.isReady()) return
   if (window) {
     if (window.isMinimized()) window.restore()
     window.focus()
@@ -274,6 +279,7 @@ function createWindow(menu: boolean) {
   const view = menu ? new Sessions(local, event => send(win, 'sessions', event)) : sessions ?? startOverview()
   const brainRoot = join(process.env.HOME ?? app.getPath('home'), '.gemini', 'antigravity', 'brain')
   contents.ipc.handle('desktop', desktopHandler(contents, page, {
+    report:cmd=>reporting.command(cmd),
     modelDial:cmd=>{
       if(cmd==='open')setImmediate(()=>navigate({panel:'settings',settingsPage:'modeldial'}))
       return dial.command(cmd)
@@ -295,7 +301,7 @@ function createWindow(menu: boolean) {
       if(cmd.action==='home')setImmediate(()=>navigate({panel:'home'}))
       return metrics?.command(cmd)
     },
-    store, keychain, engine, sessions: view, triggers: triggers.request,
+    store, keychain, engine, sessions: view, triggers: triggers.request, workflows: workflows.request,
     files: localFiles(directory, brainRoot, summaries, command =>
       link.query({ type: 'provider.admin', requestId: randomUUID(), command }), path => shell.showItemInFolder(path)),
     previewExternalImage: (nativeId, file, original) => previewExternalImage(brainRoot, nativeId, file, original),
@@ -419,6 +425,7 @@ if (!app.requestSingleInstanceLock()) {
       if(window&&detail)send(window,'metrics',snapshot)
       gauge(snapshot,language==='en',locked,warning(dial.command('read')))
     })
+    reporting=liveReport({directory,keychain,metrics,change:s=>publish('report',s)})
     tray.on('click', toggleTray)
     menus()
     tray.on('right-click', () => tray.popUpContextMenu(trayMenu))
@@ -432,6 +439,7 @@ if (!app.requestSingleInstanceLock()) {
         void remote.stop().then(()=>{app.relaunch();app.quit()})
       } else if (connected || previous === 'trial' || (next.phase === 'rolledBack' && previous === 'waiting')) {
         triggers.subscribe()
+        workflows.subscribe()
         unsubscribe?.()
         // The engine includes worktrees and omits quick questions. The desktop
         // inbox and Dock share the filtered notice count instead.
@@ -459,6 +467,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     powerMonitor.on('lock-screen', () => {
       locked=true
+      void reporting.suspend(true)
       dial.suspend(true)
       metrics?.suspend(true)
       tray.setTitle('');tray.setImage(trayIcon);tray.setToolTip(productName);lastTitle=''
@@ -466,9 +475,12 @@ if (!app.requestSingleInstanceLock()) {
       void metrics?.command({action:'read'}).then(s=>gauge(s,false,true))
       leave()
     })
+    powerMonitor.on('suspend',()=>void reporting.suspend(true))
     powerMonitor.on('suspend',()=>{dial.suspend(true);metrics?.suspend(true)})
     powerMonitor.on('resume',()=>{if(!locked){dial.suspend(false);metrics?.suspend(false)}})
     powerMonitor.on('unlock-screen', () => { locked = false; dial.suspend(false); metrics?.suspend(false); returned() })
+    powerMonitor.on('resume',()=>{if(!locked)void reporting.suspend(false)})
+    powerMonitor.on('unlock-screen',()=>void reporting.suspend(false))
     powerMonitor.on('on-ac', updatePower)
     powerMonitor.on('on-battery', updatePower)
     publishCounts(counts)
@@ -478,10 +490,11 @@ if (!app.requestSingleInstanceLock()) {
     }).catch(() => console.warn('无法恢复桌面设置'))
     app.once('will-quit', event => {
       event.preventDefault()
-      void remote.stop().finally(() => setImmediate(() => app.quit()))
+      void Promise.allSettled([remote.stop(),reporting.stop()]).finally(() => setImmediate(() => app.quit()))
       setPreventSleep(false)
       void relayLink?.then(link => link.close(), () => {})
       triggers.close()
+      workflows.close()
       service.close()
       link.close()
       center.close()

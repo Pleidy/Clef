@@ -46,7 +46,7 @@ export function createParser(driver: Driver, context: ParserContext) {
         if (e.type === "turn.completed") {
           terminal = e.status === "completed";
           interrupted = e.status === "interrupted";
-        } else if (e.type === "error") error = e.message;
+        } else if (e.type === "error" && !e.retryable) error ??= e.message;
         else events.push(e);
       }
       return events;

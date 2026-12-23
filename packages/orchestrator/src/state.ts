@@ -63,6 +63,7 @@ export type Turn = TurnRef & {
   fileConflicts?: FileConflict[]
   checkpointError?: string
   changes?: TurnChanges
+  skipped?: string[]
   checkpoint: 'none' | 'pending' | 'committed' | 'failed'
   merge: 'unavailable' | 'ready' | 'merged' | 'conflict' | 'discarded'
 }

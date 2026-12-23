@@ -146,8 +146,10 @@ export function launchOptions(directory: string, execution: Execution, cwd: stri
     ...endpoint, name: endpoint.name ?? provider.id, enabled: true,
     runMode: endpoint.runMode ?? 'proxy', model: execution.model!, apiKeyRef: apiKeyRef!,
   }], provider.id, undefined, driver)
+  const home = homedir()
   const options: DriverOptions = {
-    resumeSessionId, cwd, home: homedir(), stateDir: join(directory, 'providers', execution.routeId), apiKeyRef,
+    resumeSessionId, cwd, home, apiKeyRef,
+    stateDir: execution.routeId === 'claude' ? nativeRoot('claude', home) : join(directory, 'providers', execution.routeId),
     proxy: target?.kind === 'proxy' ? target : undefined,
     profile: { id: execution.profile ?? execution.routeId, alias: execution.routeId, ...execution,
       permissionMode: (execution.permissionMode === 'assisted' ? 'ask' : execution.permissionMode) as NonNullable<DriverOptions['profile']>['permissionMode'] },

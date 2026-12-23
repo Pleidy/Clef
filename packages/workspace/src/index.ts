@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, mkdtempDisposable, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { branch, existingCommit, git, pathsOf, rev } from './git.ts'
+import { branch, existingCommit, git, keyFile, pathsOf, rev } from './git.ts'
 import type { MergePreview, TurnChanges, WorktreeDecision } from '@clef/contracts'
 
 export * from './restore.ts'
@@ -149,14 +149,31 @@ function fileStats(raw: string): TurnChanges['files'] {
   return files
 }
 
+async function worktreeStatus(cwd: string) {
+  const added: string[] = [], skipped: string[] = []
+  let tracked = false
+  const status = await git(cwd, ['status', '--porcelain', '-z', '--untracked-files=all', '--no-renames'])
+  for (const entry of status.split('\0')) {
+    if (!entry) continue
+    const path = entry.slice(3)
+    if (!entry.startsWith('?? ')) tracked = true
+    else if (keyFile(path)) skipped.push(path)
+    else added.push(path)
+  }
+  return { dirty: tracked || added.length > 0, added, skipped }
+}
+
 export async function checkpoint(cwd: string, { concurrent, ...turn }: Pick<TurnChanges, 'attemptId' | 'turnId' | 'base'> & { concurrent?: boolean },
-  worktree?: Worktree, shadow?: string): Promise<TurnChanges> {
+  worktree?: Worktree, shadow?: string): Promise<TurnChanges & { skipped?: string[] }> {
   const ref = 'refs/clef/checkpoints/' + turn.turnId
   let commit = await existingCommit(cwd, ref, shadow)
-  if (!commit && worktree) {
+  const status = worktree && await worktreeStatus(cwd)
+  if (!commit && worktree && status) {
     if (await branch(cwd) !== worktree.branch || await git(cwd, ['ls-files', '-u'])) throw new Error('worktree-changed')
-    if (await git(cwd, ['status', '--porcelain'])) {
-      await git(cwd, ['add', '-A'])
+    if (status.dirty) {
+      await git(cwd, ['add', '-u'])
+      if (status.added.length) await git(cwd, ['add', '--pathspec-from-file=-', '--pathspec-file-nul'],
+        undefined, undefined, status.added.join('\0') + '\0')
       await git(cwd, [...author, 'commit', '-m', 'Clef checkpoint ' + turn.turnId])
     }
     commit = await rev(cwd, 'HEAD')
@@ -166,7 +183,11 @@ export async function checkpoint(cwd: string, { concurrent, ...turn }: Pick<Turn
   // Git can pair a deletion in one session with an addition in another as a rename.
   const renames = concurrent ? ['--no-renames'] : []
   const files = fileStats(await git(cwd, ['diff', '--numstat', '-z', ...renames, turn.base, commit], undefined, shadow))
-  return { ...turn, commit, files, diffRef: 'diff/' + turn.turnId }
+  const skipped = status?.skipped
+  const changes = { ...turn, commit, files, diffRef: 'diff/' + turn.turnId }
+  if (!skipped?.length) return changes
+  // A prior local snapshot can contain files that were never added to the branch.
+  return { ...changes, skipped, files: files.filter(f => !skipped.includes(f.path) && !(f.from && skipped.includes(f.from))) }
 }
 
 export async function turnDiff(cwd: string, { base, commit, files }: TurnChanges, shadow?: string) {
@@ -230,7 +251,7 @@ export async function applyDecision(worktree: Worktree, artifactId: string, choi
     return { status: 'stale', preview: current } as const
   }
   if (choice.kind === 'discard') return { status: 'discarded' } as const
-  if (current.branch !== worktree.branch || await git(worktree.path, ['status', '--porcelain'])) return { status: 'conflict' } as const
+  if (current.branch !== worktree.branch || (await worktreeStatus(worktree.path)).dirty) return { status: 'conflict' } as const
   try {
     await git(worktree.project, [...author, 'merge', '--no-edit', current.head])
     return { status: 'merged' } as const

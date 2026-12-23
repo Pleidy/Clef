@@ -4,7 +4,7 @@ import { runningCount } from '../metric-sources'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
 import { type RemoteStatus, type Preferences, type Route } from '../ports'
-import { admin } from './actions'
+import { admin, exitHint } from './actions'
 import { t } from './language'
 import {
   ArrowRight, ArrowUpRight, Button, ChevronRight, CircleCheck, Cpu, FolderOpen, Info, Layers, ListChecks,
@@ -114,7 +114,7 @@ export function ProviderState({ info, credential }: { info?: ProviderInspection 
 export function ProviderDiagnostic({ info }: { info?: ProviderInspection | null }) {
   if (!info?.reason && !info?.repairCommand) return null
   return <span className="provider-diagnostic">
-    {info.reason}
+    {info.reason && (exitHint(info.reason) ?? info.reason)}
     {info.repairCommand && <code>{info.repairCommand}</code>}
   </span>
 }

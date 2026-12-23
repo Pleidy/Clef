@@ -252,6 +252,7 @@ async function switchApp(paths, system, freeze) {
   system.run('/usr/bin/open', [app])
   mark('verified')
   renameSync(marker, join(data, 'snapshots', record.id, 'activation.json'))
+  if (record.previousBundle) rmSync(record.previousBundle, { recursive: true, force: true })
   console.log('Ready', label, 'desktop opened')
 }
 

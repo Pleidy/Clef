@@ -11,6 +11,7 @@ import { act, type OpenTask } from './task'
 import { t } from './language'
 import { displayedRequest } from './delegation'
 import { blockKey } from '@clef/desktop-ui/blocks'
+import { retryLabel } from './model'
 import type { CommandOutput, SessionRow, TaskInfo, TurnActivity } from '../ports'
 
 const locale = () => document.documentElement.lang === 'en' ? 'en' : 'zh-CN'
@@ -196,6 +197,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
             Math.round(data.durationMs/1000)%60 + ' 秒', 'Took ' + Math.round(data.durationMs / 1000) + 's') :
           live ? t('处理中', 'Working') : t('执行详情', 'Details')}</summary>
           {row.provider} · {row.model} <Time at={activity?.messages[0]?.at ?? turn.providerEndedAt}/></details>
+        {live && retryLabel(row.activity)}
         <span className="stretch"/>
         {detail && entry && <FailureActions row={row} turn={turn} detail={detail} open={open}/>}
       </div>}

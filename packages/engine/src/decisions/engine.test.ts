@@ -10,6 +10,7 @@ import { OutputStore } from '@clef/output'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, expect, it, vi } from 'vitest'
+import { exitNetwork, mockExit } from '../../test/trace.ts'
 import { connectHost } from '../host.ts'
 import { adminSettings } from '../provider-admin/settings.ts'
 import { executionFor } from '../provider-env/settings.ts'
@@ -17,7 +18,7 @@ import { startEngine } from '../server.ts'
 
 afterEach(() => vi.unstubAllEnvs())
 
-function fixture(root: string, driver: string, form = false, unknown = false) {
+async function fixture(root: string, driver: string, form = false, unknown = false) {
   vi.stubEnv('HOME', root)
   vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null')
   vi.stubEnv('PATH', [root, dirname(process.execPath), '/usr/bin', '/bin'].join(':'))
@@ -32,7 +33,8 @@ function fixture(root: string, driver: string, form = false, unknown = false) {
   }
   if (driver === 'claude') tape.question = JSON.parse(readFileSync(new URL('claude.synthetic.json', fixtures), 'utf8')).question
   mkdirSync(join(root, 'data'))
-  writeFileSync(join(root, 'data/settings.json'), JSON.stringify({ providerPaths: { [driver]: join(root, driver) } }))
+  if (driver === 'claude') await mockExit()
+  writeFileSync(join(root, 'data/settings.json'), JSON.stringify({ providers: { claude: { network: exitNetwork } }, providerPaths: { [driver]: join(root, driver) } }))
   writeFileSync(join(root, driver), `#!/usr/bin/env node
 const { createInterface } = require('node:readline')
 const { appendFileSync, writeFileSync } = require('node:fs')
@@ -141,7 +143,7 @@ it('masks injected secrets in stdout, stderr tail and the parser input', async (
 
 it.each(['codex', 'claude'])('answers unknown %s requests and continues to receive the result', async driver => {
   using dir = mkdtempDisposableSync('/tmp/cf-rpc-')
-  fixture(dir.path, driver, false, true)
+  await fixture(dir.path, driver, false, true)
   const registry = new ProcessRegistry('rpc-' + driver)
   const engine = await startEngine(join(dir.path, 'data'))
   const cli = new LocalEngine(engine.path, 'cli')
@@ -164,7 +166,7 @@ it.each(['codex', 'claude'])('answers unknown %s requests and continues to recei
 
 it.each(['stopped', 'archived'])('wakes an existing wait when a turn is %s', async status => {
   using dir = mkdtempDisposableSync('/tmp/cf-wait-')
-  fixture(dir.path, 'claude')
+  await fixture(dir.path, 'claude')
   const registry = new ProcessRegistry('wait-' + status)
   const engine = await startEngine(join(dir.path, 'data'))
   const cli = new LocalEngine(engine.path, 'cli')
@@ -198,7 +200,7 @@ it('migrates old workspace policy once and keeps a later explicit choice', () =>
 
 it('migrates the seeded Claude ask once and completes the tool replay without a human decision', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-claude-')
-  fixture(dir.path, 'claude')
+  await fixture(dir.path, 'claude')
   vi.stubEnv('CLAUDE_CONFIG_DIR', join(dir.path, '.claude'))
   const data = join(dir.path, 'data')
   const file = join(data, 'settings.json')
@@ -206,7 +208,7 @@ it('migrates the seeded Claude ask once and completes the tool replay without a 
     enabled: true, text: '1. 仅改动本次目标直接涉及的代码，严禁顺手重构无关旧逻辑、批量调整代码风格或增删无关注释。\n2. 直接给出改动与验证结论，避免冗长铺垫。',
   } }
   const explicit = { id: 'review', alias: 'review', permissionMode: 'ask' }
-  const config = { providerPaths: { claude: join(dir.path, 'claude') }, providers: { claude: { modelProfiles: [seeded, explicit] } } }
+  const config = { providerPaths: { claude: join(dir.path, 'claude') }, providers: { claude: { network: exitNetwork, modelProfiles: [seeded, explicit] } } }
   writeFileSync(file, JSON.stringify(config))
   const engine = await startEngine(data)
   const registry = new ProcessRegistry('claude-default')
@@ -233,7 +235,7 @@ it('migrates the seeded Claude ask once and completes the tool replay without a 
 
 it('replays the recorded Codex command approval through resolution and turn completion', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-approval-')
-  fixture(dir.path, 'codex')
+  await fixture(dir.path, 'codex')
   const registry = new ProcessRegistry('codex-approval')
   const engine = await startEngine(join(dir.path, 'data'))
   const mcp = new LocalEngine(engine.path, 'mcp')
@@ -261,7 +263,7 @@ it('replays the recorded Codex command approval through resolution and turn comp
 
 it('round-trips the recorded elicitation through MCP wait, full view and reply', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-form-')
-  fixture(dir.path, 'codex', true)
+  await fixture(dir.path, 'codex', true)
   const registry = new ProcessRegistry('codex-form')
   const engine = await startEngine(join(dir.path, 'data'))
   const server = createServer(new LocalEngine(engine.path, 'mcp'))
@@ -302,7 +304,7 @@ it('round-trips the recorded elicitation through MCP wait, full view and reply',
 it('arbitrates two wire clients, delivers one native approval and renews a stale merge decision', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-b-')
   const root = dir.path
-  fixture(root, 'codex')
+  await fixture(root, 'codex')
   const project = join(root, 'project')
   mkdirSync(project)
   const git = (...args: string[]) => execFileSync('git', args, { cwd: project, encoding: 'utf8' }).trim()
@@ -382,7 +384,7 @@ it('arbitrates two wire clients, delivers one native approval and renews a stale
 it('retries Claude in place, rejects the old question and delivers the new answer', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-b-')
   const root = dir.path
-  fixture(root, 'claude')
+  await fixture(root, 'claude')
   const engine = await startEngine(join(root, 'data'))
   const registry = new ProcessRegistry('decision-claude')
   const mcp = new LocalEngine(engine.path, 'mcp')

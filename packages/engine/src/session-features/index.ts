@@ -307,7 +307,7 @@ export async function planFeatures(directory: string, state: State, store: Store
     case 'turnGit': {
       if (by.source === 'phone') return reject('phone-worktree')
       const selected = history(state, sessionId).find(t => t.turnId === body.turnId)
-      if (!selected?.changes?.files.length || selected.restored) return reject('no-changes')
+      if (!selected?.changes || !selected.changes.files.length && !selected.skipped?.length || selected.restored) return reject('no-changes')
       return jobs.schedule(id, body, undefined, save => publish(native, session, selected, body.git, save))
     }
     default:

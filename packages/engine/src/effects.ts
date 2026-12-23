@@ -10,8 +10,9 @@ import {
   agy, claude, codex, dsh, gemini, opencode, pi, buildDriverLaunch, startDriver, direct, exec, parseNdjson,
   type Command, type HistoryMessage, type CodexOptions, type ProviderEvent,
 } from '@clef/providers'
-import { providerFetch, type ProviderRequest } from '@clef/provider-admin'
+import { AdminError, providerFetch, requiresExit, type ProviderRequest } from '@clef/provider-admin'
 import { systemClock, type Clock } from '@clef/wire'
+import { exitMonitor } from './lifecycle/exits.ts'
 import { idleSessions, type Resident } from './lifecycle/idle.ts'
 import { providerHistory, type SessionData } from './session-features/state.ts'
 import type { Workspace } from './commands/workspace.ts'
@@ -51,7 +52,8 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
     const { sessionId } = read().turns[entry.turnId]
     track(submit({ type: 'processDied', endedTurnId: entry.turnId, sessionId, reason: 'provider-exited' }))
   })
-  const native = nativeRuntime(directory, () => connection ?? bindHost(connectHost(output, directory)), admin, idle.stop)
+  const exits = exitMonitor(admin.exitNetwork, clock)
+  const native = nativeRuntime(directory, () => connection ?? bindHost(connectHost(output, directory)), admin, idle.stop, exits)
 
   async function start(effect: Effect, execution: Execution, launched: PromiseWithResolvers<void>, resumeSessionId?: string, resumed?: Reconnected) {
     if (effect.intent.kind !== 'start') return
@@ -102,6 +104,16 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
     let started = !!resumed
     let cancelHandshake: (() => void) | undefined
     let timedOut = false
+    let exitReason: string | undefined
+    let unwatchExit: (() => void) | undefined
+    const guarded = requiresExit(provider.id, provider.baseUrl)
+    function watchExit(env: Record<string, string>) {
+      unwatchExit = exits.watch(provider.id, env, false, reason => {
+        exitReason = reason
+        if (host) void host.stop(channelId)
+        else controller.abort()
+      })
+    }
     let channel: ReturnType<typeof native.bind> | undefined
     let requests: ReturnType<typeof decisions.bind> | undefined
     let commands: string[] | undefined
@@ -116,7 +128,8 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
     async function* events(): AsyncGenerator<ProviderEvent> {
       if (target?.kind === 'direct') {
         await idle.stop(sessionId, false)
-        const env = await admin.network(execution.routeId)
+        const env = await admin.network(provider)
+        if (guarded) watchExit(env)
         const prior: HistoryMessage[] = providerHistory(read(), sessionData).flatMap(t =>
           t.outcome?.work === 'succeeded' ? [{ role: 'user', content: t.input },
             { role: 'assistant', content: t.outcome.summary }] : [])
@@ -127,8 +140,22 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         })
         return
       }
+      if (resumed && guarded) {
+        if (!resumed.port.proxyEnv) {
+          host = resumed.host
+          exitReason = 'exit-lost'
+          return
+        }
+        options.proxyEnv = resumed.port.proxyEnv
+      }
+      if (!resumed && guarded) {
+        options.proxyEnv = await admin.network(provider).catch(async error => {
+          await idle.stop(sessionId, false)
+          throw error
+        })
+      }
       const executionKey = JSON.stringify([execution.routeId, execution.profile, execution.transport,
-        execution.model, execution.effort, execution.fast, execution.permissionMode])
+        execution.model, execution.effort, execution.fast, execution.permissionMode, options.proxyEnv])
       if (resumeSessionId && !fork && !sessionData.forkAt) await idle.releaseOther(cli, resumeSessionId, sessionId)
       const warm = idle.take(sessionId)
       if (warm) {
@@ -153,7 +180,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
       }
       if (!resident && !resumed && cli === 'opencode') options.version = await admin.openCodeVersion()
       if (signal.aborted || closing) return
-      const launch = async (command: Command) => host!.start(turnId, await admin.launch(command, sessionId))
+      const launch = async (command: Command) => host!.start(turnId, await admin.launch(command, sessionId, options.proxyEnv ?? await admin.network(provider)))
       // One-shot CLIs cannot carry approval replies. Keep the chat policy and
       // use the driver's interactive channel even for an older exec session.
       const needsApprovals = options.profile?.permissionMode === 'ask'
@@ -183,11 +210,13 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         }
         launched.resolve()
         if (signal.aborted || closing) return
+        if (guarded) watchExit(options.proxyEnv!)
         try {
           yield* residentEvents(resident, reuse)
           return
         } catch (error) {
-          if (timedOut || (error as Error).message === 'Provider exited') return
+          unwatchExit?.()
+          if (exitReason || timedOut || (error as Error).message === 'Provider exited') return
           // From the first prompt write onwards even an unacknowledged delivery
           // may have run. Never replay that write or downgrade an approval mode.
           if (cli === 'agy' && authentication.test((error as Error).message)) { admin.agyResult(false); throw new Error(agyLogin) }
@@ -215,6 +244,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         },
         async start(command, stdin) {
           const port = await launch(command)
+          if (guarded) watchExit(options.proxyEnv!)
           launched.resolve()
           if (signal.aborted || closing) await host!.stop(turnId)
           else {
@@ -361,6 +391,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
     }
     try {
       for await (const event of events()) {
+        if (exitReason) break
         if (signal.aborted) return
         if (target?.kind === 'direct') desktop.received(turnId)
         if (event.type === 'message.delta' || event.type === 'message.final') {
@@ -384,7 +415,9 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           else resident?.children.delete(event.id)
         } else if (event.type === 'decision.requested' || event.type === 'decision.closed') {
           await requests?.handle(event)
-        } else if (event.type === 'turn.completed' || (event.type === 'error' && !event.retryable)) {
+        } else if (event.type === 'error' && event.retryable) {
+          live.retry(turnId, cli === 'claude' ? event.message : '正在重试 · ' + event.message)
+        } else if (event.type === 'turn.completed' || event.type === 'error') {
           if (cli === 'agy' && event.type === 'turn.completed') admin.agyResult(true)
           if (cli === 'agy' && event.type === 'error' && authentication.test(event.message)) {
             admin.agyResult(false)
@@ -403,6 +436,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
             }
             throw new Error('Provider did not accept turn')
           }
+          unwatchExit?.()
           const ended = event.type === 'turn.completed' && event.status === 'completed'
           const text = Object.values(stream).map(block => block.text).join('')
           const assessment = ended && cli === 'agy' && resident ? agy.checkEndTurn(text, resident.port.stderr) : undefined
@@ -413,17 +447,20 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
             resident.host.inputSeq(channelId) !== undefined) {
             resident.thread = thread
             resident.turnId = turnId
+            if (guarded) resident.unwatchExit = exits.watch(provider.id, options.proxyEnv!, true, () => { void idle.stop(sessionId, false) })
             idle.park(sessionId, resident)
             parked = true
           }
           // Settle outstanding steers before the ledger advances the queue.
           channel?.close()
           const finished = await submit({ type: 'finish', nativeId: acpFork ? thread : channel?.nativeId, commands, turnId, attemptId, completed, checks: 'not-run',
-            ...report.result(completed, text, event.type === 'error' ? event.message : undefined), ...assessment })
+            ...report.result(completed, text, event.type === 'error' ? event.message : undefined),
+            ...cli === 'claude' && event.type === 'error' && { summary: event.message }, ...assessment })
           if (!finished && parked) await idle.stop(sessionId)
           return
         }
       }
+      if (exitReason) return await failExit(exitReason)
       // The host drains stdout before EOF. A terminal event in the last chunk wins over exit.
       if (!signal.aborted && resident && !resident.host.disconnected()) {
         const code = await resident.port.exit!
@@ -435,6 +472,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
       }
       if (!started && !signal.aborted) throw new Error('provider-exited')
     } catch (error) {
+      if (exitReason) return await failExit(exitReason)
       if (error instanceof IncompleteOutput) {
         gap = true
         return
@@ -442,6 +480,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
       if (!started && deliveryAttempted && !signal.aborted && (error as Error).message !== agyLogin) throw new Error('review')
       throw error
     } finally {
+      unwatchExit?.()
       cancelHandshake?.()
       channel?.close()
       requests?.close()
@@ -502,7 +541,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
       if (intent.kind === 'start') {
         const message = (error as Error).message
         const reason = error instanceof MissingKey ? 'missingKey' :
-          message === agyLogin || message === gemini.upgrade || message === gemini.authError || message === gemini.unsupported || message === 'review' ? message : 'provider-unavailable'
+          error instanceof AdminError && message.startsWith('exit-') || message === agyLogin || message === gemini.upgrade || message === gemini.authError || message === gemini.unsupported || message === 'review' ? message : 'provider-unavailable'
         await submit({ type: 'processDied', endedTurnId: turnId, sessionId: effect.sessionId, reason })
       }
     }
@@ -525,6 +564,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
     },
     async close(handoff: boolean) {
       closing = true
+      exits.close()
       await idle.close()
       await Promise.all([...interrupts.values()].map(stop => stop()))
       await (await connection)?.close(handoff)

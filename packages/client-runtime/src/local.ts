@@ -1,5 +1,7 @@
 import { cliName } from '@clef/product'
 import { createHash } from "node:crypto";
+import { createConnection } from "node:net";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PassThrough } from "node:stream";
 import {
@@ -146,6 +148,22 @@ export class LocalEngine implements Engine {
   }
 
   async call(name: string, args: Args, signal: AbortSignal): Promise<EngineReply> {
+    if (name === "agent_workflow") {
+      const { action, id, name: title } = args;
+      if (action !== "list" && action !== "get") throw new Error("参数格式无效");
+      const socket = createConnection({ path: join(dirname(this.path), "com.clef.workflows.v1.sock"), signal });
+      socket.setEncoding("utf8");
+      socket.write(JSON.stringify({ op: action, id, name: title }) + "\n");
+      let line = "";
+      for await (const chunk of socket) {
+        line += chunk;
+        if (!line.includes("\n")) continue;
+        const { value, error } = JSON.parse(line);
+        if (error) throw new Error(error);
+        return action === "list" ? { workflows: value } : { workflow: value };
+      }
+      throw new Error("工作流服务连接已断开");
+    }
     const tighten = name === "agent_review" && args.session_id && args.read_only === true;
     let resume: Command["body"] | undefined;
     if (tighten || (name === "agent_queue" && args.action === "list")) {

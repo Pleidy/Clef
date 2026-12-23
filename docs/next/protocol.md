@@ -1,9 +1,10 @@
-# Clef Wire v19
+# Clef Wire v25
 
-Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/contracts/src/index.ts)。`WireFrame` 是完整帧的联合类型，[v19 快照](../../packages/contracts/test/snapshots/v19.json)列出全部公开 JSON Schema。下文规定跨帧行为。引擎负责事务、授权和顺序，客户端负责缓存和归并，传输层负责分帧、加密和压缩。
+Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/contracts/src/index.ts)。`WireFrame` 是完整帧的联合类型，[v25 快照](../../packages/contracts/test/snapshots/v25.json)列出全部公开 JSON Schema。下文规定跨帧行为。引擎负责事务、授权和顺序，客户端负责缓存和归并，传输层负责分帧、加密和压缩。
 
 ## 变更记录
 
+- **v25** 出口检查可指定允许的 IPv4 或 IPv6 地址，检测结果包含出口 IP。手机可协商 v21 至 v25。
 - **v19 · Clef 1.0.0 · Build 10024** 桌面、引擎和手机配套升级，手机仅协商 v19。上版结构保存在 [v18 快照](../../packages/contracts/test/snapshots/v18.json)。
 - `deleteSession` 使用真实 sessionId。外部虚拟主会话传 `external: true` 和主会话 ID。删除包含后代和已回退轮次，存在存活任务依赖时拒绝并返回 `has-dependents`。投递序号允许空洞。旧操作重放返回 `session-deleted`，共享批次只保留存活成员。桌面以新 generation 的 overview 快照替换旧列表，手机收齐 `phone.summary` 分页后再对账。
 - 控制手机通过 `phone.action` 的 `delete`、`rename` 管理聊天。真实会话改名调用 `nameSession`，外部主会话名称保存在偏好。列表补丁不再包含 `deleted`。桌面注册 notices 后接收 `desktop.preferences` 全量偏好和 `desktop.settings` 刷新通知。已了解只消除提醒，审批和合并仍须明确答复。
@@ -17,7 +18,7 @@ Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/co
 - **v5** 增加手机项目隔离策略、设备名、远程验证、中继换址确认和按页输出，补齐会话活动、通知轮次、合并文件及用量覆盖数。保留 [v4 快照](../../packages/contracts/test/snapshots/v4.json)。
 - **v4** 增加会话总览和轮次投影、队列管理、项目与 Git 操作、搜索和文件、执行端管理与用量。Execution 可指定 `transport: "exec"` 单轮执行。增加本机桌面外壳、终端、手机管理和中继控制的独立消息，管理操作只在本机接收。桌面通过 `phone.manage` 的 `catalog` 发布项目及配置，手机接收的 `phone.catalog` 不含项目绝对路径。手机会话支持权限、上传、摘要、时间线与审阅结果。保留 [v3 快照](../../packages/contracts/test/snapshots/v3.json)。传输加密握手和测试向量仍使用 v1。
 - **v3** 增加执行端健康查询、批量派发、会话续接与命名、结束运行、处置等待、工作树预览与确认、分页查询和批次订阅。投递可携带会话、选项、风险与影响。新增轮次变更结构 TurnChanges 和本机更新控制消息。保留 [v2](../../packages/contracts/test/snapshots/v2.json) 和 [v1](../../packages/contracts/test/snapshots/v1.json) 快照。Unix 与加密 WebSocket 握手沿用 [Wire 传输层 v1](../../packages/wire/README.md)。
-- 本机 LaunchAgent 为 `com.clef.clefd.v19`。数据目录中的业务套接字为 `com.clef.clefd.v19.sock`。独立控制套接字 `com.clef.update.v19.sock` 只处理本机 `service.watch`、`service.update` 和 `service.status`，这些消息不进入远程 WireFrame。
+- 本机 LaunchAgent 为 `com.clef.clefd.v25`。数据目录中的业务套接字为 `com.clef.clefd.v25.sock`。独立控制套接字 `com.clef.update.v25.sock` 只处理本机 `service.watch`、`service.update` 和 `service.status`，这些消息不进入远程 WireFrame。
 
 ## 1. 帧和协商
 

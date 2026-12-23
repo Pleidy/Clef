@@ -1,0 +1,1800 @@
+{
+  "source": "https://github.com/zoefix/agent-speed (main)",
+  "license": "MIT License\n\nCopyright (c) 2026 zoefix\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+  "requests": [
+    {
+      "url": "https://api.example.com/agent-speed/v1/devices",
+      "method": "POST",
+      "body": "{\"schema\":1,\"deviceId\":\"6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\",\"username\":\"zoe-mbp\",\"publicKey\":{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"U9uFTRUM0eY694W-TjRWmW8h-gmBb93fAR2wRHH_jjs\",\"y\":\"RcPBHtIdL3_F1LjwB0KVVaahaHqwT7bCkjDKfFx9YBA\"},\"client\":{\"app\":\"AgentSpeed\",\"version\":\"1.3.0\",\"platform\":\"macOS\",\"osMajor\":27}}",
+      "canonical": "AGENTSPEED-V1\nPOST\napi.example.com\n/agent-speed/v1/devices\n1792656931\nh3gPpd5oTofLkrJ58LwHsQ\n6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\n69e60440a77bfeeef3088f2a0703fdd721003d7d30d6ffcd93a8637919c7c70f",
+      "headers": {
+        "X-AgentSpeed-Device": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+        "X-AgentSpeed-Timestamp": "1792656931",
+        "X-AgentSpeed-Nonce": "h3gPpd5oTofLkrJ58LwHsQ"
+      }
+    },
+    {
+      "url": "https://api.example.com/agent-speed/v1/reports",
+      "method": "POST",
+      "body": "{\"schema\":1,\"client\":{\"app\":\"AgentSpeed\",\"version\":\"1.3.0\",\"platform\":\"macOS\",\"osMajor\":27},\"deviceId\":\"6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\",\"username\":\"zoe-mbp\",\"run\":{\"id\":\"c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f\",\"seq\":42},\"sentAt\":\"2026-10-22T08:15:30.500Z\",\"windowMs\":5000,\"activity\":\"active\",\"live\":{\"outputTokS\":412.6,\"totalTokS\":182340.2,\"estimatedShare\":0.215,\"agents\":{\"generating\":3,\"tools\":1,\"active\":5}},\"peak\":{\"outputTokS\":655.0,\"totalTokS\":240118.7},\"delta\":{\"requests\":4,\"output\":1840,\"input\":912400,\"cachedInput\":880120,\"cacheWriteInput\":12050,\"reasoning\":310,\"measuredOutput\":1702,\"measuredMs\":4120},\"title\":{\"level\":8,\"metric\":\"output\",\"redline\":2000,\"heat\":0.388},\"cost\":{\"liveMicroUsdPerSecond\":4213,\"peakMicroUsdPerSecond\":6120,\"knownShare\":1.0,\"deltaMicroUsd\":21003,\"unpricedRequests\":0,\"priceVersion\":1},\"traffic\":{\"status\":\"ok\",\"includesTools\":true,\"rxBytesPerSecond\":24310,\"txBytesPerSecond\":1288,\"peakRxBytesPerSecond\":61200,\"peakTxBytesPerSecond\":3410,\"rxBytes\":121550,\"txBytes\":6440},\"sources\":[{\"source\":\"codex\",\"live\":{\"outputTokS\":112.2,\"totalTokS\":32120.1,\"estimatedShare\":0.47},\"agents\":{\"generating\":1,\"tools\":0,\"active\":2},\"delta\":{\"requests\":1,\"output\":340,\"input\":112400,\"cachedInput\":100120,\"cacheWriteInput\":0,\"reasoning\":310,\"measuredOutput\":302,\"measuredMs\":820},\"cost\":{\"liveMicroUsdPerSecond\":613,\"knownShare\":1.0,\"deltaMicroUsd\":3000,\"unpricedRequests\":0},\"traffic\":{\"rxBytesPerSecond\":4200,\"txBytesPerSecond\":288,\"rxBytes\":21000,\"txBytes\":1440}},{\"source\":\"claudeCode\",\"live\":{\"outputTokS\":300.4,\"totalTokS\":150220.1,\"estimatedShare\":0.12},\"agents\":{\"generating\":2,\"tools\":1,\"active\":3},\"delta\":{\"requests\":3,\"output\":1500,\"input\":800000,\"cachedInput\":780000,\"cacheWriteInput\":12050,\"reasoning\":0,\"measuredOutput\":1400,\"measuredMs\":3300},\"cost\":{\"liveMicroUsdPerSecond\":3600,\"knownShare\":1.0,\"deltaMicroUsd\":18003,\"unpricedRequests\":0},\"traffic\":{\"rxBytesPerSecond\":20110,\"txBytesPerSecond\":1000,\"rxBytes\":100550,\"txBytes\":5000}}],\"models\":[{\"id\":\"claude-opus-5-5\",\"sources\":[\"claudeCode\"],\"requests\":3,\"output\":1500,\"measuredOutput\":1400,\"measuredMs\":3300,\"generating\":2,\"deltaMicroUsd\":18003},{\"id\":\"gpt-5.5\",\"sources\":[\"codex\"],\"requests\":1,\"output\":340,\"measuredOutput\":302,\"measuredMs\":820,\"generating\":1,\"deltaMicroUsd\":3000}]}",
+      "canonical": "AGENTSPEED-V1\nPOST\napi.example.com\n/agent-speed/v1/reports\n1792656931\nhF6RgxMZ6JxNZWvbgMJ4rA\n6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\n91f5519200fdfba67205c3510475977d2db9e91fb1d5e2da067539b85b325693",
+      "headers": {
+        "X-AgentSpeed-Device": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+        "X-AgentSpeed-Timestamp": "1792656931",
+        "X-AgentSpeed-Nonce": "hF6RgxMZ6JxNZWvbgMJ4rA"
+      }
+    },
+    {
+      "url": "https://api.example.com/agent-speed/v1/devices/6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "method": "PATCH",
+      "body": "{\"username\":\"小明的 Mac\"}",
+      "canonical": "AGENTSPEED-V1\nPATCH\napi.example.com\n/agent-speed/v1/devices/6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\n1792656931\nnoSGnTabKlM29qpZm26REQ\n6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\n33d2dca938c1ae44234ead69b059f15d640856bf390577b57ea99393a09754b8",
+      "headers": {
+        "X-AgentSpeed-Device": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+        "X-AgentSpeed-Timestamp": "1792656931",
+        "X-AgentSpeed-Nonce": "noSGnTabKlM29qpZm26REQ"
+      }
+    },
+    {
+      "url": "https://api.example.com/agent-speed/v1/devices/6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b/key",
+      "method": "PUT",
+      "body": "{\"publicKey\":{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"PD-NVSB6cJNPeYd_3fvmYfXS-1JUcBzMxSqaz2Cb0QE\",\"y\":\"3YfIKAvLlFB7YRvaz6EfXZIjYO9USBR-FZ8HuykpRLY\"}}",
+      "canonical": "AGENTSPEED-V1\nPUT\napi.example.com\n/agent-speed/v1/devices/6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b/key\n1792656931\nKZvPVMBEsbXUmhjaNU4W8g\n6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\nd474964abcabcbe72f20d6e983a180098b85c32dd046882831e4e56dde4c527a",
+      "headers": {
+        "X-AgentSpeed-Device": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+        "X-AgentSpeed-Timestamp": "1792656931",
+        "X-AgentSpeed-Nonce": "KZvPVMBEsbXUmhjaNU4W8g"
+      }
+    },
+    {
+      "url": "https://api.example.com/agent-speed/v1/devices/6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "method": "DELETE",
+      "body": "",
+      "canonical": "AGENTSPEED-V1\nDELETE\napi.example.com\n/agent-speed/v1/devices/6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\n1792656931\nYZdZVQPwHuKjTkA_4I0uHQ\n6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "headers": {
+        "X-AgentSpeed-Device": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+        "X-AgentSpeed-Timestamp": "1792656931",
+        "X-AgentSpeed-Nonce": "YZdZVQPwHuKjTkA_4I0uHQ"
+      }
+    },
+    {
+      "url": "http://127.0.0.1:8787/v1/reports",
+      "method": "POST",
+      "body": "{\"schema\":1,\"client\":{\"app\":\"AgentSpeed\",\"version\":\"1.3.0\",\"platform\":\"Windows\",\"osMajor\":11},\"deviceId\":\"6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\",\"username\":\"zoe-mbp\",\"run\":{\"id\":\"9d8c7b6a-5f4e-4d3c-a2b1-0f9e8d7c6b5a\",\"seq\":1},\"sentAt\":\"2026-10-22T08:15:30.000Z\",\"windowMs\":5000,\"activity\":\"active\",\"live\":{\"outputTokS\":86.4,\"totalTokS\":21004.9,\"estimatedShare\":1,\"agents\":{\"generating\":1,\"tools\":0,\"active\":1}},\"peak\":{\"outputTokS\":91.2,\"totalTokS\":21230.0},\"delta\":{\"requests\":0,\"output\":0,\"input\":0,\"cachedInput\":0,\"cacheWriteInput\":0,\"reasoning\":0,\"measuredOutput\":0,\"measuredMs\":0},\"title\":{\"level\":4,\"metric\":\"output\",\"redline\":2000,\"heat\":0.152}}",
+      "canonical": "AGENTSPEED-V1\nPOST\n127.0.0.1:8787\n/v1/reports\n1792656931\nZO2qP7kxDpjNsYPN2_FW2Q\n6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\n0dd391ffbe85f6068a69c3a404d2eed070a4c0a9d72b95aa8171477021c1eab8",
+      "headers": {
+        "X-AgentSpeed-Device": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+        "X-AgentSpeed-Timestamp": "1792656931",
+        "X-AgentSpeed-Nonce": "ZO2qP7kxDpjNsYPN2_FW2Q"
+      }
+    }
+  ],
+  "scheduler": [
+    {
+      "name": "steady activity, then idle heartbeats, then quiet",
+      "ticks": [
+        [
+          0,
+          700000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          29500
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 29000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            2,
+            10000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            3,
+            15000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            4,
+            20000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            5,
+            25000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            6,
+            30000,
+            5000,
+            "active",
+            400
+          ],
+          [
+            7,
+            35000,
+            5000,
+            "active",
+            0
+          ],
+          [
+            8,
+            40000,
+            5000,
+            "active",
+            0
+          ],
+          [
+            9,
+            100000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            10,
+            160000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            11,
+            220000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            12,
+            280000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            13,
+            340000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            14,
+            400000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            15,
+            460000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            16,
+            520000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            17,
+            580000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            18,
+            629500,
+            49500,
+            "leaving",
+            0
+          ]
+        ],
+        "lost": []
+      }
+    },
+    {
+      "name": "a report that fails twice is lost; the next window starts where it ended",
+      "ticks": [
+        [
+          0,
+          40000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          40000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 40000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "outcomes": {
+        "2": [
+          "fail",
+          "fail"
+        ]
+      },
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            3,
+            15000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            4,
+            20000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            5,
+            25000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            6,
+            30000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            7,
+            35000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            8,
+            40000,
+            5000,
+            "active",
+            500
+          ]
+        ],
+        "lost": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "one retry after 2 s sends the same report",
+      "ticks": [
+        [
+          0,
+          20000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          20000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 20000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "outcomes": {
+        "2": [
+          "fail",
+          "ok"
+        ]
+      },
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            2,
+            10000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            3,
+            15000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            4,
+            20000,
+            5000,
+            "active",
+            500
+          ]
+        ],
+        "lost": []
+      }
+    },
+    {
+      "name": "429 with Retry-After 20: usage during the wait is never reported",
+      "ticks": [
+        [
+          0,
+          60000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          60000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 60000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "outcomes": {
+        "2": [
+          "rateLimited:20"
+        ]
+      },
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            3,
+            34500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            4,
+            39500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            5,
+            44500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            6,
+            49500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            7,
+            54500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            8,
+            59500,
+            5000,
+            "active",
+            500
+          ]
+        ],
+        "lost": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "a tick gap over 15 s (sleep) discards the open window",
+      "ticks": [
+        [
+          0,
+          22000
+        ],
+        [
+          80000,
+          100000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          22000
+        ],
+        [
+          80000,
+          100000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 22000,
+          "step": 1000,
+          "output": 100
+        },
+        {
+          "from": 81000,
+          "to": 100000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            2,
+            10000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            3,
+            15000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            4,
+            20000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            5,
+            85000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            6,
+            90000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            7,
+            95000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            8,
+            100000,
+            5000,
+            "active",
+            500
+          ]
+        ],
+        "lost": []
+      }
+    },
+    {
+      "name": "pause sends a leaving report; resume starts a new window",
+      "ticks": [
+        [
+          0,
+          40000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          40000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 40000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "events": [
+        [
+          12000,
+          "pause"
+        ],
+        [
+          30000,
+          "resume"
+        ]
+      ],
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            2,
+            10000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            3,
+            12000,
+            2000,
+            "leaving",
+            200
+          ],
+          [
+            4,
+            34500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            5,
+            39500,
+            5000,
+            "active",
+            500
+          ]
+        ],
+        "lost": []
+      }
+    },
+    {
+      "name": "network switched off: no leaving report, nothing sent until it is back",
+      "ticks": [
+        [
+          0,
+          30000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          30000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 30000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "events": [
+        [
+          12000,
+          "networkOff"
+        ],
+        [
+          20000,
+          "networkOn"
+        ]
+      ],
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            2,
+            10000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            3,
+            24500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            4,
+            29500,
+            5000,
+            "active",
+            500
+          ]
+        ],
+        "lost": []
+      }
+    },
+    {
+      "name": "activity after idle sends at once, then every 5 s",
+      "ticks": [
+        [
+          0,
+          200000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          2000
+        ],
+        [
+          150000,
+          160000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 2000,
+          "to": 2000,
+          "step": 1000,
+          "output": 100
+        },
+        {
+          "from": 155000,
+          "to": 155000,
+          "step": 1000,
+          "output": 300
+        }
+      ],
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            100
+          ],
+          [
+            2,
+            10000,
+            5000,
+            "active",
+            0
+          ],
+          [
+            3,
+            15000,
+            5000,
+            "active",
+            0
+          ],
+          [
+            4,
+            75000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            5,
+            135000,
+            60000,
+            "idle",
+            0
+          ],
+          [
+            6,
+            150000,
+            15000,
+            "active",
+            0
+          ],
+          [
+            7,
+            155000,
+            5000,
+            "active",
+            300
+          ],
+          [
+            8,
+            160000,
+            5000,
+            "active",
+            0
+          ],
+          [
+            9,
+            165000,
+            5000,
+            "active",
+            0
+          ],
+          [
+            10,
+            170000,
+            5000,
+            "active",
+            0
+          ]
+        ],
+        "lost": []
+      }
+    },
+    {
+      "name": "consecutive failures back off (5 s after the second lost report)",
+      "ticks": [
+        [
+          0,
+          40000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          40000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 40000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "outcomes": {
+        "1": [
+          "fail",
+          "fail"
+        ],
+        "2": [
+          "fail",
+          "fail"
+        ]
+      },
+      "expect": {
+        "delivered": [
+          [
+            3,
+            21500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            4,
+            26500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            5,
+            31500,
+            5000,
+            "active",
+            500
+          ],
+          [
+            6,
+            36500,
+            5000,
+            "active",
+            500
+          ]
+        ],
+        "lost": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "name": "pause during a Retry-After wait sends no leaving report",
+      "ticks": [
+        [
+          0,
+          40000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          40000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 40000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "outcomes": {
+        "2": [
+          "rateLimited:20"
+        ]
+      },
+      "events": [
+        [
+          15000,
+          "pause"
+        ],
+        [
+          35000,
+          "resume"
+        ]
+      ],
+      "expect": {
+        "delivered": [
+          [
+            1,
+            5000,
+            5000,
+            "active",
+            500
+          ],
+          [
+            3,
+            39500,
+            5000,
+            "active",
+            500
+          ]
+        ],
+        "lost": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "pause during a backoff still sends its leaving report (one attempt)",
+      "ticks": [
+        [
+          0,
+          20000
+        ]
+      ],
+      "activity": [
+        [
+          0,
+          20000
+        ]
+      ],
+      "increments": [
+        {
+          "from": 1000,
+          "to": 20000,
+          "step": 1000,
+          "output": 100
+        }
+      ],
+      "outcomes": {
+        "1": [
+          "fail",
+          "fail"
+        ],
+        "2": [
+          "fail",
+          "fail"
+        ]
+      },
+      "events": [
+        [
+          14000,
+          "pause"
+        ]
+      ],
+      "expect": {
+        "delivered": [
+          [
+            3,
+            14000,
+            500,
+            "leaving",
+            100
+          ]
+        ],
+        "lost": [
+          1,
+          2
+        ]
+      }
+    }
+  ],
+  "usernames": {
+    "rules": {
+      "default": {
+        "minLength": 2,
+        "maxLength": 32,
+        "charset": "unicode",
+        "spaces": true
+      },
+      "strict": {
+        "minLength": 3,
+        "maxLength": 16,
+        "charset": "ascii",
+        "spaces": false
+      }
+    },
+    "validate": [
+      {
+        "name": "zoe-mbp",
+        "rules": "default",
+        "expect": null
+      },
+      {
+        "name": "小明的 Mac",
+        "rules": "default",
+        "expect": null
+      },
+      {
+        "name": "Zoë Studio",
+        "rules": "default",
+        "expect": null
+      },
+      {
+        "name": "x",
+        "rules": "default",
+        "expect": "length"
+      },
+      {
+        "name": "abcdefghijklmnopqrstuvwxyz0123456",
+        "rules": "default",
+        "expect": "length"
+      },
+      {
+        "name": "-zoe",
+        "rules": "default",
+        "expect": "start"
+      },
+      {
+        "name": "zoe ",
+        "rules": "default",
+        "expect": "spaces"
+      },
+      {
+        "name": "zoe  mbp",
+        "rules": "default",
+        "expect": "spaces"
+      },
+      {
+        "name": "zoe\tmbp",
+        "rules": "default",
+        "expect": "spaces"
+      },
+      {
+        "name": "zoe🚀",
+        "rules": "default",
+        "expect": "characters"
+      },
+      {
+        "name": "zoe@home",
+        "rules": "default",
+        "expect": "characters"
+      },
+      {
+        "name": "ｚｏｅ",
+        "rules": "default",
+        "expect": "characters"
+      },
+      {
+        "name": "zoe​mbp",
+        "rules": "default",
+        "expect": "characters"
+      },
+      {
+        "name": "zq́̂̃̄e",
+        "rules": "default",
+        "expect": null
+      },
+      {
+        "name": "zq́̂̃̄̅e",
+        "rules": "default",
+        "expect": "characters"
+      },
+      {
+        "name": "مرحبا",
+        "rules": "default",
+        "expect": null
+      },
+      {
+        "name": "Zoe MBP",
+        "rules": "strict",
+        "expect": "spaces"
+      },
+      {
+        "name": "小明的家",
+        "rules": "strict",
+        "expect": "characters"
+      },
+      {
+        "name": "ab",
+        "rules": "strict",
+        "expect": "length"
+      },
+      {
+        "name": "racer-7k3m9q",
+        "rules": "strict",
+        "expect": null
+      }
+    ]
+  },
+  "models": [
+    {
+      "model": "claude-opus-5-5",
+      "expect": "claude-opus-5-5"
+    },
+    {
+      "model": "gpt-5.5",
+      "expect": "gpt-5.5"
+    },
+    {
+      "model": "claude-opus-5",
+      "expect": "claude-opus-5"
+    },
+    {
+      "model": "gpt-5.6-sol",
+      "expect": "gpt-5.6-sol"
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "expect": "gpt-6.1-sol"
+    },
+    {
+      "model": "gpt-6.3-astra",
+      "expect": "gpt-6.3-astra"
+    },
+    {
+      "model": "openai/gpt-6.3-astra",
+      "expect": "gpt-6.3-astra"
+    },
+    {
+      "model": "gpt-6.3-astra-fast",
+      "expect": "gpt-6.3-astra fast"
+    },
+    {
+      "model": "gpt-6.3-astra-ultrafast",
+      "expect": "unknown"
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "expect": "gpt-6.2-astra"
+    },
+    {
+      "model": "openai/gpt-6.2-astra",
+      "expect": "gpt-6.2-astra"
+    },
+    {
+      "model": "gpt-6.2-astra-fast",
+      "expect": "gpt-6.2-astra fast"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "expect": "gpt-6.2-sol"
+    },
+    {
+      "model": "openai/gpt-6.2-sol",
+      "expect": "gpt-6.2-sol"
+    },
+    {
+      "model": "gpt-6.2-sol-fast",
+      "expect": "gpt-6.2-sol fast"
+    },
+    {
+      "model": "gpt-5.5-ultrafast",
+      "expect": "unknown"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "expect": "gpt-6.1-terra"
+    },
+    {
+      "model": "openai/gpt-6.1-terra",
+      "expect": "gpt-6.1-terra"
+    },
+    {
+      "model": "gpt-6.1-terra-fast",
+      "expect": "gpt-6.1-terra fast"
+    },
+    {
+      "model": "gpt-5.6-terra",
+      "expect": "gpt-5.6-terra"
+    },
+    {
+      "model": "claude-fable-5",
+      "expect": "claude-fable-5"
+    },
+    {
+      "model": "claude-opus-4-8",
+      "expect": "claude-opus-4-8"
+    },
+    {
+      "model": "gpt-6-astra",
+      "expect": "gpt-6-astra"
+    },
+    {
+      "model": "gpt-5.4",
+      "expect": "gpt-5.4"
+    },
+    {
+      "model": "claude-fable-5-1",
+      "expect": "claude-fable-5-1"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "expect": "claude-fable-5-2"
+    },
+    {
+      "model": "claude-mythos-5-2",
+      "expect": "claude-mythos-5-2"
+    },
+    {
+      "model": "claude-fable-5-2[1m]",
+      "expect": "claude-fable-5-2"
+    },
+    {
+      "model": "claude-fable-5-2-fast",
+      "expect": "claude-fable-5-2 fast"
+    },
+    {
+      "model": "claude-mythos-5-2-fast",
+      "expect": "claude-mythos-5-2 fast"
+    },
+    {
+      "model": "anthropic/claude-fable-5.2",
+      "expect": "claude-fable-5-2"
+    },
+    {
+      "model": "claude-fable-5-2@default",
+      "expect": "claude-fable-5-2"
+    },
+    {
+      "model": "claude-fable-5-2-thinking-high",
+      "expect": "claude-fable-5-2"
+    },
+    {
+      "model": "claude-sonnet-5",
+      "expect": "claude-sonnet-5"
+    },
+    {
+      "model": "gpt-6-sol",
+      "expect": "gpt-6-sol"
+    },
+    {
+      "model": "deepseek-flash",
+      "expect": "deepseek-flash"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "expect": "claude-sonnet-5-5"
+    },
+    {
+      "model": "gpt-5-codex",
+      "expect": "gpt-5-codex"
+    },
+    {
+      "model": "deepseek-v4-pro",
+      "expect": "deepseek-v4-pro"
+    },
+    {
+      "model": "codex-auto-review",
+      "expect": "unknown"
+    },
+    {
+      "model": "Claude-opus-4-8-off",
+      "expect": "claude-opus-4-8"
+    },
+    {
+      "model": "gpt5.5",
+      "expect": "gpt-5.5"
+    },
+    {
+      "model": "gpt-5.5-pro",
+      "expect": "gpt-5.5-pro"
+    },
+    {
+      "model": "deepseek-v4.1-flash-free",
+      "expect": "free"
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "expect": "claude-haiku-5-5"
+    },
+    {
+      "model": "neko-model-f1097c63",
+      "expect": "unknown"
+    },
+    {
+      "model": "",
+      "expect": "unknown"
+    },
+    {
+      "model": "claude-opus-5-5[1m]",
+      "expect": "claude-opus-5-5"
+    },
+    {
+      "model": "claude-opus-5-5-fast",
+      "expect": "claude-opus-5-5 fast"
+    },
+    {
+      "model": "anthropic/claude-opus-4.8-fast",
+      "expect": "claude-opus-4-8 fast"
+    },
+    {
+      "model": "claude-sonnet-5-5-fast",
+      "expect": "unknown"
+    },
+    {
+      "model": "anthropic/claude-sonnet-4.5",
+      "expect": "claude-sonnet-4-5"
+    },
+    {
+      "model": "claude-sonnet-4-5-20250929",
+      "expect": "claude-sonnet-4-5"
+    },
+    {
+      "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "expect": "claude-sonnet-4-5"
+    },
+    {
+      "model": "global.anthropic.claude-opus-4-6-v1",
+      "expect": "claude-opus-4-6"
+    },
+    {
+      "model": "claude-opus-5-5@default",
+      "expect": "claude-opus-5-5"
+    },
+    {
+      "model": "claude-3-5-sonnet-20240620",
+      "expect": "claude-3-5-sonnet"
+    },
+    {
+      "model": "anthropic/claude-3.7-sonnet:thinking",
+      "expect": "claude-3-7-sonnet"
+    },
+    {
+      "model": "claude-opus-5-thinking-max",
+      "expect": "claude-opus-5"
+    },
+    {
+      "model": "duo-chat-sonnet-4-6",
+      "expect": "claude-sonnet-4-6"
+    },
+    {
+      "model": "gpt-4o-2024-05-13",
+      "expect": "gpt-4o-2024-05-13"
+    },
+    {
+      "model": "gpt-4o-2024-08-06",
+      "expect": "gpt-4o"
+    },
+    {
+      "model": "gpt-4o-2024-11-20",
+      "expect": "gpt-4o"
+    },
+    {
+      "model": "openai/gpt-5.2:nitro:exacto",
+      "expect": "gpt-5.2"
+    },
+    {
+      "model": "gpt-5.5-2026-04-23",
+      "expect": "gpt-5.5"
+    },
+    {
+      "model": "Gemini 3.1 Pro (High)",
+      "expect": "gemini-3.1-pro-preview"
+    },
+    {
+      "model": "gemini-3.1-pro-high",
+      "expect": "gemini-3.1-pro-preview"
+    },
+    {
+      "model": "gemini-3.8-flash-low",
+      "expect": "gemini-3.8-flash"
+    },
+    {
+      "model": "models/gemini-2.5-pro",
+      "expect": "gemini-2.5-pro"
+    },
+    {
+      "model": "gemini-3.1-flash",
+      "expect": "unknown"
+    },
+    {
+      "model": "grok-code-fast-1",
+      "expect": "grok-code-fast-1"
+    },
+    {
+      "model": "grok-4.7-build",
+      "expect": "grok-4.7"
+    },
+    {
+      "model": "grok-4.6-build",
+      "expect": "grok-4.6"
+    },
+    {
+      "model": "xai/grok-4.7-build",
+      "expect": "grok-4.7"
+    },
+    {
+      "model": "grok-build-0.1",
+      "expect": "grok-build-0.1"
+    },
+    {
+      "model": "grok-4",
+      "expect": "grok-4-0709"
+    },
+    {
+      "model": "mistral-large-latest",
+      "expect": "mistral-large-2512"
+    },
+    {
+      "model": "mistral-large-2411",
+      "expect": "mistral-large-2411"
+    },
+    {
+      "model": "qwen4-max-preview",
+      "expect": "qwen4-max"
+    },
+    {
+      "model": "qwen3-max",
+      "expect": "qwen3-max"
+    },
+    {
+      "model": "kimi-k3",
+      "expect": "kimi-k3"
+    },
+    {
+      "model": "glm-4.7-flash",
+      "expect": "free"
+    },
+    {
+      "model": "MiniMax-M3",
+      "expect": "minimax-m3"
+    },
+    {
+      "model": "MiniMax-M4",
+      "expect": "minimax-m4"
+    },
+    {
+      "model": "minimax/minimax-m4",
+      "expect": "minimax-m4"
+    },
+    {
+      "model": "MiniMax-M4-Highspeed",
+      "expect": "minimax-m4-highspeed"
+    },
+    {
+      "model": "big-pickle",
+      "expect": "free"
+    },
+    {
+      "model": "deepseek/deepseek-v4-flash:free",
+      "expect": "free"
+    },
+    {
+      "model": "deepseek-pro",
+      "expect": "unknown"
+    },
+    {
+      "model": "qwen3-coder:30b",
+      "provider": "ollama",
+      "expect": "free"
+    },
+    {
+      "model": "gpt-oss:120b-cloud",
+      "provider": "ollama",
+      "expect": "unknown"
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "provider": "lmstudio",
+      "expect": "free"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "provider": "custom",
+      "expect": "claude-opus-5-5"
+    },
+    {
+      "model": "deepseek-v4.1-flash-sg",
+      "expect": "deepseek-flash"
+    },
+    {
+      "model": "deepseek-v4-pro-volc",
+      "expect": "deepseek-v4-pro"
+    },
+    {
+      "model": "deepseek-v3-2-volc",
+      "expect": "unknown"
+    },
+    {
+      "model": "deepseek-v3-1-lkeap",
+      "expect": "unknown"
+    },
+    {
+      "model": "minimax-m3-pay",
+      "expect": "unknown"
+    },
+    {
+      "model": "kimi-k3-2",
+      "expect": "unknown"
+    },
+    {
+      "model": "hy3",
+      "expect": "hy3"
+    },
+    {
+      "model": "hy3-x",
+      "expect": "unknown"
+    },
+    {
+      "model": "hy4-preview",
+      "expect": "hy4-preview"
+    },
+    {
+      "model": "glm-5.4",
+      "expect": "glm-5.4"
+    },
+    {
+      "model": "glm-5.0",
+      "expect": "glm-5"
+    },
+    {
+      "model": "glm-4.6v",
+      "expect": "glm-4.6v"
+    },
+    {
+      "model": "default-model",
+      "expect": "unknown"
+    },
+    {
+      "model": "balanced-model",
+      "expect": "unknown"
+    },
+    {
+      "model": "default-1.2",
+      "expect": "unknown"
+    },
+    {
+      "model": "deepseek-v4.1-flash-1017",
+      "expect": "deepseek-flash"
+    },
+    {
+      "model": "gemini 3.8 flash",
+      "expect": "gemini-3.8-flash"
+    },
+    {
+      "model": "gemini 4 argon",
+      "expect": "gemini-4-argon"
+    },
+    {
+      "model": "gemini-4-carbon",
+      "expect": "gemini-4-carbon"
+    },
+    {
+      "model": "models/gemini-4-carbon",
+      "expect": "gemini-4-carbon"
+    },
+    {
+      "model": "Gemini 4 Carbon (High)",
+      "expect": "gemini-4-carbon"
+    },
+    {
+      "model": "gemini-4-neon",
+      "expect": "gemini-4-neon"
+    },
+    {
+      "model": "models/gemini-4-neon",
+      "expect": "gemini-4-neon"
+    },
+    {
+      "model": "Gemini 4 Neon (Medium)",
+      "expect": "gemini-4-neon"
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "expect": "gemini-4-hydrogen"
+    },
+    {
+      "model": "gemini-pro-orchestrator-neon",
+      "expect": "gemini-4-neon"
+    },
+    {
+      "model": "Orchestrator (Neon)",
+      "expect": "gemini-4-neon"
+    },
+    {
+      "model": "gemini-flash-worker-agy",
+      "expect": "gemini-4-hydrogen"
+    },
+    {
+      "model": "Gemini 4 Hydrogen (Orchestrator)",
+      "expect": "gemini-4-hydrogen"
+    },
+    {
+      "model": "gemini-4-hydrogen-high",
+      "expect": "gemini-4-hydrogen"
+    },
+    {
+      "model": "Gemini 4 Hydrogen (High)",
+      "expect": "gemini-4-hydrogen"
+    },
+    {
+      "model": "gemini-4-carbon-high",
+      "expect": "gemini-4-carbon"
+    },
+    {
+      "model": "gemini-4-neon-xhigh",
+      "expect": "gemini-4-neon"
+    },
+    {
+      "model": "Gemini 4 Hydrogen (Extra)",
+      "expect": "gemini-4-hydrogen"
+    },
+    {
+      "model": "Gemini 4 Neon (XHigh)",
+      "expect": "gemini-4-neon"
+    },
+    {
+      "model": "Gemini 4 Hydrogen (XHigh)",
+      "expect": "gemini-4-hydrogen"
+    },
+    {
+      "model": "gemini-helium",
+      "expect": "gemini-helium"
+    },
+    {
+      "model": "models/gemini-helium",
+      "expect": "gemini-helium"
+    },
+    {
+      "model": "gemini-helium-xhigh",
+      "expect": "gemini-helium"
+    },
+    {
+      "model": "gemini-helium-tiered-xhigh",
+      "expect": "gemini-helium"
+    },
+    {
+      "model": "Gemini Helium (XHigh)",
+      "expect": "gemini-helium"
+    },
+    {
+      "model": "Gemini Helium (Low)",
+      "expect": "gemini-helium"
+    },
+    {
+      "model": "mimo-v2.6-pro",
+      "provider": "custom",
+      "expect": "mimo-v2.6-pro"
+    },
+    {
+      "model": "MiMo-V2.6-Pro",
+      "expect": "mimo-v2.6-pro"
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-pro",
+      "expect": "mimo-v2.6-pro"
+    },
+    {
+      "model": "mimo-v2.6-flash",
+      "expect": "mimo-v2.6-flash"
+    },
+    {
+      "model": "mimo-v2.6-pro-ultraspeed",
+      "expect": "mimo-v2.6-pro-ultraspeed"
+    },
+    {
+      "model": "mimo-v2.5-pro",
+      "expect": "unknown"
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "expect": "kimi-k3.1-pro"
+    },
+    {
+      "model": "k3.1-pro",
+      "expect": "kimi-k3.1-pro"
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "expect": "kimi-k3.1-pro-highspeed"
+    },
+    {
+      "model": "k3.1-pro-highspeed",
+      "expect": "kimi-k3.1-pro-highspeed"
+    },
+    {
+      "model": "k3",
+      "expect": "kimi-k3"
+    },
+    {
+      "model": "k3-256k",
+      "expect": "kimi-k3"
+    },
+    {
+      "model": "kimi-for-coding-highspeed",
+      "expect": "kimi-k2.7-code-highspeed"
+    },
+    {
+      "model": "kimi-for-coding",
+      "expect": "unknown"
+    },
+    {
+      "model": "qmodel_latest",
+      "expect": "unknown"
+    },
+    {
+      "model": "k3.1-pro",
+      "provider": "openai",
+      "expect": "kimi-k3.1-pro"
+    },
+    {
+      "model": "moonshotai/k3.1-pro-highspeed",
+      "provider": "openai",
+      "expect": "kimi-k3.1-pro-highspeed"
+    }
+  ],
+  "required": {
+    "report": [
+      "schema",
+      "client",
+      "deviceId",
+      "username",
+      "run",
+      "sentAt",
+      "windowMs",
+      "activity",
+      "live",
+      "peak",
+      "delta",
+      "title"
+    ],
+    "client": [
+      "app",
+      "version",
+      "platform",
+      "osMajor"
+    ],
+    "tokenDelta": [
+      "requests",
+      "output",
+      "input",
+      "cachedInput",
+      "cacheWriteInput",
+      "reasoning",
+      "measuredOutput",
+      "measuredMs"
+    ],
+    "agents": [
+      "generating",
+      "tools",
+      "active"
+    ],
+    "sourceEntry": [
+      "source",
+      "live",
+      "agents",
+      "delta"
+    ],
+    "modelEntry": [
+      "id",
+      "sources",
+      "requests",
+      "output",
+      "measuredOutput",
+      "measuredMs",
+      "generating"
+    ],
+    "registration": [
+      "schema",
+      "deviceId",
+      "username",
+      "publicKey",
+      "client"
+    ],
+    "live": [
+      "outputTokS",
+      "totalTokS",
+      "estimatedShare",
+      "agents"
+    ],
+    "run": [
+      "id",
+      "seq"
+    ],
+    "peak": [
+      "outputTokS",
+      "totalTokS"
+    ],
+    "title": [
+      "level",
+      "metric",
+      "redline",
+      "heat"
+    ]
+  }
+}

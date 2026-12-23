@@ -7,7 +7,7 @@
 .md-scope h1 { font-size:19px }
 .md-scope h2 { font-size:16px }
 .md-scope h3 { font-size:14px }
-.md-scope b,.md-strip b { font-weight:580 }
+.prefs .md-scope b,.md-scope b,.md-strip b { font-weight:580 }
 .md-scope small,.md-scope p,.md-strip small,.md-mini { font-size:12px;color:var(--clef-muted);overflow-wrap:anywhere }
 .md-scope button,.md-strip button,.md-scope select { color:inherit;font:inherit;cursor:pointer }
 .md-scope button:disabled { opacity:.46;cursor:default }
@@ -17,7 +17,7 @@
 .md-controls,.md-picks { flex-wrap:wrap }
 .md-scope .md-action,.md-scope select,.md-search { background:var(--clef-rail);border:1px solid transparent;color:var(--clef-ink);padding:6px 11px;border-radius:8px;min-width:0;max-width:100%;min-height:32px;justify-content:center }
 .md-scope .md-action:not(:disabled):hover,.md-scope select:hover { border-color:var(--clef-line);filter:brightness(.96) }
-.md-scope .primary { background:var(--clef-accent);color:white }
+.md-scope .primary { --clef-on-primary:var(--clef-surface);background:var(--clef-accent);color:var(--clef-on-primary) }
 .md-scope .md-link,.sh-tray .md-strip button.md-link,.md-proposed button { color:var(--clef-accent);font-size:12px;white-space:nowrap;min-width:auto;padding:0 }
 .md-scope .md-link:hover,.md-strip .md-link:hover { text-decoration:underline }
 .md-scope .md-pill,.md-badge { background:var(--tint);color:var(--clef-accent);border-radius:6px;padding:2px 7px;font-size:12px;max-width:210px;overflow:hidden;white-space:nowrap }

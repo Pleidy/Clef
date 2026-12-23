@@ -8,7 +8,7 @@ import { type Driver, type ProviderInspection } from '@clef/contracts'
 import { geminiEnvironment } from '@clef/product'
 import { claude, codex, gemini, parseNdjson, type ProviderKeys } from '@clef/providers'
 import {
-  AdminError, authEnvironment, launchAuth, cliCatalog, endpointCatalog, environmentConfigured, gatewayGrant, geminiModels,
+  AdminError, authEnvironment, launchAuth, cliCatalog, environmentConfigured, geminiModels,
   installSource, nativeRoot, ownershipEvidence, providerNetwork, readConfig, repairCommand, type AuthMode,
 } from '@clef/provider-admin'
 import { createProviderEnvironment } from '../provider-env/index.ts'
@@ -77,15 +77,14 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
   }
   let agyAuth: boolean | null = null
   function root(driver: Driver, mode: AuthMode, native = false) {
-    return native || mode === 'native_env' || !['codex', 'claude'].includes(driver)
+    return native || mode === 'native_env' || driver !== 'codex'
       ? nativeRoot(driver, home, parent(driver)) : join(directory, 'providers', driver)
   }
-  async function launch(driver: Driver, native = false) {
-    const { network, authMode } = settings.profile(driver)
+  async function launch(driver: Driver, net: Record<string, string>, native = false) {
+    const { authMode } = settings.profile(driver)
     const stateDir = root(driver, authMode, native)
-    const net = await providerNetwork(network ?? { mode: 'system' })
     const { env, secretEnvKey } = await launchAuth(driver, authMode, stateDir, home, parent(driver))
-    return { env: { ...net, ...env }, stateDir, authMode, secretEnvKey }
+    return { env: { ...net, ...env }, stateDir, secretEnvKey }
   }
   async function run(file: string, args: string[], env: Record<string, string>) {
     const output = await cli.probe(file, args, env)
@@ -95,7 +94,7 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
   async function installEnv(driver: Driver) {
     const resolved = await cli.resolve(directory, driver, true)
     const network = settings.profile(driver).network ?? { mode: 'system' }
-    const env = { ...resolved.env, ...await providerNetwork(network) }
+    const env = { ...resolved.env, ...await providerNetwork(network, driver === 'claude') }
     const source = resolved.file ? await installSource(resolved.file) : null
     return { env, source, run: (file: string, args: string[]) => run(file, args, env) }
   }
@@ -135,6 +134,7 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
     const state: Declaration = { file, modified, versionSource: '--version', inspection: status, ownership: ownership(driver) }
     if (file) {
       status.source = await installSource(file)
+      if (driver === 'claude') Object.assign(env, await authEnvironment(driver, undefined, root(driver, 'native_env'), home, parent(driver)))
       const version = await cli.probe(file, ['--version'], env)
       if (!version.failure) status.version = version.stdout.match(/\d+\.\d+(?:\.\d+)?(?:-[\w.-]+)?/)?.[0] ?? null
       if (!status.version) status.reason = '--version · ' + (version.reason ??
@@ -211,16 +211,9 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
     status.authorized = null
     const { authMode, network } = settings.profile(driver)
     const stateDir = root(driver, authMode)
-    if (authMode === 'gateway') {
-      const grant = await gatewayGrant(home)
-      status.environmentConfigured = !!grant
-      status.authorized = grant ? (await endpointCatalog(driver, { ...grant, protocol: 'anthropic', credentialType: 'bearer' },
-        grant.token, {})).authorized : false
-      return
-    }
     const auth = await authEnvironment(driver, authMode, stateDir, home, parent(driver))
     status.environmentConfigured = environmentConfigured(driver, auth)
-    if (authMode === 'native_env' && driver === 'claude') {
+    if (driver === 'claude') {
       const config = await readConfig(join(stateDir, 'settings.json'))
       status.environmentConfigured ||= !!(config.apiKeyHelper || config.env?.ANTHROPIC_BASE_URL ||
         config.env?.ANTHROPIC_AUTH_TOKEN || config.env?.ANTHROPIC_API_KEY)
@@ -231,8 +224,16 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
       return
     }
     if (driver === 'dsh') return
-    const env = { ...environment, ...await providerNetwork(network ?? { mode: 'system' }), ...auth }
-    const result = await cli.probe(file, statuses[driver], env)
+    let proxy
+    try {
+      proxy = await providerNetwork(network, driver === 'claude')
+    } catch (error) {
+      if (driver !== 'claude' || !(error instanceof AdminError)) throw error
+      status.reason = error.message
+      return
+    }
+    const args = driver === 'claude' ? [...claude.settings(proxy), ...statuses[driver]] : statuses[driver]
+    const result = await cli.probe(file, args, { ...environment, ...proxy, ...auth })
     if (driver === 'codex') status.authorized = codex.login(result)
     if (driver === 'claude') status.authorized = claude.login(result)
     if (driver === 'opencode') status.environmentConfigured ||= /[1-9]\d* credentials?|●|✓/.test(result.stdout)
@@ -279,20 +280,18 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
       if (!resolved.file) throw new AdminError('missing-cli')
       const { authMode, network } = settings.profile(driver)
       const dir = root(driver, authMode)
-      const env = await authEnvironment(driver, 'oauth', dir, home, parent(driver))
-      const proxy = await providerNetwork(network ?? { mode: 'system' })
-      if (network && network.mode !== 'system') Object.assign(env, proxy)
+      const env = await authEnvironment(driver, undefined, dir, home, parent(driver))
+      const proxy = await providerNetwork(network, driver === 'claude')
+      if (driver === 'claude' || network && network.mode !== 'system') Object.assign(env, proxy)
       await mkdir(dir, { recursive: true })
       const command = ['env', '-i', ...Object.entries({ ...resolved.env, ...env }).map(([name, value]) => name + '=' + value),
-        resolved.file, ...logins[driver]]
+        resolved.file, ...(driver === 'claude' ? claude.settings(proxy) : []), ...logins[driver]]
       const script = 'tell application "Terminal" to do script ' + JSON.stringify(command.map(quote).join(' '))
       await promisify(execFile)('/usr/bin/osascript', ['-e', script])
     },
     async catalog(driver: Driver, model?: string) {
-      const { authMode, stateDir, env } = await launch(driver)
-      if (authMode === 'gateway') return endpointCatalog(driver, { baseUrl: env.ANTHROPIC_BASE_URL,
-        protocol: 'anthropic', credentialType: 'bearer' }, env.ANTHROPIC_AUTH_TOKEN, {}, model, undefined,
-        ['low', 'medium', 'high', 'max'])
+      const net = await providerNetwork(settings.profile(driver).network, driver === 'claude')
+      const { stateDir, env } = await launch(driver, net)
       const { state, resolved } = await capabilities(driver)
       const catalog = await cliCatalog(driver, stateDir, env, async args => {
         if (!resolved.file) throw new AdminError('missing-cli')

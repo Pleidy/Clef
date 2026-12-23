@@ -38,6 +38,11 @@ it("maps caller-defined profiles to native permission, resume and model options"
     "--permission-mode", "default", "--resume", "s1", "--model", "fixture-model", "--effort", "high",
     "--settings", '{"fastMode":true}',
   ]);
+  const proxyEnv = { https_proxy: "http://localhost:1234" };
+  for (const launch of [claude.buildLaunch({ ...resume, proxyEnv }), exec.buildLaunch("claude", { ...options, proxyEnv, profile: { ...profile, permissionMode: "read-only" } }, "review")]) {
+    expect(launch.args.filter(arg => arg === "--settings")).toHaveLength(1);
+    expect(JSON.parse(launch.args[launch.args.indexOf("--settings") + 1])).toEqual({ fastMode: true, env: proxyEnv });
+  }
   expect(() => resolveProfile([profile], "absent")).toThrow();
   expect(claude.capabilities.permissionModes).toContain("read-only");
   expect(codex.capabilities.permissionModes).not.toContain("auto-review");

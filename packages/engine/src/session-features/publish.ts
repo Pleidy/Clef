@@ -1,5 +1,5 @@
 import type { FeatureProgress, GitAction } from '@clef/contracts'
-import { commitTurn, prepareCommit, pullRequest, pushCommit, turnDiff, withRepository } from '@clef/workspace'
+import { commitFiles, commitTurn, prepareCommit, pullRequest, pushCommit, turnDiff, withRepository } from '@clef/workspace'
 import type { Save, Update } from './jobs.ts'
 import type { NativeRuntime } from './native.ts'
 import { turnChange, type Published, type SessionData, type TurnData } from './state.ts'
@@ -29,9 +29,13 @@ function persist(turnId: string, published: Published): Update {
 
 export async function publish(native: NativeRuntime, session: SessionData, turn: TurnData, git: GitAction, save: Save) {
   const { workspaceId: cwd, turnId, shadow } = turn
-  const changes = { ...turn.changes!, files: turn.changes!.files.filter(file => !file.possible) }
+  const eligible = { ...turn.changes!, files: turn.changes!.files.filter(file => !file.possible) }
+  const { changes, skipped } = turn.published ? { changes: eligible, skipped: [] } : await commitFiles(cwd, eligible)
+  const names = turn.skipped ?? skipped
+  if (!turn.published && !changes.files.length && names.length)
+    return { progress: { state: 'failed' as const, reason: 'skipped-files', files: names } }
   const { action } = git
-  if (action === 'prepare') return { progress: { state: 'completed' as const, ...await prepareCommit(cwd) } }
+  if (action === 'prepare') return { progress: { state: 'completed' as const, ...await prepareCommit(cwd), ...(names.length && { files: names }) } }
   if (action === 'generate') {
     const diff = await turnDiff(cwd, changes, shadow)
     const prompt = '请根据以下轮次差异生成简短的 Git 提交说明，只返回提交说明，不调用工具。\n\n' + diff

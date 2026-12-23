@@ -2,6 +2,7 @@ import { namespace } from '@clef/product'
 import { execFile } from 'node:child_process'
 
 export const keychainServices = {
+  report: `${namespace}.report`,
   provider: `${namespace}.provider`,
   relay: `${namespace}.relay`,
   device: `${namespace}.device`,

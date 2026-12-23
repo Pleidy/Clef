@@ -68,7 +68,8 @@ function publish(busy=false) {
     result.quotas.push(...status)
     if(now>=next)lookup()
   }
-  port.postMessage({version,speeds,result:{...result,busy,errors,paths,failures:[...failures]}})
+  const report=index.ledger&&{since:index.ledger.since,counters:index.ledger.snapshot(),agents:index.reportAgents(now)}
+  port.postMessage({version,speeds,report,result:{...result,busy,errors,paths,failures:[...failures]}})
   dirty=busy
 }
 
@@ -198,6 +199,13 @@ function step(){
 }
 
 port.on('message',msg=>{
+  if('reportSince' in msg){
+    index.reporting(msg.reportSince)
+    if(!msg.settings){
+      if(index.ledger&&settings)publish(!!work)
+      return
+    }
+  }
   if(msg.spans)index.setNative(msg.spans)
   if(msg.settings){
     settings=msg.settings

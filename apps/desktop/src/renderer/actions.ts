@@ -2,6 +2,17 @@ import { useState } from 'react'
 import type { AdminResult, FileAction, ProviderAdminCommand } from '@clef/contracts'
 import { t } from './language'
 
+export function exitHint(code: string) {
+  switch (code) {
+    case 'exit-required':
+      return t('请在网络设置中启用出口检查，并填写允许的地区或 IP。', 'Enable exit checks in Network settings and enter an allowed region or IP.')
+    case 'exit-blocked':
+      return t('当前出口不符合地区或 IP 限制，请检查代理和出口规则。', 'The current exit does not meet the region or IP rules. Check the proxy and exit settings.')
+    case 'exit-unavailable':
+      return t('无法检测当前出口，请检查网络和代理后重试。', 'Could not verify the current exit. Check the network and proxy, then retry.')
+  }
+}
+
 export function useTask() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -18,7 +29,7 @@ export function useTask() {
 export class OperationError extends Error {}
 export async function admin<K extends AdminResult['kind']>(command: ProviderAdminCommand, kind: K) {
   const result = await window.clef.providerAdmin(command)
-  if (result.kind === 'error') throw new OperationError(t('请求失败', 'Request failed') + ' · ' + result.code)
+  if (result.kind === 'error') throw new OperationError(exitHint(result.code) ?? t('请求失败', 'Request failed') + ' · ' + result.code)
   if (result.kind !== kind) throw Error()
   return result as Extract<AdminResult, { kind: K }>
 }

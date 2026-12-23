@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ChevronRight, CircleCheck, CircleX, Clock, displayModel, GitFork, MessageSquareText, useVisibleClock } from '@clef/desktop-ui'
 import type { NativeAgent } from '@clef/contracts'
 import type { SessionRow, TaskInfo, TurnActivity } from '../ports'
-import { type Master, type Overview, timing } from './model'
+import { retryLabel, type Master, type Overview, timing } from './model'
 import { t } from './language'
 import { sessionRoute } from './tree'
 import { useInfo } from './master-run'
@@ -89,6 +89,7 @@ export function Child({ row, current, navigate, children }: {
       tokens={stats?.input != null && stats.output != null ? stats.input + stats.output : undefined}
       hint={row.failure || (row.state === 'stopped' ? t('已中断', 'Stopped') : undefined)}
       current={row.session === current} onClick={() => navigate(sessionRoute(row))}>
+      {retryLabel(row.activity) && <span style={{ gridColumn: '1 / -1' }}>{retryLabel(row.activity)}</span>}
       {children?.(visible, detail)}
     </Line>
     {!children && <Acknowledgement id={attentionFor(row, noted).key}/>}

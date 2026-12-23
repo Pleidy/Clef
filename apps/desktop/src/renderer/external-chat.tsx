@@ -6,7 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal } from 'react-dom'
 import { ArrowUp, CircleCheck, CircleX, Info, Button, DiffViewer, ExternalLink, useVisibleClock, Ellipsis, GitBranch, LockKeyhole, MessageBlocks, RefreshCw, Tabs, X } from '@clef/desktop-ui'
 import type { DesktopNotice, ExternalFileChange, ExternalLive, ExternalMessageMeta, ExternalStep, NativeHistorySession } from '@clef/contracts'
-import type { Route, SessionRow } from '../ports'
+import { startupHint, type Route, type SessionRow } from '../ports'
 import { childrenOf, chatRun, continuation, duration } from './child-model'
 import { ChildrenButton, RunChildren } from './children'
 import { DecisionCard } from './decision'
@@ -14,7 +14,7 @@ import { dialogue, findHistory, ownershipText, sendExternal } from './external-h
 import { ExternalOverview } from './external-overview'
 import { t } from './language'
 import { fileUrl, turnFile, fileResolver } from './turn-files'
-import { isLive, type Master, type TreeRun } from './model'
+import { isLive, retryLabel, type Master, type TreeRun } from './model'
 import { useRunFiles } from './master-run'
 import { sessionRoute } from './tree'
 import { showDialog, Virtual, type ListItem } from './ui'
@@ -183,7 +183,9 @@ export default function ExternalChat({ externalActivity, master, run, records, n
         { sessionId: id, turnId: key, messageId: key, blockId: key, version: 1, mode: 'final', kind: 'text', text }
       ]}/></Suspense>{!!meta?.files?.length && <Changes open={viewer.open} workspace={workspace} files={meta.files}/>}</div> }
   })
-  if (live?.active) items.push({ key: 'progress', height: 120, content: <Progress live={live}/> })
+  const retry = retryLabel(own?.activity)
+  if (live?.active || retry) items.push({ key: 'progress', height: 120, content: live?.active
+    ? <Progress live={live} retry={retry}/> : <p>{t('处理中', 'Working')} · {retry}</p> })
   if (!items.length) items.push({ key:'empty', height:80, content:<p className="external-empty">
     {message || t('暂无可显示的对话。','No messages yet.')}</p> })
   const driver = agy ? 'Antigravity' : session?.driver === 'gemini' ? 'Gemini CLI' : session?.driver === 'claude' ? 'Claude Code' : session?.driver === 'codex' ? 'Codex' : master.source || 'CLI'
@@ -211,7 +213,7 @@ export default function ExternalChat({ externalActivity, master, run, records, n
           <Virtual className="timeline" items={items} position={position.current} follow/>}
         {own && notices.map(({ decision, delivery }) => decision?.state.status === 'pending' && decision.turnId === own.turnId &&
           decision.prompt.kind !== 'worktree' && <DecisionCard key={delivery.resultId} decision={decision} row={own}/>)}
-        {(failure || own?.failure) && <small role="alert">{failure || own?.failure}</small>}
+        {(failure || own?.failure) && <small role="alert">{failure || (own?.failure && (startupHint(own.failure, t) ?? own.failure))}</small>}
         <div className="external-status flex" role="status">
           {(locked || held) && <LockKeyhole size={13}/>}
           <span className="stretch">{status}</span>
@@ -328,7 +330,7 @@ function Changes({ files, open, workspace }: { files: ExternalFileChange[]; open
   </details>
 }
 
-function Progress({ live }: { live: ExternalLive }) {
+function Progress({ live, retry }: { live: ExternalLive; retry?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const now = useVisibleClock(ref, true)
   const focus = live.focus || live.tools?.findLast(tool => tool.status === 'running')?.summary
@@ -341,6 +343,7 @@ function Progress({ live }: { live: ExternalLive }) {
     {focus && <p>{focus}</p>}
     <div className="ext-line"><i className="rail-spinner"/>
       {live.phase === 'thinking' ? t('思考中', 'Thinking') : t('处理中', 'Working')}
+      {retry && <span>{retry}</span>}
       {live.startedAt != null && <time>{duration(now - live.startedAt)}</time>}
       {!!live.backgroundTasks && t(live.backgroundTasks + ' 个后台任务运行中', live.backgroundTasks + ' background tasks')}
     </div>

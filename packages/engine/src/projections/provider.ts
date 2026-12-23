@@ -97,7 +97,19 @@ export class ProviderOutput {
 
   // The native thread/turn IDs are local to a provider. Bind its message and
   // block IDs to the actual dispatch before sending anything to the desktop.
+  private retries = new Set<string>()
+
+  retry(turnId: string, message: string) {
+    this.retries.add(turnId)
+    this.activity(turnId, message)
+  }
+
+  private clearRetry(turnId: string) {
+    if (this.retries.delete(turnId)) this.activity(turnId)
+  }
+
   async message({ sessionId, turnId }: Effect, event: ProviderBlock) {
+    this.clearRetry(turnId)
     const { messageId, blockId, text, version } = event
     const kind = event.kind === 'thinking' ? 'reasoningSummary' : 'text'
     const identity = { sessionId, turnId, messageId, blockId }
@@ -157,6 +169,7 @@ export class ProviderOutput {
       for (const notify of this.operations) notify(sessionId, turnId, operation, final)
       const step = item.tool || item.type
       const failure = item.status === 'failed' ? step + (item.exitCode != null ? ' · exit ' + item.exitCode : '') : undefined
+      this.retries.delete(turnId)
       this.activity(turnId, final ? undefined : step, failure)
       if (!final || item.type !== 'commandExecution' || !item.aggregatedOutput) return
       id = item.id
@@ -215,6 +228,7 @@ export class ProviderOutput {
   }
 
   async finish({ turnId, sessionId }: Effect) {
+    this.retries.delete(turnId)
     this.clearQuick(turnId)
     this.tools.delete(turnId)
     this.completedBlocks.delete(turnId)

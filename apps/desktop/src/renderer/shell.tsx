@@ -2,7 +2,7 @@ import { PanelResizer, usePanelWidths } from './layout'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Inbox, Layers, LayoutGrid, PanelLeft,
-  PanelRight, PanelsTopLeft, Search, Settings, SquarePen, SquareTerminal, StatusDot
+  PanelRight, PanelsTopLeft, Search, Settings, SquarePen, SquareTerminal, StatusDot, Workflow
 } from '@clef/desktop-ui'
 import type { DesktopNotice } from '@clef/contracts'
 import type { Route, SessionRow } from '../ports'
@@ -47,15 +47,17 @@ export function Shell({ activeExternalIds, children, route, current, master, run
   const inbox = route.panel === 'inbox'
   const creating = route.panel === 'new'
   const searching = route.panel === 'search'
-  const PageIcon = creating ? SquarePen : searching ? Search : inbox ? Inbox : route.panel === 'live' ? PanelsTopLeft :
+  const workflows = route.panel === 'workflows'
+  const PageIcon = workflows ? Workflow : creating ? SquarePen : searching ? Search : inbox ? Inbox : route.panel === 'live' ? PanelsTopLeft :
     overview ? LayoutGrid : route.panel === 'terminal' || current ? SquareTerminal : Settings
-  const settings = !overview && !inbox && !creating && !searching && !current && !master && route.panel !== 'terminal'
+  const settings = !overview && !workflows && !inbox && !creating && !searching && !current && !master && route.panel !== 'terminal'
   return <div ref={shell} className={'app-shell' + (collapsed ? ' folded' : '') + (right ? ' with-panel' : '')}>
     <aside className="rail">
       <PanelResizer side="left"/>
       <div className="rail-top"><button className="brand" onClick={() => navigate({ panel: 'home' })}><Brand/>Clef</button>{sidebar}</div>
       <nav className="rail-nav">
         <button className="new-task" aria-current={creating} onClick={create}><SquarePen/>{t('新聊天', 'New chat')}<kbd>⌘ N</kbd></button>
+        <button aria-current={workflows} onClick={() => navigate({ panel: 'workflows' })}><Workflow/>{t('工作流', 'Workflows')}</button>
         <button aria-current={overview} onClick={() => navigate({ panel: 'home' })}><LayoutGrid/>{t('总览', 'Overview')}</button>
       </nav>
       {route.panel === 'welcome' ? <Suspense><WelcomeTree visible={visible}/></Suspense> :

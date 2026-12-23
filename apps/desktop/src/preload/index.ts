@@ -17,6 +17,8 @@ function listen<T>(channel: string, listener: (value: T) => void) {
 }
 
 const api: DesktopApi = {
+  report: (command={op:'read'})=>invoke({method:'report',command}),
+  onReport: listener=>listen('report',listener),
   modelDial: (command='read')=>invoke({method:'modelDial',command}),
   onModelDial: listener=>listen('modelDial',listener),
   metrics: (command = {action:'read'}) => invoke({method:'metrics', command}),
@@ -120,6 +122,10 @@ const api: DesktopApi = {
   answerNotice: (resultId, answer) => invoke({ method: 'answer', resultId, answer }),
   markRead: resultId => invoke({ method: 'markRead', resultId }),
   onPreferences: listener => listen('preferences',listener),
+  workflowsList: () => invoke({ method: 'workflowsList' }),
+  workflowSave: workflow => invoke({ method: 'workflowSave', workflow }),
+  workflowDelete: id => invoke({ method: 'workflowDelete', id }),
+  onWorkflowsChanged: listener => listen('workflowsChanged', listener),
   triggerSettings: config => invoke({ method: 'triggerSettings', config }),
   triggerEvents: () => invoke({ method: 'triggerEvents' }),
   triggerDecide: (triggerId, revision, decision) => invoke({ method: 'triggerDecide', triggerId, revision, decision }),

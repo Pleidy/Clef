@@ -20,17 +20,64 @@ const usage=(ms:number,id:string,out:number)=>event(ms,'token_usage_record',{
 const duplicate=event(10000,'event_msg',{type:'token_count',info:{total_token_usage:{total_tokens:9999},
   last_token_usage:{input_tokens:91,output_tokens:200}},rate_limits:{secondary:{used_percent:10,window_minutes:10080}}})
 
-function fixture(){
+function fixture(source:'codex'|'claude'|'desktop'='codex'){
   const dir=mkdtempSync(join(tmpdir(),'clef-rate-'))
   const index=new LocalIndex(join(dir,'test.sqlite')),path=join(dir,'test.jsonl')
-  index.select(new Map([[path,new Set(['codex' as const])]]))
+  index.select(new Map([[path,new Set([source])]]))
   const read=(data:string,at:number)=>{
     appendFileSync(path,data)
-    index.read(path,'codex')
+    index.read(path,source)
     return index.summary(now+at,true)
   }
   return {index,path,read,[Symbol.dispose](){index.db.close();rmSync(dir,{recursive:true,force:true})}}
 }
+
+const user=(timestamp:number,tool=false)=>JSON.stringify({type:'user',timestamp,
+  message:tool?{content:[{type:'tool_result'}]}:undefined})+'\n'
+const assistant=(timestamp:number,out:number)=>JSON.stringify({type:'assistant',timestamp,sessionId:'sample',
+  requestId:'req',message:{usage:{output_tokens:out}}})+'\n'
+
+for(const gap of [200,800])it('times Claude through the last line after '+gap+'ms across rescans and copies',()=>{
+  using f=fixture('claude')
+  const first=user(now)+assistant(now+2000,10)
+  const ms=2000+gap
+  const last=(gap===800?user(now+2100,true):'')+assistant(now+ms,40)
+  const check=()=>{
+    const data=f.index.summary(now+ms,false)
+    expect(data.daily[localDay(now+ms)]['Claude Code']).toMatchObject({count:1,ms,timed:40,output:40})
+    expect([...data.speeds.values()][0].samples).toMatchObject([{ms,out:40}])
+  }
+  f.read(first,2000)
+  f.read(last,ms)
+  check()
+  f.index.db.exec('DELETE FROM cursor')
+  f.index.read(f.path,'claude')
+  check()
+  const copy=f.path+'.copy'
+  writeFileSync(copy,first+last)
+  f.index.select(new Map([f.path,copy].map(path=>[path,new Set(['claude' as const])])))
+  f.index.read(copy,'claude')
+  check()
+})
+
+it('rebuilds Claude timing once when reading the shared directory as desktop',()=>{
+  using f=fixture('desktop')
+  f.read(user(now)+assistant(now+2000,10)+assistant(now+2200,40),2200)
+  f.index.db.exec("UPDATE cursor SET state=json_remove(state,'$.timed'); UPDATE samples SET ms=10000")
+  expect(f.index.read(f.path,'desktop').changed).toBe(true)
+  expect(f.index.db.prepare('SELECT ms FROM samples').get()?.ms).toBe(2200)
+  expect(f.index.read(f.path,'desktop').changed).toBe(false)
+})
+
+it('counts a Claude request crossing midnight only on the final day',()=>{
+  using f=fixture('claude')
+  const midnight=new Date().setHours(0,0,0,0)
+  const first=f.read(user(midnight-2100)+assistant(midnight-100,10),midnight-100-now)
+  expect(first.daily[localDay(midnight-100)]['Claude Code'].count).toBe(1)
+  const last=f.read(assistant(midnight+100,40),midnight+100-now)
+  expect(Object.keys(last.daily)).toEqual([localDay(midnight)])
+  expect(last.daily[localDay(midnight)]['Claude Code']).toMatchObject({count:1,ms:2200})
+})
 
 it('uses individual request usage, skips duplicate counters but preserves quotas and excludes tool time',()=>{
   using f=fixture()

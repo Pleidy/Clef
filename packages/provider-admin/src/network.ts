@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import http from 'node:http'
 import https from 'node:https'
+import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
 import type { ProviderNetwork } from '@clef/contracts'
@@ -63,18 +64,57 @@ export function providerFetch(url: string, init: ProviderRequest, env: Env): Pro
   })
 }
 
-export async function checkExit(network: ProviderNetwork, env: Env, request = providerFetch) {
-  const guard = network.exitCheck
-  if (!guard?.enabled) return { region: null, allowed: true }
-  const response = await request('https://www.cloudflare.com/cdn-cgi/trace', { signal: AbortSignal.timeout(4000) }, env)
-  const region = (await response.text()).match(/^loc=([A-Z]{2})\s*$/m)?.[1]
-  if (!region || !response.ok) throw new AdminError('exit-unavailable')
-  const matches = (code: string) => code.toUpperCase() === region
-  return { region, allowed: !guard.blockedRegions.some(matches) && (!guard.allowedRegions.length || guard.allowedRegions.some(matches)) }
+export function requiresExit(routeId: string | undefined, baseUrl?: string) {
+  return routeId === 'claude' || !!baseUrl && /(^|\.)anthropic\.com\.?$/i.test(new URL(baseUrl).hostname)
 }
 
-export async function providerNetwork(network: ProviderNetwork, parent = process.env) {
-  const env = await networkEnv(network, parent)
-  if (!(await checkExit(network, env)).allowed) throw new AdminError('exit-blocked')
+async function trace(host: string, env: Env, request: typeof providerFetch) {
+  const response = await request('https://' + host + '/cdn-cgi/trace', { signal: AbortSignal.timeout(15_000) }, env)
+  const text = response.ok ? await response.text() : ''
+  const region = text.match(/^loc=([A-Z]{2})\s*$/m)?.[1] ?? null
+  const address = text.match(/^ip=(\S+)\s*$/m)?.[1]
+  return { region, ip: address && isIP(address) ? address : null }
+}
+
+export async function queryExits(env: Env, required: boolean, request = providerFetch) {
+  const hosts = required ? ['api.anthropic.com', 'claude.ai'] : ['www.cloudflare.com']
+  return Promise.allSettled(hosts.map(host => trace(host, env, request)))
+}
+
+export function exitRules(network?: ProviderNetwork) {
+  const guard = network?.exitCheck
+  if (!guard?.enabled || !guard.allowedRegions.length && !guard.allowedIps?.length) throw new AdminError('exit-required')
+  return guard
+}
+
+export function evaluateExits(guard: NonNullable<ProviderNetwork['exitCheck']>, exits: Awaited<ReturnType<typeof queryExits>>) {
+  const ips = guard.allowedIps ?? []
+  const results = exits.map(exit => {
+    if (exit.status === 'rejected') return
+    const { region, ip } = exit.value
+    if (!region && (guard.allowedRegions.length || guard.blockedRegions.length || !ips.length) || !ip && ips.length) return
+    const matches = (code: string) => code.toUpperCase() === region
+    return { region, ip, allowed: !guard.blockedRegions.some(matches) && (!guard.allowedRegions.length || guard.allowedRegions.some(matches))
+      && (!ips.length || ips.includes(ip!)) }
+  })
+  const blocked = results.find(result => result?.allowed === false)
+  if (blocked) return blocked
+  if (results.includes(undefined)) throw new AdminError('exit-unavailable')
+  return results[0]!
+}
+
+export async function checkExit(network: ProviderNetwork, env: Env, request = providerFetch, required = false) {
+  const guard = required ? exitRules(network) : network.exitCheck
+  if (!guard?.enabled) return { region: null, ip: null, allowed: true }
+  if (required && !env.https_proxy) env.https_proxy = env.HTTPS_PROXY = env.http_proxy
+  return evaluateExits(guard, await queryExits(env, required, request))
+}
+
+export async function providerNetwork(network: ProviderNetwork = { mode: 'system' }, required = false, parent = process.env) {
+  const env = await networkEnv(network, parent).catch(error => {
+    if (required) throw new AdminError('exit-unavailable')
+    throw error
+  })
+  if (!(await checkExit(network, env, providerFetch, required)).allowed) throw new AdminError('exit-blocked')
   return env
 }

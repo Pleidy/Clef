@@ -3,7 +3,7 @@ import { mkdtempDisposable } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { branch, existingCommit, git, pathsOf, repositoryEnv, rev } from './git.ts'
+import { branch, existingCommit, git, keyFile, pathsOf, repositoryEnv, rev } from './git.ts'
 import { patch, type Snapshot } from './restore.ts'
 
 const execute = promisify(execFile)
@@ -20,6 +20,17 @@ export async function prepareCommit(cwd: string) {
   return { branch: name, identityMissing, hasGh }
 }
 
+export async function commitFiles(cwd: string, changes: Snapshot['changes']) {
+  const candidates = pathsOf(changes.files).filter(keyFile)
+  if (!candidates.length) return { changes, skipped: [] }
+  const root = await rev(cwd, '--show-toplevel')
+  const head = await existingCommit(root, 'HEAD')
+  const tracked = new Set(head ? (await git(root, ['ls-tree', '-rz', '--name-only', head, '--', ...candidates])).split('\0') : [])
+  const skipped = candidates.filter(path => !tracked.has(path))
+  const files = changes.files.filter(f => !skipped.includes(f.path) && !(f.from && skipped.includes(f.from)))
+  return { changes: { ...changes, files }, skipped }
+}
+
 // Commit the captured patch, even if the user has staged other files or kept
 // editing after this turn. Apply it to a temporary index based on HEAD.
 export async function commitTurn(cwd: string, snapshot: Snapshot, name: string, message: string) {
@@ -27,10 +38,11 @@ export async function commitTurn(cwd: string, snapshot: Snapshot, name: string, 
   const current = await branch(root).catch(() => '')
   const head = await existingCommit(root, 'HEAD')
   if (name !== current) await git(root, ['check-ref-format', '--branch', name])
-  const { changes } = snapshot
+  const { changes, skipped } = await commitFiles(root, snapshot.changes)
+  if (!changes.files.length && skipped.length) throw new Error('skipped-files')
   await using dir = await mkdtempDisposable(join(tmpdir(), 'clef-commit-'))
   const index = join(dir.path, 'index')
-  const diff = await patch(root, snapshot)
+  const diff = await patch(root, { ...snapshot, changes })
   const files = pathsOf(changes.files)
   if (!diff || !message.trim()) throw new Error('empty-commit')
   if (head === changes.commit) {
@@ -51,8 +63,9 @@ export async function commitTurn(cwd: string, snapshot: Snapshot, name: string, 
   if (name !== current) await git(root, ['switch', '-c', name])
   await git(root, ['commit', '-m', message.trim()], index)
   const hash = await rev(root, 'HEAD')
-  await git(root, ['restore', '--staged', '--source=' + hash, '--pathspec-from-file=-', '--pathspec-file-nul'],
-    undefined, undefined, files.join('\0') + '\0')
+  const unstaged = files.filter(path => !touched.has(path))
+  if (unstaged.length) await git(root, ['restore', '--staged', '--source=' + hash, '--pathspec-from-file=-', '--pathspec-file-nul'],
+    undefined, undefined, unstaged.join('\0') + '\0')
   return hash
 }
 

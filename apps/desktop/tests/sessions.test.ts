@@ -8,12 +8,32 @@ import { Sessions } from '../src/main/sessions'
 import { DecisionCard } from '../src/renderer/decision'
 import { activityLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, stateCount, status } from '../src/renderer/model'
 import { Badge, Elapsed } from '../src/renderer/ui'
-import type { SessionEvent } from '../src/ports'
+import { startupHint, type SessionEvent } from '../src/ports'
 
 const row: SessionSummary = {
   run: '发布', provider: 'codex', state: 'running', title: '主任务', session: 'main', attempt: 'a1',
   origin: 'main', projectId: '/tmp/project', turnId: 't1', pending: 0, checkpoint: 'none', merge: 'unavailable'
 }
+
+it('shows retry progress and distinguishes an interrupted reply from a rejected send', () => {
+  const activity = '正在重试 3/10 · 服务器错误（HTTP 526）'
+  expect(activityLabel({ ...row, activity, stalled: true })).toBe(activity)
+  const zh = (text: string) => text
+  const en = (_: string, text: string) => text
+  expect(startupHint('server_error: HTTP 526', zh)).toContain('HTTP 526')
+  expect(startupHint('authentication_failed: expired', en)).toContain('claude')
+  for (const reason of ['exit-changed', 'exit-lost']) {
+    expect(startupHint(reason, zh)).toContain('Claude 已停止')
+    expect(startupHint(reason, en)).toContain('preserved')
+  }
+})
+
+it('keeps untranslated Codex retry text with full-width parentheses in English', () => {
+  vi.stubGlobal('document', { documentElement: { lang: 'en' } })
+  try {
+    expect(activityLabel({ ...row, activity: '正在重试 · 连接中断（重连中）' })).toBe('Retrying · 连接中断（重连中）')
+  } finally { vi.unstubAllGlobals() }
+})
 
 it('groups by run, uses the parent identity, and keeps end time independent from checkpoint', () => {
   const model = new Overview()

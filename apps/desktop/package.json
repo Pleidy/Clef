@@ -20,6 +20,7 @@
     "@clef/output": "workspace:*",
     "@clef/remote-bridge": "workspace:*",
     "@clef/product": "workspace:*",
+    "@clef/provider-admin": "workspace:*",
     "@clef/updater": "workspace:*",
     "@clef/usage": "workspace:*",
     "@clef/wire": "workspace:*",

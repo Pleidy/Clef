@@ -5,6 +5,7 @@ import { homedir, tmpdir, userInfo } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { Driver, ProviderHealth, ProviderHealthRequest } from '@clef/contracts'
 import type { Clock } from '@clef/host'
+import { AdminError, authEnvironment, nativeRoot, providerNetwork } from '@clef/provider-admin'
 import { claude, codex, type Command, type ProbeResult } from '@clef/providers'
 
 type Env = Record<string, string>
@@ -138,9 +139,23 @@ export function createProviderEnvironment(parent = process.env, clock = systemCl
     const { driver, requestId, refresh } = request
     if (refresh) cached = undefined
     const resolved = await resolve(directory, driver)
+    const stateDir = driver === 'claude' ? nativeRoot(driver, home, parent) : join(directory, 'providers', driver)
+    const auth = driver === 'claude' ? await authEnvironment(driver, 'native_env', stateDir, home, parent) : undefined
     const status = await (driver === 'codex' ? codex : claude).health({
-      run: async ({ args, env }) => resolved.file ? probe(resolved.file, args, { ...resolved.env, ...env }, clock) : null,
-    }, { home, stateDir: join(directory, 'providers', driver) })
+      run: async ({ args, env }) => {
+        if (!resolved.file) return null
+        if (driver === 'claude' && args[0] === 'auth') {
+          try {
+            const proxy = await providerNetwork(settings(directory).providers?.claude?.network, true, parent)
+            return probe(resolved.file, [...claude.settings(proxy), ...args], { ...resolved.env, ...auth, ...proxy }, clock)
+          } catch (error) {
+            if (error instanceof AdminError) return null
+            throw error
+          }
+        }
+        return probe(resolved.file, args, { ...resolved.env, ...(auth ?? env) }, clock)
+      },
+    }, { home, stateDir })
     return { type: 'provider.health', requestId, driver, ...status }
   }
 

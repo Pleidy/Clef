@@ -12,7 +12,7 @@ import { IntegrationError, integrations } from '@clef/integrations'
 import { MissingKey, keychainServices } from '@clef/keychain'
 import type { State, Transition, Turn } from '@clef/orchestrator'
 import {
-  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, networkEnv, providerNetwork,
+  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, networkEnv, providerNetwork, requiresExit,
 } from '@clef/provider-admin'
 import type { Command as Launch, ProviderKeys } from '@clef/providers'
 import { turnUsage, usageReport, type UsageSample } from '@clef/usage'
@@ -87,7 +87,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
         stalled: row?.stalled } }
     }
     const roots = new Set([root])
-    if (driver === 'codex' || driver === 'claude') {
+    if (driver === 'codex' || driver === 'claude' && root !== cli.root(driver, 'native_env')) {
       roots.add(cli.root(driver, 'native_env'))
       roots.add(join(directory, 'providers', driver))
     }
@@ -176,10 +176,13 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
         return { kind: 'ok' as const }
       })
       case 'exit': {
-        const network = settings.profile(c.routeId).network ?? { mode: 'system' }
-        return { kind: 'exit', ...await checkExit(network, await networkEnv(network)) }
+        const config = settings.read()
+        const network = settings.profile(c.routeId, config).network ?? { mode: 'system' }
+        const required = requiresExit(c.routeId, route(config, c.routeId)?.baseUrl)
+        return { kind: 'exit', ...await checkExit(network, await networkEnv(network), undefined, required) }
       }
       case 'credential':
+        if (c.enabled && c.routeId === 'claude') throw new AdminError('unsupported-auth')
         if (c.enabled && !await keys.resolveSecret(c.routeId)) throw new MissingKey()
         return serial(async () => {
           settings.credential(c.routeId, c.enabled)
@@ -208,15 +211,15 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
           if (binding && !service) throw new AdminError('unknown-route')
           const ref = config.providerKeys?.[binding?.serviceId ?? routeId]
           if (ref && ref.service !== keychainServices.provider) throw new MissingKey()
-          const env = await providerNetwork(endpoint.network ?? { mode: 'system' })
           const target = service ? { ...service, defaultModel:binding?.models[0] } : endpoint
+          const env = await providerNetwork(endpoint.network, requiresExit(routeId, target.baseUrl))
           const fallback = endpoint.driver === 'claude' || (endpoint.runMode !== 'direct' && target.protocol === 'anthropic')
             ? ['low', 'medium', 'high', 'max']
             : endpoint.driver === 'codex' ? ['low', 'medium', 'high', 'xhigh', 'max'] : undefined
           return endpointCatalog(routeId, target, ref && await keys.resolveSecret(ref.account), env, model, undefined, fallback)
         }
         const driver = Driver.parse(routeId)
-        const inspection = c.kind === 'check' && settings.profile(driver).authMode !== 'gateway' ? await cli.inspect(driver) : undefined
+        const inspection = c.kind === 'check' ? await cli.inspect(driver) : undefined
         const result = await cli.catalog(driver, model)
         if (inspection) result.authorized = inspection.authorized
         return result
@@ -357,9 +360,11 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
     keyReference(routeId: string) {
       if (!settings.profile(routeId).authMode) return keys.reference(settings.keyId(routeId))
     },
-    network: (routeId: string) => providerNetwork(settings.profile(routeId).network ?? { mode: 'system' }),
+    exitNetwork: (id: string) => settings.profile(id).network,
+    network: ({ id, baseUrl }: { id: string; baseUrl?: string }) =>
+      providerNetwork(settings.profile(id).network, requiresExit(id, baseUrl)),
     resolveSecret: (ref: string) => keys.resolveSecret(ref),
-    async launch(command: Launch, sessionId: string) {
+    async launch(command: Launch, sessionId: string, net: Record<string, string>) {
       const session: SessionData = read().sessions[sessionId]
       const routeId = session.execution!.routeId
       if (!settings.enabled(routeId)) throw new AdminError('disabled')
@@ -367,8 +372,8 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       if (session.providerSessionId && !session.forkAt && !session.forkNative && (driver === 'gemini' || session.nativeHistory && (driver === 'codex' || driver === 'claude'))) {
         await history(driver, sessionId).available(session.providerSessionId)
       }
-      const native = routeId === driver ? await cli.launch(driver, !!session.nativeHistory) : undefined
-      const env = native?.env ?? await providerNetwork(settings.profile(routeId).network ?? { mode: 'system' })
+      const native = routeId === driver ? await cli.launch(driver, net, !!session.nativeHistory) : undefined
+      const env = native?.env ?? net
       const secretEnvKey = native?.secretEnvKey ?? command.secretEnvKey
       const args = [...command.args]
       if (driver === 'codex' && (env.OPENAI_API_KEY || secretEnvKey) && !args.includes('shell_snapshot')) {

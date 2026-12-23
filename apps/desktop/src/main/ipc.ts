@@ -1,3 +1,5 @@
+import { AdminError, providerFetch, providerNetwork, requiresExit } from '@clef/provider-admin/network'
+import { WorkflowError } from './workflows'
 import { gaugeDiameter, sourceIds } from '../metric-sources'
 import { service, modelSettings } from './model-config'
 import { keychainServices } from '../resources'
@@ -27,10 +29,21 @@ const metricRequest = z.discriminatedUnion('action', [
   z.strictObject({action:z.literal('resize'),height:z.int().min(100).max(4000)}),
   z.strictObject({action:z.literal('folder'),source:metricSource,remove:z.int().nonnegative().optional(),reset:z.boolean().optional()}),
 ])
+const sections=z.strictObject({sources:z.boolean(),models:z.boolean(),traffic:z.boolean()})
+const username=z.string().max(128)
+const reportRequest=z.discriminatedUnion('op',[
+  z.strictObject({op:z.enum(['read','open','check','disable','pause','resume','forget','remove','cancel'])}),
+  z.strictObject({op:z.literal('preview'),username:username.optional(),sections:sections.optional(),english:z.boolean().optional()}),
+  z.strictObject({op:z.literal('service'),url:z.string().max(2048)}),
+  z.strictObject({op:z.literal('start'),username,sections}),
+  z.strictObject({op:z.literal('rename'),username}),
+  z.strictObject({op:z.literal('sections'),sections}),
+])
 const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile']), href: z.string(), externalId: session.optional() }),
   z.strictObject({ method: z.literal('previewExternalImage'), nativeId: z.guid(), file: z.string().min(1), original: z.boolean() }),
   z.strictObject({ method: z.literal('watchExternal'), nativeId: z.guid().nullable() }),
+  z.strictObject({method:z.literal('report'),command:reportRequest}),
   z.strictObject({method:z.literal('modelDial'),command:z.enum(['read','enable','disable','notify','mute','refresh','benchmarks','open'])}),
   z.strictObject({ method: z.literal('metrics'), command: metricRequest }),
   z.strictObject({ method: z.literal('watchSessions') }),
@@ -43,6 +56,9 @@ const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.literal('diff'), session, turn: session }),
   z.strictObject({ method: z.literal('subscribeCounts') }),
   z.strictObject({ method: z.literal('testModels'), service, key: z.string().optional() }),
+  z.strictObject({ method: z.literal('workflowsList') }),
+  z.strictObject({ method: z.literal('workflowSave'), workflow: z.unknown() }),
+  z.strictObject({ method: z.literal('workflowDelete'), id: z.string() }),
   z.strictObject({ method: z.literal('triggerSettings'), config: z.unknown().optional() }),
   z.strictObject({ method: z.literal('triggerEvents') }),
   z.strictObject({ method: z.literal('triggerDecide'), triggerId: session, revision: z.int(), decision: z.enum(['approve', 'reject']) }),
@@ -67,8 +83,10 @@ interface Frame {
 }
 
 interface Services {
+  report?(command:import('../report').ReportCommand):unknown
   modelDial?(command:import('../modeldial').DialCommand):unknown
   metrics?(command: z.infer<typeof metricRequest>): Promise<unknown>
+  workflows?(call: object): Promise<unknown>
   triggers?(call: object): Promise<unknown>
   files?: ReturnType<typeof localFiles>
   sessions: Pick<Sessions, 'connect' | 'showTree' | 'show' | 'answer' | 'worktree' | 'diff' | 'readOutput' | 'moreHistory'>
@@ -85,8 +103,12 @@ interface Services {
 async function dispatch(call: DesktopRequest, services: Services) {
   const { store, keychain, engine } = services
   switch (call.method) {
+    case 'report': return services.report?.(call.command)
     case 'modelDial': return services.modelDial?.(call.command)
     case 'metrics': return services.metrics?.(call.command)
+    case 'workflowsList': return services.workflows!({ op: 'list' })
+    case 'workflowSave': return services.workflows!({ op: 'save', workflow: call.workflow })
+    case 'workflowDelete': return services.workflows!({ op: 'delete', id: call.id })
     case 'triggerSettings': return services.triggers!(call.config === undefined
       ? { op: 'config.get' } : { op: 'config.set', config: call.config })
     case 'triggerEvents': return services.triggers!({ op: 'events.list' })
@@ -115,6 +137,7 @@ async function dispatch(call: DesktopRequest, services: Services) {
     case 'testModels': {
       const s = call.service
       const settings = await store.read()
+      const env = requiresExit(undefined, s.baseUrl) ? await providerNetwork(settings.providers?.claude?.network, true) : undefined
       const saved = modelSettings(settings).services.find(v => v.id === s.id)
       const ref = saved && settings.providerKeys?.[s.id]
       let secret = call.key
@@ -128,7 +151,8 @@ async function dispatch(call: DesktopRequest, services: Services) {
       }
       const base = s.baseUrl.replace(/\/+$/, '')
       const url = base + (s.protocol === 'openai-responses' || /\/v1$/i.test(base) ? '/models' : '/v1/models')
-      const res = await fetch(url, { headers, redirect:'error', signal:AbortSignal.timeout(7000) })
+      const init = { headers, signal:AbortSignal.timeout(7000) }
+      const res = env ? await providerFetch(url, init, env) : await fetch(url, { ...init, redirect:'error' })
       if (!res.ok) throw new Error('catalog-' + res.status)
       const data = z.object({ data:z.array(z.object({ id:z.string().trim().min(1) })) }).parse(await res.json())
       return [...new Set(data.data.map(m => m.id))]
@@ -183,6 +207,7 @@ export function desktopHandler(owner: { mainFrame: Frame; once?(event: 'destroye
       if (parsed.data.method === 'showSession' && !parsed.data.session) task.close()
       return JSON.stringify({ value: await dispatch(parsed.data, services) })
     } catch (error) {
+      if (error instanceof WorkflowError || error instanceof AdminError) return JSON.stringify({ error: error.message })
       if (error instanceof Error && error.message === unauthorized) return JSON.stringify({ error: unauthorized })
       // Electron otherwise logs thrown errors, which may contain a URL or a secret.
       return JSON.stringify({ error: '操作失败，请检查设置' })

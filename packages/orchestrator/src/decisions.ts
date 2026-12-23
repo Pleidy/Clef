@@ -29,10 +29,11 @@ export function validResponse(request: Request, answer: Response): boolean {
   }
 }
 
-export function mergeRequest(attemptId: string, preview: MergePreview, revision: number): Request {
+export function mergeRequest(attemptId: string, preview: MergePreview, revision: number, skipped?: string[]): Request {
   const text = '合并或放弃工作树变更'
   return {
     requestId: 'worktree/' + preview.artifactId, attemptId, revision, kind: 'worktree',
-    prompt: JSON.stringify({ text, preview }), detail: { kind: 'worktree', text, preview },
+    prompt: skipped?.length ? '以下文件可能包含密钥，已跳过。如有需要，请自行提交。\n' + skipped.join('\n') : JSON.stringify({ text, preview }),
+    detail: { kind: 'worktree', text, preview },
   }
 }

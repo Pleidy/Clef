@@ -349,6 +349,7 @@ it.runIf(process.platform === 'darwin')('runs activation once and does not resta
   expect(existsSync(record.previousBundle)).toBe(true)
   await install(paths, system)
   expect(existsSync(pending)).toBe(false)
+  expect(existsSync(record.previousBundle)).toBe(false)
   await install(paths, system)
   expect(calls).toEqual(['idle', 'quit', 'kill', 'print', 'kickstart', 'idle', 'quit', 'kill', 'print', 'kickstart', 'open'])
 })

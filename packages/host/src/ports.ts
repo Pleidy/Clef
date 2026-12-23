@@ -22,6 +22,7 @@ export type Watermark = {
   acknowledged: number
   outputId?: string
   stdoutOffset?: number
+  proxyEnv?: Record<string, string>
   terminal?: { cwd: string; shell: string; cols: number; rows: number }
   inputSeq: number
 }

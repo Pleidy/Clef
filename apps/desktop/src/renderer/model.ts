@@ -59,7 +59,21 @@ export function mergeLabel(value: string) {
   } as Record<string, string>)[value]
 }
 
+export function retryLabel(activity?: string) {
+  if (!activity?.startsWith('正在重试')) return
+  const reasons: Record<string, string> = {
+    登录失效: 'Sign-in expired', 组织未授权: 'Organization access denied', 账号已暂停: 'Account on hold',
+    额度不足: 'Insufficient credits', 请求受限: 'Rate limited', 服务繁忙: 'Service busy', 请求无效: 'Invalid request',
+    模型不可用: 'Model unavailable', 服务器错误: 'Server error', 输出达到上限: 'Output limit reached',
+    云服务凭据无效: 'Invalid cloud credentials', 未知错误: 'Unknown error',
+  }
+  return t(activity, activity.replace('正在重试', 'Retrying').replace(/· (.+)（(.+)）$/, (text, reason, status) =>
+    !reasons[reason] ? text : '· ' + reasons[reason] + ' (' + (status === '无响应' ? 'No response' : status) + ')'))
+}
+
 export function activityLabel(row: SessionRow) {
+  const retry = retryLabel(row.activity)
+  if (retry) return retry
   if (row.stalled) return sessionStateLabel(row)
   const steps: Record<string, string> = {
     commandExecution: t('执行命令', 'Executing command'), fileChange: t('修改文件', 'Editing files'),

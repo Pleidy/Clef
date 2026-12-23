@@ -116,12 +116,21 @@ it('projects the execution window in milliseconds and freezes it before checkpoi
     expect(frames.at(-1)).toMatchObject({ type: 'event', projection: { item: { kind: 'sessionSummary',
       value: { state: 'running', startedAt: start, providerEndedAt: undefined } } } })
     const effect = state.effects[effectId]
+    const retry = '正在重试 3/10 · 服务器错误（HTTP 526）'
+    hub.output.retry('t', retry)
+    expect(hub.sessionSummary('s')?.activity).toBe(retry)
+    await hub.output.message(effect, { ...ref, sessionId: 's', type: 'message.delta', messageId: 'm', blockId: 'b',
+      version: 1, kind: 'text', text: 'ok' })
+    expect(hub.sessionSummary('s')?.activity).not.toBe(retry)
+    hub.output.retry('t', retry)
     await hub.output.command(effect, { method: 'item/started', params: { item: { type: 'commandExecution' } } })
     expect(frames.at(-1)).toMatchObject({ projection: { item: { value: { activity: 'commandExecution' } } } })
     await hub.output.command(effect, { method: 'item/completed', params: { item: {
       type: 'commandExecution', status: 'failed', exitCode: 1
     } } })
+    hub.output.retry('t', retry)
     const checkpoint = apply({ ...ref, type: 'finish', completed: true, checks: 'failed', summary: 'ok' }, start + 37)!
+    expect(hub.sessionSummary('s')?.activity).toBeUndefined()
     apply({ type: 'sent', effectId: checkpoint }, start + 40)
     apply({ type: 'confirmed', effectId: checkpoint }, start + 2000)
     expect(frames.at(-1)).toMatchObject({ type: 'event', projection: { item: { kind: 'sessionSummary',
@@ -159,11 +168,12 @@ it('only projects a pending merge for a live worktree decision with an existing 
     apply({ type: 'confirmed', effectId: start })
     const checkpoint = apply({ ...ref, type: 'finish', completed: true, checks: 'passed', summary: 'done' })
     apply({ type: 'sent', effectId: checkpoint })
-    apply({ type: 'confirmed', effectId: checkpoint })
+    apply({ type: 'confirmed', effectId: checkpoint, skipped: ['.env'] })
     const summary = await hub.watch(subscription('overview'), frame => overview.push(frame))
     const session = await hub.watch(subscription('session/s'), frame => detail.push(frame))
     apply({ ...ref, type: 'mergeReady', preview: { artifactId: 't', branch: 'child', head: '1', targetBranch: 'main', targetHead: '2' } })
     const ready = state
+    expect(Object.values(ready.decisions)[0].request.prompt).toContain('.env')
     const question = ready.deliveries.at(-1)!
     expect(deliverable(ready, question, undefined)).toBe(true)
     expect(overview.at(-1)).toMatchObject({ projection: { item: { value: { merge: 'ready', pending: 1 } } } })

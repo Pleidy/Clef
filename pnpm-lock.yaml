@@ -59,6 +59,9 @@ importers:
       '@clef/product':
         specifier: workspace:*
         version: link:../../packages/product
+      '@clef/provider-admin':
+        specifier: workspace:*
+        version: link:../../packages/provider-admin
       '@clef/remote-bridge':
         specifier: workspace:*
         version: link:../../packages/remote-bridge

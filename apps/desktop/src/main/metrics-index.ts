@@ -1,3 +1,4 @@
+import { ReportLedger } from './report-ledger'
 import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -31,7 +32,7 @@ export function desktopWindows(data:unknown, now:number) {
 }
 
 type Checkpoint = {
-  request?:number; modern?:boolean; metadata?:boolean; firstOrdinal?:number; created?:number
+  request?:number; modern?:boolean; timed?:boolean; metadata?:boolean; firstOrdinal?:number; created?:number
   sid:string; last?:number; total?:number; entry?:string; model?:string; effort?:string; skip?:boolean; activity?:Activity; tracked?:boolean }
 type Cursor = { pos:number; ino:string; modified:number; state:string }
 const chunkSize=1024*1024
@@ -50,6 +51,12 @@ function lifecycle(line:Buffer,source:MetricSource){
 
 export class LocalIndex {
   db:DatabaseSync
+  ledger?:ReportLedger
+  private beforeReport
+  reporting(since?:number){
+    if(since!==this.ledger?.since)this.ledger=since==null?undefined:new ReportLedger(since)
+  }
+  private selected
   private put
   private putWindow
   private recorded
@@ -81,7 +88,9 @@ export class LocalIndex {
       CREATE INDEX temp.time ON native(sid,start);
     `)
     this.put=db.prepare('INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-    this.recorded=db.prepare('SELECT 1 FROM samples WHERE file=? AND id=?')
+    this.beforeReport=db.prepare('SELECT 1 FROM samples WHERE id=? AND at<? LIMIT 1')
+    this.selected=db.prepare('SELECT 1 FROM selected WHERE file=? AND source=?')
+    this.recorded=db.prepare('SELECT at,ms FROM samples WHERE file=? AND id=?')
     this.putWindow=db.prepare('INSERT OR REPLACE INTO windows VALUES (?,?,?,?,?)')
   }
   setNative(spans:[string,number,number][]) {
@@ -147,8 +156,10 @@ export class LocalIndex {
   read(file:string, source:MetricSource): {more:boolean; changed:boolean} {
     const fid=hash(file)
     const stored=this.db.prepare('SELECT * FROM cursor WHERE file=?').get(fid) as Cursor|undefined
-    // Old Codex samples included tool time. Rebuild each affected file once, in bounded chunks.
-    const old=source==='codex'&&stored&&JSON.parse(stored.state).modern===undefined?undefined:stored
+    // Rebuild files with legacy Codex or Claude timing once, in bounded chunks.
+    const claude=source==='claude'||source==='desktop'
+    const old=stored&&((source==='codex'&&JSON.parse(stored.state).modern===undefined)||
+      (claude&&JSON.parse(stored.state).timed===undefined))?undefined:stored
     const stat=statSync(file)
     let ino=String(stat.dev)+'/'+stat.ino
     if(/\.(sqlite3?|db)$/.test(file)){
@@ -185,6 +196,7 @@ export class LocalIndex {
       if(!reset)this.restore(file,source,old,state)
       if(activitySource(source))state.tracked=true
       if(source==='codex')state.modern??=false
+      if(claude)state.timed=true
       if(source==='agy')state.sid=hash(basename(resolve(file,'../../..')))
       const n=readSync(fd,this.buf,0,chunkSize,pos)
       this.db.exec('BEGIN')
@@ -255,6 +267,7 @@ export class LocalIndex {
     }else if(state.activity!==previous&&state.activity?.phase==='generating'&&
       (previous?.phase!=='generating'||r.type==='user'||r.type==='USER_INPUT'))state.request=at
     let id:string, input:number, output:number, cache:number, reasoning:number
+    let cacheWriteInput=0
     const modern=source==='codex'&&r.type==='token_usage_record'
     if(modern){
       const u=p?.usage
@@ -295,9 +308,10 @@ export class LocalIndex {
       if(typeof sid==='string'||typeof sid==='number')state.sid=hash(String(sid))
       id=String(r.requestId??r.message?.id??r.uuid??r.id??at)
       cache=num(u.cache_read_input_tokens??u.cached_input_tokens??u.cacheRead??u.cached??u.cacheReadTokens)
+      cacheWriteInput=num(u.cache_creation_input_tokens??u.cacheWrite??u.cacheCreationTokens)
       const includesCache=u.prompt_tokens!=null||u.cached_input_tokens!=null||source==='gemini'||source==='dsh'
       input=num(u.input_tokens??u.prompt_tokens??u.input??u.inputTokens)
-        +(includesCache?0:cache+num(u.cache_creation_input_tokens??u.cacheWrite??u.cacheCreationTokens))
+        +(includesCache?0:cache+cacheWriteInput)
       output=num(u.output_tokens??u.completion_tokens??u.output??u.outputTokens)
       reasoning=num(u.output_tokens_details?.thinking_tokens??u.reasoning_tokens??u.reasoning??u.thoughts)
     } else return
@@ -306,12 +320,43 @@ export class LocalIndex {
     if(modern&&this.recorded.get(file,key))return
     // Legacy records without a start can only approximate short gaps between reports.
     const gap=state.last&&source!=='hermes'&&source!=='opencode'?at-state.last:0
-    const ms=num(r.duration)||(state.request!=null||modern?duration(state.request,at):
+    let ms=num(r.duration)||(state.request!=null||modern?duration(state.request,at):
       gap>=500&&gap<=120000?gap:0)
+    if(this.ledger&&this.selected.get(file,source)){
+      if(!this.ledger.has(key)&&at>=this.ledger.since&&this.beforeReport.get(key,this.ledger.since))this.ledger.exclude(key)
+      this.ledger.record({key,at,source,input,output,cachedInput:cache,cacheWriteInput,reasoning,ms,start:state.request,
+        partial:(source==='claude'||source==='desktop')&&r.message?.stop_reason===null,
+        model:r.message?.model??p?.model??r.model??r.model_id??r.usage?.model??state.model,
+        provider:r.provider??p?.provider??r.message?.provider??r.usage?.provider},Date.now())
+    }
     state.last=at
     state.request=undefined
+    if(source==='claude'||source==='desktop'){
+      const old=this.recorded.get(file,key)
+      if(old){
+        // Tool results between Claude usage lines can overwrite the request start.
+        ms=old.ms?duration(Number(old.at)-Number(old.ms),at):0
+        this.dirty.add(localDay(Number(old.at)))
+      }
+    }
     this.dirty.add(localDay(at))
     this.put.run(file,key,state.sid,source,at,localDay(at),input,output,cache,reasoning,ms)
+  }
+  // Report the ten-minute base set independently of the shorter tray visibility rules.
+  reportAgents(now:number){
+    const agents=new Map<string,import('./report-body').Agent>()
+    const rows=this.db.prepare('SELECT sid,s.source,MAX(at) AS at FROM samples s JOIN selected f ON f.file=s.file AND f.source=s.source WHERE at>? GROUP BY sid')
+    for(const row of rows.iterate(now-600000)){
+      const sid=String(row.sid)
+      agents.set(sid,{source:row.source as MetricSource,at:Number(row.at),model:this.models.get(sid)?.model})
+    }
+    for(const [file,{sid,activity:a}] of this.phases){
+      if(a.at<=now-600000||!this.selected.get(file,a.source))continue
+      const old=agents.get(sid)
+      if(old?.phase&&old.at>a.at)continue
+      agents.set(sid,{source:a.source,at:Math.max(old?.at??0,a.at),phase:a.phase,model:this.models.get(sid)?.model})
+    }
+    return agents
   }
   summary(now:number,codexQuota:boolean) {
     const speeds=new Map<string,SpeedTrace>()
@@ -359,24 +404,24 @@ export class LocalIndex {
       }
     }
     // Keep the chart plus at most three older reference requests per session.
-    const samples=this.db.prepare(`SELECT s.sid,s.source,s.out,s.ms,MAX(s.at) as at,${bound} AS owned ${select}
+    const samples=this.db.prepare(`SELECT s.sid,s.source,s.out,s.inp,s.ms,MAX(s.at) as at,${bound} AS owned ${select}
       WHERE s.at>? AND s.at<=? AND s.ms>0 AND s.out>0 GROUP BY s.id ORDER BY at DESC`)
     for(const r of samples.iterate(now-referenceMs,now)){
       const sid=String(r.sid),at=Number(r.at),source=r.source as MetricSource
       let trace=speeds.get(sid)
       if(!trace){
-        trace={samples:[],inferred:!this.modern.has(sid)}
+        trace={source,samples:[],inferred:!this.modern.has(sid)}
         speeds.set(sid,trace)
         if(!r.owned&&at>now-windowMs)recent.set(sid,{...this.models.get(sid),sid,
           name:metricSources[source][0]+' · '+sid.slice(0,5),at,rate:0,until:at+windowMs})
       }
       if(trace.samples.length<3||at>now-chartSeconds*1000-windowMs)
-        trace.samples.push({at,ms:Number(r.ms),out:Number(r.out)})
+        trace.samples.push({at,ms:Number(r.ms),out:Number(r.out),inp:Number(r.inp)})
     }
     for(const trace of speeds.values())trace.samples.reverse()
     // A terminal event closes the row, but completed output still belongs to its 3s window.
     const latest=new Map<string,{activity:Activity;request?:number}>()
-    const included=this.db.prepare('SELECT 1 FROM selected WHERE file=? AND source=?')
+    const included=this.selected
     const native=this.db.prepare('SELECT 1 FROM native WHERE sid=? AND ? BETWEEN start AND finish')
     for(const [file,{sid,activity:a,request}] of this.phases){
       if(a.at<now-activityLife||a.at<(latest.get(sid)?.activity.at??0)||!included.get(file,a.source))continue

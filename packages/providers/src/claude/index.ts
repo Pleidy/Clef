@@ -13,7 +13,7 @@ const modes = {
   auto: "auto",
 } as const;
 
-export type ClaudeOptions = LaunchOptions<keyof typeof modes>;
+export type ClaudeOptions = LaunchOptions<keyof typeof modes> & { proxyEnv?: Record<string, string> };
 
 function login(result: ProbeResult): boolean | null {
   try {
@@ -49,6 +49,10 @@ function listModels(cache?: { catalog: { config: { models: CachedModel[]; provid
 
 const env = ({ home, stateDir }: Environment) => ({ HOME: home, CLAUDE_CONFIG_DIR: stateDir });
 
+function settings(proxyEnv?: Record<string, string>, fastMode?: boolean) {
+  return proxyEnv || fastMode !== undefined ? ["--settings", JSON.stringify({ fastMode, env: proxyEnv })] : [];
+}
+
 function buildLaunch(options: ClaudeOptions): LaunchSpec {
   const { cwd, apiKeyRef, profile, resumeSessionId } = options;
   const mode = profile?.permissionMode ?? "full-access";
@@ -62,7 +66,7 @@ function buildLaunch(options: ClaudeOptions): LaunchSpec {
   if (resumeSessionId) args.push("--resume", resumeSessionId);
   if (profile?.model) args.push("--model", profile.model);
   if (profile?.effort) args.push("--effort", profile.effort);
-  if (profile?.fast !== undefined) args.push("--settings", JSON.stringify({ fastMode: profile.fast }));
+  args.push(...settings(options.proxyEnv, profile?.fast));
   return {
     bin: "claude", args, cwd, env: {
       ...(apiKeyRef ? env(options) : { HOME: options.home }),
@@ -73,7 +77,7 @@ function buildLaunch(options: ClaudeOptions): LaunchSpec {
 }
 
 export const claude = {
-  id: "claude",
+  id: "claude", settings,
   capabilities: {
     transport: "stream-json", resume: "--resume", interrupt: "interrupt",
     approvals: "interactive", questions: true, subagents: "observe", usage: true,

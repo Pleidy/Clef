@@ -55,17 +55,17 @@ it('uses an absolute executable from settings for both launch and status without
   const home = dir.path
   const shell = script(home, 'shell', 'echo probe > "$HOME/calls"')
   const pinned = script(home, 'custom path/native', `
-    [ "$CLAUDE_CONFIG_DIR" = "$HOME/providers/claude" ] || exit 1
+    [ -z "\${CLAUDE_CONFIG_DIR+x}" ] || exit 1
     case "$*" in
       --version) echo '2.0 (Claude Code)' ;;
-      'auth status') echo '{"loggedIn":true}' ;;
+      *'auth status') echo auth >> "$HOME/calls" ;;
     esac`)
   const settings = join(home, 'settings.json')
   writeFileSync(settings, JSON.stringify({ providerPaths: { claude: pinned, codex: join(home, 'missing') } }))
   const env = createProviderEnvironment({ HOME: home, SHELL: shell, PATH: '/usr/bin:/bin' })
   expect((await env.launch(home, claude.buildLaunch({ home, stateDir: home, cwd: home }))).file).toBe(pinned)
   expect(await env.health(home, { ...request, driver: 'claude' }))
-    .toMatchObject({ installed: true, version: '2.0 (Claude Code)', loggedIn: true })
+    .toMatchObject({ installed: true, version: '2.0 (Claude Code)', loggedIn: null })
   expect(await env.health(home, request)).toMatchObject({ installed: false, version: null, loggedIn: null })
   expect(existsSync(join(home, 'calls'))).toBe(false)
 })

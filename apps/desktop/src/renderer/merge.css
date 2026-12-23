@@ -14,6 +14,7 @@
 .merge-review .live > footer > button:not(.cf-button) { display: grid; place-items: center; border-radius: 7px; width: 30px; height: 30px }
 .merge-review button:enabled:hover:not(.cf-button) { color: var(--clef-accent) }
 .merge-body { flex: 1; overflow: auto; scrollbar-width: none; color: var(--clef-ink); padding-bottom: 12px; overflow-wrap: anywhere }
+.merge-body > pre.amber { margin-top: 24px; white-space: pre-wrap }
 .merge-body p { font-size: 14px; line-height: 24px; white-space: pre-wrap; margin-top: 6px }
 .merge-body h2 { margin: 26px 0 12px }
 .merge-body h2 button { color: var(--clef-accent); font-size: 13px; font-weight: 500 }

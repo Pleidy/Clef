@@ -2,6 +2,17 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { claude, codex, createAcpParser, parseNdjson, type MessageBlock, type ProviderEvent } from "../src/index.js";
 
+it("reports Claude retries and preserves the final assistant error text", () => {
+  const parse = claude.createParser({ attemptId: "a", turnId: "t" });
+  const retry = { type: "system", subtype: "api_retry", attempt: 3, max_retries: 10,
+    retry_delay_ms: 5000, error_status: 526, error: "server_error" } as const;
+  expect(parse(retry)).toMatchObject([{ type: "error", retryable: true, message: "正在重试 3/10 · 服务器错误（HTTP 526）" }]);
+  expect(parse({ ...retry, error_status: null, no_response: true })).toMatchObject([{ message: expect.stringContaining("无响应") }]);
+  expect(parse({ type: "assistant", error: "server_error", isApiErrorMessage: true, message: { id: "m",
+    content: [{ type: "text", text: "HTTP 526" }, { type: "text", text: "Invalid certificate" }] } }))
+    .toMatchObject([{ type: "error", retryable: false, message: "server_error: HTTP 526\nInvalid certificate" }]);
+});
+
 it("binds child questions and resolution to the parent transport", () => {
   const parent = { attemptId: "a", sessionId: "parent", turnId: "t" };
   const parse = codex.createParser({ ...parent, resumeSessionId: parent.sessionId });

@@ -8,7 +8,7 @@ export { budget, bytes, format } from "./presentation.ts";
 export const names = [
   "agent_start", "agent_reply", "agent_batch", "agent_wait", "agent_view", "agent_finish_run",
   "agent_run", "agent_review", "agent_resolve_waiting", "agent_list_sessions", "agent_interrupt",
-  "agent_queue", "agent_name_session", "agent_merge_worktree", "agent_discard_worktree", "agent_check_update",
+  "agent_queue", "agent_name_session", "agent_merge_worktree", "agent_discard_worktree", "agent_check_update", "agent_workflow",
 ] as const;
 export type ToolName = typeof names[number];
 
@@ -28,7 +28,7 @@ export class Orchestrator {
   async invoke(name: ToolName, input: Args, signal = new AbortController().signal) {
     const { json, ...args } = input;
     if (name === "agent_wait") return this.wait(args, !!json, signal);
-    if (name === "agent_view" || name === "agent_list_sessions" || name === "agent_check_update") {
+    if (name === "agent_view" || name === "agent_list_sessions" || name === "agent_check_update" || name === "agent_workflow") {
       if (name === "agent_view" && args.full) {
         const ref = args.ref ?? (args.batch_id ? "batch/" + args.batch_id : "session/" + args.session_id);
         let offset = 0, text = "";

@@ -14,7 +14,7 @@ import { reconcile } from '../lifecycle/recovery.ts'
 import { recoverTerminals } from '../terminals/pool.ts'
 
 type Host = Awaited<ReturnType<typeof attachHost>>
-export type Reconnected = { host: Host; port: ProcessPort; channelId: string; requests: Request[] }
+export type Reconnected = { host: Host; port: ProcessPort & { proxyEnv?: Record<string, string> }; channelId: string; requests: Request[] }
 
 export async function reconcileWorktree(state: State, effect: Effect, choice: WorktreeDecision, workspace: Workspace) {
   const { attemptId, turnId, workspaceId } = effect

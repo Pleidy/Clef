@@ -12,7 +12,7 @@ const regions = z.array(z.string().regex(/^[A-Za-z]{2}$/))
 export const ProviderNetwork = z.strictObject({
   mode: z.enum(["direct", "system", "proxy"]),
   proxyUrl: endpoint.refine(value => new URL(value).pathname === "/").optional(),
-  exitCheck: z.strictObject({ enabled: z.boolean(), allowedRegions: regions, blockedRegions: regions }).optional(),
+  exitCheck: z.strictObject({ enabled: z.boolean(), allowedRegions: regions, blockedRegions: regions, allowedIps: z.array(z.union([z.ipv4(), z.ipv6()])).optional() }).optional(),
 }).refine(n => n.mode !== "proxy" || n.proxyUrl !== undefined)
 export type ProviderNetwork = z.infer<typeof ProviderNetwork>
 
@@ -128,7 +128,7 @@ export const ProviderAdminResult = z.strictObject({
     inspection.extend({ kind: z.literal("inspection") }),
     z.strictObject({ kind: z.literal("plan"), ...install, command: id, location: id, latest: id.nullable() }),
     job,
-    z.strictObject({ kind: z.literal("exit"), region: id.nullable(), allowed: z.boolean() }),
+    z.strictObject({ kind: z.literal("exit"), region: id.nullable(), ip: id.nullable(), allowed: z.boolean() }),
     z.strictObject({ kind: z.literal("catalog"), ...route, models: z.array(model), defaultModel: id.optional(),
       source: id, updatedAt: count, acpProvidesModels: z.boolean().optional(), httpStatus: count.optional(), authorized: z.boolean().nullable(),
       modelListed: z.boolean().nullable(), modelUsable: z.null() }),

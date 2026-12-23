@@ -35,6 +35,7 @@ const Workspace = lazy(() => import('./workspace'))
 document.documentElement.style.colorScheme = localStorage.theme || 'light dark'
 document.documentElement.lang = localStorage.language || 'zh-CN'
 const Settings = lazy(() => import('./settings'))
+const Workflows = lazy(() => import('./workflows'))
 const NewTask = lazy(() => import('./dispatch'))
 const Palette = lazy(() => import('./commands'))
 const GlobalSearch = lazy(() => import('./search'))
@@ -86,8 +87,9 @@ function App() {
   const live = route.panel === 'live'
   const inbox = route.panel === 'inbox'
   const creating = route.panel === 'new'
+  const workflows = route.panel === 'workflows'
   const searching = route.panel === 'search'
-  const settings = ['home', 'live', 'master', 'session', 'inbox', 'new', 'search'].includes(route.panel) ? undefined : route
+  const settings = ['home', 'live', 'master', 'session', 'inbox', 'new', 'search', 'workflows'].includes(route.panel) ? undefined : route
   const compact = useCompact()
   const [panel, setPanel] = useState<boolean>()
   const [terminal, setTerminal] = useState(false)
@@ -321,7 +323,7 @@ function App() {
     { ...selectedMaster, title: flags[selectedMaster.id].name! } : selectedMaster
   const run = master?.runs.find(r => r.run === (route.runId ?? current?.run)) ?? (creating ? undefined : master?.runs[0])
   useEffect(() => setPanel(undefined), [compact])
-  const right = !live && (panel ?? (!compact && (current ? !!master || !!current.agentCount || !!target?.agentId || !!target?.preview || !!current.pending || ['ready','conflict'].includes(current.merge)
+  const right = !live && !workflows && (panel ?? (!compact && (current ? !!master || !!current.agentCount || !!target?.agentId || !!target?.preview || !!current.pending || ['ready','conflict'].includes(current.merge)
     : !creating)))
   const narrowPanel = compact && right && !!(current || master)
   const key = current && rowKey(current)
@@ -356,7 +358,7 @@ function App() {
   }
   function home() { navigate({ panel: 'home' }) }
   const last = current ?? master?.row ?? run?.rows[0] ?? rows.find(row => rowKey(row) === lastSelected.current) ?? panes[0] ?? rows[0]
-  const title = creating ? t('新聊天', 'New chat') : searching ? (route.sessionId ? t('搜索当前会话', 'Search this session') : t('全局搜索', 'Global search')) :
+  const title = workflows ? t('工作流', 'Workflows') : creating ? t('新聊天', 'New chat') : searching ? (route.sessionId ? t('搜索当前会话', 'Search this session') : t('全局搜索', 'Global search')) :
     route.away ? t('离开期间', 'While you were away') : route.panel === 'inbox' ? t('需要你', 'Needs you') : route.panel === 'terminal' ? t('终端', 'Terminal') :
     settings ? t('设置', 'Settings') : current?.title ?? master?.title ?? t('总览', 'Overview')
   const needs = useMemo(() => collectNeeds(notices, quickNotices, noted), [notices, quickNotices, noted])
@@ -397,7 +399,7 @@ function App() {
     <Shell activeExternalIds={activeExternalIds} remove={remove} {...{ model, projects, tree, current, route, master, run, navigate, title, collapsed: collapsed || narrowPanel, right, notices, visible, flags, change, showArchived, setShowArchived }}
       needs={needs.count} sync={syncError ? syncProjects : undefined}
       back={history.index ? () => move(-1) : undefined} forward={history.index < history.entries.length - 1 ? () => move(1) : undefined}
-      collapse={() => { if (narrowPanel) { setPanel(false); collapse(false) } else collapse(v => !v) }} toggleRight={live ? undefined : () => { if (right) setFile(undefined); setPanel(!right) }}
+      collapse={() => { if (narrowPanel) { setPanel(false); collapse(false) } else collapse(v => !v) }} toggleRight={live || workflows ? undefined : () => { if (right) setFile(undefined); setPanel(!right) }}
       create={create}
       terminal={terminal} browsing={!!file}
       files={current ? () => {
@@ -418,6 +420,7 @@ function App() {
               browse({ path: hit.path, line: hit.line, turnId: hit.turnId })
             }}/>}
       </Suspense></dialog> :
+      workflows ? <Suspense><Workflows/></Suspense> :
       inbox ? <Suspense><Inbox key={history.index} {...homeData} {...{ route, model, right, visible, inspect, away, awayError }}/></Suspense> :
       route.away ? <Suspense><AwaySummary {...homeData} {...{ right, visible, inspect, model, away, awayError }}/></Suspense> :
       settings ? <div className="settings-wrap"><Suspense><Settings key={settingsVersion} route={settings} open={navigate}

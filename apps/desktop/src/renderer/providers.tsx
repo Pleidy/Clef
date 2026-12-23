@@ -1,6 +1,6 @@
 import { canLeaveProfile } from './profile-guard'
 import { Fragment, type ReactNode, useEffect, useState } from 'react'
-import type { AdminResult, InstallJob, ProviderInspection, ProviderNetwork } from '@clef/contracts'
+import { type AdminResult, type InstallJob, type ProviderInspection, ProviderNetwork } from '@clef/contracts'
 import {
   ArrowLeft, Button, ChevronDown, ChevronRight, Download, Globe, KeyRound,
   Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Table, Tag,
@@ -75,10 +75,18 @@ function Network({ routeId, provider, network, credential, reload, info, inspect
   const [expanded, expand] = useState(!provider)
   const [mode, setMode] = useState(network.mode)
   const { message, busy, run } = useTask()
-  const [check, setCheck] = useState(!!network.exitCheck?.enabled)
+  const required = routeId === 'claude'
+  const guard = network.exitCheck
+  const [check, setCheck] = useState(required || !!guard?.enabled)
+  const [allow, setAllow] = useState(guard?.allowedRegions.join(', ') ?? '')
+  const [ips, setIps] = useState(guard?.allowedIps?.join(', ') ?? '')
+  const split = (value: string) => value.split(/[,，\s]+/).filter(Boolean)
+  const allowedRegions = split(allow.toUpperCase())
+  const allowedIps = split(ips)
+  const missing = required && !allowedRegions.length && !allowedIps.length
   return <fieldset disabled={busy}>
     <div className="pref-fields">
-      {provider && <label><span className="pref-label">{t('认证方式', 'Authentication')}</span><span className="pref-select">
+      {provider && provider.driver !== 'claude' && <label><span className="pref-label">{t('认证方式', 'Authentication')}</span><span className="pref-select">
         <KeyRound size={16}/><select value={provider.authMode ?? ''} onChange={e => {
           const authMode = e.target.value as Provider['authMode']
           void run(async () => {
@@ -89,7 +97,6 @@ function Network({ routeId, provider, network, credential, reload, info, inspect
           <option disabled value="">{credential ? t('钥匙串', 'Keychain') : t('默认', 'Default')}</option>
           {!['pi', 'dsh'].includes(provider.driver) && <option value="oauth">OAuth</option>}
           <option value="native_env">{t('沿用本机环境', 'Native environment')}</option>
-          {provider.driver === 'claude' && <option value="gateway">{t('本机网关', 'Local gateway')}</option>}
         </select><ChevronDown size={13}/>
       </span></label>}
       <label><span className="pref-label">{t('网络', 'Network')}</span><span className="pref-select">
@@ -99,6 +106,8 @@ function Network({ routeId, provider, network, credential, reload, info, inspect
         </select><ChevronDown size={13}/>
       </span></label>
     </div>
+    {required && (!guard?.enabled || !guard.allowedRegions.length && !guard.allowedIps?.length) &&
+      <p>{t('Claude 暂不可用。请在网络设置中保存允许的地区或 IP。', 'Claude is unavailable until you save an allowed region or IP in Network settings.')}</p>}
     <div className="pref-row provider-links">
       <button className="pref-bare" aria-expanded={expanded} onClick={() => expand(!expanded)}>
         <SlidersHorizontal size={15}/>{provider?t('认证与网络设置', 'Authentication & network'):t('网络设置','Network settings')}{expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
@@ -116,7 +125,7 @@ function Network({ routeId, provider, network, credential, reload, info, inspect
           return t('在终端完成登录后，请重新检测。', 'Finish signing in from Terminal, then refresh.')
         })}>{t('登录', 'Sign in')}</button>}
       </div>}
-      {provider && <form autoComplete="off" onSubmit={event => {
+      {provider && provider.driver !== 'claude' && <form autoComplete="off" onSubmit={event => {
         event.preventDefault()
         const form = event.currentTarget
         const key = String(new FormData(form).get('key'))
@@ -142,28 +151,31 @@ function Network({ routeId, provider, network, credential, reload, info, inspect
       <form onSubmit={e => {
         e.preventDefault()
         const data = new FormData(e.currentTarget)
-        const regions = (key: string) => String(data.get(key) || '').toUpperCase().split(/[,，\s]+/).filter(Boolean)
         void run(async () => {
+          if (check && !ProviderNetwork.shape.exitCheck.unwrap().shape.allowedIps.safeParse(allowedIps).success)
+            return t('IP 格式不正确，请填写 IPv4 或 IPv6 地址。', 'Invalid IP format. Enter an IPv4 or IPv6 address.')
           await admin({ kind: 'network', routeId, network: { mode,
             proxyUrl: mode === 'proxy' ? String(data.get('proxy')) : undefined,
-            exitCheck: check ? { enabled: true, allowedRegions: regions('allow'), blockedRegions: regions('block') } : undefined } }, 'ok')
+            exitCheck: check ? { enabled: true, allowedRegions, allowedIps, blockedRegions: split(String(data.get('block')).toUpperCase()) } : undefined } }, 'ok')
           reload(await admin({ kind: 'list' }, 'list'))
           return t('已保存网络设置。', 'Network saved.')
         })
       }}>
         <div className="row">
           {mode === 'proxy' && <input type="url" name="proxy" className="stretch" defaultValue={network.proxyUrl} placeholder="http://127.0.0.1:7890" required/>}
-          <label className="check"><input type="checkbox" checked={check} onChange={e => setCheck(e.target.checked)}/>{t('出口检查', 'Exit check')}</label>
-          <span className="stretch"/><button>{t('保存网络', 'Save network')}</button>
+          <label className="check"><input type="checkbox" disabled={required} checked={check} onChange={e => setCheck(e.target.checked)}/>{t('出口检查', 'Exit check')}</label>
+          <span className="stretch"/><button disabled={missing}>{t('保存网络', 'Save network')}</button>
         </div>
         {check && <div className="fields">
-          <label>{t('允许地区', 'Allow regions')}<input name="allow" placeholder="US, SG" defaultValue={network.exitCheck?.allowedRegions.join(', ')}/></label>
+          <label>{t('允许地区', 'Allow regions')}<input name="allow" placeholder="US, SG" value={allow} onChange={e => setAllow(e.target.value)}/></label>
+          <label>{t('允许 IP', 'Allow IPs')}<input name="ips" placeholder="192.0.2.1, 2001:db8::1" value={ips} onChange={e => setIps(e.target.value)}/></label>
           <label>{t('排除地区', 'Block regions')}<input name="block" defaultValue={network.exitCheck?.blockedRegions.join(', ')}/></label>
         </div>}
+        {missing && <small>{t('至少填写一个允许地区或 IP 才能保存。', 'Enter an allowed region or IP to save.')}</small>}
       </form>
-      {network.exitCheck?.enabled && <button onClick={() => run(async () => {
+      {guard?.enabled && <button onClick={() => run(async () => {
         const status = await admin({ kind: 'exit', routeId }, 'exit')
-        return [status.region, status.allowed ? t('允许', 'Allowed') : t('已阻止', 'Blocked')].join(' · ')
+        return [status.ip ?? '—', status.region ?? '—', status.allowed ? t('允许', 'Allowed') : t('已阻止', 'Blocked')].join(' · ')
       })}>{t('检测当前出口', 'Check current exit')}</button>}
     </div>
     <output>{message}</output>
