@@ -1,4 +1,4 @@
-import { toolUpdates } from '@clef/product'
+import { toolUpdates, verification } from '@clef/product'
 import type { NativeEvidence } from '../session-features/state.ts'
 import { checkout, type Action, type Session, type State, type Transition } from '@clef/orchestrator'
 import { realpath } from 'node:fs/promises'
@@ -39,22 +39,34 @@ export function current(state: State, action: ProviderAction) {
 export function evidence() {
   const tools = toolUpdates()
   const files = new Set<string>()
+  const events: Parameters<typeof verification>[0] = []
+  const commands = new Map<string, number>()
+  function record(item: { id: string; command?: string; status?: string; exitCode?: number; durationMs?: number }, running: boolean) {
+    const { id, command, exitCode, durationMs } = item
+    if (!command) return
+    const index = commands.get(id) ?? events.length
+    commands.set(id, index)
+    events[index] = { command, exitCode, durationMs, status: running ? 'running' : item.status }
+  }
   let failure: string | undefined
   let finalAnswer: string | undefined
   return {
     observe(frame: object) {
       const written = new Set<string>()
       for (const item of tools(frame)) {
+        if (item.type === 'commandExecution') record(item, item.status === 'running')
         if (item.status === 'completed' && item.changes) {
           for (const { path } of item.changes) if (path) written.add(path)
         }
         if (item.status === 'failed' && item.aggregatedOutput) failure = item.aggregatedOutput
       }
-      if ('method' in frame && frame.method === 'item/completed' && 'params' in frame) {
+      if ('method' in frame && (frame.method === 'item/completed' || frame.method === 'item/started') && 'params' in frame) {
         const { item } = (frame as { params: { item: {
-          type: string; phase?: string; text?: string; status?: string; aggregatedOutput?: string
+          id: string; type: string; phase?: string; text?: string; status?: string; aggregatedOutput?: string
           changes?: { path: string; kind?: { move_path?: string } }[]
         } } }).params
+        if (item.type === 'commandExecution') record(item, frame.method === 'item/started')
+        if (frame.method === 'item/started') return
         if (item.type === 'agentMessage' && item.phase === 'final_answer') finalAnswer = item.text
         if (item.type === 'fileChange' && item.status !== 'failed' && item.status !== 'declined') {
           for (const file of item.changes ?? []) {
@@ -65,10 +77,16 @@ export function evidence() {
         if (item.type === 'commandExecution' && item.status === 'failed') failure = item.aggregatedOutput
       }
       for (const path of written) files.add(path)
-      if (written.size) return [...written]
+      if (written.size) {
+        events.push('edit')
+        return [...written]
+      }
     },
     result(completed: boolean, text: string, error?: string) {
+      const result = verification(events)
       return {
+        checks: result.checks,
+        verification: result.reason || result.evidence.length ? result : undefined,
         summary: completed ? finalAnswer ?? text : failure || error || text || '执行端未完成本轮',
         artifacts: [...files].map(ref => ({ kind: 'file' as const, ref })),
       }

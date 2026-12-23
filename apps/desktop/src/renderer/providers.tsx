@@ -68,11 +68,12 @@ function Native({ provider, info, inspected, visible, children }: {
   </>
 }
 
-function Network({ routeId, provider, network, credential, reload, info, inspected }: {
-  routeId: string; provider?: Provider; network: ProviderNetwork; credential: boolean; reload(list: List): void
+function Network({ focus, routeId, provider, network, credential, reload, info, inspected }: {
+  focus?: boolean; routeId: string; provider?: Provider; network: ProviderNetwork; credential: boolean; reload(list: List): void
   info?: ProviderInspection | null; inspected(value: ProviderInspection): void
 }) {
-  const [expanded, expand] = useState(!provider)
+  const [expanded, expand] = useState(!!focus || !provider)
+  useEffect(() => { if (focus) document.querySelector('.network-options')?.scrollIntoView({ block: 'center' }) }, [focus])
   const [mode, setMode] = useState(network.mode)
   const { message, busy, run } = useTask()
   const required = routeId === 'claude'
@@ -190,12 +191,12 @@ function LocalModel({ info }: { info: ProviderInspection }) {
   return model ?? '—'
 }
 
-export default function Providers({ routeId, select, profiles: services, visible, tryProfile }: {
-  routeId: string; select(id: string): void; profiles: boolean; visible: boolean; tryProfile(text:string):void
+export default function Providers({ claudeNetwork, routeId, select, profiles: services, visible, tryProfile }: {
+  claudeNetwork?: boolean; routeId: string; select(id: string): void; profiles: boolean; visible: boolean; tryProfile(text:string):void
 }) {
   const { list, health, detect, error, setList, inspected } = useProviders(!services)
   const [models, setModels] = useState<ModelSettings>()
-  const [page,view] = useState<'list'|'basic'|'profiles'|'new'|'default'>('list')
+  const [page,view] = useState<'list'|'basic'|'profiles'|'new'|'default'>(claudeNetwork ? 'basic' : 'list')
   const {run,busy,message} = useTask()
   useEffect(()=>{void run(async()=>setModels(await api.modelSettings()))},[])
   function go(next:typeof page,id=routeId,commit=false){
@@ -237,7 +238,7 @@ export default function Providers({ routeId, select, profiles: services, visible
         <Button tone="plain" onClick={()=>go('default')}>{t('编辑默认配置','Edit default')}</Button>
       </Native>}
       {endpoint&&<Bindings endpoint={endpoint} data={models} save={save} close={()=>go('list',routeId,true)} profiles={()=>go('default')}/>}
-      {route&&<Network key={routeId} routeId={routeId} provider={provider} network={route.network} credential={route.hasCredential}
+      {route&&<Network focus={claudeNetwork && routeId === 'claude'} key={routeId} routeId={routeId} provider={provider} network={route.network} credential={route.hasCredential}
         reload={setList} info={info} inspected={inspected}/>}
       {endpoint&&<Button tone="plain" onClick={()=>{
         if(canLeaveProfile()&&confirm(t('移除此执行端及快捷配置？已接入的模型服务会保留。','Remove this provider and profiles? Model services will be kept.')))

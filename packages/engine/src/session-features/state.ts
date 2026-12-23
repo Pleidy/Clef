@@ -1,3 +1,4 @@
+import type { Verification } from '@clef/product'
 import { randomUUID } from 'node:crypto'
 import type { Execution, FeatureProgress } from '@clef/contracts'
 import { decisionId, project, transition, type Change, type Event, type State, type Transition, type Turn } from '@clef/orchestrator'
@@ -40,12 +41,20 @@ export type Published = Pick<FeatureProgress, 'pushed' | 'prUrl'> & {
   hash: string; branch: string; push: boolean; pr: boolean
 }
 export type TurnData = Turn & {
+  verification?: Verification
   shadow?: string
   nativeId?: string
   hidden?: boolean
   restored?: boolean
   published?: Published
   steers?: Message[]
+}
+
+export function turnVerification(turn: TurnData): Verification | undefined {
+  if (turn.outcome?.checks === 'not-run' && turn.changes?.files.length && !turn.verification?.reason) {
+    return { checks: 'not-run', reason: 'untracked', evidence: turn.verification?.evidence ?? [] }
+  }
+  return turn.verification
 }
 
 export const sessionChange = (session: SessionData): Change => ({ type: 'sessionChanged', session })
@@ -123,7 +132,7 @@ export function journal(state: State, operationId: string, at: number, sessionId
   return { next, commit }
 }
 
-export type NativeEvidence = { nativeId?: string; commands?: string[]; shadow?: string }
+export type NativeEvidence = { verification?: Verification; nativeId?: string; commands?: string[]; shadow?: string }
 
 // Fold the first queued message into the same commit that releases the previous turn.
 // Never release a queue for a stopped session, an approval or an interrupted turn.
@@ -150,9 +159,12 @@ export function afterProvider(next: Transition, action: ProviderAction & NativeE
       state = next.state = project(state, event)
     }
   }
-  if (action.type === 'finish' && action.nativeId) {
+  if (action.type === 'finish' && (action.nativeId || action.verification)) {
     for (const e of events) {
-      if (e.type === 'turnChanged' && e.turn.turnId === action.turnId) (e.turn as TurnData).nativeId = action.nativeId
+      if (e.type !== 'turnChanged' || e.turn.turnId !== action.turnId) continue
+      const turn: TurnData = e.turn
+      if (action.nativeId) turn.nativeId = action.nativeId
+      if (action.verification) turn.verification = action.verification
     }
   }
   if (action.type === 'filesWritten') return

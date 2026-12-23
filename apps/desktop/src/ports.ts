@@ -76,7 +76,8 @@ export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remot
   | 'report'
   | 'appearance' | 'general' | 'usage' | 'modeldial' | 'integrations'
 export type WorkerDraft = {routeId:string;model:string;effort:string}
-export type Route = { worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
+export { checkLabel, handoffStatus, checkReason, shellBody } from '@clef/product/checks'
+export type Route = { claudeNetwork?: boolean; worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
 export const quickKey = (id: string) => JSON.stringify(['quick', id])
 export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {
   return { panel: 'session', sessionId, runId, turnId }
@@ -86,6 +87,18 @@ export function noticeRoute({ delivery, decision, turnId }: DesktopNotice): Rout
   const { sessionId, payload } = delivery
   return { panel: 'session', sessionId, turnId, preview: decision?.prompt.kind === 'worktree',
     attemptId: 'attemptId' in payload ? payload.attemptId : payload.decision.attemptId }
+}
+
+export function failureAction(reason: string) {
+  const [code] = reason.split(':', 1)
+  if (code.startsWith('exit-')) return 'network'
+  if (code === 'authentication_failed') return 'claude'
+  if (code === '请先在终端运行 agy 完成登录，再重试') return 'agy'
+  if (code === 'billing_error' || code === 'rate_limit') return 'quota'
+  if (code === 'model_not_found') return 'model'
+  if (/^(overloaded|server_error|API error|network_error|connection_error)$/.test(code) ||
+    /network error|fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|网络错误/i.test(reason)) return 'continue'
+  return 'retry'
 }
 
 export function startupHint(reason: string, t: (zh: string, en: string) => string) {
@@ -310,8 +323,9 @@ export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' |
   'queueSendNow' | 'isolate' | 'retryCheckpoint' | 'stop' | 'finishRun' | 'continue' | 'retry' | 'skipDependency' | 'sessionCommand' | 'compact' | 'attachment.save' }>
 export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' | 'undo' | 'convertProject' | 'cleanupWorktree' }>
 export interface TurnActivity {
+  verification?: import('@clef/product').Verification
   steps: { id: string; kind: 'tool' | 'plan' | 'agent'; title: string; status: 'success' | 'failed' | 'running'
-    startedAt?: number; endedAt?: number; error?: string; exitCode?: number; command?: boolean; output?: string
+    startedAt?: number; endedAt?: number; durationMs?: number; launched?: boolean; error?: string; exitCode?: number; command?: string; output?: string
     prompt?: string; tokens?: number; model?: string; effort?: string; reads?: { path: string; text: string }[]
     changes?: { path: string; diff?: string }[] }[]
   messages: { id: string; index: number; at?: number; questions?: QuickQuestion[] }[]

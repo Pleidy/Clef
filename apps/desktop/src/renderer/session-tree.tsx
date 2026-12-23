@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, Monitor, Plus, Search, X } from '@clef/desktop-ui'
 import type { DesktopNotice, ListPatch } from '@clef/contracts'
 import type { Route, SessionRow } from '../ports'
-import type { Overview } from './model'
+import { sessionStateLabel, type Overview } from './model'
 import type { Flags } from './workspace'
 import { navigationRoots, runName, sessionRoute, type Root } from './tree'
 import { external } from './child-model'
@@ -153,7 +153,7 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
       const source = item.master?.source ?? (outside ? t('外部','External') : 'Clef')
       const prefix = sources ? (source === 'Mobile' ? t('手机','Mobile') : source) + t('：', ': ') : ''
       const state = activity(item)
-      const label = item.stalled ? t('可能卡住', 'Possibly stuck') : names[state]
+      const label = item.stalled ? sessionStateLabel(item.stalled) : names[state]
       const when = stamp(item.at, now, mode === 'time' && !pinned)
       const draggable = manual && items.length > 1
       function more(anchor: HTMLElement) {

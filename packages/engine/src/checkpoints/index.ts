@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { temporary } from '../projects/index.ts'
-import type { TurnData } from '../session-features/state.ts'
+import { turnVerification, type TurnData } from '../session-features/state.ts'
 import type { WorktreeDecision } from '@clef/contracts'
 import type { Action, Dispatch, Effect, State, Turn } from '@clef/orchestrator'
 import { beginTurn, checkpoint, mergeReview, openWorktree, preview, shadowRepository, turnDiff, withRepository } from '@clef/workspace'
@@ -67,7 +67,7 @@ export function changeItem(state: State, ref: string) {
   const turn: TurnData = state.turns[id]
   if (!turn) return
   if (kind === 'changes') {
-    return JSON.stringify({ checkpoint: turn.checkpoint, fileConflicts: turn.fileConflicts, checkpointError: turn.checkpointError, merge: turn.merge, providerEndedAt: turn.endedAt, changes: turn.changes })
+    return JSON.stringify({ verification: turnVerification(turn), checkpoint: turn.checkpoint, fileConflicts: turn.fileConflicts, checkpointError: turn.checkpointError, merge: turn.merge, providerEndedAt: turn.endedAt, changes: turn.changes })
   }
   if (kind === 'diff' && turn.changes) return turnDiff(tree(state, turn)?.project ?? turn.workspaceId, turn.changes, turn.shadow)
   if (kind === 'merge-review') {

@@ -1,3 +1,4 @@
+import { checkLabel, checkReason } from '@clef/product'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -16,7 +17,7 @@ import { openStore, type Commit } from '@clef/store'
 import { localHost, readLabel, systemClock } from '@clef/wire'
 import { projections } from './projections/index.ts'
 import { scratch } from './projects/index.ts'
-import { afterProvider, projectionKey, replay, type SessionData } from './session-features/state.ts'
+import { afterProvider, turnVerification, projectionKey, replay, type TurnData, type SessionData } from './session-features/state.ts'
 import { featureJobs } from './session-features/jobs.ts'
 import { planFeatures } from './session-features/index.ts'
 import { effects } from './effects.ts'
@@ -32,12 +33,22 @@ import { providerAdmin, type Takeover } from './provider-admin/index.ts'
 
 type Inbox = NonNullable<Subscription['inbox']>
 
-function delivery(record: DeliveryRecord, seq: number): Delivery {
+const zh = (text: string) => text
+function report(turn: TurnData) {
+  const text = turn.outcome?.summary ?? turn.interruptionReason
+  const result = turnVerification(turn)
+  if (!result) return text
+  const rows = result.evidence.map(e => '- ' + e.command + ' · ' + checkLabel(e.result, zh) +
+    (e.durationMs ? ' · ' + e.durationMs + ' ms' : ''))
+  return [text, '\n验证证据', checkReason(result.reason, zh), ...rows].filter(Boolean).join('\n')
+}
+
+function delivery(record: DeliveryRecord, seq: number, turn?: TurnData): Delivery {
   const { runId, attemptId, deliveryId: resultId } = record
   const base = { resultId, runId, seq, ref: resultId, sessionId: record.sessionId }
   if (record.kind === 'completion') {
     const { summary, checks, work } = record.outcome
-    return { ...base, summary, payload: { attemptId, kind: work === 'succeeded' ? 'completed' : 'failed',
+    return { ...base, summary, impact: turn && checkReason(turnVerification(turn)?.reason, zh), payload: { attemptId, kind: work === 'succeeded' ? 'completed' : 'failed',
       checks: checks === 'not-run' ? 'notRun' : checks } }
   }
   const name = readLabel(record.name).title || undefined
@@ -167,7 +178,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
   const listeners = new Set<() => void>()
   function deliveries(next: Transition) {
     return next.events.flatMap(event=>event.type==='delivered'?[event.delivery]:[]).map((row,i)=>
-      ({ id: row.deliveryId, inbox: row.runId, payload: delivery(row, state.maxDeliverySeq! + i + 1) }))
+      ({ id: row.deliveryId, inbox: row.runId, payload: delivery(row, state.maxDeliverySeq! + i + 1, next.state.turns[row.turnId]) }))
   }
   let tail = Promise.resolve()
   let closing = false
@@ -289,13 +300,20 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
   async function unread({ consumerId, target, since }: Inbox, after = 0) {
     const run = target && 'runId' in target ? readLabel(target.runId).title : undefined
     const rows = await store.unread(consumerId, run, after)
-    return rows.filter(({ seq }) => {
+    const items = rows.filter(({ seq }) => {
       const record = deliveryBySeq.get(seq)
       return record && !deletingSessions.has(record.sessionId) && deliverable(state, record, target) && matches(record, target) && record.at >= (since ?? 0)
-    }).map(row => {
-      const value = row.payload as Delivery
-      return { ...value, name: value.name?.trim() || undefined, seq: row.seq }
     })
+    // Do not advance the subscription cursor past an unresolved checkpoint.
+    const result: Delivery[] = []
+    for (const { seq } of items) {
+      const record = deliveryBySeq.get(seq)!
+      const turn: TurnData = state.turns[record.turnId]
+      if (record.kind === 'completion' && record.outcome.checks === 'not-run' &&
+        turn.checkpoint === 'pending' && !turn.verification?.reason) break
+      result.push(delivery(record, seq, turn))
+    }
+    return result
   }
 
   const scoped = (id: string, by: ReturnType<typeof actor>) =>
@@ -464,25 +482,26 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       const session = state.sessions[ref.slice('execution/'.length)]
       return JSON.stringify(session?.execution ?? null)
     }
-    if (ref.startsWith('report/')) {
-      const turn = state.turns[ref.slice(7)]
-      return turn?.outcome?.summary ?? turn?.interruptionReason
+    if (ref.startsWith('report/') || ref.startsWith('outcome/')) {
+      const turn = state.turns[ref.slice(ref.indexOf('/') + 1)]
+      return turn && report(turn)
     }
     if (ref.startsWith('session/')) {
       const session = state.sessions[ref.slice(8)]
       if (!session) return
       const turn = state.turns[state.attempts[session.attemptId].currentTurnId]
-      return turn.outcome?.summary ?? turn.interruptionReason
+      return report(turn)
     }
     if (ref.startsWith('batch/')) {
       const turns = batchTurns(state, ref.slice(6))
       if (!turns.length) return
-      return turns.map(t => `[${t.sessionId}] ${readLabel(state.sessions[t.sessionId].name).title}\n${t.outcome?.summary ?? t.interruptionReason ?? t.status}`).join('\n\n')
+      return turns.map(t => `[${t.sessionId}] ${readLabel(state.sessions[t.sessionId].name).title}\n${report(t) ?? t.status}`).join('\n\n')
     }
     if (ref.startsWith('feature/read-')) return snapshots.get(ref)
     if (ref.startsWith('feature/')) return features.read(ref)
     const row = state.deliveries.find(d => d.deliveryId === ref)
     if (row?.kind === 'question') return JSON.stringify(decisionItem(state.decisions[decisionId(row.request)]))
+    if (row?.kind === 'completion') return report(state.turns[row.turnId]) ?? row.outcome.summary
     return row ? delivery(row, 1).summary : changeItem(state, ref)
   }
 
@@ -514,7 +533,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       const id = stream.slice(stream.indexOf('/') + 1)
       const target = stream.startsWith('run/') ? { runId: id } :
         stream.startsWith('attempt/') ? { attemptId: id } : { sessionIds: [id] }
-      return [...deliveryBySeq].flatMap(([seq,row]) => seq > after && matches(row, target) ? [delivery(row, seq)] : [])
+      return [...deliveryBySeq].flatMap(([seq,row]) => seq > after && matches(row, target) ? [delivery(row, seq, state.turns[row.turnId])] : [])
     },
     async close() {
       closing = true

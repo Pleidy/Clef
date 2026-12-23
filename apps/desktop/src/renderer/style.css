@@ -1,4 +1,5 @@
 @import '@clef/design-tokens/css';
+@import './terminal.css';
 
 :root {
   --mono: 'SF Mono', ui-monospace, Menlo, monospace;

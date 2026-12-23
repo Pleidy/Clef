@@ -1,9 +1,36 @@
 import { PassThrough } from "node:stream";
 import { once } from "node:events";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { systemClock, type Engine } from "@clef/client-runtime";
 import { expect, it, vi } from "vitest";
 import { createServer } from "../src/server.ts";
+import { instructions } from "../src/tools.ts";
+
+it.each(["claude", "codex", "agy", "opencode", "pi", "dsh", "gemini", undefined])("provides session instructions for CLEF_CALLER=%s", async caller => {
+  vi.stubEnv("CLEF_CALLER", caller);
+  const server = createServer({ call: vi.fn(), subscribe: vi.fn(), acknowledge: vi.fn() });
+  const client = new Client({ name: "test", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(b);
+    await client.connect(a);
+    const text = client.getInstructions()!;
+    if (caller === "claude") {
+      expect(text).toContain("```bash\nopen 'clef://session/<session_id>'\n```");
+      expect(text).not.toContain("](clef://");
+      expect(text.length).toBeLessThanOrEqual(2048);
+    } else {
+      expect(text).toBe(instructions);
+      expect(text).toContain("[桌面端打开](clef://session/<session_id>)");
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    await client.close();
+    await server.close();
+  }
+});
 
 it("serves stdio JSON-RPC, keeps heartbeats out of results and cancels only the subscription", async () => {
   vi.useFakeTimers();

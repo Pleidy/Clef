@@ -1,4 +1,6 @@
 import type { NativeAgent, OrchestrationRun, Decision, MessageBlock, SessionTurn } from '@clef/contracts'
+import { checkLabel as label, handoffStatus } from '../ports'
+import type { TaskInfo } from '../ports'
 import { continuation } from './child-model'
 import { stateLabel, t } from './language'
 import { CommandOutput, blockId, mergeBlock, type SessionEvent, type SessionRow } from '../ports'
@@ -23,8 +25,9 @@ export function stateCount(state: Status) {
   return t(' 个' + label, ' ' + label.toLowerCase())
 }
 
-export function sessionStateLabel(row: Pick<SessionRow, 'state' | 'stalled'>) {
-  if (row.stalled) return t('可能卡住', 'Possibly stuck')
+export function sessionStateLabel(row: Pick<SessionRow, 'state' | 'stalled' | 'activity' | 'agentCount'>): string {
+  if (row.stalled) return row.activity?.startsWith('commandExecution · ') ? t('命令运行较久', 'Long-running command') : t('可能卡住', 'Possibly stuck')
+  if (row.activity === 'waitingForAgents' || row.agentCount && row.state === 'running' && row.activity) return activityLabel(row)
   if (row.state === 'unknown') return t('结果待核对', 'Result needs review')
   if (row.state === 'starting') return t('启动中', 'Starting')
   if (row.state === 'responding') return t('正在发送决定', 'Sending decision')
@@ -47,9 +50,14 @@ export function elapsed(row: SessionRow, now: number) {
   return (seconds >= 3600 ? Math.floor(seconds / 3600) + ':' : '') + two(Math.floor(seconds / 60) % 60) + ':' + two(seconds % 60)
 }
 
-export function checkLabel(value: SessionTurn['checks']) {
-  return value === 'passed' ? t('验证通过', 'Passed') : value === 'failed' ? t('验证失败', 'Failed')
-    : value === 'not-run' ? t('未运行验证', 'Not run') : t('未知', 'Unknown')
+export function checkLabel(value: Parameters<typeof label>[0], outcome = false) { return label(value === 'failed' && !outcome ? 'check-failed' : value, t) }
+
+export function turnStatus(row: SessionRow, detail?: TaskInfo, turn?: SessionTurn, reason?: string) {
+  const id = turn?.turnId ?? row.turnId
+  const outcome = detail?.info.turns.find(item => item.turnId === id)?.outcome
+  const changed = !!reason || !!turn?.changes?.files.length || !!detail?.info.artifacts.some(a => a.turnId === id && (a.kind === 'file' || a.kind === 'verification'))
+  return handoffStatus(outcome?.work ?? turn?.progress.at(-1) ?? row.state,
+    turn?.checks ?? outcome?.checks ?? row.checks, turn?.result ?? outcome?.summary ?? '', changed)
 }
 
 export function mergeLabel(value: string) {
@@ -71,11 +79,16 @@ export function retryLabel(activity?: string) {
     !reasons[reason] ? text : '· ' + reasons[reason] + ' (' + (status === '无响应' ? 'No response' : status) + ')'))
 }
 
-export function activityLabel(row: SessionRow) {
+export function activityLabel(row: Pick<SessionRow, 'state' | 'activity' | 'agentCount' | 'stalled'> & Partial<SessionRow>) {
   const retry = retryLabel(row.activity)
   if (retry) return retry
-  if (row.stalled) return sessionStateLabel(row)
+  if (row.activity === 'waitingForAgents') return row.agentCount == null ? t('等待子代理', 'Waiting for subagents')
+    : t('等待子代理 · ' + row.agentCount + ' 个', 'Waiting for subagents · ' + row.agentCount)
+  if (row.activity?.startsWith('commandExecution · ')) return t('等待命令结束', 'Waiting for command to finish')
+  if (row.stalled && !row.activity) return t('等待执行端响应', 'Waiting for provider response')
   const steps: Record<string, string> = {
+    run_command: t('执行命令', 'Executing command'), write_file: t('修改文件', 'Editing files'),
+    read_file: t('读取文件', 'Reading files'), search_web: t('搜索网页', 'Searching the web'), manage_task: t('管理任务', 'Managing tasks'),
     commandExecution: t('执行命令', 'Executing command'), fileChange: t('修改文件', 'Editing files'),
     reasoning: t('思考中', 'Reasoning'), agentMessage: t('生成回复', 'Writing reply'),
     webSearch: t('搜索网页', 'Searching the web'), plan: t('更新计划', 'Updating plan'),
@@ -86,8 +99,8 @@ export function activityLabel(row: SessionRow) {
   if (row.checkpoint === 'pending') return t('正在整理变更', 'Saving changes')
   if (row.checkpoint === 'failed') return t('检查点失败', 'Checkpoint failed')
   if (row.state === 'unknown') return sessionStateLabel(row)
-  if (row.activity) return steps[row.activity] ?? row.activity
-  return row.failure || steps[row.state] || mergeLabel(row.merge) || '—'
+  if (row.activity) return steps[row.activity] ?? steps[row.state] ?? stateLabel(status(row.state), states[status(row.state)])
+  return row.failure || steps[row.state] || mergeLabel(row.merge ?? '') || '—'
 }
 
 export function isLive(row: SessionRow) {

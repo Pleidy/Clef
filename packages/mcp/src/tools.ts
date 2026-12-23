@@ -1,11 +1,9 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolName } from "@clef/client-runtime/orchestration";
-
-const sessionLink = '简明列出每个子会话的 session_id 和 title，附 [桌面端打开](clef://session/<session_id>)，用实际会话 ID 替换 <session_id>。'
-const batchLookup = 'agent_batch 回执的 started 仅含 attempt ID。用 run_id 调用 agent_list_sessions，按 attempt 匹配 session 和 title 后生成链接。'
+import { sessionEntry } from "@clef/product";
 
 export const instructions =
-  '普通聊天不派发。每次启动、批量派发或续接子会话后，' + sessionLink + batchLookup + '外部主会话调用 agent_start、agent_run、agent_review、agent_batch 时应传入 master_session_id、master_title、master_cwd。用 session_id 续接已有会话时保持原归属不变。用户明确要求时默认一个子会话，多项先列分工、依赖、独立工作树和额度并获确认，合并另行确认。agent_queue 列出队列，按 message_id 编辑、撤回或立即发送。排队按 turn_id 等待。长结果 itemCursor 读正文，ackCursor 交给 wait 确认。同需求沿用 run_id。断线沿用 operationId。start 和 reply 异步，后台执行 wait，全文用 report。json=true 单行。FIFO items 的 ID 在 next.ack[i][1]，单条及 peek 用 result，缺 ref 用 ID。回传 next 作 cursor，more 补页。读全再答，原样传 decision。文字用 prompt，表单和审批用 answer，批准 {"kind":"approve","scope":"once"}，不支持 session 时仅本次，拒绝 {"kind":"reject"}。run 同步，review 默认同步。工作树确认带原 preview。';
+  '普通聊天不派发。每次启动、批量派发或续接子会话后，' + sessionEntry + '外部主会话调用 agent_start、agent_run、agent_review、agent_batch 时应传入 master_session_id、master_title、master_cwd。用 session_id 续接已有会话时保持原归属不变。用户明确要求时默认一个子会话，多项先列分工、依赖、独立工作树和额度并获确认，合并另行确认。agent_queue 列出队列，按 message_id 编辑、撤回或立即发送。排队按 turn_id 等待。长结果 itemCursor 读正文，ackCursor 交给 wait 确认。同需求沿用 run_id。断线沿用 operationId。start 和 reply 异步，后台执行 wait，全文用 report。json=true 单行。FIFO items 的 ID 在 next.ack[i][1]，单条及 peek 用 result，缺 ref 用 ID。回传 next 作 cursor，more 补页。读全再答，原样传 decision。文字用 prompt，表单和审批用 answer，批准 {"kind":"approve","scope":"once"}，不支持 session 时仅本次，拒绝 {"kind":"reject"}。run 同步，review 默认同步。工作树确认带原 preview。子会话回交末行写“状态：已完成/未验证/等外部/等决定/失败 · 原因”。';
 
 const str = { type: "string" };
 const bool = { type: "boolean" };
@@ -33,12 +31,12 @@ function tool(name: ToolName, properties: Record<string, object>, required?: str
 }
 
 export const tools: Tool[] = [
-  tool("agent_start", { ...dispatch, ...operation }, ["prompt"], "列会话链接"),
-  tool("agent_reply", { ...run, ...prompt, decision: obj, answer: obj, ...operation }, ["session_id"], "列会话链接"),
+  tool("agent_start", { ...dispatch, ...operation }, ["prompt"], "列会话入口"),
+  tool("agent_reply", { ...run, ...prompt, decision: obj, answer: obj, ...operation }, ["session_id"], "列会话入口"),
   tool("agent_batch", {
     ...group, ...run, ...execution, ...operation, max_parallel: num,
     tasks: { type: "array", items: { type: "object", properties: task, required: ["prompt"] } },
-  }, ["tasks"], "按 run_id 查会话链接"),
+  }, ["tasks"], "按 run_id 查会话入口"),
   tool("agent_wait", {
     ...target, ...wait, turn_id: str, all: num, master_session_id: str, session_ids: { type: "array", items: str }, since_ms: num, cursor: obj, peek: bool,
   }),

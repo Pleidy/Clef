@@ -1,6 +1,5 @@
 import { t } from './language'
-import { useEffect, useRef, useState } from 'react'
-import { colors } from '@clef/design-tokens'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -8,14 +7,24 @@ import type { TerminalTab } from '@clef/contracts'
 import { Folder, Maximize2, Minimize2, Plus, Terminal as Prompt, X } from '@clef/desktop-ui'
 import type { SessionRow } from '../ports'
 import { useCompact } from './shell'
+import { terminalLabels } from './terminal-tabs'
 import '@xterm/xterm/css/xterm.css'
-import './terminal.css'
 
 const api = window.clef
 type Size = { cols: number; rows: number }
 
-function Screen({ tab, active, size, error }: {
-  tab: TerminalTab; active: boolean; size: (size: Size) => void; error: (reason: string) => void
+const theme = {
+  background: '#262c35', foreground: '#e9ecf1', cursor: '#4fb8b8', cursorAccent: '#1d232b',
+  selectionBackground: '#7fb3c94d', selectionInactiveBackground: '#7fb3c92e',
+  black: '#3a434f', red: '#ff8f97', green: '#8fdcab', yellow: '#f2c97c',
+  blue: '#93b9ff', magenta: '#cfb5ff', cyan: '#7fd8dd', white: '#d5dbe4',
+  brightBlack: '#8f99a7', brightRed: '#ffabb1', brightGreen: '#abe8c1', brightYellow: '#ffdc9c',
+  brightBlue: '#b3ceff', brightMagenta: '#dfccff', brightCyan: '#a2e8ec', brightWhite: '#ffffff',
+  scrollbarSliderBackground: '#ffffff30', scrollbarSliderHoverBackground: '#ffffff47', scrollbarSliderActiveBackground: '#ffffff60',
+}
+
+function Screen({ tab, active, size, error, title }: {
+  tab: TerminalTab; active: boolean; size: (size: Size) => void; error: (reason: string) => void; title: (value: string) => void
 }) {
   const element = useRef<HTMLDivElement>(null)
   const screen = useRef<{ terminal: Terminal; fit: FitAddon; offset: number }>(null)
@@ -27,29 +36,22 @@ function Screen({ tab, active, size, error }: {
   useEffect(() => {
     if (!active) return
     const container = element.current!
-    const scheme = matchMedia('(prefers-color-scheme: dark)')
-    const theme = () => {
-      const mode = document.documentElement.style.colorScheme
-      const c = colors[mode === 'dark' || (mode !== 'light' && scheme.matches) ? 'dark' : 'light']
-      return { background: c.surface, foreground: c.ink, cursor: c.accent, green: c.green, blue: c.accent,
-        brightBlue: c.accent, brightBlack: c.muted, red: c.red, yellow: c.amber, selectionBackground: c.active }
-    }
     if (!screen.current) {
       const terminal = new Terminal({
-        cursorStyle: 'bar', fontFamily: 'Menlo, monospace', lineHeight: 1.35,
+        cursorStyle: 'block', fontFamily: 'Menlo, "PingFang SC", monospace', lineHeight: 1.3,
+        theme, minimumContrastRatio: 4.5,
         cols: tab.cols, rows: tab.rows,
       })
       const fit = new FitAddon()
       terminal.loadAddon(fit)
+      terminal.onTitleChange(title)
+      terminal.buffer.onBufferChange(buffer => { if (buffer.type === 'normal') title('') })
       terminal.open(container)
       screen.current = { terminal, fit, offset: 0 }
     }
     const view = screen.current
     const { terminal, fit } = view
     terminal.options.fontSize = compact ? 12 : 13
-    const update = () => { terminal.options.theme = theme() }
-    update()
-    scheme.addEventListener('change', update)
     const gl = new WebglAddon()
     terminal.loadAddon(gl)
     gl.onContextLoss(() => gl.dispose())
@@ -85,7 +87,6 @@ function Screen({ tab, active, size, error }: {
     observer.observe(container)
     resize()
     return () => {
-      scheme.removeEventListener('change', update)
       input.dispose()
       observer.disconnect()
       refit.current = undefined
@@ -113,16 +114,28 @@ export default function TerminalPanel({ row, dismiss, disconnected }: { row?: Se
   }
   const [tabs, setTabs] = useState<TerminalTab[]>([])
   const [active, setActive] = useState('')
-  const [size, setSize] = useState<Size>({ cols: 80, rows: 24 })
+  const size = useRef<Size>({ cols: 80, rows: 24 })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
   const activeTab = tabs.find(tab => tab.id === active)
+
+  const [titles, setTitles] = useState<Record<string, string>>({})
+  const labels = terminalLabels(tabs, titles)
+  const selected = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    selected.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [active, tabs, titles])
+
+  function resize(next: Size) {
+    size.current = next
+    setTabs(current => current.map(tab => tab.id === active ? { ...tab, ...next } : tab))
+  }
 
   async function open() {
     setBusy(true)
     setError('')
     try {
-      const next = await api.terminal({ kind: 'open', ...size }, row?.turnId)
+      const next = await api.terminal({ kind: 'open', ...size.current }, row?.turnId)
       if (next) { setTabs(workspace(next)); setActive(next.at(-1)!.id) }
     } catch { setError(t('无法启动终端，请检查项目目录和引擎连接。', 'Could not start the terminal. Check the project folder and engine connection.')) }
     finally { setBusy(false) }
@@ -139,7 +152,7 @@ export default function TerminalPanel({ row, dismiss, disconnected }: { row?: Se
       setTabs(current)
       setActive(id => current.some(tab => tab.id === id) ? id : current[0]?.id ?? '')
       setBusy(false)
-    }).catch(() => { setBusy(false); setError(t('引擎未连接', 'Engine disconnected')) })
+    }).catch(() => { setBusy(false); setError(t('无法连接到本机引擎。', 'Could not connect to the local engine.')) })
     const remove = api.onTerminal(event => {
       if (event.kind === 'exit') {
         setTabs(current => current.map(tab => tab.id !== event.id || tab.exit ? tab :
@@ -160,6 +173,11 @@ export default function TerminalPanel({ row, dismiss, disconnected }: { row?: Se
       if (!next) return
       const current = workspace(next)
       setTabs(current)
+      setTitles(current => {
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
       if (id === active) setActive(current.at(-1)?.id ?? '')
     } catch { setError(t('无法确认进程退出，请检查终端状态。', 'Exit unconfirmed. Check terminal status.')) }
     finally { setBusy(false) }
@@ -168,12 +186,21 @@ export default function TerminalPanel({ row, dismiss, disconnected }: { row?: Se
   return <div className="ts-panel" data-expanded={expanded}>
     <div className="ts-head">
       <div className="ts-tabs" role="tablist">
-        {tabs.map((tab, i) => <div key={tab.id} className={tab.id === active ? 'selected' : ''}>
-          <button role="tab" title={[tab.cwd, 'PID ' + tab.pid, tab.id === active && size.cols + ' × ' + size.rows].filter(Boolean).join(' · ')} aria-selected={tab.id === active} onClick={() => setActive(tab.id)}>
-            {tab.exit ? '○' : <Prompt size={16}/>} {tab.shell} {i + 1}
-          </button>
-          <button aria-label={t('关闭终端 ', 'Close terminal ') + (i + 1)} disabled={busy} onClick={() => close(tab.id)}><X size={13}/></button>
-        </div>)}
+        {tabs.map((tab, i) => {
+          const { name, directory, number } = labels[i]
+          const current = tab.id === active
+          const { cols, rows } = tab
+          const info = [name, tab.cwd, 'PID ' + tab.pid, cols + ' × ' + rows].join(' · ')
+          return <div key={tab.id} ref={current ? selected : null} className={current ? 'selected' : ''}>
+            <button role="tab" title={info} aria-selected={current} onClick={() => setActive(tab.id)}>
+              {tab.exit ? <span role="img" aria-label={t('已退出', 'Exited')}>○</span> : <Prompt size={14}/>}
+              <span className="clip ts-name" data-exited={!!tab.exit}>{name}</span>
+              {number && <span data-exited={!!tab.exit}>{number}</span>}
+              <span className="clip ts-directory">{directory}</span>
+            </button>
+            <button aria-label={t('关闭终端 ', 'Close terminal ') + (i + 1)} disabled={busy} onClick={() => close(tab.id)}><X size={13}/></button>
+          </div>
+        })}
       </div>
       <button disabled={busy} aria-label={t('新建终端', 'New terminal')} onClick={open}><Plus size={16}/></button>
       <span className="stretch"/>
@@ -184,13 +211,18 @@ export default function TerminalPanel({ row, dismiss, disconnected }: { row?: Se
         <button aria-label={t('收起终端', 'Hide terminal')} onClick={dismiss}><X size={16}/></button>
       </>}
     </div>
-    {tabs.map(tab => <Screen key={tab.id} tab={tab} active={!disconnected && tab.id === active} size={setSize} error={setError}/>)}
-    {!tabs.length && <div className="ts-empty">{busy ? t('正在连接…', 'Connecting…') : <button onClick={open}>{t('新建终端', 'New terminal')}</button>}</div>}
+    {tabs.map(tab => <Screen key={tab.id} tab={tab} active={!disconnected && tab.id === active} size={resize} error={setError}
+      title={value => setTitles(current => ({ ...current, [tab.id]: value }))}/>)}
+    {!disconnected && !tabs.length && <div className="ts-empty">{busy ? t('正在连接…', 'Connecting…') : <>
+      <p>{t('当前没有打开的终端。', 'No terminals are open.')}</p>
+      <button onClick={open}><Plus size={15}/>{t('新建终端', 'New terminal')}</button>
+    </>}</div>}
     {(disconnected || error || activeTab?.exit) && <div className="ts-status" role="status">
       <Folder size={14}/>
-      <span className="clip" title={activeTab?.cwd}>{disconnected ? t('本机引擎已断开', 'Local engine disconnected') : error || (activeTab?.exit ?
+      <span className="clip" title={activeTab?.cwd}>{disconnected ? t('与本机引擎的连接已断开。', 'The local engine disconnected.') : error || (activeTab?.exit ?
         t('已退出 · ', 'Exited · ') + (activeTab.exit.signal ?? activeTab.exit.code ?? t('宿主失联', 'Host disconnected')) : activeTab?.cwd)}</span>
       <span className="stretch"/>
+      {activeTab?.exit && <button disabled={busy} onClick={open}><Plus size={14}/>{t('新建终端', 'New terminal')}</button>}
     </div>}
   </div>
 }

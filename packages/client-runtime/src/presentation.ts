@@ -1,3 +1,4 @@
+import { handoffStatus } from "@clef/product";
 import type { Args, Cursor, EngineReply, ViewEvent, WaitFrame } from "./ports.ts";
 
 export const budget = { start: 512, ordinary: 1024, batch: 4096 };
@@ -74,11 +75,14 @@ function deliveryFields(frame: WaitFrame) {
   const d = frame.delivery!;
   const result = d.resultId;
   const ref = d.ref ?? result;
+  const completion = d.kind === "done" || d.kind === "failure";
+  const outcome = completion ? handoffStatus(d.kind === "failure" ? "failed" : "succeeded", d.checks, d.summary ?? "", !!d.impact) : undefined;
   const base = {
     result, attempt: d.attemptId, session: d.sessionId, name: d.name, state: d.kind,
-    checks: d.checks, ref, decision: d.decision, risk: d.risk,
+    status: outcome?.status, reason: (outcome?.reason ?? (completion ? d.impact : undefined) ?? (d.kind === "failure" ? d.summary : undefined))?.slice(0, 100),
+    checks: d.checks === "notRun" ? "not-run" : d.checks, ref, decision: d.decision, risk: d.risk,
   };
-  const body = { summary: d.summary, question: d.question, options: d.options, impact: d.impact };
+  const body = { summary: d.summary, question: d.question, options: d.options, impact: completion ? undefined : d.impact };
   const next = d.kind === "failure" ? { detail: "item", ref } : item(ref);
   return { base, body, next };
 }
@@ -104,8 +108,7 @@ export function deliveries(frames: WaitFrame[], peek: boolean, json: boolean, op
   for (const frame of frames) {
     const { base, body, next: detail } = deliveryFields(frame);
     // The result ID doubles as the item reference unless the engine supplies a separate one.
-    const row = { ...base, result: peek ? base.result : undefined, ref: base.ref === base.result ? undefined : base.ref,
-      checks: base.checks === "notRun" ? undefined : base.checks };
+    const row = { ...base, result: peek ? base.result : undefined, ref: base.ref === base.result ? undefined : base.ref };
     const full = { ...row, ...body };
     items.push(bytes(JSON.stringify(full)) <= budget.ordinary ? full :
       { ...row, name: undefined, more: true, next: { ...detail, ref: undefined } });

@@ -1,3 +1,4 @@
+import { checkReason } from '../ports'
 import { RichText } from './prompt'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
@@ -5,11 +6,11 @@ import {
   GitFork, LockKeyhole, StatusDot, Tag, useVisibleClock
 } from '@clef/desktop-ui'
 import type { SessionTurn, TurnChanges } from '@clef/contracts'
-import type { CommandOutput, SessionRow, TurnActivity } from '../ports'
+import type { CommandOutput, SessionRow, TaskInfo, TurnActivity } from '../ports'
 import { turnFile } from './turn-files'
 import { perform, useTask } from './actions'
 import { t } from './language'
-import { checkLabel, mergeLabel } from './model'
+import { checkLabel, mergeLabel, turnStatus } from './model'
 import type { Selection } from './shell'
 import { MergeTag } from './tree'
 
@@ -29,8 +30,9 @@ function Duration({ step, live }: { step: Step; live: boolean }) {
   const ref = useRef<HTMLTimeElement>(null)
   const running = live && step.status === 'running' && step.startedAt != null
   const now = useVisibleClock(ref, running)
-  if (step.startedAt == null || !running && step.endedAt == null) return null
-  const ms = (step.endedAt ?? now) - step.startedAt
+  const ms = step.startedAt != null && step.endedAt != null ? step.endedAt - step.startedAt
+    : step.durationMs ?? (running ? now - step.startedAt! : null)
+  if (ms == null) return null
   const seconds = Math.floor(ms / 1000)
   return <time ref={ref}>{step.kind === 'agent' || seconds >= 60
     ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
@@ -40,13 +42,14 @@ function Duration({ step, live }: { step: Step; live: boolean }) {
 export function Agents({ onLink, agents, agentId, onExpand, live }: {
   onLink(href: string): void; agents: Step[]; live: boolean; agentId?: string; onExpand?(open: boolean): void
 }) {
+  const launched = live ? t('已启动', 'Started') : t('已结束', 'Ended')
   const done = agents.filter(agent => agent.status === 'success').length
   const target = useRef<HTMLDetailsElement>(null)
   useEffect(() => { target.current?.scrollIntoView({ block: 'nearest' }) }, [agentId])
   useEffect(() => () => onExpand?.(false), [onExpand])
   return <details className="native-agents" open={!!agentId} onToggle={e => onExpand?.(e.currentTarget.open)}>
     <summary className="flex"><ChevronRight size={14}/><GitFork size={15}/>{t('原生代理', 'Native agents')}<Tag tone="count">{agents.length}</Tag>
-      <Tag><LockKeyhole size={12}/>{t('仅可查看', 'View only')}</Tag><span className="stretch"/><small>{done}{t(' 个已完成', ' completed')}</small>
+      <Tag><LockKeyhole size={12}/>{t('仅可查看', 'View only')}</Tag><span className="stretch"/><small>{agents[0].launched ? launched : done + t(' 个已完成', ' completed')}</small>
     </summary>
     {agents.map((agent, i) => <details className="agent-thread" key={agent.id} ref={agentId === agent.id ? target : null}
       open={agentId ? agentId === agent.id : i === 0}>
@@ -54,7 +57,7 @@ export function Agents({ onLink, agents, agentId, onExpand, live }: {
         <ChevronRight size={14}/><StatusDot state={agent.status === 'success' ? 'completed' : !live && agent.status === 'running' ? 'stopped' : agent.status}/>
         <b className="clip" title={agent.title}>{agent.title}</b><LockKeyhole size={13}/><Duration step={agent} live={live}/>
         {agent.tokens != null && <small>·  {tokens(agent.tokens)}</small>}
-        <span className="stretch"/>{agent.status === 'success' ? <small className="completed">{t('已完成', 'Done')}</small> :
+        <span className="stretch"/>{agent.launched ? <small>{launched}</small> : agent.status === 'success' ? <small className="completed">{t('已完成', 'Done')}</small> :
           agent.status === 'failed' ? <small className="failed">{t('失败', 'Failed')}</small> :
           live ? <small className="running">{t('运行中', 'Running')}</small> : <small>{t('已停止', 'Stopped')}</small>}
       </summary>
@@ -82,7 +85,7 @@ export function Command({ step, output, visible, expanded, load, live = false }:
   const [error, fail] = useState('')
   const status = !live && step?.status === 'running' ? 'stopped' : step?.status
   return <div className={'du-step ' + (status ?? '')}>
-    <CommandCard title={step?.changes ? t('修改文件', 'Edit files') : step?.title ?? t('终端输出', 'Terminal output')} open={open} onToggle={e => {
+    <CommandCard title={step?.changes && !step.title.startsWith('write_file') ? t('修改文件', 'Edit files') : step?.title ?? t('终端输出', 'Terminal output')} open={open} onToggle={e => {
         set(e.currentTarget.open)
         if (e.currentTarget.open && load) {
           fail('')
@@ -92,7 +95,7 @@ export function Command({ step, output, visible, expanded, load, live = false }:
       meta={step && status && <><Duration step={step} live={live}/>{status === 'success' ? <CircleCheck size={14} className="completed" aria-label={t('完成', 'Done')}/> :
         status === 'failed' ? <CircleX size={14} className="failed" aria-label={t('失败', 'Failed')}/> : <StatusDot state={status}/>}</>}>
       {open && error && <span role="alert">{error}</span>}
-      {open && (output ? visible && <Suspense><Terminal output={output} offset={output.offset}/></Suspense> : step?.changes?.map(f => f.path).join('\n') ?? step?.output)}
+      {open && (output ? visible && <Suspense><Terminal output={output} offset={output.offset}/></Suspense> : step?.output ?? step?.changes?.map(f => f.path).join('\n'))}
     </CommandCard>
     {step?.status === 'failed' && <div role="alert" className="du-step-error">
       {step.error ?? (step.exitCode != null ? t('退出码 ', 'Exit code ') + step.exitCode : t('调用失败', 'Call failed'))}
@@ -179,15 +182,19 @@ export function TurnDiff({ onLink, turn, visible, files, workspace, root, expand
         showAll(!all)
       }}>{all ? t('收起','Show less') : t('再显示 ' + (files.length - 3) + ' 个', 'Show ' + (files.length - 3) + ' more')}</button>}
     </section>}
-    {!!open.size && files.length > 0 && turn.checks === 'not-run' && <small>{t('本轮未运行验证','No checks ran for this turn')}</small>}
+    {!!open.size && files.length > 0 && turn.checks === 'not-run' && <small>{checkLabel(turn.checks)}</small>}
     {message && <output>{message}</output>}
   </>
 }
 
-export function Handoff({ onLink, master, run, navigate, turn, row }: Required<Selection> & { onLink(href: string): void; turn: SessionTurn; row: SessionRow }) {
+export function Handoff({ onLink, master, run, navigate, turn, row, detail, verification }: Required<Selection> & {
+  verification?: TurnActivity['verification']; detail?: TaskInfo; onLink(href: string): void; turn: SessionTurn; row: SessionRow }) {
   const [open, setOpen] = useState(false)
   const go = () => navigate({ panel: 'master', masterSessionId: master.id, runId: run.run })
-  const checks = turn.checks && turn.checks !== 'not-run' && checkLabel(turn.checks)
+  const { status, reason } = turnStatus(row, detail, turn, verification?.reason)
+  const checks = checkLabel(status, true)
+  const explanation = checkReason(verification?.reason, t)
+  const evidence = verification && (explanation || verification.evidence.length > 0)
   const merge = turn.merge === 'ready' ? <MergeTag/> : mergeLabel(turn.merge)
   return <Card className="cf-card handoff">
     <div className="flex handoff-row">
@@ -195,16 +202,26 @@ export function Handoff({ onLink, master, run, navigate, turn, row }: Required<S
         <CornerUpLeft size={14}/><b>{t('已回传主会话', 'Sent to master')}</b>·<span className="clip">{master.title}</span>
         <ChevronRight size={12}/>Run {run.number}
       </button>
-      {turn.result && <button className="flex handoff-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {(turn.result || evidence) && <button className="flex handoff-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? t('收起', 'Collapse') : t('回传内容', 'View handoff')}<ChevronRight size={12}/>
       </button>}
       <Time at={turn.providerEndedAt}/>
       <button className="flex" aria-label={t('打开主会话', 'Open master')} onClick={go}><ArrowUpRight size={14}/></button>
     </div>
-    {(row.branch || checks || merge) && <div className="flex handoff-meta">
+    <div className="flex handoff-meta">
       {row.branch && <><GitBranch size={14}/><span className="clip">{row.branch}</span></>}
-      {checks && <span className={turn.checks === 'passed' ? 'completed' : turn.checks === 'failed' ? 'failed' : ''}>{checks}</span>}
+      {checks && <span className={status === 'completed' || status === 'failed' ? status : 'amber'}>{checks}</span>}
+      {reason && <span className="clip" title={reason}>{reason}</span>}
       {merge}
+    </div>
+    {open && evidence && <div className="check-evidence">
+      <b>{t('验证证据', 'Verification evidence')}</b>
+      {explanation && <span>{explanation}</span>}
+      {verification.evidence.map((item, i) => <div key={i}>
+        <code>{item.command}</code>
+        <span className={item.result === 'passed' ? 'completed' : item.result === 'failed' ? 'failed' : 'amber'}>{checkLabel(item.result)}</span>
+        {item.durationMs != null && <time>{item.durationMs} ms</time>}
+      </div>)}
     </div>}
     {open && turn.result && <RichText onLink={onLink} text={turn.result}/>}
   </Card>

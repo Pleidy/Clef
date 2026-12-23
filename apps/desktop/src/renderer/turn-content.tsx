@@ -1,31 +1,33 @@
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { shellBody } from '../ports'
+import { Suspense, useLayoutEffect, useRef, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { QuickReply } from './quick-reply'
 import type { MessageBlock, SessionTurn, TurnChanges } from '@clef/contracts'
 import { UserPrompt } from './prompt'
 import { draftFor, Layers, MessageBlocks, patchRows, SquareTerminal, Usage, type ToolDetail } from '@clef/desktop-ui'
 import { Agents, Command, Time, TurnDiff } from './turn-cards'
 import { fileResolver, turnFile } from './turn-files'
-import { perform, useTask } from './actions'
+import { admin, perform, useTask } from './actions'
 import type { TurnAction } from './diff'
 import { act, type OpenTask } from './task'
 import { t } from './language'
 import { displayedRequest } from './delegation'
 import { blockKey } from '@clef/desktop-ui/blocks'
 import { retryLabel } from './model'
-import type { CommandOutput, SessionRow, TaskInfo, TurnActivity } from '../ports'
+import { failureAction, type Route, type CommandOutput, type SessionRow, type TaskInfo, type TurnActivity } from '../ports'
 
 const locale = () => document.documentElement.lang === 'en' ? 'en' : 'zh-CN'
 
-function FailureActions({ row, turn, detail, open }: {
+export function FailureActions({ row, turn, detail, open, navigate }: {
+  navigate?(route: Route): void
   row: SessionRow; turn: SessionTurn; detail: TaskInfo; open: OpenTask
 }) {
   const { turnId, sessionId } = turn
   const entry = detail.info.turns.find(item => item.turnId === turnId)!
   const { busy, run, message } = useTask()
   const failed = ['failed', 'unknown'].includes(turn.progress.at(-1)!)
-  function retry() {
+  function retry(resume = false) {
     return run(async () => {
-      const result = await window.clef.taskAction(turnId === row.turnId
+      const result = await window.clef.taskAction(resume ? { kind: 'resume', attemptId: row.attempt, sessionId, prompt: '继续' } : turnId === row.turnId
         ? { kind: 'retry', attemptId: row.attempt }
         : { kind: 'resume', attemptId: row.attempt, sessionId, prompt: entry.input })
       if (result.status !== 'accepted') return result.status === 'rejected' ? result.reason : t('结果待核对', 'Result unknown')
@@ -39,24 +41,71 @@ function FailureActions({ row, turn, detail, open }: {
     document.querySelector<HTMLTextAreaElement>('.live .du-entry textarea')?.focus()
   }
   if (!failed || !entry.input) return null
-  return <div className="turn-menu">
-    <button disabled={busy} onClick={retry}>{t('重试', 'Retry')}</button>
+  const action = failureAction(turn.result ?? row.failure ?? '')
+  const reset = detail.usage?.quotas.find(q => q.routeId === (row.bindingRoute ?? row.provider) && !q.stale && q.resetsAt)?.resetsAt
+  const primary = action === 'network' && navigate ? <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers', claudeNetwork: true })}>
+      {t('打开网络设置', 'Open network settings')}</button>
+    : action === 'quota' && navigate ? <button onClick={() => navigate({ panel: 'settings', settingsPage: 'usage' })}>{t('查看额度', 'View quotas')}</button>
+    : action === 'agy' || action === 'claude' ? <button disabled={busy} onClick={() => run(async () => {
+        await admin({ kind: 'login', driver: action }, 'ok')
+        return t('请在终端完成登录', 'Finish signing in from Terminal')
+      })}>{t('去登录', 'Sign in')}</button>
+    : action === 'continue' ? <button disabled={busy} onClick={() => retry(true)}>{t('继续', 'Continue')}</button>
+    : action === 'model' ? <button onClick={event => {
+        const picker = event.currentTarget.closest('.live')?.querySelector<HTMLButtonElement>('.model-trigger, .cf-choice[aria-label="' + t('模型', 'Model') + '"]')
+        picker?.focus()
+        picker?.click()
+      }}>{t('更换模型', 'Change model')}</button> : null
+  return <>
+    {primary}
+    <button disabled={busy} onClick={() => retry()}>{t('重试', 'Retry')}</button>
+    {action === 'quota' && reset && <small>{t('恢复时间 ', 'Resets ') + new Date(reset).toLocaleString(locale())}</small>}
     <button onClick={restoreDraft}>{t('放回输入框', 'Return to composer')}</button>
     {message && <output>{message}</output>}
-  </div>
+  </>
 }
 
-function Actions({ cards, failed }: { cards: ReactNode[]; failed: number }) {
+export function actionKind(title: string, command?: string) {
+  const body = shellBody(command ?? title).replace(/[ \t]+/g, ' ')
+  const parts = body.split(/&&|\|\||[;\n|]/).map(s => s.trim().replace(/^(?:\w+=\S+\s+)*(?:\S*\/)?/, ''))
+  if (parts.some(s => /^(?:sudo|rm|(?:npm|pnpm|yarn|bun|cargo|dotnet|deno|uv) publish|gh (?:\S+ )?(?:create|merge|close))\b/.test(s) ||
+    /^git\s+(?:(?:-C\s+\S+|--\S+)\s+)*(?:commit\b|push\b|clean\b|rebase\b|reset\b.*--hard\b|branch\b.*\s(?:-[dD]|--delete)\b)/.test(s))) return 'separate'
+  if (parts.every(s => /^(?:read_file|read|glob|grep|search_web|websearch|webfetch|rg|ls|cat|head|tail|find|pwd|wc|sed -n|git (?:status|diff|log|show))\b/i.test(s))) return 'read'
+  return command ? 'command' : 'other'
+}
+
+type Action = { card: ReactNode; kind: ReturnType<typeof actionKind>; failed: boolean }
+function Actions({ cards }: { cards: Action[] }) {
   const [open, set] = useState(false)
-  return <details className="chat-actions" onToggle={e => set(e.currentTarget.open)}>
-    <summary><SquareTerminal size={15}/>{t('运行了 ' + cards.length + ' 项操作', cards.length + ' actions')}
-      {failed > 0 && <span className="failed">{failed} {t('项失败', 'failed')}</span>}</summary>
-    {open && cards.map((card, index) => <div key={index}>{card}</div>)}
+  const group = useRef<HTMLDetailsElement>(null)
+  const [jump, request] = useState(0)
+  useLayoutEffect(() => {
+    if (!jump) return
+    const last = [...group.current!.querySelectorAll<HTMLDetailsElement>('.du-step.failed details')].at(-1)!
+    last.open = true
+    last.querySelector('summary')!.focus({ preventScroll: true })
+    last.querySelector('summary')!.scrollIntoView({ block: 'center' })
+  }, [jump])
+  const failed = cards.filter(card => card.failed).length
+  const labels = { read: t('查看', 'View'), command: t('命令', 'Commands'), other: t('其他', 'Other') }
+  const summary = Object.entries(labels).flatMap(([kind, label]) => {
+    const count = cards.filter(card => card.kind === kind).length
+    return count ? [label + ' ' + count] : []
+  }).join(' · ')
+  return <details className="chat-actions" ref={group} onToggle={e => set(e.currentTarget.open)}>
+    <summary><SquareTerminal size={15}/>{summary}
+      {failed > 0 && <button className="failed" onClick={event => {
+        event.preventDefault()
+        group.current!.open = true
+        set(true)
+        request(value => value + 1)
+      }}>{failed} {t('项失败', 'failed')}</button>}</summary>
+    {open && cards.map(({ card }, index) => <div key={index}>{card}</div>)}
   </details>
 }
 
 export function TurnContent({ onLink, master, handoff, agentId, row, turn, messages, outputs, detail, visible, open, inspect, onExpand, onFiles }: {
-  onLink(href: string): void; master?: string; handoff: ReactNode; compact: boolean
+  onLink(href: string): void; master?: string; handoff?: (activity?: TurnActivity) => ReactNode; compact: boolean
   outputs: Map<string, CommandOutput | undefined>; onExpand?(open: boolean): void
   onFiles?(files: TurnChanges['files']): void; agentId?: string; open: OpenTask; inspect?(action: TurnAction): void
   row: SessionRow; turn: SessionTurn; messages: MessageBlock[]; detail?: TaskInfo; visible: boolean
@@ -111,7 +160,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
   const blocks: MessageBlock[] = []
   const order = new Map(activity?.messages.map(m => [m.id, m.index]))
   const replies = Map.groupBy(messages, m => order.get(m.messageId) ?? steps.length)
-  const commands = new Map<string, boolean>()
+  const commands = new Map<string, Action>()
   const change = steps.find(step => step.changes?.length && step.status === 'success')
   const diff = (inspect || row.turnId === turnId) && files.length > 0 && <TurnDiff onLink={onLink} key={turn.changes?.diffRef} turn={turn} visible={visible}
     expanded={false} files={files} workspace={workspace} root={root}
@@ -120,7 +169,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
   for (const [i, step] of steps.entries()) {
     blocks.push(...replies.get(i) ?? [])
     if (step.kind === 'agent' && step !== agents[0]) continue
-    if (step.changes && diff && step !== change && step.status === 'success') continue
+    if (step.changes && !step.title.startsWith('write_file') && diff && step !== change && step.status === 'success') continue
     const status = !live && step.status === 'running' ? 'stopped' : step.status
     const block: MessageBlock = { turnId, sessionId, kind: step.kind === 'plan' ? 'plan' : 'tool', messageId: 'activity', blockId: step.id,
       text: step.title, version: 1, mode: status === 'running' ? 'replace' : 'final' }
@@ -130,9 +179,10 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
       const id = JSON.stringify([turnId, step.id])
       const output = outputs.get(id)
       remaining.delete(id)
-      const card = step === change && diff ? diff : <Command step={step} live={live} output={output} visible={visible}
+      const card = step === change && diff && !step.title.startsWith('write_file') ? diff : <Command step={step} live={live} output={output} visible={visible}
         load={outputs.has(id) ? () => window.clef.readOutput(sessionId, id) : undefined} expanded={false}/>
-      if (!step.changes) commands.set(blockKey(block), step.status === 'failed')
+      const kind = actionKind(step.title, step.command)
+      if (!step.changes && kind !== 'separate') commands.set(blockKey(block), { card, kind, failed: step.status === 'failed' })
       tools.set(blockKey(block), { ...step, status, card })
     }
     blocks.push(block)
@@ -141,7 +191,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
   for (const [id, output] of remaining) {
     const block: MessageBlock = { turnId, sessionId, kind: 'tool', messageId: 'output', blockId: id, text: t('终端输出','Terminal output'), version: 1, mode: 'final' }
     tools.set(blockKey(block), { status: 'success', card: <Command output={output} load={() => window.clef.readOutput(sessionId, id)} visible={visible} expanded={false}/> })
-    commands.set(blockKey(block), false)
+    commands.set(blockKey(block), { card: tools.get(blockKey(block))!.card, kind: 'command', failed: false })
     blocks.push(block)
   }
   const reading: MessageBlock[] = []
@@ -162,14 +212,12 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
       const first = group[j]
       reading.push(first)
       if (!commands.has(blockKey(first))) { j++; continue }
-      const cards: ReactNode[] = []
-      let failed = 0
+      const cards: Action[] = []
       while (j < group.length && commands.has(blockKey(group[j]))) {
         const key = blockKey(group[j++])
-        cards.push(tools.get(key)?.card)
-        if (commands.get(key)) failed++
+        cards.push(commands.get(key)!)
       }
-      tools.set(blockKey(first), { ...tools.get(blockKey(first))!, card: <Actions cards={cards} failed={failed}/> })
+      tools.set(blockKey(first), { ...tools.get(blockKey(first))!, card: <Actions cards={cards}/> })
     }
   }
   const questions = new Map(activity?.messages.filter(m => m.questions?.length).map(m => [m.id, m.questions!]))
@@ -199,7 +247,6 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
           {row.provider} · {row.model} <Time at={activity?.messages[0]?.at ?? turn.providerEndedAt}/></details>
         {live && retryLabel(row.activity)}
         <span className="stretch"/>
-        {detail && entry && <FailureActions row={row} turn={turn} detail={detail} open={open}/>}
       </div>}
       <Suspense>
         {inspect && data && <Usage locale={locale()} usage={data.updatedAt == null ? undefined : { source: data.source, updatedAt: data.updatedAt,
@@ -229,7 +276,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
           <small>{t('将在新工作树中重新执行本轮请求，原目录已写入的内容保留。', 'Reruns this request in a new worktree. Existing writes remain in the original checkout.')}</small>
         </>}
       </div>}
-      {!change && diff}
+      {(!change || change.title.startsWith('write_file')) && diff}
       {turn.checkpoint === 'failed' && turn.checkpointError && <div role="alert" className="turn-menu">
         <span className="failed stretch">{t('检查点生成失败', 'Checkpoint failed')} · {turn.checkpointError}</span>
         {entry?.canRetryCheckpoint && <button disabled={reveal.busy} onClick={() => reveal.run(async () => {
@@ -237,7 +284,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
           if (result.status === 'rejected') return result.reason
         })}>{t('重新生成检查点', 'Regenerate checkpoint')}</button>}
       </div>}
-      {handoff}
+      {handoff?.(activity)}
     </div>
   </>
 }

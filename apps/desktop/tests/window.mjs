@@ -11,6 +11,8 @@ const timeout = setTimeout(() => { console.error('Desktop did not become ready')
 app.once('browser-window-created', (_, win) => {
   const page = win.webContents
   const evaluate = fn => page.executeJavaScript('(' + fn + ')()')
+  const overview = () => evaluate(() => [...document.querySelectorAll('.rail-nav button')]
+    .find(button => /^(总览|Overview)$/.test(button.textContent)).click())
   const wait = fn => page.executeJavaScript(`new Promise((resolve, reject) => {
     const test = ${fn}
     const observer = new MutationObserver(check)
@@ -77,7 +79,7 @@ app.once('browser-window-created', (_, win) => {
       await wait(() => document.querySelector('.child-line > button')?.innerText.includes('检查启动失败'))
       await evaluate(() => document.querySelector('.child-line > button').click())
       await wait(() => document.querySelector('.session[data-status=unknown]'))
-      await evaluate(() => document.querySelector('.rail-nav button:not(.new-task)').click())
+      await overview()
       await wait(() => document.querySelector('.work-run time'))
       await evaluate(() => document.querySelector('.list-trigger').click())
       await wait(() => document.querySelector('#session-options:popover-open'))
@@ -211,7 +213,7 @@ app.once('browser-window-created', (_, win) => {
       await evaluate(() => document.querySelector('.inspector .past-change button.link').click())
       await wait(() => document.querySelector('.patch-code.add')?.textContent.includes('+APPROVAL'))
       await evaluate(() => document.querySelector('.merge-review button[aria-label="关闭差异"]').click())
-      await evaluate(() => document.querySelector('.rail-nav button:not(.new-task)').click())
+      await overview()
       await wait(() => document.querySelectorAll('.delivery').length === 3 &&
         document.querySelector('.recent')?.innerText.includes('生成审批记录') && !document.querySelector('.work-run'))
       await evaluate(() => document.querySelector('.top-needs').click())

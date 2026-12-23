@@ -1,8 +1,8 @@
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
 import { useVisibleClock } from '@clef/desktop-ui'
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { SessionRow } from '../ports'
-import { stateLabel } from './language'
+import { stateLabel, t } from './language'
 import { elapsed, states, status, timing } from './model'
 
 const paths = {
@@ -63,10 +63,32 @@ export function showDialog(node: HTMLDialogElement | null) {
 }
 
 export interface ListItem { key: string; height: number; content: ReactNode }
-export function Virtual({ items, className, position, follow, target }: {
-  items: ListItem[]; className: string; position: { scroll?: number; measurements?: VirtualItem[] }; follow?: boolean; target?: { turnId?: string }
+export function Virtual({ items, className, position, follow, target, arrivals }: {
+  items: ListItem[]; className: string; arrivals?: { replies: string[]; requests: Set<string> }
+  position: { scroll?: number; measurements?: VirtualItem[]; cursor?: { reply?: string; requests: Set<string> } }; follow?: boolean; target?: { turnId?: string }
 }) {
   const container = useRef<HTMLDivElement>(null)
+  const [away, show] = useState(position.scroll !== undefined)
+  const previous = useRef(position.scroll ?? 0)
+  function rememberLatest() {
+    if (arrivals) position.cursor ??= { reply: arrivals.replies.at(-1), requests: arrivals.requests }
+  }
+  useLayoutEffect(() => {
+    if (position.scroll !== undefined && items.length) rememberLatest()
+  })
+  function pause(el: HTMLDivElement) {
+    if (!follow) return
+    rememberLatest()
+    position.scroll = el.scrollTop
+    show(el.scrollHeight > el.clientHeight)
+  }
+  function latest() {
+    const el = container.current!
+    position.cursor = position.scroll = undefined
+    el.scrollTop = el.scrollHeight
+    previous.current = el.scrollTop
+    show(false)
+  }
   const list = useVirtualizer({
     count: items.length, getScrollElement: () => container.current,
     estimateSize: i => items[i].height, getItemKey: i => items[i].key,
@@ -80,23 +102,50 @@ export function Virtual({ items, className, position, follow, target }: {
   const total = list.getTotalSize()
   useLayoutEffect(() => {
     const el = container.current!
-    if (follow) el.scrollTop = position.scroll ?? el.scrollHeight
+    if (!follow) return
+    el.scrollTop = position.scroll ?? el.scrollHeight
+    previous.current = el.scrollTop
+    show(position.scroll !== undefined && el.scrollHeight > el.clientHeight)
   }, [total, follow, position])
   useLayoutEffect(() => {
     if (!follow) return
     const el = container.current!
-    const observer = new ResizeObserver(() => { el.scrollTop = position.scroll ?? el.scrollHeight })
+    const observer = new ResizeObserver(() => {
+      if (position.scroll === undefined) el.scrollTop = el.scrollHeight
+      previous.current = el.scrollTop
+    })
     observer.observe(el)
     return () => observer.disconnect()
   }, [follow, position])
   const index = target?.turnId ? items.findIndex(item => item.key === target.turnId) : -1
   useLayoutEffect(() => {
-    if (index >= 0) list.scrollToIndex(index, { align: 'start' })
+    if (index >= 0) {
+      list.scrollToIndex(index, { align: 'start' })
+      pause(container.current!)
+    }
   }, [index, target, list])
-  return <div className={className} ref={container} onScroll={e => {
-    const el = e.currentTarget
-    position.scroll = follow && el.scrollHeight - el.scrollTop - el.clientHeight < 4 ? undefined : el.scrollTop
-  }}>
+  const cursor = position.cursor
+  const count = away && arrivals && cursor ? arrivals.replies.length - 1 -
+    (cursor.reply ? arrivals.replies.lastIndexOf(cursor.reply) : -1) +
+    [...arrivals.requests].filter(id => !cursor.requests.has(id)).length : 0
+  return <><div className={className} ref={container}
+    onWheelCapture={e => {
+      if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pause(e.currentTarget)
+    }}
+    onClickCapture={e => {
+      if ((e.target as Element).closest('details:not([open]) > summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
+    }}
+    onScroll={e => {
+      const el = e.currentTarget
+      if (!follow) { position.scroll = el.scrollTop; return }
+      const gap = el.scrollHeight - el.scrollTop - el.clientHeight
+      const down = el.scrollTop > previous.current
+      previous.current = el.scrollTop
+      if (gap <= 0 || (down && gap <= 40)) {
+        position.scroll = position.cursor = undefined
+        show(false)
+      } else pause(el)
+    }}>
     <div style={{ height: total, position: 'relative' }}>
       {list.getVirtualItems().map(item => <div key={item.key} ref={list.measureElement} data-index={item.index}
         style={{ position: 'absolute', top: 0, width: '100%', transform: 'translateY(' + item.start + 'px)' }}>
@@ -104,4 +153,7 @@ export function Virtual({ items, className, position, follow, target }: {
       </div>)}
     </div>
   </div>
+  {follow && arrivals && away && <div className="latest-anchor">
+    <button onClick={latest}>↓ {t('回到最新', 'Back to latest')}{count > 0 && <b>{count}</b>}</button>
+  </div>}</>
 }

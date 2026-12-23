@@ -15,7 +15,7 @@ export type StoredItem = Extract<Projection['item'], { kind: 'artifact' | 'block
 type QuickItem = Omit<QuickNotice, 'runId' | 'title' | 'project'> & { messageId: string }
 type Operation = {
   questions?: QuickQuestion[]
-  type: string; id: string; status?: string; tool?: string; exitCode?: number; command?: string
+  startedAtMs?: number; type: string; id: string; status?: string; tool?: string; exitCode?: number; command?: string
   changes?: { path: string }[]; summary?: string[]; text?: string; kind?: string; agentThreadId?: string
 }
 type Activity = (turnId: string, step?: string, failure?: string) => void
@@ -37,7 +37,14 @@ export class ProviderOutput {
   private store: Store
   private commands = new Map<string, { length: number; hash?: Hash; reads: Set<Promise<unknown>> }>()
   private completedBlocks = new Map<string, MessageBlock[]>()
+  readonly agentLogs = new Map<string, Map<string, string | undefined>>()
   private liveOps = new Map<string, Map<string, { item: Operation; done: boolean }>>()
+  private replying = new Set<string>()
+  activeStep(turn: string): Pick<Operation, 'type' | 'command' | 'startedAtMs' | 'tool'> | undefined {
+    const ops = [...this.liveOps.get(turn)?.values() ?? []]
+    return ops.findLast(op => !op.done && op.item.command)?.item ?? ops.findLast(op => !op.done)?.item ??
+      (this.replying.has(turn) ? { type: 'agentMessage' } : undefined)
+  }
   private live = new Map<string, Map<string, MessageBlock>>()
   private stream: (session: string) => ProjectionStream | undefined
   private persist: Persist
@@ -89,6 +96,8 @@ export class ProviderOutput {
       this.childTurns.delete(id)
       this.completedBlocks.delete(id)
       this.liveOps.delete(id)
+      this.agentLogs.delete(id)
+      this.replying.delete(id)
     }
   }
   partial(session: string) {
@@ -135,8 +144,23 @@ export class ProviderOutput {
   // Only typed command bytes belong in the terminal. The host's raw JSON-RPC
   // archive also contains private protocol traffic and is never exposed here.
   async command(effect: Effect, frame: object) {
+    if ('step_update' in frame) {
+      const step = frame.step_update as { step_type: string; state: string }
+      if (step.step_type === 'agent_response' && step.state !== 'DONE') this.replying.add(effect.turnId)
+      else this.replying.delete(effect.turnId)
+      if (step.step_type === 'agent_response') this.activity(effect.turnId)
+    }
     if (!this.tools.has(effect.turnId)) this.tools.set(effect.turnId, toolUpdates())
     for (const item of this.tools.get(effect.turnId)!(frame)) {
+      if (item.type === 'subAgentActivity') {
+        let logs = this.agentLogs.get(effect.turnId)
+        if (!logs) this.agentLogs.set(effect.turnId, logs = new Map())
+        logs.set(item.id, item.logUri)
+        const { sessionId, attemptId, turnId } = effect
+        await this.agent(turnId, { type: 'subagent', sessionId, attemptId, turnId, id: item.id, title: item.title, status: 'started' })
+        this.activity(turnId)
+        continue
+      }
       await this.operation(effect, { method: item.status === 'running' ? 'item/started' : 'item/completed', params: { item } })
     }
     await this.operation(effect, frame)
@@ -163,6 +187,7 @@ export class ProviderOutput {
         for (const notify of this.quickListeners) notify()
       }
       const operation = { type, id: key, status, tool, exitCode, command, changes, summary, text: body, kind, agentThreadId,
+        startedAtMs: command ? item.startedAtMs ?? Date.now() : undefined,
         ...(questions.length > 0 && { questions }) }
       ops.set(key, { item: operation, done: final })
       if (ops.size > 80) ops.delete(ops.keys().next().value!)
@@ -233,6 +258,8 @@ export class ProviderOutput {
     this.tools.delete(turnId)
     this.completedBlocks.delete(turnId)
     this.liveOps.delete(turnId)
+    this.agentLogs.delete(turnId)
+    this.replying.delete(turnId)
     this.childTurns.delete(turnId)
     const partial = this.live.get(sessionId)
     if (partial) {

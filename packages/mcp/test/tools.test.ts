@@ -5,7 +5,9 @@ import { expect, it, vi } from "vitest";
 import { fixture } from "./fixture.ts";
 
 it("uses the local engine for the orchestration API, preserving threads, decisions and inbox ownership", async () => {
-  const { call, cwd, read, connect, close } = await fixture();
+  const { call, cwd: home, read, connect, close } = await fixture();
+  const cwd = join(home, "workspace");
+  mkdirSync(cwd);
   const run_id = "r";
   try {
     const input = { run_id, prompt: "提问", cwd, label: "编译", operationId: "start" };
@@ -39,7 +41,8 @@ it("uses the local engine for the orchestration API, preserving threads, decisio
     // The preceding turn may still hold the workspace while its checkpoint finishes.
     expect(resume).toMatchObject({ session: session_id, state: expect.stringMatching(/^(pending|queued)$/), attempt: start.attempt });
     const resumed = await call("agent_wait", { session_id, cursor: resume.cursor });
-    expect(resumed.summary).toBe("续接完成");
+    expect(resumed).toMatchObject({ summary: "续接完成", checks: "not-run", status: "unverified", reason: "验证后又改了文件" });
+    expect((await call("agent_view", { session_id, full: true })).text).toContain("npm test · 验证通过 · 145 ms");
     const launches = read("launches").trim().split("\n").map(s => JSON.parse(s));
     expect(launches).toHaveLength(2);
     expect(launches[1]).toMatchObject({ resumed: true, cwd: launches[0].cwd, prompt: "文件" });
@@ -59,7 +62,7 @@ it("uses the local engine for the orchestration API, preserving threads, decisio
     expect((await call("agent_view", { run_id })).state).toBe("completed");
     const review = await call("agent_review", { cwd, run_id, prompt: "审查" });
     expect(review).toMatchObject({ state: "done", summary: "审查完成，测试发现问题" });
-    expect(JSON.parse(read("claude-env"))).toEqual({ native: true, home: cwd });
+    expect(JSON.parse(read("claude-env"))).toEqual({ native: true, home });
     const failed = await call("agent_run", { cwd, run_id, prompt: "失败" });
     expect(failed).toMatchObject({ state: "failure", more: true });
     const detail = { detail: "item", ref: failed.ref };
@@ -176,9 +179,11 @@ it("requires explicit approvals and cascades stops while keeping read-only child
 }, 20000);
 
 it("resolves profiles, groups by master and scopes background commands to one turn", async () => {
-  const { call, cwd, read, connect, close } = await fixture();
+  const { call, cwd: home, read, connect, close } = await fixture();
+  const cwd = join(home, "workspace");
+  mkdirSync(cwd);
   try {
-    writeFileSync(join(cwd, "data/settings.json"), JSON.stringify({
+    writeFileSync(join(home, "data/settings.json"), JSON.stringify({
       providers: { codex: { modelProfiles: [
         { id: "default", alias: "默认", permissionMode: "ask" },
         { id: "worker", alias: "63A", model: "fixture-model", effort: "high", fast: false, permissionMode: "full-access" },
@@ -200,7 +205,8 @@ it("resolves profiles, groups by master and scopes background commands to one tu
     expect(await call("agent_view", { ref: "report/" + first.turn, full: true }))
       .toMatchObject({ text: "开头🙂".repeat(200) + "失败尾部" });
     expect(await call("agent_view", { session_id, full: true })).toMatchObject({ text: "续接完成" });
-    const second = await call("agent_run", { ...base, prompt: "核对", model_profile: "默认", effort: "low", conflict_policy: "queue" });
+    const second = await call("agent_run", { ...base, prompt: "乙", model_profile: "默认", effort: "low", conflict_policy: "queue" });
+    expect(second).toMatchObject({ checks: "not-run", status: "unverified", reason: "检查点有改动，无法确认改动时间" });
     const launches = read("launches").trim().split("\n").map(line => JSON.parse(line));
     expect(launches).toMatchObject([
       { model: "fixture-model", effort: "high", access: "dangerFullAccess", approvalPolicy: "never", serviceTier: "default" },

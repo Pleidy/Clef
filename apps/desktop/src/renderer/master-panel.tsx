@@ -7,7 +7,7 @@ import { ArrowUpRight, Button, CircleCheck, FileCode, GitBranch, GitMerge, Inbox
 import type { DesktopNotice, MergePreview, TurnChanges } from '@clef/contracts'
 import { noticeRoute, type SessionRow, type TaskInfo } from '../ports'
 import { t } from './language'
-import { checkLabel, mergeLabel, status, type Master, type TreeRun } from './model'
+import { checkLabel, turnStatus, mergeLabel, status, type Master, type TreeRun } from './model'
 import { dot, MergeTag, sessionRoute } from './tree'
 import { Icon, showDialog } from './ui'
 import { dependencies, project, stateName, time, tokens, useInfo, type Need, type RunNode, type RunFiles, type runUsage } from './master-run'
@@ -43,9 +43,10 @@ export function Summary({ row, notices, visible = false, detail }: {
   row: SessionRow; notices: DesktopNotice[]; visible?: boolean; detail?: TaskInfo
 }) {
   const notice = notices.find(n => n.turnId === row.turnId && ['completed', 'failed'].includes(n.delivery.payload.kind))
-  const info = useInfo(row, visible && !notice)
+  const info = useInfo(row, visible && !detail)
   const text = notice?.delivery.summary ?? (detail ?? info.detail)?.info.turns.find(t => t.turnId === row.turnId)?.outcome?.summary ?? row.failure
-  return text && <span className="m-summary">{text}</span>
+  return text && <span className="m-summary">{row.checks && (detail || info.detail) &&
+    <b>{checkLabel(turnStatus(row, detail ?? info.detail).status, true)} · </b>}{text}</span>
 }
 
 export function Results({ results, source, navigate, visible, notices }: {
@@ -99,7 +100,7 @@ function Selected({ node: { row, before, done }, navigate, visible }: { node: Ru
       <button className="m-wide" onClick={() => navigate(sessionRoute(row))}>
         <h3 className="m-line">{t('已选子会话', 'Selected child')}<span className="stretch"/><ArrowUpRight size={15}/></h3>
         <span className="m-line m-provider"><SquareTerminal size={30}/><b className="stretch clip">{row.title}</b>
-          <span className={'m-state ' + dot(row)}><StatusDot state={dot(row)}/>{stateName(status(row.state))}</span></span>
+          <span className={'m-state ' + dot(row)}><StatusDot state={dot(row)}/>{row.checks && detail ? checkLabel(turnStatus(row, detail).status, true) : stateName(status(row.state))}</span></span>
       </button>
       {input && <p className="m-summary">{input}</p>}
       <div className="panel-row"><small>{t('执行端', 'Executor')}</small><span className="clip">{row.provider}</span></div>

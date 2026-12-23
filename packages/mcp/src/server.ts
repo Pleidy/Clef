@@ -1,4 +1,4 @@
-import { mcpName, productVersion } from "@clef/product";
+import { claudeSessionInstructions, mcpName, productVersion } from "@clef/product";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -16,7 +16,8 @@ const toolName = z.enum(names);
 export function createServer(engine: Engine, clock: Clock = systemClock) {
   const client = new Orchestrator(engine, clock);
   const server = new Server({ name: mcpName, version: productVersion }, {
-    capabilities: { tools: {} }, instructions,
+    capabilities: { tools: {} },
+    instructions: process.env.CLEF_CALLER === "claude" ? claudeSessionInstructions(instructions) : instructions,
   });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal, sendNotification }) => {

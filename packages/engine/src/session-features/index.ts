@@ -14,7 +14,7 @@ import { historyCommand } from './history.ts'
 import { item, reject, type Jobs, type Plan } from './jobs.ts'
 import type { NativeRuntime } from './native.ts'
 import { publish } from './publish.ts'
-import { context, forTurn, history, journal, sessionChange, turnChange, type Message, type TurnData } from './state.ts'
+import { context, forTurn, history, turnVerification, journal, sessionChange, turnChange, type Message, type TurnData } from './state.ts'
 
 type Body = Command['body']
 type Normal = (body: Body) => Promise<Plan>
@@ -117,13 +117,17 @@ export async function planFeatures(directory: string, state: State, store: Store
 
   if (body.kind === 'sessionInfo') {
     const ownership = await native.ownership(session)
+    const turns = history(state, sessionId)
+    const files = new Set(attempt.artifacts.filter(a => a.kind === 'file').map(a => a.turnId))
+    const verification = turns.filter(t => !files.has(t.turnId) && turnVerification(t)?.reason)
+      .map(({ attemptId, turnId }) => ({ attemptId, turnId, kind: 'verification', ref: 'changes/' + turnId }))
     const info: SessionInfo = {
       ownership,
       sessionId, attemptId, runId: task.runId, projectId, workspaceId: cwd, worktree, status: session.status,
       providerSessionId: session.providerSessionId, forkedFrom: session.forkedFrom, queue: queued.map(({ messageId, prompt }) => ({ messageId, prompt })),
       capabilities: { commands, compact, steer: !!steer, fork: !!ownership?.fork && (!!turn.nativeId || !!ownership.holder) },
-      artifacts: attempt.artifacts,
-      turns: await Promise.all(history(state, sessionId).map(async ({ turnId, input, status, checkpoint, merge, outcome,
+      artifacts: [...attempt.artifacts, ...verification],
+      turns: await Promise.all(turns.map(async ({ turnId, input, status, checkpoint, merge, outcome,
         steers, restored, published, workspaceId, changes, fileConflicts, checkpointError, base, shadow }) =>
         ({ turnId, input, status, checkpoint, merge, outcome, steers, restored, published, fileConflicts, checkpointError,
           canRetryCheckpoint: checkpoint === 'failed' && !!base && await hasSnapshot(workspaceId, base, shadow),

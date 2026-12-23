@@ -6,7 +6,7 @@ import {
 } from '@clef/desktop-ui'
 import type { SearchHit, SessionInfo } from '@clef/contracts'
 import type { Route, SessionRow } from '../ports'
-import type { Master, Overview, TreeRun, View } from './model'
+import { activityLabel, type Master, type Overview, type TreeRun, type View } from './model'
 import { dot, runName, sessionRoute } from './tree'
 import { TaskStatus } from './dispatch-panel'
 import { useSearch } from './files'
@@ -218,7 +218,7 @@ export default function GlobalSearch({ route, title, model, projects, rows, visi
               onClick={() => right ? highlight(i) : open(result)} onDoubleClick={() => open(result)}>
               <Icon size={17}/><div><span><StatusDot state={dot(row)}/><b className="clip">{mark(row.title, hit.match)}</b>
                 <small>·　{labels[hit.source]}</small><time>{when(row.turnId === hit.turnId ? row.updatedAt : undefined)}</time></span>
-                <span className="clip">{hit.source === 'title' ? row.activity || row.failure || [row.provider, row.model].filter(Boolean).join(' · ') :
+                <span className="clip">{hit.source === 'title' ? row.activity ? activityLabel(row) : row.failure || [row.provider, row.model].filter(Boolean).join(' · ') :
                   hit.path || hit.source === 'tool' ? <code><Snippet hit={hit}/></code> : <Snippet hit={hit}/>}</span>
               </div>
             </button>

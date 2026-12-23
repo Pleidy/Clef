@@ -58,7 +58,7 @@ it("waits on one Wire subscription and unsubscribes without interrupt", async ()
     const result = await cli(["wait", "s1", "s2", "--since", "20", "--timeout", "600",
       "--cursor", JSON.stringify(cursor), "--peek", "--json"], new LocalEngine(path));
     expect(JSON.parse(result).items).toMatchObject([
-      { result: "o5", summary: "完成", ref: "ref5" }, { result: "o7", summary: "完成", ref: "ref7" },
+      { result: "o5", summary: "完成", ref: "ref5", checks: "passed", status: "completed" }, { result: "o7", summary: "完成", ref: "ref7" },
     ]);
     await unsubscribed.promise;
   } finally {

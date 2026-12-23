@@ -116,3 +116,57 @@ it('resolves checkout paths and live paths against a nested worktree workspace',
   }
   expect(lookup('a.png')).toBeUndefined()
 })
+
+it('reopens agy archives with a single tool per index and no invented subagent completions', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-archive-')
+  vi.stubEnv(dataVariable, home.path)
+  try {
+    mkdirSync(join(home.path, 'outputs'))
+    const frames = [
+      { step_type: 'tool', state: 'ACTIVE', step_index: 1, tool_info: { tool_name: 'run_command', parameters: { CommandLine: 'pnpm test' } } },
+      { step_type: 'tool', state: 'DONE', step_index: 1, tool_info: { output: 'OK' }, duration_seconds: 1.5 },
+      { step_type: 'tool', state: 'DONE', step_index: 2, tool_name: 'read_file', parameters: { Path: 'app.ts', StartLine: 1, EndLine: 9 } },
+      { step_type: 'tool', state: 'DONE', step_index: 3, tool_name: 'write_file', parameters: { Path: 'app.ts' } },
+      { step_type: 'tool', state: 'DONE', step_index: 4, tool_name: 'search_web', parameters: { query: 'array' } },
+      { step_type: 'subagent', state: 'DONE', subagent_info: { subagents: ['A','B'].map(role => ({
+        role, conversation_id: role, initial_prompt: '查找调用点', log_uri: 'file:///sample/log' })) } },
+      { step_type: 'system_message' },
+    ].map(step_update => JSON.stringify({ event: 'step_update', step_update }) + '\n').join('')
+    const bash = JSON.stringify({ message: { content: [{ type: 'tool_use', id: 'c', name: 'Bash',
+      input: { command: 'git commit', description: '记录变更' } }] } }) + '\n'
+    const content = gzipSync(frames + bash)
+    const header = Buffer.alloc(8)
+    header.writeUInt32BE(Buffer.byteLength(frames + bash))
+    header.writeUInt32BE(content.length, 4)
+    writeFileSync(join(home.path, 'outputs', createHash('sha256').update('agy').digest('hex') + '.blocks'), Buffer.concat([header, content]))
+    const value = await new Promise<TurnActivity>(resolve => activity(home.path, 'agy', false, resolve))
+    expect(value.steps).toMatchObject([
+      { title: 'pnpm test', output: 'OK', durationMs: 1500, status: 'success' },
+      { title: 'read_file · app.ts:1-9' }, { changes: [{ path: 'app.ts' }] }, { title: 'search_web · array' },
+      ...['A','B'].map(title => ({ title, prompt: '查找调用点', launched: true, status: 'running' })),
+      { title: '记录变更', command: 'git commit' },
+    ])
+    expect(JSON.stringify(value)).not.toContain('file:///sample')
+  } finally { vi.unstubAllEnvs() }
+})
+
+it.each(['git commit -m change', 'git push'])('keeps the full multiline title and command for a late %s', async action => {
+  using home = mkdtempDisposableSync('/tmp/clef-command-')
+  vi.stubEnv(dataVariable, home.path)
+  try {
+    mkdirSync(join(home.path, 'outputs'))
+    const body = 'echo checking\n'.repeat(18) + action
+    const command = "/bin/bash -lc '" + body + "'"
+    const frames = [
+      { method: 'item/completed', params: { item: { type: 'commandExecution', id: 'c', command } } },
+      { message: { content: [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command, description: '记录变更' } }] } },
+    ].map(frame => JSON.stringify(frame) + '\n').join('')
+    const content = gzipSync(frames)
+    const header = Buffer.alloc(8)
+    header.writeUInt32BE(Buffer.byteLength(frames))
+    header.writeUInt32BE(content.length, 4)
+    writeFileSync(join(home.path, 'outputs', createHash('sha256').update(action).digest('hex') + '.blocks'), Buffer.concat([header, content]))
+    const value = await new Promise<TurnActivity>(resolve => activity(home.path, action, false, resolve))
+    expect(value.steps).toMatchObject([{ title: body, command: body }, { title: '记录变更', command: body }])
+  } finally { vi.unstubAllEnvs() }
+})

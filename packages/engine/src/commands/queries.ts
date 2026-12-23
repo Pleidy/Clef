@@ -36,7 +36,7 @@ export function pending(state: State, target: Inbox['target']) {
     if (master_session_id) return readLabel(state.sessions[turn.sessionId].name).master_session_id === master_session_id
     return state.tasks[state.attempts[turn.attemptId].taskId].runId === target.runId
   }
-  let count = Object.values(state.turns).filter(turn => turn.endedAt === undefined && matches(turn)).length
+  let count = Object.values(state.turns).filter(turn => busy(turn) && matches(turn)).length
   for (const session of Object.values(state.sessions)) {
     const messages = queuedMessages(state, session)
     if (target && 'turnId' in target) count += messages.filter(m => m.messageId === target.turnId).length
@@ -71,7 +71,7 @@ export function interrupted(next: Transition) {
 async function fragment(state: State, query: Extract<Query, { kind: 'item' }>, item: Item): Promise<Page> {
   const { ref } = query
   const result = state.deliveries.find(d => d.deliveryId === ref)
-  const text = ref.startsWith('outcome/') ? state.turns[ref.slice(8)]?.outcome?.summary : await item(ref)
+  const text = await item(ref)
   if (text === undefined) return { state: 'rejected', summary: 'unknown-ref' }
   const bytes = Buffer.from(text)
   const limit = Math.min(query.limit ?? 512, 512)

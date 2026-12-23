@@ -1,5 +1,10 @@
+import { commandInfo } from '@clef/product'
 import { continuation, parentOf, nativeParents } from '../delete.ts'
 import { readLabel, systemClock, type Clock } from '@clef/wire'
+import { realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import type { NativeAgent, OrchestrationRun, SessionSummary, SessionTurn, Subscription, WireFrame } from '@clef/contracts'
 import { blockKey, decisionId, type Event, type State, type Turn } from '@clef/orchestrator'
@@ -25,6 +30,22 @@ export function displayTopic(input: string) {
 
 const silenceMs = 5 * 60_000
 
+export function recentAgentLog(logs: Iterable<string | undefined>, now: number, home = process.env.HOME ?? homedir()) {
+  const root = join(home, '.gemini') + sep
+  for (const uri of logs) {
+    if (!uri) continue
+    try {
+      const path = resolve(uri.startsWith('file:') ? fileURLToPath(uri) : uri)
+      if (!path.startsWith(root)) continue
+      const file = realpathSync(path)
+      if (!file.startsWith(root)) continue
+      const info = statSync(file)
+      if (info.isFile() && now - info.mtimeMs < silenceMs) return true
+    } catch { /* An inaccessible log is not evidence of activity. */ }
+  }
+  return false
+}
+
 export function projections(store: Store, directory: string, read: () => State, clock: Clock = systemClock) {
   let overview = new ProjectionStream()
   const overviewWatchers = new Set<()=>void>()
@@ -39,6 +60,8 @@ export function projections(store: Store, directory: string, read: () => State, 
     const cancel = silence.get(turnId)
     cancel?.()
     silence.set(turnId, clock.schedule(silenceMs, () => {
+      const logs = output.agentLogs.get(turnId)
+      if (logs && !output.activeStep(turnId) && recentAgentLog(logs.values(), clock.now())) return resetSilence(turnId)
       silence.set(turnId, null)
       const state = read()
       summarize(state, state.turns[turnId], clock.now())
@@ -65,7 +88,7 @@ export function projections(store: Store, directory: string, read: () => State, 
 
   function publishAgent(value: NativeAgent, turn = read().turns[value.turnId]) {
     if (value.state === 'running' && turn?.endedAt !== undefined) {
-      value = { ...value, state: turn.outcome ? turn.outcome.work === 'succeeded' ? 'completed' : 'failed' : 'stopped' }
+      value = { ...value, state: value.agentId.startsWith('agy:') ? 'stopped' : turn.outcome ? turn.outcome.work === 'succeeded' ? 'completed' : 'failed' : 'stopped' }
     }
     if (value.agentId.startsWith('call_') && value.title === value.agentId) return
     const stream = agentStream(value.turnId)
@@ -149,7 +172,11 @@ export function projections(store: Store, directory: string, read: () => State, 
     }
     const prior = overview.current.get(key)?.item
     const last = prior?.kind === 'sessionSummary' && prior.value.turnId === turnId ? prior.value : undefined
-    const activity = tool ? tool.step : last?.activity
+    const active = output.activeStep(turnId)
+    const activity = active?.command && silence.get(turnId) === null
+      ? 'commandExecution · ' + active.startedAtMs + ' · ' + commandInfo(active.command).command
+      : active ? active.command ? 'commandExecution' : active.tool ?? active.type : output.agentLogs.has(turnId) ? 'waitingForAgents'
+      : tool ? tool.step : last?.activity
     const holder = turn.status === 'queued' && turn.workspaceOwnerTurnId && state.turns[turn.workspaceOwnerTurnId]
     const owner = holder && sessionSummary(holder.sessionId)
     const failure = turn.interruptionReason || (turn.outcome?.work === 'failed' ? turn.outcome.summary :

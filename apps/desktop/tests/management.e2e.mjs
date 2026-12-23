@@ -194,7 +194,7 @@ const tests = {
     await click('设置')
     const prefs = page.locator('.prefs-dialog:modal')
     await prefs.waitFor()
-    assert.equal(await prefs.locator('nav button').count(),15)
+    assert.equal(await prefs.locator('nav button').count(),17)
     if (process.argv.includes('--screenshots')) {
       const viewport = page.viewportSize()
       await page.setViewportSize({width:1440,height:900})

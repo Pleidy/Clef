@@ -141,7 +141,7 @@ export default function Settings({ close, counts, service, online, route, open, 
 }) {
   const [query, search] = useState('')
   const filter = query.trim().toLowerCase()
-  const [provider, choose] = useState('codex')
+  const [provider, choose] = useState(route.claudeNetwork ? 'claude' : 'codex')
   const page = currentPage(route)
   const first = route.panel === 'welcome'
   const select = (settingsPage: SettingsPage) => {
@@ -190,7 +190,7 @@ export default function Settings({ close, counts, service, online, route, open, 
             {page === 'integrations' && <Integrations/>}
             {page === 'history' && <NativeHistory upgrade={() => configure('gemini')} open={(runId, sessionId) => open({ panel: 'session', runId, sessionId })}/>}
             {(page === 'providers' || page === 'models') &&
-              <Providers routeId={provider} select={choose} profiles={page === 'models'} visible={visible}
+              <Providers claudeNetwork={route.claudeNetwork} routeId={provider} select={choose} profiles={page === 'models'} visible={visible}
                 tryProfile={prompt => open({ panel:'new', query:prompt })}/>}
             {page === 'phone' && <Phone visible={visible} remote={()=>select('remote')}/>}
             {page === 'remote' && <Remote phone={()=>select('phone')}/>}

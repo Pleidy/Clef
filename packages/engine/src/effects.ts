@@ -121,8 +121,8 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
     let geminiAccount: string | undefined
     async function failExit(summary: string) {
       channel?.close()
-      await submit({ type: 'finish', turnId, attemptId, completed: false, checks: 'not-run', providerExited: true,
-        summary, artifacts: report.result(false, '').artifacts })
+      await submit({ type: 'finish', turnId, attemptId, completed: false, providerExited: true,
+        ...report.result(false, ''), summary })
       started = false
     }
     async function* events(): AsyncGenerator<ProviderEvent> {
@@ -453,7 +453,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           }
           // Settle outstanding steers before the ledger advances the queue.
           channel?.close()
-          const finished = await submit({ type: 'finish', nativeId: acpFork ? thread : channel?.nativeId, commands, turnId, attemptId, completed, checks: 'not-run',
+          const finished = await submit({ type: 'finish', nativeId: acpFork ? thread : channel?.nativeId, commands, turnId, attemptId, completed,
             ...report.result(completed, text, event.type === 'error' ? event.message : undefined),
             ...cli === 'claude' && event.type === 'error' && { summary: event.message }, ...assessment })
           if (!finished && parked) await idle.stop(sessionId)

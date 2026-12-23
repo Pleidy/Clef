@@ -181,11 +181,11 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         if (!roots) return
         let cancelled = false
         watchers.set(call.token, () => { cancelled = true })
-        const { changes }: { changes?: TurnChanges } = await readItem('changes/' + call.turn)
+        const { changes, verification }: { changes?: TurnChanges; verification?: TurnActivity['verification'] } = await readItem('changes/' + call.turn)
         if (cancelled) return
         const images = changes?.files.filter(file => /\.(png|jpe?g|webp|gif)$/i.test(file.path))
           .map(file => resolve(roots.checkout, file.path))
-        watchers.set(call.token, activity(roots.workspace, call.turn, call.live, value => emit(call.token, value), images))
+        watchers.set(call.token, activity(roots.workspace, call.turn, call.live, value => emit(call.token, { ...value, verification }), images))
         return
       }
       case 'previewAttachment': {

@@ -1,33 +1,40 @@
-.ts-panel { display: flex; flex-direction: column; background: var(--clef-surface); height: 100%; border-top: 1px solid var(--clef-line); min-width: 0; overflow: hidden }
-.session-column > .ts-panel { height: min(318px, 40vh); flex: none }
+.ts-panel {
+  --clef-surface: #262c35; --clef-rail: #2e353f; --clef-line: #3a434f; --clef-active: #434d5b;
+  --clef-ink: #e9ecf1; --clef-soft: #bcc4cf; --clef-muted: #949eac; --clef-accent: #4fb8b8;
+  color-scheme: dark; background: var(--clef-surface); color: var(--clef-ink);
+  display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden;
+}
+.settings.terminal-page .settings-body { padding: 10px }
+.terminal-page .ts-panel { border-radius: 12px }
+.session-column > .ts-panel { height: min(318px, 40vh); flex: none; border-top: 1px solid var(--clef-line) }
 .session-column:has(> .ts-panel[data-expanded=true]) > .live { display: none }
 .session-column > .ts-panel[data-expanded=true] { height: 100% }
-.ts-head, .ts-tabs, .ts-tabs > div, .ts-panel button, .ts-status { display: flex; align-items: center }
-.ts-head { flex: none; padding: 0 12px 0 20px; height: 44px; border-bottom: 1px solid var(--clef-line); color: var(--clef-soft) }
-.ts-head button { justify-content: center; height: 28px; width: 32px; border-radius: 6px; flex: none }
-.ts-tabs { overflow-x: auto; height: 100%; scrollbar-width: none; gap: 18px; font-size: 13px; margin-right: 10px }
-.ts-tabs > div { height: 100%; flex: none; border-bottom: 2px solid transparent; padding-top: 2px }
-.ts-tabs .selected { color: var(--clef-ink); border-color: var(--clef-accent) }
-.ts-tabs button[role=tab] { width: auto; gap: 8px; white-space: nowrap; padding-right: 5px }
-.ts-tabs button + button { width: 18px; color: var(--clef-muted) }
-.ts-head button:hover:enabled { background: var(--clef-panel); color: var(--clef-ink) }
+.ts-head, .ts-tabs, .ts-tabs > div, .ts-panel button, .ts-status, .ts-empty { display: flex; align-items: center }
+.ts-head, .ts-status { flex: none; background: var(--clef-rail); color: var(--clef-soft) }
+.ts-head { position: relative; padding: 0 8px 0 6px; height: 40px; border-bottom: 1px solid var(--clef-line) }
+.ts-head button { justify-content: center; height: 28px; width: 28px; border-radius: 6px; flex: none }
 .ts-head svg { stroke-width: 1.7 }
-.ts-screen { flex: 1; min-height: 0; min-width: 0; margin: 12px 20px 10px 24px }
-.ts-empty { margin: auto; color: var(--clef-soft) }
-.ts-status { height: 32px; flex: none; margin-top: auto; padding: 0 20px; font-size: 12px; gap: 8px; white-space: nowrap; border-top: 1px solid var(--clef-line); background: var(--clef-rail); color: var(--clef-muted) }
-.ts-status i { height: 14px; border-left: 1px solid var(--clef-line); margin: 0 4px }
+.ts-tabs { overflow-x: auto; height: 100%; scrollbar-width: none; gap: 4px; font-size: 13px; margin-right: 4px }
+.ts-tabs > div { flex: none; height: 28px; border-radius: 8px; padding-right: 4px }
+.ts-tabs > div:hover, .ts-head button:not([role=tab]):hover:enabled { background: #ffffff0d; color: var(--clef-ink) }
+.ts-tabs > div.selected { --clef-muted: var(--clef-soft); background: var(--clef-active); color: var(--clef-ink) }
+.ts-tabs button[role=tab] { width: auto; gap: 6px; white-space: nowrap; padding: 0 5px 0 8px }
+.ts-name { max-width: 180px }
+.ts-tabs [data-exited=true] { opacity: .6 }
+.ts-directory { color: var(--clef-muted); font-size: 12px; max-width: 100px }
+.ts-tabs button + button { width: 20px; height: 20px; color: var(--clef-muted); opacity: 0 }
+.ts-tabs > div:is(.selected,:hover,:focus-within) button + button { opacity: 1 }
+.ts-tabs [role=tab]:focus-visible::after {
+  content: attr(title); position: absolute; top: 100%; left: 12px; z-index: 10; pointer-events: none;
+  max-width: calc(100% - 24px); white-space: normal; overflow-wrap: anywhere; text-align: left;
+  padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.5; background: var(--clef-active); color: var(--clef-ink);
+}
+.ts-screen { flex: 1; min-height: 0; min-width: 0; margin: 12px 14px }
+.ts-empty { margin: auto; flex-direction: column; gap: 14px; color: var(--clef-soft) }
+.ts-empty button, .ts-status button { gap: 5px; font-weight: 500; color: var(--clef-accent); white-space: nowrap }
+.ts-empty button { background: var(--clef-accent); color: #1d232b; padding: 6px 14px; border-radius: 8px }
+.ts-empty button:hover { background: color-mix(in srgb, var(--clef-accent), white 12%) }
+.ts-status { height: 32px; margin-top: auto; padding: 0 14px; font-size: 12px; gap: 8px; white-space: nowrap; border-top: 1px solid var(--clef-line) }
 @media (max-width: 1080px) {
   .session-column > .ts-panel { height: min(218px, 38vh) }
-  .ts-head { height: 36px }
-  .ts-screen { margin: 9px 20px }
-  .ts-status { height: 28px }
 }
-.settings.terminal-page .settings-body { width:100%; max-width:none; padding:0; gap:0 }
-.terminal-page .ts-panel { border:none }
-.ts-panel .ts-head { height:36px; padding-inline:14px; position:relative }
-.ts-tabs [role=tab]:focus-visible::after {
-  content:attr(title); position:absolute; top:100%; left:12px; z-index:10; pointer-events:none;
-  max-width:calc(100% - 24px); white-space:normal; overflow-wrap:anywhere; text-align:left;
-  padding:6px 10px; border-radius:8px; font-size:12px; line-height:1.5; background:var(--clef-ink); color:var(--clef-paper);
-}
-.ts-panel .ts-screen { margin:10px 16px }

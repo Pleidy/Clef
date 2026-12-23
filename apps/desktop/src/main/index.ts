@@ -125,7 +125,12 @@ let popup: BrowserWindow | undefined
 let reporting:ReturnType<typeof liveReport>
 let dial:ReturnType<typeof modelDial>
 let metrics: ReturnType<typeof monitor> | undefined
-const gauge=floating(()=>{void metrics?.command({action:'toggle',key:'floating',value:false})})
+let gauge=floating(()=>{void metrics?.command({action:'toggle',key:'floating',value:false})})
+let quitting = false
+app.once('before-quit', () => {
+  quitting = true
+  gauge = () => {}
+})
 let lastTitle=''
 function popupHeight(){return Math.min(screen.getDisplayMatching(tray.getBounds()).workArea.height-12,remote.status().active?774:706)}
 let tray: Tray
@@ -210,7 +215,7 @@ function navigate(route: Route) {
 }
 
 function openWindow() {
-  if (!app.isReady()) return
+  if (quitting || !app.isReady()) return
   if (window) {
     if (window.isMinimized()) window.restore()
     window.focus()
@@ -220,6 +225,7 @@ function openWindow() {
 }
 
 function toggleTray() {
+  if (quitting) return
   if (popup) return popup.close()
   const bounds = tray.getBounds()
   const { workArea } = screen.getDisplayMatching(bounds)

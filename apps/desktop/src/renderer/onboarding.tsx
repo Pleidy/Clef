@@ -334,7 +334,7 @@ export function ShellPage({ route, service, online, open, configure }: {
   route: Route; service?: ServiceStatus; online?: boolean; open(route: Route): void; configure(id: string): void
 }) {
   if (route.panel === 'terminal') return <>
-    <Suspense fallback={t('正在加载终端…', 'Loading terminal…')}><TerminalPanel /></Suspense>
+    <Suspense fallback={<div className="ts-panel"><div className="ts-empty">{t('正在加载终端…', 'Loading terminal…')}</div></div>}><TerminalPanel /></Suspense>
   </>
   return <div className="clef-shell">
     {route.panel === 'updates' ? <Updates service={online ? service : undefined} open={open}/> :

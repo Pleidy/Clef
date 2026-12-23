@@ -1,6 +1,6 @@
 import { Acknowledgement } from './Acknowledgement'
 import { failureId } from '@clef/contracts'
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import {
   ArrowUpRight, Button, ChevronRight, CircleAlert, CloudOff, draftFor, FileCode, History,
   Layers, MessagesSquare, Plus, RefreshCw, SquareTerminal, Unplug, WifiOff,
@@ -81,7 +81,8 @@ export function Unsent({ session }: { session: string }) {
     <><CloudOff size={14}/>{t('草稿未发送', 'Draft not sent')}</> : null
 }
 
-export function Failure({ text, checks, turnId, browse }: {
+export function Failure({ text, checks, turnId, browse, children }: {
+  children?: ReactNode
   text: string; checks: boolean; turnId: string; browse?(file: FileLocation): void
 }) {
   const source = /(?:^|[\s(])([\w./-]+\.\w+):(\d+)/m.exec(text)
@@ -92,7 +93,7 @@ export function Failure({ text, checks, turnId, browse }: {
       {source && browse && <button onClick={() => browse({ turnId, path: source[1], line: Number(source[2]) })}>
         <FileCode size={14}/>{source[1]}:{source[2]}<ArrowUpRight size={13}/>
       </button>}
-      <Acknowledgement id={failureId(turnId)}/>
+      <div className="turn-menu">{children}<Acknowledgement id={failureId(turnId)}/></div>
     </div>
   </div>
 }

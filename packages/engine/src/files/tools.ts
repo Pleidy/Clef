@@ -55,7 +55,7 @@ export async function toolSteps(directory: string, turnId: string) {
     }
     for (const update of tools(frame)) {
       steps.set(update.id, { name: update.tool ?? update.type, status: update.status,
-        input: describe(update.arguments ?? update.changes), output: describe(update.result) })
+        input: describe(update.prompt ? { role: update.title, prompt: update.prompt } : update.arguments ?? update.changes), output: describe(update.result) })
     }
   }
   return [...steps.values()]

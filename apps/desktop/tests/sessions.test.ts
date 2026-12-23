@@ -6,7 +6,7 @@ import * as wire from '@clef/wire'
 import { expect, it, vi } from 'vitest'
 import { Sessions } from '../src/main/sessions'
 import { DecisionCard } from '../src/renderer/decision'
-import { activityLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, stateCount, status } from '../src/renderer/model'
+import { activityLabel, sessionStateLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, stateCount, status } from '../src/renderer/model'
 import { Badge, Elapsed } from '../src/renderer/ui'
 import { startupHint, type SessionEvent } from '../src/ports'
 
@@ -14,6 +14,15 @@ const row: SessionSummary = {
   run: '发布', provider: 'codex', state: 'running', title: '主任务', session: 'main', attempt: 'a1',
   origin: 'main', projectId: '/tmp/project', turnId: 't1', pending: 0, checkpoint: 'none', merge: 'unavailable'
 }
+
+it('labels stalled commands, subagents and unknown activities without leaking wire identifiers', () => {
+  const command = { ...row, activity: 'commandExecution · 100 · npm test', stalled: true } as const
+  expect(sessionStateLabel(command)).toBe('命令运行较久')
+  expect(activityLabel(command)).toBe('等待命令结束')
+  expect(activityLabel({ ...row, activity: 'waitingForAgents' })).toBe('等待子代理')
+  expect(activityLabel({ ...row, activity: 'dynamicToolCall' })).toBe('正在执行')
+  expect(activityLabel({ ...row, activity: 'write_file' })).toBe('修改文件')
+})
 
 it('shows retry progress and distinguishes an interrupted reply from a rejected send', () => {
   const activity = '正在重试 3/10 · 服务器错误（HTTP 526）'

@@ -36,7 +36,7 @@ export function Source({ source }: Pick<Master, 'source'>) {
   </span>
 }
 
-export type Root = { creation: number; waiting: boolean; stalled?: boolean; id: string; title: string; row: SessionRow; route: Route; running: boolean; master?: Master; at: number }
+export type Root = { creation: number; waiting: boolean; stalled?: SessionRow; id: string; title: string; row: SessionRow; route: Route; running: boolean; master?: Master; at: number }
 
 export function descendants(tree: ReturnType<Overview['tree']>, id: string) {
   const rows = new Map<string, SessionRow>()
@@ -65,7 +65,7 @@ export function navigationRoots(tree: ReturnType<Overview['tree']>, noted: reado
     const run = active ?? master.runs[0]
     const row = master.row ?? run.rows.find(running) ?? run.rows[0]
     items.push({ id: master.id, creation: tree.creation.get(master.id) ?? 0,
-      stalled: row.stalled || children.some(r => r.stalled) || replies.some(r => r.stalled),
+      stalled: row.stalled ? row : children.find(r => r.stalled) ?? replies.find(r => r.stalled),
       waiting: waiting(row) || replies.some(waiting) || children.some(waiting), title: master.title, row, master,
       running: !!activeExternalIds?.has(master.id) || children.some(running) || running(row) || replies.some(running),
       at: master.runs.reduce((last,r) => r.rows.reduce((v,s) => Math.max(v,s.updatedAt ?? s.startedAt ?? 0),last),
@@ -73,6 +73,6 @@ export function navigationRoots(tree: ReturnType<Overview['tree']>, noted: reado
       route: master.row ? mainRoute(master) : { ...mainRoute(master), runId: run.run } })
   }
   for (const row of tree.standalone) if (row.origin === 'main' && !row.parentSessionId && !continuation(row)) items.push({ id:row.session, creation: tree.creation.get(row.session) ?? 0, waiting: waiting(row), title:row.title, row, route:sessionRoute(row),
-    stalled: row.stalled, running: running(row), at:row.updatedAt ?? row.startedAt ?? 0 })
+    stalled: row.stalled ? row : undefined, running: running(row), at:row.updatedAt ?? row.startedAt ?? 0 })
   return items.sort((a,b) => b.at-a.at)
 }

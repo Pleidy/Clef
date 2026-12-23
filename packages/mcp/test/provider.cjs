@@ -52,6 +52,10 @@ createInterface({ input: process.stdin }).on("line", line => {
   }
   if (prompt === "中断进程") return process.exit(1);
   if (prompt === "乙" || prompt === "丙") appendFileSync(prompt + ".txt", prompt + "\n");
-  if (prompt === "文件") item({ type: "fileChange", changes: [{ path: "src/a.ts" }] });
+  if (prompt === "文件") {
+    item({ type: "fileChange", id: "edit", changes: [{ path: "src/a.ts" }] });
+    item({ type: "commandExecution", id: "check", command: "npm test", exitCode: 0, durationMs: 145, status: "completed" });
+    item({ type: "fileChange", id: "edit2", changes: [{ path: "src/a.ts" }] });
+  }
   finish(resumed ? "续接完成" : "已完成");
 });

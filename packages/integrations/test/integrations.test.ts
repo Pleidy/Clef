@@ -5,8 +5,9 @@ import { parse } from 'jsonc-parser'
 import { expect, it } from 'vitest'
 import { integrations, statusText } from '../src/index.ts'
 
+const skill = readFileSync(new URL('../../mcp/SKILL.md', import.meta.url), 'utf8')
 const make = (home: string) => integrations({ home, directory: join(home, 'data'), node: process.execPath,
-  mcp: join(home, 'mcp.js'), status: join(home, "it's status.js"), skill: 'test skill' })
+  mcp: join(home, 'mcp.js'), status: join(home, "it's status.js"), skill })
 
 it.each(Driver.options)('previews, snapshots, enables, disables and undoes %s without touching existing entries', async driver => {
   using dir = mkdtempDisposableSync('/tmp/integration-')
@@ -29,6 +30,8 @@ it.each(Driver.options)('previews, snapshots, enables, disables and undoes %s wi
   const state = manager.list().find(row => row.driver === driver)!
   expect(state.mcp).toBe(true)
   if (driver === 'claude') expect(state).toMatchObject({ skill: true, statusLine: true })
+  const installed = on.changes.find(change => change.entry === 'skill')
+  if (installed && driver !== 'claude') expect(readFileSync(installed.path, 'utf8')).toBe(skill)
   if (driver === 'pi') {
     const extension = on.changes.find(c => c.entry === 'extension')!.path
     const source = readFileSync(extension, 'utf8')
@@ -44,6 +47,23 @@ it.each(Driver.options)('previews, snapshots, enables, disables and undoes %s wi
   manager.undo(on.transactionId!)
   expect(readFileSync(file, 'utf8')).toBe(previous)
   expect(on.changes.slice(1).every(change => !existsSync(change.path))).toBe(true)
+})
+
+it('upgrades the original Claude skill once and restores it on undo', () => {
+  using dir = mkdtempDisposableSync('/tmp/integration-')
+  const manager = make(dir.path)
+  const file = manager.preview('claude', true).changes.find(change => change.entry === 'skill')!.path
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, skill)
+  const preview = manager.preview('claude', true)
+  expect(readFileSync(file, 'utf8')).toBe(skill)
+  const update = manager.apply('claude', true, preview.revision)
+  const text = readFileSync(file, 'utf8')
+  expect(text).toContain("```bash\nopen 'clef://session/<session_id>'\n```")
+  expect(text).not.toContain('](clef://')
+  expect(manager.apply('claude', true, manager.preview('claude', true).revision).transactionId).toBeNull()
+  manager.undo(update.transactionId!)
+  expect(readFileSync(file, 'utf8')).toBe(skill)
 })
 
 it('preserves third party status/skills, refuses stale changes and shows role and counts', () => {
@@ -85,9 +105,9 @@ it('keeps the orchestration skill exclusive to agy during Gemini setup, removal 
   expect(preview.changes).toEqual([{ entry: 'mcp', action: 'add', path: join(dir.path, '.gemini/settings.json') }])
   manager.apply('gemini', true, preview.revision)
   const off = manager.apply('gemini', false, manager.preview('gemini', false).revision)
-  expect(readFileSync(file, 'utf8')).toBe('test skill')
+  expect(readFileSync(file, 'utf8')).toBe(skill)
   manager.undo(off.transactionId!)
-  expect(readFileSync(file, 'utf8')).toBe('test skill')
+  expect(readFileSync(file, 'utf8')).toBe(skill)
   manager.apply('agy', false, manager.preview('agy', false).revision)
   expect(existsSync(file)).toBe(false)
   expect(parse(readFileSync(preview.changes[0].path, 'utf8')).mcpServers.clef.env.CLEF_CALLER).toBe('gemini')

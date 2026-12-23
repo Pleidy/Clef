@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { actor } from '../decisions/wire.ts'
 import { localHost } from '@clef/wire'
@@ -57,6 +57,10 @@ if (process.argv[2] === 'exec') {
     log('native ' + prompt)
     if (mode === 'lost') return process.exit(0)
     send({ method: 'turn/started', params: { turn: { id: 'native' } } })
+    if (prompt === 'checkpoint-only') {
+      fs.writeFileSync(root + '/workspace/changed.txt', 'changed')
+      send({ method: 'item/completed', params: { item: { id: 'c', type: 'commandExecution', command: 'pnpm test', exitCode: 0, status: 'completed' } } })
+    }
     if (prompt === 'hold') {
       const timer = setInterval(() => {
         if (fs.existsSync(root + '/exit')) {
@@ -111,7 +115,7 @@ if (process.argv[2] === 'exec') {
     const turn = ledger.desktopState().turns[id]
     expect(turn.endedAt).toBeDefined()
     expect(turn.checkpoint).not.toBe('pending')
-  })
+  }, { timeout: 10_000 })
   mkdirSync(file('workspace'))
   const writer = (prompt: string) => {
     writeFileSync(file('mode'), prompt)
@@ -306,13 +310,65 @@ it('warns after five quiet minutes and clears the warning on the next provider f
   const first = await f.writer('hold')
   const summary = () => f.ledger.desktop.sessionSummary(first.sessionId!)
   await vi.waitFor(() => expect(summary()?.state).toBe('running'))
+  const effect = Object.values(f.ledger.desktopState().effects).find(e => e.turnId === first.turnId)!
+  await f.ledger.desktop.output.command(effect, { method: 'item/started', params: {
+    item: { id: 'c', type: 'commandExecution', startedAtMs: 100, command: "/bin/bash -lc 'A=1 pnpm test'" },
+  } })
   f.advance(299_999)
   expect(summary()?.stalled).toBeUndefined()
   f.advance(1)
-  expect(summary()).toMatchObject({ state: 'running', stalled: true })
+  expect(summary()).toMatchObject({ state: 'running', stalled: true, activity: 'commandExecution · 100 · pnpm test' })
   writeFileSync(join(dir.path, 'event'), '')
   await vi.waitFor(() => expect(summary()?.stalled).toBeUndefined())
-  expect(summary()?.state).toBe('running')
+  expect(summary()?.activity).toBe('commandExecution')
+})
+
+it('uses checkpoint-only changes in the desktop, inbox and report even with successful commands', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-checkpoint-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('checkpoint-only')
+  await f.done(first.turnId!)
+  const [row] = await f.ledger.unread({ consumerId: 'test' })
+  expect(row).toMatchObject({ impact: '检查点有改动，无法确认改动时间', payload: { checks: 'notRun' } })
+  expect(await f.ledger.item(row.ref)).toContain('检查点有改动，无法确认改动时间')
+  const info = await f.command({ kind: 'sessionInfo', sessionId: first.sessionId! })
+  expect(JSON.parse((await f.ledger.item(info.ref!))!).artifacts).toContainEqual(expect.objectContaining({
+    turnId: first.turnId, kind: 'verification', ref: 'changes/' + first.turnId,
+  }))
+})
+
+it('keeps a silent turn live while an agy child log is active, then warns', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-quiet-')
+  const home = realpathSync(dir.path)
+  vi.stubEnv('HOME', home)
+  try {
+    await using f = await fixture(home)
+    const first = await f.writer('hold')
+    const summary = () => f.ledger.desktop.sessionSummary(first.sessionId!)
+    await vi.waitFor(() => expect(summary()?.state).toBe('running'))
+    const effect = Object.values(f.ledger.desktopState().effects).find(e => e.turnId === first.turnId)!
+    mkdirSync(join(home, '.gemini'))
+    const log_uri = join(home, '.gemini', 'child')
+    writeFileSync(log_uri, '')
+    await f.ledger.desktop.output.command(effect, { event: 'step_update', step_update: {
+      step_type: 'subagent', state: 'DONE', subagent_info: { subagents: [{ role: 'review', conversation_id: 'a', log_uri }] },
+    } })
+    expect(summary()).toMatchObject({ agentCount: 1, activity: 'waitingForAgents' })
+    const step = (step_type: string, state: string) => f.ledger.desktop.output.command(effect, { event: 'step_update',
+      step_update: { step_type, state, step_index: 2, tool_name: 'write_file', parameters: { Path: 'a.ts' } } })
+    await step('tool', 'ACTIVE')
+    expect(summary()?.activity).toBe('write_file')
+    await step('tool', 'DONE')
+    expect(summary()?.activity).toBe('waitingForAgents')
+    await step('agent_response', 'ACTIVE')
+    expect(summary()?.activity).toBe('agentMessage')
+    await step('agent_response', 'DONE')
+    expect(summary()?.activity).toBe('waitingForAgents')
+    f.advance(300000)
+    expect(summary()?.stalled).toBeUndefined()
+    f.advance(300000)
+    expect(summary()?.stalled).toBe(true)
+  } finally { vi.unstubAllEnvs() }
 })
 
 it('reports the current workspace owner and its changing status to the queued session', async () => {

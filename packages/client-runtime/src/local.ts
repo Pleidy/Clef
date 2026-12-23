@@ -301,7 +301,7 @@ export class LocalEngine implements Engine {
         { kind: payload.kind, risk, impact, options, decision: payload.decision, attemptId: payload.decision.attemptId, question: summary } :
         payload.kind === "escalation" ? { kind: payload.kind, attemptId: payload.attemptId, summary } :
         { kind: payload.kind === "completed" ? "done" as const : "failure" as const,
-          attemptId: payload.attemptId, checks: payload.checks, summary, blocking: true };
+          attemptId: payload.attemptId, checks: payload.checks, impact, summary, blocking: true };
       yield { cursor: frame.cursor, pending: frame.pending ?? 0, delivery: { resultId, ref, sessionId, name, ...delivery } };
     }
   }

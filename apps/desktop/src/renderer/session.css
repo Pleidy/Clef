@@ -85,13 +85,15 @@
 .turn-response .du-block:has(.native-agents), .turn-response .du-block:has(.native-agents) + .du-block { margin-top: 15px }
 .turn-response .du-block + .du-block:has(> .du-md) { margin-top: 14px }
 .turn-response .du-block:has(> .du-md) + .du-block:has(> .cf-review) { margin-top: 15px }
-.turn-response .du-block:has(> .du-step > .cf-card) .du-step { border: none; color: inherit; background: none }
+.turn-response .du-step:has(> .cf-card) { border: none; color: inherit; background: none }
 .turn-response .du-block:has(> .du-thinking) + .du-block:has(> .chat-actions),
 .turn-response .du-block:has(> .chat-actions) + .du-block:has(> .du-thinking) { margin-top:3px }
 .turn-response .du-step .du-step-error { padding: 6px 14px }
 .turn-response .cf-review { border: 1px solid var(--clef-line); border-radius: 12px }
 .turn-response .cf-review summary svg:last-child { height: 13px; width: 13px; color: var(--clef-muted) }
 .turn-response .cf-review .cf-mono { font: 12px/20px var(--mono) }
+.turn-response .du-step .cf-review[open] summary { height:auto; min-height:42px }
+.turn-response .du-step .cf-review[open] .cf-name { white-space:pre-wrap; overflow-wrap:anywhere }
 .turn-response .cf-review .cf-command { max-height: 35vh; color: var(--clef-ink) }
 .turn-response .cf-command:empty { display: none }
 .turn-response .cf-command > div { overflow: hidden }
@@ -193,12 +195,12 @@
 .turn-response .du-messages > header { display:none }
 .turn-response .du-messages .du-block { padding:0 }
 .turn-head, .chat-actions, .chat-duration { color:var(--clef-soft); font-size:13px }
-.chat-actions summary, .chat-duration summary { display:flex; align-items:center; gap:6px; cursor:pointer; width:fit-content; list-style:none; line-height:22px; }
+.chat-actions > summary, .chat-duration > summary { display:flex; align-items:center; gap:6px; cursor:pointer; width:fit-content; list-style:none; line-height:22px; }
 :is(.chat-actions,.chat-duration) > summary::after { content:'⌄'; transform:translateY(-2px); }
 :is(.chat-actions,.chat-duration)[open] > summary::after { transform:rotate(180deg) }
 .chat-actions[open] { margin-bottom:10px }
 .chat-actions[open] > div { margin-top:6px; color:var(--clef-ink); }
-.chat-actions summary:hover, .chat-duration summary:hover { color:var(--clef-ink) }
+.chat-actions > summary:hover, .chat-duration > summary:hover { color:var(--clef-ink) }
 .session .live .task-editor { padding-bottom:15px }
 .app-shell { --clef-layout-reading:780px }
 .session .live .session-title { padding:8px 0 0; min-height:28px }
@@ -272,3 +274,19 @@
 .rewind footer button:last-child { background:light-dark(#453acc,#6354dc); color:white; box-shadow:inset 0 1px #ffffff29,0 2px 5px #31259926 }
 .rewind footer button:last-child:enabled:hover { filter:brightness(1.1) }
 .rewind footer button:disabled { opacity:.5 }
+.stall-hint { min-width:0; overflow-wrap:anywhere }
+.chat-actions > summary { white-space:nowrap }
+.chat-actions > summary button { font-weight:550; text-decoration:underline; text-underline-offset:3px }
+.latest-anchor { position:relative; height:0; z-index:2 }
+.latest-anchor button { position:absolute; bottom:12px; right:8px; display:flex; align-items:center; gap:7px; padding:7px 13px; font-size:13px; line-height:20px; border-radius:20px; background:var(--clef-surface); border:1px solid var(--clef-line); box-shadow:0 2px 10px #0002 }
+.latest-anchor b { background:var(--clef-accent); color:var(--clef-surface); min-width:20px; padding-inline:5px; text-align:center; border-radius:10px }
+.execution-failure > div { flex:1; min-width:0 }
+.execution-failure .turn-menu { justify-content:start; gap:6px 14px; margin-top:10px }
+.execution-failure .turn-menu :is(button, .note-action) { margin:0; white-space:nowrap }
+.execution-failure .turn-menu > small { order:1; color:var(--clef-muted); font-size:12px }
+.execution-failure .turn-menu > button:first-child { color:var(--clef-accent); font-weight:600; padding:4px 9px; background:var(--clef-active); border-radius:6px }
+.check-evidence { font-size:12px; margin-top:8px; padding:8px 10px; background:var(--clef-panel); border-radius:8px }
+.check-evidence b { margin-right:10px }
+.check-evidence div { display:flex; align-items:baseline; gap:12px; padding-top:4px }
+.check-evidence code { flex:1; white-space:pre-wrap; overflow-wrap:anywhere }
+.child-check { grid-column:1/-1; font-size:12px }

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import type { TaskInfo } from '../ports'
 import type { Submission } from '@clef/desktop-ui'
 import type { TaskRoute, SessionRow, TaskSetup } from '../ports'
 import { admin } from './actions'
 import { resolveDelegation } from './delegation'
 import { stateLabel, t } from './language'
-import { states, status } from './model'
+import { activityLabel, checkLabel, states, status, turnStatus } from './model'
+import { useInfo } from './master-run'
 import { act, type OpenTask } from './task'
 
 type Job = { taskId: string; prompt: string; dependsOn: string[] }
@@ -97,24 +97,16 @@ export function useDelegation(sessions?: SessionRow[]) {
 }
 
 export function ChildResult({ row, open }: { row: SessionRow; open: OpenTask }) {
-  const [result, set] = useState<{ turn: string; entries: TaskInfo['info']['turns']; error?: boolean }>()
   const [expanded, expand] = useState(false)
-  useEffect(() => {
-    if (!expanded) return
-    let active = true
-    void window.clef.taskInfo(row.session).then(({ info }) => {
-      if (active) set({ turn: row.turnId, entries: info.turns })
-    }, () => { if (active) set({ turn: row.turnId, entries: [], error: true }) })
-    return () => { active = false }
-  }, [expanded, row.state, row.turnId, row.session, row.failure])
+  const { detail, error } = useInfo(row, expanded || !!row.checks)
   const phase = status(row.state)
-  return <details className="child-result" onToggle={e => expand(e.currentTarget.open)}><summary>{row.provider} · {row.title} · {stateLabel(phase, states[phase])}</summary>
-    {result?.turn === row.turnId ? result.entries.map(entry =>
+  return <details className="child-result" onToggle={e => expand(e.currentTarget.open)}><summary>{row.provider} · {row.title} · {row.checks && detail ? checkLabel(turnStatus(row, detail).status, true) : stateLabel(phase, states[phase])}</summary>
+    {detail ? detail.info.turns.map(entry =>
       <div key={entry.turnId} style={{ whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>
         {!!entry.input && <p>{entry.input}</p>}
-        <p>{entry.outcome?.summary || (entry.turnId === row.turnId && (row.failure || row.activity))}</p>
-      </div>) : <p>{row.activity || row.failure || t('正在加载…','Loading…')}</p>}
-    {result?.error && <p>{t('读取失败，请打开子会话重试','Could not load history. Open the session to retry.')}</p>}
+        <p>{entry.outcome?.summary || (entry.turnId === row.turnId && (row.failure || activityLabel(row)))}</p>
+      </div>) : <p>{row.activity ? activityLabel(row) : row.failure || t('正在加载…','Loading…')}</p>}
+    {error && <p>{t('读取失败，请打开子会话重试','Could not load history. Open the session to retry.')}</p>}
     <small>{row.branch}</small>
     <button onClick={() => open(row.run, row.session)}>{t('查看子会话','View session')}</button></details>
 }

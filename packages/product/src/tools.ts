@@ -1,4 +1,4 @@
-type Input = { command?: string; path?: string; filePath?: string; file_path?: string; Path?: string; TargetFile?: string }
+type Input = { run_in_background?: boolean; CommandLine?: string; StartLine?: number; EndLine?: number; query?: string; Action?: string; TaskId?: string; command?: string; path?: string; filePath?: string; file_path?: string; Path?: string; TargetFile?: string }
 type Change = { path: string; diff?: string }
 type Content = { type: 'content'; content: { type: string; text?: string } }
   | { type: 'diff'; path: string; oldText?: string | null; newText: string }
@@ -16,15 +16,19 @@ type Call = {
   status?: string; rawInput?: Input; input?: Input; args?: Input; locations?: Change[]
   rawOutput?: unknown; result?: unknown; isError?: boolean
 }
+type AgyTool = { tool_name?: string; parameters?: Input; output?: string; duration_seconds?: number }
 type Frame = Call & {
   type?: string; event?: string; method?: string; parent_tool_use_id?: string
   params?: { toolCall?: Call & { content?: Content[] }; update?: Call & { sessionUpdate: string; content?: Content[] } }
   message?: { content?: (Call & { type: string; tool_use_id?: string; is_error?: boolean; content?: unknown })[] }
   item?: Call & { type: string; command?: string; changes?: Change[]; aggregated_output?: string; exit_code?: number }
   part?: { callID?: string; tool?: string; state?: Call & { output?: string } }
-  step_update?: Call & { step_type?: string; tool_call?: Call }
+  step_update?: Call & AgyTool & { step_type?: string; tool_call?: Call; step_index?: number; state?: string
+    tool_info?: AgyTool
+    subagent_info?: { subagents: { role: string; initial_prompt: string; conversation_id: string; log_uri?: string }[] } }
 }
 type Tool = {
+  durationMs?: number; title?: string; prompt?: string; logUri?: string
   type: string; id: string; tool?: string; command?: string; changes?: Change[]; arguments?: Input
   status?: string; aggregatedOutput?: string; exitCode?: number; result?: unknown
 }
@@ -106,6 +110,29 @@ export function toolUpdates() {
       add(part.callID, { ...part.state, toolName: part.tool, result: part.state.output })
     } else if (type === 'tool_call' || type === 'tool_result') {
       add(frame.toolCallId ?? frame.id, frame, type === 'tool_result')
+    } else if (frame.event === 'step_update' && step?.step_type === 'subagent' && step.state === 'DONE') {
+      for (const agent of step.subagent_info?.subagents ?? []) {
+        updates.push({ type: 'subAgentActivity', tool: 'invoke_subagent', id: 'agy:' + agent.conversation_id,
+          title: agent.role, prompt: agent.initial_prompt, logUri: agent.log_uri, status: 'started' })
+      }
+    } else if (frame.event === 'step_update' && step?.step_type === 'tool' && step.step_index != null) {
+      const id = 'step:' + step.step_index
+      const info = step.tool_info
+      const parameters = info?.parameters ?? step.parameters
+      const output = info?.output
+      const done = step.state === 'DONE'
+      const toolName = info?.tool_name ?? step.tool_name ?? active.get(id)?.tool
+      const exit = done && toolName === 'run_command' && typeof output === 'string'
+        ? /^(?:Duration: [\d.]+s\r?\n)?Command exited with code (\d+)\.(?:\r?\n|$)/.exec(output) : null
+      add(id, { toolName, input: parameters && { ...parameters, command: parameters.CommandLine },
+        result: output }, done, undefined, exit ? Number(exit[1]) : undefined)
+      const update = updates[0]!
+      const input = update.arguments
+      const lines = input?.StartLine == null ? '' : ':' + input.StartLine + (input.EndLine == null ? '' : '-' + input.EndLine)
+      const detail = input?.Path ? input.Path + lines : input?.query ?? [input?.Action, input?.TaskId].filter(Boolean).join(' ')
+      update.title = update.command ?? [update.tool, detail].filter(Boolean).join(' · ')
+      const seconds = step.duration_seconds ?? info?.duration_seconds
+      if (seconds != null) update.durationMs = Math.round(seconds * 1000)
     } else if (frame.event === 'step_update' && step?.step_type?.startsWith('tool')) {
       const call = step.tool_call ?? step
       add(call.toolCallId ?? call.id, call, step.step_type === 'tool_result')
@@ -113,7 +140,12 @@ export function toolUpdates() {
       for (const block of frame.message.content) {
         if (block.type === 'tool_use') add(block.id, block)
         if (block.type === 'tool_result' && block.tool_use_id && active.has(block.tool_use_id)) {
-          add(block.tool_use_id, { result: block.content, isError: block.is_error }, true)
+          const tool = active.get(block.tool_use_id)!
+          const text = Array.isArray(block.content) ? block.content.map(part => part.text).join('\n') : block.content
+          const foreground = tool.tool === 'Bash' && !tool.arguments?.run_in_background &&
+            !/running in (?:the )?background/i.test(String(text))
+          add(block.tool_use_id, { result: block.content, isError: block.is_error }, true,
+            undefined, foreground ? block.is_error ? 1 : 0 : undefined)
         }
       }
     }

@@ -2,6 +2,7 @@ import { join } from 'node:path'
 
 import version from './version.json' with { type: 'json' }
 
+export * from './checks.ts'
 export { editTarget, toolUpdates } from './tools.ts'
 
 export const releaseSeries = version.series
@@ -17,6 +18,16 @@ export const dataVariable = 'CLEF_DATA_DIR'
 export const engineLabel = (version: number) => `${namespace}.clefd.v${version}`
 export const engineSocket = (version: number) => `${engineLabel(version)}.sock`
 export const updateSocket = (version: number) => `${namespace}.update.v${version}.sock`
+
+const batchLookup = 'agent_batch 回执的 started 仅含 attempt ID。用 run_id 调用 agent_list_sessions，按 attempt 匹配 session 和 title 后生成'
+export const sessionEntry = '简明列出每个子会话的 session_id 和 title，附 [桌面端打开](clef://session/<session_id>)，用实际会话 ID 替换 <session_id>。' + batchLookup + '链接。'
+
+export function claudeSessionInstructions(text: string) {
+  return text.replace(sessionEntry,
+    '简明列出每个子会话的 session_id 和 title。为每个会话单独附一个 bash 代码块，用实际会话 ID 替换 <session_id>，块内只写这一行：\n' +
+    "```bash\nopen 'clef://session/<session_id>'\n```\n" +
+    '用户点击「在终端运行」即可在 Clef 中打开该会话。不要写成 clef:// 链接，Claude 中无法点击打开。' + batchLookup + '命令。')
+}
 
 export function dataDirectory(home: string) {
   return join(home, 'Library', 'Application Support', productName)

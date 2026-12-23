@@ -6,7 +6,7 @@ import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser'
 import { parse as toml } from 'smol-toml'
 import { Driver, type AdminResult, type Counts } from '@clef/contracts'
 
-import { productName, mcpName as integrationId } from '@clef/product'
+import { claudeSessionInstructions, productName, mcpName as integrationId } from '@clef/product'
 export { productName, integrationId }
 const skillName = integrationId + '-orchestration'
 export function statusText(counts: Counts, parentAttempt?: string) {
@@ -114,7 +114,7 @@ function prepare(options: Options, driver: Driver, enabled: boolean) {
       const root = env.CLAUDE_CONFIG_DIR || join(home, '.claude')
       json(env.CLAUDE_CONFIG_DIR ? join(root, '.claude.json') : join(home, '.claude.json'), ['mcpServers', id], { type: 'stdio', ...launcher })
       json(join(root, 'settings.json'), ['statusLine'], { type: 'command', command: [node, status, directory].map(quote).join(' ') }, 'statusLine')
-      standalone(join(root, 'skills', skillName, 'SKILL.md'), 'skill', skill)
+      standalone(join(root, 'skills', skillName, 'SKILL.md'), 'skill', claudeSessionInstructions(skill))
       break
     }
     case 'opencode': {
