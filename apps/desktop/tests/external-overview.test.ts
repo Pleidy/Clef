@@ -1,7 +1,7 @@
 import { createElement, Fragment } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
-import { failureId, type DesktopNotice } from '@clef/contracts'
+import { type DesktopNotice } from '@clef/contracts'
 import type { SessionRow } from '../src/ports'
 import { childPhase } from '../src/renderer/child-model'
 import { executionCounts, ExternalOverview } from '../src/renderer/external-overview'
@@ -17,12 +17,12 @@ const row: SessionRow = {
 }
 
 it('counts execution independently of acknowledged failures, failed checks and pending merges', () => {
-  expect(childPhase(row, [failureId(row.turnId)])).toBe('completed')
+  expect(childPhase(row)).toBe('failed')
   expect(executionCounts([
     row, { ...row, state: 'completed', checks: 'failed', merge: 'ready', pending: 1 },
     { ...row, state: 'waiting', pending: 1 }, { ...row, state: 'queued' }, { ...row, state: 'starting' },
     { ...row, state: 'responding' }, { ...row, state: 'running' }, { ...row, state: 'stopped' }, { ...row, state: 'unknown' },
-  ])).toEqual({ running: 4, waiting: 1, completed: 1, failed: 1, stopped: 2 })
+  ])).toEqual({ running: 4, waiting: 2, completed: 0, failed: 1, stopped: 2 })
 })
 
 it('orders cards newest first, shows pending approvals and leaves unread file counts unknown', () => {

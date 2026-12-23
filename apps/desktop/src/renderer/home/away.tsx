@@ -1,3 +1,4 @@
+import { summary as cleanSummary } from '../language'
 import { PanelResizer } from '../layout'
 import { useNoted } from '../list-sync'
 import { notedTurn, reminderId } from '@clef/contracts'
@@ -57,7 +58,7 @@ function Failure({ event, row, tree, navigate, summary, visible, view, inspect }
         </div>
       </section>}
       <section>
-        {page === 'details' && summary && <><h3>{t('影响范围', 'Impact')}</h3><p>{summary}</p></>}
+        {page === 'details' && summary && <><h3>{t('影响范围', 'Impact')}</h3><p>{cleanSummary(summary)}</p></>}
         {run && <RunStatus run={run}/>}
         {page === 'run' && (run ? run.rows.map(r => <button className="sibling" key={r.session}
           onClick={() => navigate({ panel: 'session', runId: r.run, sessionId: r.session })}>
@@ -146,7 +147,7 @@ export default function AwaySummary({ away, needs, notices, tree, records, navig
                 <span className="home-line"><b className="clip">{title}</b>{failed && <span className="failed">{t('失败', 'Failed')}</span>}
                   {items.filter(i => i.handledBy).map(i => <Tag key={i.at}>{i.handledBy === 'phone' && <Smartphone size={12}/>}{handled(i)}</Tag>)}
                 </span>
-                <span className="clip" title={text}>{text}</span>
+                <span className="clip" title={text}>{text && cleanSummary(text)}</span>
               </span>
               {merge ? <MergeTag/> : <span className="home-link">
                 {request ? request.decision?.prompt.kind === 'approval' ? t('查看审批', 'Review request') : t('去回答', 'Answer') :

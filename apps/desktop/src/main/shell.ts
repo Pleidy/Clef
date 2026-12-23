@@ -2,7 +2,7 @@ import { Answer, Driver, ListPatch, PhoneCatalog, TerminalCommand } from '@clef/
 import type { LocalEngine } from '@clef/client-runtime/local'
 import { localFile, parseRoute } from './routes'
 import { app, dialog, globalShortcut, Menu, shell } from 'electron'
-import { lstat, stat } from 'node:fs/promises'
+import { lstat, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 import type { Preferences, Route, SettingsStore } from '../ports'
@@ -25,7 +25,8 @@ export const shellRequest = z.discriminatedUnion('method', [
     enabled:z.boolean().optional(),stayAwake:z.boolean().optional(),qualityPreset:z.enum(['auto','high','balanced','saver']).optional()
   })}),
   z.strictObject({ method: z.literal('codexHistoryRoots'), edit: z.union([z.literal('add'), z.strictObject({ remove: id })]).optional() }),
-  z.strictObject({ method: z.literal('preferences'), worktrees: z.enum(['choose','default']).optional(), policy: z.enum(['parallel', 'queue', 'worktree']).optional() }),
+  z.strictObject({ method: z.literal('pageError'), name: z.string(), stack: z.string() }),
+  z.strictObject({ method: z.literal('preferences'), masterCopies: z.boolean().optional(), worktrees: z.enum(['choose','default']).optional(), policy: z.enum(['parallel', 'queue', 'worktree']).optional() }),
   z.strictObject({ method: z.literal('selectProject'), path: id.refine(isAbsolute).optional() }),
   z.strictObject({ method: z.literal('providerPath'), driver: Driver, path: z.string().optional() }),
   z.strictObject({ method: z.enum(['integrationPaths', 'readActivity', 'quit', 'finishWelcome', 'storage', 'reclaim', 'awayActivity', 'dictate',
@@ -92,11 +93,18 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
         case 'dictate': return Menu.sendActionToFirstResponder('startDictation:')
         case 'storage': case 'reclaim': return link.storage(call.method === 'reclaim')
         case 'showPanel': return navigate({ panel: call.panel })
+        case 'pageError':
+          return writeFile(join(directory, 'diagnostics', 'renderer.json'),
+            JSON.stringify({ at: Date.now(), name: call.name, stack: call.stack }), { mode: 0o600 })
         case 'preferences': {
           const chosen = call.worktrees === 'choose' ? (await dialog.showOpenDialog({
             title: t('选择项目外的工作树目录', 'Choose a worktree folder outside the project'), properties: ['openDirectory', 'createDirectory']
           })).filePaths[0] : undefined
           const settings = await store.read()
+          if (call.masterCopies != null) {
+            settings.masterCopies = call.masterCopies
+            await store.write(settings)
+          }
           if (chosen || call.worktrees === 'default') {
             settings.worktreeRoot = chosen
             await store.write(settings)
@@ -107,7 +115,7 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
             await manage.dispatch({ method: 'projects' })
           }
           const { project, muted = [], workspaceConflictPolicy = 'parallel' } = settings
-          return { project, shortcut, muted, worktreeRoot: settings.worktreeRoot, workspaceConflictPolicy, login: app.getLoginItemSettings().openAtLogin } satisfies Preferences
+          return { project, shortcut, muted, masterCopies: settings.masterCopies, worktreeRoot: settings.worktreeRoot, workspaceConflictPolicy, login: app.getLoginItemSettings().openAtLogin } satisfies Preferences
         }
         case 'providerPath': {
           const settings = await store.read()

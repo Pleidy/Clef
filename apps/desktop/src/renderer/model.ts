@@ -2,11 +2,11 @@ import type { NativeAgent, OrchestrationRun, Decision, MessageBlock, SessionTurn
 import { checkLabel as label, handoffStatus } from '../ports'
 import type { TaskInfo } from '../ports'
 import { continuation } from './child-model'
-import { stateLabel, t } from './language'
+import { stateLabel, summary, t } from './language'
 import { CommandOutput, blockId, mergeBlock, type SessionEvent, type SessionRow } from '../ports'
 
 export const states = {
-  running: '运行中', waiting: '等待你', completed: '已完成', failed: '失败',
+  running: '进行中', waiting: '等待你', completed: '已完成', failed: '失败',
   queued: '排队中', stopped: '已中断'
 }
 export type Status = keyof typeof states
@@ -100,7 +100,7 @@ export function activityLabel(row: Pick<SessionRow, 'state' | 'activity' | 'agen
   if (row.checkpoint === 'failed') return t('检查点失败', 'Checkpoint failed')
   if (row.state === 'unknown') return sessionStateLabel(row)
   if (row.activity) return steps[row.activity] ?? steps[row.state] ?? stateLabel(status(row.state), states[status(row.state)])
-  return row.failure || steps[row.state] || mergeLabel(row.merge ?? '') || '—'
+  return row.failure && summary(row.failure) || steps[row.state] || mergeLabel(row.merge ?? '') || '—'
 }
 
 export function isLive(row: SessionRow) {

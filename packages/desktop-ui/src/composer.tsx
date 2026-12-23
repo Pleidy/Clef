@@ -46,6 +46,7 @@ export interface ComposerProps extends Appearance {
   onTarget?: (id: string) => void
   queue?: readonly QueuedMessage[]
   onQueueChange?: (change: QueueChange) => Promise<void>
+  runningChildren?: number
   onStop?: (sessionId: string) => void
   onDictate?: (sessionId: string) => Promise<string | void>
 }
@@ -99,7 +100,7 @@ export default function Composer(props: ComposerProps) {
 }
 
 function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: initial, capabilities, onSubmit, onUpload, findFiles,
-  preview, compact, toolbar, beforeModel, hint, evidence, modelOptions, modelCatalog, previewModel, continuation, onProfile, dispatchLabel, more, placeholder, sessions, targets, onTarget, queue, onQueueChange, onStop, onDictate, ...appearance }: ComposerProps) {
+  preview, compact, toolbar, beforeModel, hint, evidence, modelOptions, modelCatalog, previewModel, continuation, onProfile, dispatchLabel, more, placeholder, sessions, targets, onTarget, queue, onQueueChange, runningChildren, onStop, onDictate, ...appearance }: ComposerProps) {
   const t = labels(appearance.locale)
   const store = draftFor(sessionId)
   const { draft, error, failures, uploading } = useSyncExternalStore(store.subscribe, store.read)
@@ -365,7 +366,8 @@ function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: 
           </button>
           <div className="du-settings" id={settingsId} popover="auto">{settings}</div>
         </>}
-        {busy && onStop && supports('interrupt') && <button className="du-icon du-danger" aria-label={t('停止', 'Stop')} onClick={() => onStop(sessionId)}><Square /></button>}
+        {busy && onStop && supports('interrupt') && <button className={runningChildren ? 'du-danger' : 'du-icon du-danger'} aria-label={runningChildren ? undefined : t('停止', 'Stop')} onClick={() => onStop(sessionId)}>
+          {runningChildren ? t('停止（含 ' + runningChildren + ' 个子会话）','Stop (including ' + runningChildren + ' children)') : <Square />}</button>}
         {busy && showSend && <button className={steer ? 'du-icon' : 'du-icon du-send'} aria-label={t('排队', 'Queue')} title={t('排队', 'Queue')}
           disabled={!ready} onClick={() => send('queue')}><ListEnd /></button>}
         {showSend && (!busy || steer) && <button className={dispatchLabel ? 'du-primary' : 'du-icon du-send'}

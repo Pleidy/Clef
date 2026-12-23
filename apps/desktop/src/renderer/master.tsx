@@ -8,11 +8,11 @@ import {
 import type { DesktopNotice, UsageReport } from '@clef/contracts'
 import type { SessionRow } from '../ports'
 import { admin } from './actions'
-import { t } from './language'
-import { stateCount, status, type Master, type TreeRun } from './model'
+import { t, summary as cleanSummary } from './language'
+import { stateCount, type Master, type TreeRun } from './model'
 import { Elapsed, Icon } from './ui'
-import { dot, mainRoute, runName, sessionRoute } from './tree'
-import { external } from './child-model'
+import { mainRoute, runName, sessionRoute } from './tree'
+import { external, childNoted, childState } from './child-model'
 import { act, Reply, type OpenTask } from './task'
 import type { Selection } from './shell'
 import { dependencies, project, runNeeds, runUsage, stateName, useInfo, useRunFiles } from './master-run'
@@ -63,7 +63,7 @@ function History({ master, run, change, visible }: Pick<Props, 'master' | 'run' 
   </section>
 }
 
-const order = ['completed', 'running', 'waiting', 'failed', 'stopped', 'queued'] as const
+const order = ['completed', 'running', 'waiting', 'failed', 'stopped'] as const
 export default function MasterPage({ master, run, notices, navigate, open, right, showPanel, visible }: Props) {
   const [graph, setGraph] = useState(false)
   const [selection, select] = useState<string>()
@@ -91,13 +91,14 @@ export default function MasterPage({ master, run, notices, navigate, open, right
     nodes.find(n => n.before.length && n.row.state === 'queued') ?? nodes.find(n => n.before.length) ?? nodes[0]
   const results = rows.filter(row => row.state === 'completed' || row.state === 'failed')
     .sort((a, b) => (b.providerEndedAt ?? 0) - (a.providerEndedAt ?? 0))
-  const counts = Map.groupBy(rows, dot)
+  const counts = Map.groupBy(rows, childState)
   const attention = rows.filter(r => ['failed','waiting'].includes(attentionFor(r,noted).phase) || r.state === 'stopped')
+  const waiting = counts.get('waiting')?.filter(r => !childNoted(r,noted)).length ?? 0
   const running = counts.get('running')?.length ?? 0
-  const state = (['running', 'waiting', 'failed', 'stopped', 'queued', 'completed'] as const).find(key => counts.has(key))!
+  const state = (['running', 'waiting', 'failed', 'stopped', 'completed'] as const).find(key => counts.has(key))!
   const started = rows.filter(row => row.startedAt !== undefined)
   const start = started.length ? Math.min(...started.map(r => r.startedAt!)) : undefined
-  const live = counts.has('running') || rows.some(row => row.state === 'waiting') || counts.has('queued')
+  const live = counts.has('running') || rows.some(row => row.state === 'waiting')
   const end = !live && started.length ? Math.max(...started.map(r => r.providerEndedAt ?? r.startedAt!)) : undefined
   const source = run.source === 'Mobile' ? t('手机', 'Mobile') : run.source
   const root = master.row ?? rows[0]
@@ -148,11 +149,11 @@ export default function MasterPage({ master, run, notices, navigate, open, right
           <span>{t('完成 ', '')}{completed}/{total}{t('', ' done')}</span><b>{Math.round(100 * completed / total)}%</b>
         </div>
         <div className="run-progress" role="progressbar" aria-valuenow={completed} aria-valuemin={0} aria-valuemax={total} aria-label={runName(run)}>
-          {order.map(key => counts.get(key)?.map(row => <StatusDot key={row.session} state={key} label={row.title + ' · ' + stateName(status(row.state))}/>))}
+          {order.map(key => counts.get(key)?.map(row => <StatusDot key={row.session} state={key} label={row.title + ' · ' + stateName(key)}/>))}
         </div>
         <div className="m-line master-counts">
           {order.filter(key => key === 'running' || counts.has(key)).map(key =>
-            <span key={key} className={key === 'waiting' || key === 'failed' ? key : ''}>{counts.get(key)?.length ?? 0}{stateCount(key)}</span>)}
+            <span key={key} className={key === 'waiting' || key === 'failed' ? key : ''}>{key === 'waiting' ? waiting : counts.get(key)?.length ?? 0}{stateCount(key)}</span>)}
           <span className="stretch"/>{usage.total}
         </div>
         <div className="m-line master-actions">
@@ -182,7 +183,7 @@ export default function MasterPage({ master, run, notices, navigate, open, right
             {!!needs && <button className="brief-action" onClick={() => inspect('run')}>{t('查看待处理事项','Review pending items')} · {needs}<ChevronRight size={14}/></button>}
             {!!attention.length && <><h3>{t('需要关注','Needs attention')} · {attention.length}</h3>
               {attention.map(row => <button key={row.turnId} className="brief-issue" onClick={() => navigate(sessionRoute(row))}>
-                <StatusDot state={dot(row)}/><span>{row.title}<small>{row.failure || (row.checks === 'failed' ? t('验证失败','Checks failed') : stateName(dot(row)))}</small></span>
+                <StatusDot state={childState(row)}/><span>{row.title}<small title={row.failure}>{row.failure && cleanSummary(row.failure) || (row.checks === 'failed' ? t('验证失败','Checks failed') : stateName(childState(row)))}</small></span>
                 <ChevronRight size={14}/>
               </button>)}</>}
             {master.row && <button className="brief-action" onClick={() => navigate(sessionRoute(master.row!))}>{t('返回主对话','Open main chat')}<ChevronRight size={14}/></button>}

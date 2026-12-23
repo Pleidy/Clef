@@ -1,12 +1,21 @@
-import type { NativeAgent } from '@clef/contracts'
+import { attentionFor, type NativeAgent } from '@clef/contracts'
 import type { SessionRow } from '../ports'
-import { attentionFor } from '@clef/contracts'
 import { type Master } from './model'
 
-export const phases = ['waiting', 'running', 'completed', 'failed'] as const
-export function childPhase(row: SessionRow | NativeAgent, noted: readonly string[] = []): typeof phases[number] {
-  const { phase } = attentionFor(row, noted)
-  return phase === 'quiet' ? 'completed' : phase
+export const phases = ['running', 'waiting', 'completed', 'failed'] as const
+export function childPhase(row: SessionRow | NativeAgent): typeof phases[number] {
+  if (['failed','stopped','unknown'].includes(row.state)) return 'failed'
+  if (row.state === 'waiting' || 'pending' in row && row.pending) return 'waiting'
+  return row.state === 'completed' ? 'completed' : 'running'
+}
+
+export function childNoted(row: SessionRow | NativeAgent, noted: readonly string[]) {
+  const { key } = attentionFor(row, noted)
+  return !!key && noted.includes(key)
+}
+
+export function childState(row: SessionRow) {
+  return row.state === 'unknown' || row.state === 'stopped' ? 'stopped' : childPhase(row)
 }
 
 // Newest runs come first. A live assignment supersedes its reused history.

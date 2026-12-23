@@ -1,3 +1,4 @@
+import { summary as cleanSummary } from './language'
 import { PanelResizer } from './layout'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
@@ -218,7 +219,7 @@ export default function GlobalSearch({ route, title, model, projects, rows, visi
               onClick={() => right ? highlight(i) : open(result)} onDoubleClick={() => open(result)}>
               <Icon size={17}/><div><span><StatusDot state={dot(row)}/><b className="clip">{mark(row.title, hit.match)}</b>
                 <small>·　{labels[hit.source]}</small><time>{when(row.turnId === hit.turnId ? row.updatedAt : undefined)}</time></span>
-                <span className="clip">{hit.source === 'title' ? row.activity ? activityLabel(row) : row.failure || [row.provider, row.model].filter(Boolean).join(' · ') :
+                <span className="clip" title={row.failure}>{hit.source === 'title' ? row.activity ? activityLabel(row) : row.failure && cleanSummary(row.failure) || [row.provider, row.model].filter(Boolean).join(' · ') :
                   hit.path || hit.source === 'tool' ? <code><Snippet hit={hit}/></code> : <Snippet hit={hit}/>}</span>
               </div>
             </button>

@@ -30,7 +30,7 @@ export const ProviderAdminRequest = z.strictObject({
     z.strictObject({ kind: z.literal("list") }),
     z.strictObject({ kind: z.literal("settingsPatch"), changes: z.array(z.strictObject({
       field: z.enum(["providers","providerKeys","customProviders","modelServices","providerPaths","project","phonePort",
-        "preventSleep","idleSleep","workspaceConflictPolicy","worktreeRoot","codexHistoryRoots","relay","shortcut","muted","onboarded","pairedPhones","remoteControl"]),
+        "preventSleep","idleSleep","workspaceConflictPolicy","worktreeRoot","codexHistoryRoots","masterCopies","relay","shortcut","muted","onboarded","pairedPhones","remoteControl"]),
       before: z.string(), value: z.json().optional(),
     })).max(20) }),
     z.strictObject({ kind: z.literal("configure"), driver: Driver, enabled: z.boolean().optional(), authMode: authMode.optional() }),
@@ -46,7 +46,9 @@ export const ProviderAdminRequest = z.strictObject({
     z.strictObject({ kind: z.literal("catalog"), ...route }),
     z.strictObject({ kind: z.literal("check"), ...route, model: id.optional() }),
     z.strictObject({ kind: z.literal("history"), driver: native, offset: count.optional(), limit: count.optional() }),
-    z.strictObject({ kind: z.literal("detail"), ...historyKey, offset: count.optional(), limit: count.optional() }),
+    z.strictObject({ kind: z.literal("detail"), ...historyKey, revision: id.optional(), offset: count.optional(), limit: count.optional() }),
+    z.strictObject({ kind: z.literal("subagents"), sessionId: id,
+      watch: z.array(z.strictObject({ nativeId: id, revision: id.optional(), offset: count.optional(), limit: count.optional() })).optional() }),
     z.strictObject({ kind: z.literal("takeover"), driver: native.exclude(["agy"]), nativeId: id, runId: id, prompt: id,
       mode: z.enum(["queue", "fork"]).optional() }),
     z.strictObject({ kind: z.literal("usage"), runId: id.optional(), attemptId: id.optional(), routeId: id.optional() }),
@@ -112,7 +114,18 @@ export const ExternalMessageMeta = z.strictObject({
   steps: z.array(ExternalStep).optional(), files: z.array(ExternalFileChange).optional(),
 })
 export type ExternalMessageMeta = z.infer<typeof ExternalMessageMeta>
-const item = z.strictObject({ role: z.enum(["user", "assistant", "tool"]), text: z.string(), meta: ExternalMessageMeta.optional() })
+const historyTool = ExternalTool.extend({ status: ExternalTool.shape.status.or(z.literal("stopped")) })
+const historyMeta = ExternalMessageMeta.extend({ tools: z.array(historyTool).optional() })
+const item = z.strictObject({ outputs: z.record(z.string(), z.string()).optional(), role: z.enum(["user", "assistant", "tool"]), text: z.string(), meta: historyMeta.optional() })
+const detail = z.strictObject({ kind: z.literal("detail"), session, messages: z.array(item), next: count.nullable(),
+  live: ExternalLive.optional(), files: z.array(ExternalFileChange).optional(),
+  revision: id.optional(), replaceFrom: count.optional(), tokens: count.optional(), clearedAt: z.array(count).optional(), copyAt: count.optional() })
+export const ExternalAgent = z.strictObject({
+  nativeId: id, parentId: id, name: z.string(), role: z.string().optional(), model: z.string().optional(),
+  status: z.enum(["running", "completed", "stopped", "failed", "missing"]),
+  startedAt: count.optional(), endedAt: count.optional(), operations: count, tokens: count.optional(),
+})
+export type ExternalAgent = z.infer<typeof ExternalAgent>
 const change = z.strictObject({ path: id, entry: id, action: z.enum(["add", "remove", "unchanged", "conflict"]) })
 const status = z.strictObject({ driver: target, mcp: z.boolean(), skill: z.boolean(), statusLine: z.boolean(), extension: z.boolean() })
 export const ProviderAdminResult = z.strictObject({
@@ -133,8 +146,9 @@ export const ProviderAdminResult = z.strictObject({
       source: id, updatedAt: count, acpProvidesModels: z.boolean().optional(), httpStatus: count.optional(), authorized: z.boolean().nullable(),
       modelListed: z.boolean().nullable(), modelUsable: z.null() }),
     z.strictObject({ kind: z.literal("history"), sessions: z.array(session), next: count.nullable() }),
-    z.strictObject({ kind: z.literal("detail"), session, messages: z.array(item), next: count.nullable(),
-      live: ExternalLive.optional(), files: z.array(ExternalFileChange).optional() }),
+    detail,
+    z.strictObject({ kind: z.literal("subagents"), rootId: id, agents: z.array(ExternalAgent),
+      updates: z.array(z.strictObject({ revision: id, replaceFrom: count, detail })) }),
     z.strictObject({ kind: z.literal("takeover"), receipt: z.union([Receipt, ReceiptError]) }),
     UsageReport,
     z.strictObject({ kind: z.literal("integrations"), targets: z.array(status) }),

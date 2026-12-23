@@ -66,7 +66,7 @@ it('groups by run, uses the parent identity, and keeps end time independent from
   expect(matches({ ...row, state: 'unknown' }, 'review')).toBe(true)
   expect(stateCount(status('unknown'))).toBe(' 个等待你')
   expect(stateCount(status('stopped'))).toBe(' 个已中断')
-  expect(renderToStaticMarkup(createElement(Badge, { state: 'responding' }))).toContain('运行中')
+  expect(renderToStaticMarkup(createElement(Badge, { state: 'responding' }))).toContain('进行中')
 })
 
 it('shows the latest master source when older runs have no source', () => {

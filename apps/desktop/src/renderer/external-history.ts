@@ -23,6 +23,8 @@ export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: 
     query({ kind: 'detail', driver, nativeId: master.id, limit: 0 })))
   const hits = results.flatMap(result => {
     if (result.kind === 'error' && result.code === 'unknown-native-session') return []
+    if (result.kind === 'error' && result.code === 'empty-native-session') throw Error('empty')
+    if (result.kind === 'error' && result.code === 'ambiguous-native-session') throw Error('ambiguous')
     if (result.kind !== 'detail' || result.session.nativeId !== master.id) throw Error('unverified')
     return [result.session]
   })
@@ -33,19 +35,20 @@ export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: 
   return session
 }
 
-export async function dialogue({ nativeId, driver }: NativeHistorySession, query: Query) {
-  const messages: Dialogue = []
+export async function dialogue({ nativeId, driver }: NativeHistorySession, query: Query, prior?: Pick<History, 'revision' | 'messages'>): Promise<Pick<History, 'messages' | 'live' | 'files' | 'clearedAt' | 'copyAt' | 'revision' | 'tokens'>> {
+  let messages: Dialogue = []
   let offset = 0
   for (;;) {
-    const result = await query({ kind: 'detail', driver, nativeId, offset, limit: 4096 })
+    const result = await query({ kind: 'detail', driver, nativeId, offset, limit: 4096, ...(!offset && prior?.revision && { revision: prior.revision }) })
     if (result.kind !== 'detail' || result.session.nativeId !== nativeId || result.session.driver !== driver) throw Error('unverified')
+    if (!offset && prior && result.replaceFrom != null) messages = prior.messages.slice(0, result.replaceFrom)
     for (const message of result.messages) {
       if (message.role === 'tool' || (!message.text.trim() && !message.meta?.tools?.length && !message.meta?.thinking && !(message.role === 'user' && message.meta?.images?.length))) continue
       // Codex records environment and instruction envelopes as user messages.
       if (message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
       messages.push(message)
     }
-    if (result.next === null) return { messages, live: result.live, files: result.files }
+    if (result.next === null) return { messages, tokens: result.tokens, live: result.live, files: result.files, clearedAt: result.clearedAt, copyAt: result.copyAt, revision: result.revision }
     if (result.next <= offset) throw Error('invalid-cursor')
     offset = result.next
   }

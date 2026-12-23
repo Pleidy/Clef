@@ -1,23 +1,23 @@
 import { FileViewer, useFileViewer } from './file-viewer'
 import { PanelResizer } from './layout'
-import { parseSystemNotification } from '@clef/contracts'
-import { UserPrompt } from './prompt'
+import { Changes, recordedAction, recordedItems } from './recorded'
+import { Running, operationLabel } from './process'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUp, CircleCheck, CircleX, Info, Button, DiffViewer, ExternalLink, useVisibleClock, Ellipsis, GitBranch, LockKeyhole, MessageBlocks, RefreshCw, Tabs, X } from '@clef/desktop-ui'
-import type { DesktopNotice, ExternalFileChange, ExternalLive, ExternalMessageMeta, ExternalStep, NativeHistorySession } from '@clef/contracts'
-import { startupHint, type Route, type SessionRow } from '../ports'
-import { childrenOf, chatRun, continuation, duration } from './child-model'
+import { ArrowUp, Button, Ellipsis, GitBranch, LockKeyhole, RefreshCw, Tabs, X } from '@clef/desktop-ui'
+import type { DesktopNotice, NativeHistorySession } from '@clef/contracts'
+import { type Route, type SessionRow } from '../ports'
+import { childrenOf, chatRun, continuation } from './child-model'
 import { ChildrenButton, RunChildren } from './children'
 import { DecisionCard } from './decision'
 import { dialogue, findHistory, ownershipText, sendExternal } from './external-history'
 import { ExternalOverview } from './external-overview'
-import { t } from './language'
-import { fileUrl, turnFile, fileResolver } from './turn-files'
-import { isLive, retryLabel, type Master, type TreeRun } from './model'
+import { t, explanation } from './language'
+import { turnFile, fileResolver } from './turn-files'
+import { isLive, type Master, type TreeRun } from './model'
 import { useRunFiles } from './master-run'
 import { sessionRoute } from './tree'
-import { showDialog, Virtual, type ListItem } from './ui'
+import { showDialog, Virtual } from './ui'
 import './session.css'
 import './external-chat.css'
 
@@ -28,23 +28,26 @@ type History = Awaited<ReturnType<typeof dialogue>>
 type HistoryState =
   | { status: 'ready'; session: NativeHistorySession; history: History }
   | { status: 'loading' | 'offline'; session?: NativeHistorySession; history?: History }
-  | { status: 'missing' | 'ambiguous' | 'error'; session?: never; history?: never }
+  | { status: 'missing' | 'empty' | 'ambiguous' | 'error'; session?: never; history?: never }
 
 export function historyFailure(error: unknown): HistoryState {
   const reason = error instanceof Error && error.message
-  return { status: reason === 'missing' || reason === 'ambiguous' ? reason : 'error' }
+  return { status: reason === 'empty' || reason === 'missing' || reason === 'ambiguous' ? reason : 'error' }
 }
 
-export function historyView(state: HistoryState, childCount: number) {
+export function historyView(state: HistoryState, childCount: number, claude = false) {
   const { status, history } = state
+  const missing = ['empty','missing','ambiguous','error'].includes(status)
   return {
-    overview: status === 'missing' && childCount > 0,
+    missing, overview: missing && childCount > 0,
     messages: status === 'loading' ? [] : history?.messages ?? [],
     live: status === 'ready' ? history.live : undefined,
     message: {
       loading: t('正在读取原会话…', 'Loading conversation…'),
       ready: '',
-      missing: t('未找到这个主会话的本机记录。', 'No matching local history.'),
+      empty: t('这个会话还没有对话。', 'This session has no messages yet.'),
+      missing: claude ? t('这个对话的本机记录不在了。Claude 默认只保留约 30 天。', 'This local conversation is gone. Claude keeps conversations for about 30 days by default.') :
+        t('没有找到这个主会话的本机记录。', 'No local record of this main session was found.'),
       ambiguous: t('无法唯一确定原会话的来源，已暂停输入。', 'The conversation source is ambiguous. Input is disabled.'),
       error: t('无法读取原会话或确认占用状态，已暂停输入。', 'Could not read the conversation or verify its writer. Input is disabled.'),
       offline: t('本机引擎已断开', 'Engine offline'),
@@ -70,7 +73,7 @@ export default function ExternalChat({ externalActivity, master, run, records, n
   const [reading, setHistoryState] = useState<HistoryState>({ status: 'loading' })
   const historyState: HistoryState = offline ? { ...reading, status: 'offline' } : reading
   const { session, history, status: state } = historyState
-  const { messages, live, overview, message } = historyView(historyState, rows.length)
+  const { messages, live, overview, missing, message } = historyView(historyState, rows.length, master.source === 'Claude Code' || id.startsWith('local_'))
   const changes = history?.files
   const [failure, fail] = useState('')
   const [revision, refresh] = useState(0)
@@ -86,10 +89,10 @@ export default function ExternalChat({ externalActivity, master, run, records, n
   const inUse = !!active || !!(claim && !own)
   const agy = session?.driver === 'agy'
   const canEnd = !agy && own && isLive(own)
-  const upgrade = session?.loadSession === false
+  const upgrade = session?.driver === 'gemini' && session.loadSession === false && !history?.copyAt
   const held = session?.ownership?.holder && session.cwd !== 'unresolved'
   // Recheck ownership before sending, without blurring an editable draft.
-  const locked = state !== 'ready' || upgrade || agy || sending || !held && (!!session?.writer || inUse)
+  const locked = state !== 'ready' || session?.loadSession === false || agy || sending || !held && (!!session?.writer || inUse)
   const blocked = !visible || checking || locked
   const origin = document.getElementById('chat-origin')
   const actions = document.getElementById('chat-actions')
@@ -118,8 +121,8 @@ export default function ExternalChat({ externalActivity, master, run, records, n
       try {
         const next = await findHistory(master, query)
         if (cancelled) return
-        const key = JSON.stringify([next.driver, next.updatedAt, next.driver === 'agy' && Date.now() - next.updatedAt <= 600000])
-        const history = loaded.current?.key === key ? loaded.current.history : await dialogue(next, query)
+        const key = JSON.stringify([next.driver, next.updatedAt, !!next.writer, Date.now() - next.updatedAt <= 600000])
+        const history = loaded.current?.key === key ? loaded.current.history : await dialogue(next, query, loaded.current?.history)
         if (cancelled) return
         loaded.current = { key, history }
         setHistoryState({ status: 'ready', session: next, history })
@@ -170,27 +173,14 @@ export default function ExternalChat({ externalActivity, master, run, records, n
     finally { send(false); refresh(n => n + 1) }
   }
 
-  const items: ListItem[] = messages.map(({ role, text, meta }, index) => {
-    const key = String(index)
-    if (role === 'user') {
-      const note = parseSystemNotification(text)
-      if (note) return { key, height: 32, content: <SystemNote open={viewer.open} {...note}/> }
-      return { key, height: 86, content: <UserPrompt text={text} onLink={viewer.open} resolveFile={resolveFile} preview={preview}
-        attachments={meta?.images?.map(img => ({ id: img.file, name: img.name, image: true }))}/> }
-    }
-    return { key, height: 126, content:
-      <div className="turn-response">{meta && <Execution meta={meta}/>}<Suspense fallback={<p>{text}</p>}><MessageBlocks onLink={viewer.open} resolveFile={resolveFile} locale={document.documentElement.lang === 'en' ? 'en' : 'zh-CN'} blocks={[
-        { sessionId: id, turnId: key, messageId: key, blockId: key, version: 1, mode: 'final', kind: 'text', text }
-      ]}/></Suspense>{!!meta?.files?.length && <Changes open={viewer.open} workspace={workspace} files={meta.files}/>}</div> }
-  })
-  const retry = retryLabel(own?.activity)
-  if (live?.active || retry) items.push({ key: 'progress', height: 120, content: live?.active
-    ? <Progress live={live} retry={retry}/> : <p>{t('处理中', 'Working')} · {retry}</p> })
-  if (!items.length) items.push({ key:'empty', height:80, content:<p className="external-empty">
+  const current = live?.tools?.findLast(tool => tool.status === 'running')
+  const waiting = rows.filter(r => r.state === 'running').length
+  const items = recordedItems({ id, messages, rows, navigate, open: viewer.open, workspace, resolveFile, preview, live: live?.active, clearedAt: history?.clearedAt })
+  if (!items.length && !missing) items.push({ key:'empty', height:80, content:<p className="external-empty">
     {message || t('暂无可显示的对话。','No messages yet.')}</p> })
   const driver = agy ? 'Antigravity' : session?.driver === 'gemini' ? 'Gemini CLI' : session?.driver === 'claude' ? 'Claude Code' : session?.driver === 'codex' ? 'Codex' : master.source || 'CLI'
   const unresolved = session?.cwd === 'unresolved'
-  const label = offline ? t('引擎已断开','Offline') : state === 'loading' ? t('检查中…','Checking…') : upgrade || agy || unresolved ? t('仅查看','Read only') : inUse ? t('Clef 对话中','Active in Clef') :
+  const label = offline ? t('引擎已断开','Offline') : state === 'loading' ? t('检查中…','Checking…') : session?.loadSession === false || agy || unresolved ? t('仅查看','Read only') : inUse ? t('Clef 对话中','Active in Clef') :
     session?.writer ? t('占用中','In use') : session ? t('可继续','Available') : t('仅查看','Read only')
   const status = message || ownershipText(session?.ownership) || (upgrade ? t('当前版本仅支持查看', 'This version is read-only') : unresolved ? t('原工作目录未解析', 'Original folder unresolved') : inUse ? t('Clef 处理中', 'Clef is working') :
     agy || session?.writer ? driver + t(' 占用中', ' in use') : t('发送前需确认', 'Confirm before sending'))
@@ -202,21 +192,26 @@ export default function ExternalChat({ externalActivity, master, run, records, n
   return <section className="session external-chat">
     {origin && createPortal(<span className="external-origin">{locked && <LockKeyhole size={12}/>}{driver} · {label}</span>, origin)}
     {actions && createPortal(<div className="flex">
-      <ChildrenButton count={rows.length} selected={right && !viewer.active && page === 'run'} show={() => right && !viewer.active && page === 'run' ? panel(false) : show()}/>
+      <ChildrenButton count={missing ? 0 : rows.length} selected={right && !viewer.active && page === 'run'} show={() => right && !viewer.active && page === 'run' ? panel(false) : show()}/>
       <details><summary aria-label={t('会话操作', 'Session actions')}><Ellipsis size={17}/></summary>
         <div className="shell-pop"><button onClick={() => navigate({ panel:'master', masterSessionId:id, runId:run.run, summary:true })}>
           {t('任务管理', 'Manage tasks')}</button></div></details>
     </div>, actions)}
     <div className="split">
       <div className="session-column"><section className="live">
+        {missing && <div className="history-notice" role="alert">{message}
+          <button disabled={checking} onClick={() => refresh(n => n + 1)}>{t('重新检查','Check again')}</button></div>}
+        {history?.copyAt != null && <div className="history-notice">{t('原对话已被清理，这是 Clef 在 ', 'The original was removed. Clef saved this copy on ') +
+          new Date(history.copyAt).toLocaleString(document.documentElement.lang) + t(' 存的副本','')}</div>}
         {overview ? <ExternalOverview {...{ rows, notices, visible, navigate }}/> :
-          <Virtual className="timeline" items={items} position={position.current} follow/>}
+          <Virtual className="timeline" arrivals={{replies:items.map(item => item.key),requests:new Set()}} items={items} position={position.current} follow/>}
         {own && notices.map(({ decision, delivery }) => decision?.state.status === 'pending' && decision.turnId === own.turnId &&
           decision.prompt.kind !== 'worktree' && <DecisionCard key={delivery.resultId} decision={decision} row={own}/>)}
-        {(failure || own?.failure) && <small role="alert">{failure || (own?.failure && (startupHint(own.failure, t) ?? own.failure))}</small>}
-        <div className="external-status flex" role="status">
-          {(locked || held) && <LockKeyhole size={13}/>}
-          <span className="stretch">{status}</span>
+        {(failure || own?.failure) && <small role="alert" title={own?.failure}>{failure || (own?.failure && explanation(own.failure))}</small>}
+        {!missing && <div className="external-status flex" title={status}>
+          <Running active={live?.active} waiting={waiting} tokens={history?.tokens} start={live?.startedAt}
+            operation={current && operationLabel(recordedAction(current))} label={live?.focus}/>
+          <span className="stretch"/>
           {upgrade && <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers' })}>
             {t('升级 Gemini CLI', 'Upgrade Gemini CLI')}</button>}
           {held && !locked && <>
@@ -224,11 +219,12 @@ export default function ExternalChat({ externalActivity, master, run, records, n
             {session.ownership?.fork && <button disabled={blocked || !draft.trim()} onClick={() => submit('fork')}>{t('分叉成新会话', 'Fork session')}</button>}
           </>}
           {canEnd && <button disabled={sending} onClick={end}>{t('结束对话', 'End chat')}</button>}
-          {(state !== 'ready' || !canEnd) &&
-            <button disabled={checking || state === 'loading' || offline || sending} onClick={() => { loaded.current = undefined; refresh(n => n + 1) }}>
+          {session?.writer && <span className="clip" title={status}>{status}</span>}
+          {(state === 'offline' || session?.writer || failure) &&
+            <button disabled={checking || offline || sending} onClick={() => { loaded.current = undefined; refresh(n => n + 1) }}>
               <RefreshCw size={12}/>{t('重新检查', 'Check again')}</button>}
-        </div>
-        {!overview && <div className="external-entry" data-blocked={locked} aria-busy={checking}>
+        </div>}
+        {!missing && <div className="external-entry" data-blocked={locked} aria-busy={checking}>
           <textarea disabled={locked} rows={1} value={draft} aria-label={t('继续外部会话', 'Continue external conversation')}
             placeholder={placeholder} onChange={e => update(e.target.value)}
             onKeyDown={e => {
@@ -252,7 +248,7 @@ export default function ExternalChat({ externalActivity, master, run, records, n
             <Button tone="primary" disabled={blocked} onClick={() => submit()}>{t('确认并发送','Confirm and send')}</Button></div>
         </dialog>}
       </section></div>
-      {right && <aside className="right-panel">
+      {right && !missing && <aside className="right-panel">
         <PanelResizer side="right"/>
         <Tabs value={page} onChange={page => { viewer.select(undefined); tab(page) }} items={[{ id:'run', label:t('子会话','Child sessions'), count:rows.length },
           { id:'changes', label:t('变更','Changes') }, { id:'files', label:t('文件','Files') }]}/>
@@ -271,92 +267,4 @@ export default function ExternalChat({ externalActivity, master, run, records, n
       </aside>}
     </div>
   </section>
-}
-
-function Steps({ steps, live }: { steps: ExternalStep[]; live?: boolean }) {
-  return <div className="ext-steps">
-    {steps.map(({ title, status }, i) => <div className="ext-line" key={i}>
-      {live && status === 'in_progress' ? <i className="rail-spinner"/> :
-        <b data-status={status}>{{ done: '✓', failed: '×', skipped: '–', pending: '○', in_progress: '○' }[status]}</b>}
-      {title}
-    </div>)}
-  </div>
-}
-
-function Execution({ meta }: { meta: ExternalMessageMeta }) {
-  const { steps, tools, thinking, durationMs } = meta
-  const parts: string[] = []
-  if (durationMs != null) {
-    const elapsed = durationMs >= 60000 ? Math.floor(durationMs / 60000) + 'm' : Math.floor(durationMs / 1000) + 's'
-    parts.push(t('已处理 ', 'Worked for ') + elapsed)
-  }
-  if (tools && tools.length >= 2) parts.push(tools.length + t(' 项操作', ' actions'))
-  if (steps?.some(s => s.status === 'done' || s.status === 'failed')) parts.push(steps.filter(s => s.status === 'done').length + '/' + steps.length + t(' 步骤', ' steps'))
-  if (!thinking && !tools?.length && !steps?.length)
-    return parts.length ? <div className="ext-execution">{parts[0]}</div> : null
-  return <details className="ext-execution">
-    <summary>{parts.join(' · ') || t('思考过程', 'Thinking')}</summary>
-    <div className="ext-card">
-      {thinking && <p>{thinking}</p>}
-      {!!tools?.length && <div>{tools.map((tool, i) => <div key={i} className="ext-line" title={tool.name}>
-        <b data-status={tool.status}>{{ running: '–', done: '✓', failed: '×' }[tool.status]}</b>
-        <span className="stretch">{tool.summary}</span>{tool.durationMs != null && <time>{duration(tool.durationMs)}</time>}
-      </div>)}</div>}
-      {!!steps?.length && <Steps steps={steps}/>}
-    </div>
-  </details>
-}
-
-function Changes({ files, open, workspace }: { files: ExternalFileChange[]; open(href: string): void; workspace?: string }) {
-  const counts = (list: ExternalFileChange[]) => <>
-    <b data-status="done">+{list.reduce((n, f) => n + f.additions, 0)}</b>
-    <b data-status="failed">−{list.reduce((n, f) => n + f.deletions, 0)}</b>
-  </>
-  return <details className="ext-card ext-changes">
-    <summary>{files.length} {t('个文件变更', 'files changed')} {counts(files)}
-      <span className="ext-view">{t('查看', 'Review')}</span><span className="ext-hide">{t('收起', 'Collapse')}</span>
-    </summary>
-    {files.map(file => <details key={file.path}>
-      <summary title={file.path}>
-        {workspace || file.path.startsWith('/') ?
-          <button className="clip stretch" onClick={() => open(turnFile(workspace ?? '/', file.path).href)}>
-            {file.path.split('/').at(-1)} <ExternalLink size={14}/>
-          </button> : <span className="clip stretch">{file.path}</span>}
-        {counts([file])}
-
-      </summary>
-      {file.patch && <Suspense><DiffViewer locale={document.documentElement.lang === 'en' ? 'en' : 'zh-CN'} files={[file]} patch={file.patch}/></Suspense>}
-    </details>)}
-  </details>
-}
-
-function Progress({ live, retry }: { live: ExternalLive; retry?: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const now = useVisibleClock(ref, true)
-  const focus = live.focus || live.tools?.findLast(tool => tool.status === 'running')?.summary
-  return <div ref={ref} className="ext-card ext-progress">
-    {!!live.steps?.length && <>
-      {live.steps.some(s => s.status === 'done' || s.status === 'failed') &&
-        <p>{live.steps.filter(s => s.status === 'done').length}/{live.steps.length} {t('步骤', 'steps')}</p>}
-      <Steps steps={live.steps} live/>
-    </>}
-    {focus && <p>{focus}</p>}
-    <div className="ext-line"><i className="rail-spinner"/>
-      {live.phase === 'thinking' ? t('思考中', 'Thinking') : t('处理中', 'Working')}
-      {retry && <span>{retry}</span>}
-      {live.startedAt != null && <time>{duration(now - live.startedAt)}</time>}
-      {!!live.backgroundTasks && t(live.backgroundTasks + ' 个后台任务运行中', live.backgroundTasks + ' background tasks')}
-    </div>
-  </div>
-}
-
-function SystemNote({ kind, status, summary, outputFile, raw, open }: NonNullable<ReturnType<typeof parseSystemNotification>> & { open(href: string): void }) {
-  const Icon = status === 'completed' ? CircleCheck : status === 'failed' ? CircleX : Info
-  const label = status === 'completed' ? t('已完成', 'Completed') : status === 'failed' ? t('失败', 'Failed') :
-    status ?? (kind === 'task' ? t('任务通知', 'Task notification') : t('代理通知', 'Agent notification'))
-  return <details className="ext-system-note">
-    <summary><Icon size={14}/>{label}<span className="clip">{summary}</span></summary>
-    {outputFile?.startsWith('/') ? <button className="link" onClick={() => open(fileUrl(outputFile))}>{outputFile}</button> : outputFile}
-    <pre>{raw}</pre>
-  </details>
 }

@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readdir, readFile, stat, realpath } from 'node:fs/promises'
-import { basename, isAbsolute, join } from 'node:path'
+import { claudeMessage, dialogueCache, dispatch } from './dialogue.ts'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { isHiddenUserEnvelope, parseSystemNotification, ExternalStep, type ExternalImage, type ExternalFileChange, type ExternalLive, type ExternalMessageMeta, type ExternalTool, type AdminResult, type Driver as Cli, type NativeHistorySession, type SessionOwnership } from '@clef/contracts'
@@ -14,7 +15,7 @@ type Row = NativeHistorySession & { file: string }
 type Message = Extract<AdminResult, { kind: 'detail' }>['messages'][number]
 type Owner = Pick<NativeHistorySession, 'writer' | 'sessionId' | 'ownership'>
 const run = promisify(execFile)
-const entries = async (dir: string) => readdir(dir, { withFileTypes: true }).catch(error => {
+export const entries = async (dir: string) => readdir(dir, { withFileTypes: true }).catch(error => {
   if (error.code === 'ENOENT') return []
   throw error
 })
@@ -48,6 +49,12 @@ async function* records(file: string) {
   for await (const line of fd.readLines({ autoClose: false })) {
     try { yield JSON.parse(line) } catch { /* Native writers can be appending the final row. */ }
   }
+}
+
+export async function readRecords(file: string) {
+  const rows = []
+  for await (const row of records(file)) rows.push(row)
+  return rows
 }
 
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
@@ -143,10 +150,11 @@ function edit(path: string, args: Record<string, unknown>, turnFiles: Changes, t
 }
 
 type Detail = Extract<AdminResult, { kind: 'detail' }>
-async function* transcript(row: Row, result: Detail, recent: boolean) {
+export async function* transcript(row: Row, result: Detail, recent: boolean, lines: AsyncIterable<any> | Iterable<any> = transcriptRows(row.file)) {
   const total: Changes = new Map()
   const tasks = new Map<string, { tool?: ExternalTool; startedAt: number; turn: number }>()
   let turn = 0, completedTurn = -1
+  const outputs = new Map<object, string>()
   const pending: { tool?: ExternalTool; path?: string; correct?: (plus: number, minus: number) => void }[] = []
   let turnFiles: Changes = new Map()
   let reply: { content: string; meta: ExternalMessageMeta } | undefined
@@ -163,7 +171,7 @@ async function* transcript(row: Row, result: Detail, recent: boolean) {
   let steps: ExternalStep[] | undefined, focus: string | undefined
   let startedAt: number | undefined, since: number | undefined
   let phase: ExternalLive['phase']
-  for await (const r of transcriptRows(row.file)) {
+  for await (const r of lines) {
     const text = typeof r.content === 'string' ? r.content.trim() : ''
     const time = Date.parse(r.created_at)
     const at = time >= 0 ? time : undefined
@@ -225,12 +233,12 @@ async function* transcript(row: Row, result: Detail, recent: boolean) {
             pending.push({ path })
             continue
           }
-          const summary = arg('toolSummary') || (name === 'run_command' ? arg('CommandLine') :
-            path ? name + ' · ' + basename(path) : arg('query') || arg('ToolName') || arg('Role') || arg('Prompt'))
-          const tool: ExternalTool = { name, summary: (summary || name).split('\n', 1)[0].slice(0, 180), status: 'running' }
+          const summary = (name === 'run_command' && arg('CommandLine')) || path || arg('query') || arg('toolSummary') ||
+            arg('ToolName') || arg('Role') || arg('Prompt') || name
+          const tool: ExternalTool = { name, summary: recent ? summary.split('\n', 1)[0].slice(0, 180) : summary, status: 'running' }
           const tools = meta.tools ??= []
           tools.push(tool)
-          if (tools.length > (recent ? 12 : 40)) tools.shift()
+          if (recent && tools.length > 12) tools.shift()
           const correct = path && editing ? edit(path, args, turnFiles, total, (recent ? 4 : 12) * 1024) : undefined
           pending.push({ tool, path, correct })
         }
@@ -256,6 +264,7 @@ async function* transcript(row: Row, result: Detail, recent: boolean) {
       if (running) tasks.set(id ?? String(r.step_index), { tool, turn, startedAt: at ?? start })
       if (tool) {
         tool.status = running ? 'running' : ['ERROR', 'FAILED'].includes(r.status) ? 'failed' : 'done'
+        if (text && !recent && (tool.status === 'failed' || dispatch(tool))) outputs.set(tool, text)
         const end = Date.parse(/Completed At:\s*([^\n]+)/.exec(text)?.[1] ?? '')
         if (end >= start) tool.durationMs = end - start
       }
@@ -271,6 +280,9 @@ async function* transcript(row: Row, result: Detail, recent: boolean) {
     }
   }
   yield* flushReply(true)
+  if (!recent && (meta.tools?.length || meta.thinking)) {
+    yield { message: { role: 'assistant', content: '', meta } }
+  }
   const now = Date.now()
   for (const [id, task] of tasks) {
     if (task.turn < completedTurn && now - task.startedAt > 2 * 60 * 60 * 1000) tasks.delete(id)
@@ -280,6 +292,12 @@ async function* transcript(row: Row, result: Detail, recent: boolean) {
     active, phase: tasks.size ? 'waiting_tasks' : steps?.some(s => s.status === 'in_progress') ? 'working' : phase,
     startedAt, steps, focus, backgroundTasks: tasks.size, tools: meta.tools?.slice(-12), thinking: meta.thinking,
   } : { active }
+  if (outputs.size) for (const message of result.messages) {
+    for (const [slot, tool] of (message.meta?.tools ?? []).entries()) {
+      const output = outputs.get(tool)
+      if (output) (message.outputs ??= {})[slot] = output
+    }
+  }
   if (active) result.session.writer = 'desktop'
   else for (const { meta } of result.messages) {
     for (const step of meta?.steps ?? []) if (step.status === 'in_progress') step.status = 'pending'
@@ -319,6 +337,39 @@ async function codexRows(root: string, extra: boolean, id?: string): Promise<Row
   return rows
 }
 
+// Read backwards so polling a long conversation only touches its last records.
+async function claudeRow(file: string): Promise<Row | undefined> {
+  const nativeId = basename(file, '.jsonl')
+  await using fd = await open(file)
+  const { size, mtimeMs } = await fd.stat()
+  let end = size
+  const tail: Buffer[] = []
+  while (end) {
+    const length = Math.min(end, 65536)
+    end -= length
+    const chunk = Buffer.allocUnsafe(length)
+    const { bytesRead } = await fd.read(chunk, 0, length, end)
+    let stop = bytesRead
+    while (stop > 0) {
+      const start = chunk.lastIndexOf(10, stop - 1) + 1
+      const part = chunk.subarray(start, stop)
+      if (!start && end) { tail.push(part); break }
+      stop = start - 1
+      const line = tail.length ? Buffer.concat([part, ...tail.reverse()]).toString() : part.toString()
+      tail.length = 0
+      if (!line) continue
+      let row
+      try { row = JSON.parse(line) } catch { continue }
+      if (!claudeMessage(row) || row.isSidechain || !row.cwd) continue
+      const content = row.message?.content
+      const title = typeof content === 'string' ? content : row.customTitle ??
+        (Array.isArray(content) && content.find(p => p.type === 'text')?.text || '')
+      return { driver: 'claude', file, nativeId, cwd: row.cwd, title, updatedAt: Math.floor(mtimeMs),
+        origin: source(row.entrypoint), writer: null }
+    }
+  }
+}
+
 async function claudeRows(root: string, id?: string) {
   const rows: Row[] = []
   for (const dir of await entries(join(root, 'projects'))) {
@@ -326,15 +377,8 @@ async function claudeRows(root: string, id?: string) {
     for (const entry of await entries(join(dir.parentPath, dir.name))) {
       if (id && entry.name !== id + '.jsonl') continue
       if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue
-      const file = join(entry.parentPath, entry.name)
-      for await (const record of records(file)) {
-        if (!record.cwd || !record.sessionId) continue
-        if (record.isSidechain || record.sessionId !== basename(file, '.jsonl')) break
-        rows.push({ driver: 'claude', file, nativeId: record.sessionId, cwd: record.cwd,
-          title: typeof record.message?.content === 'string' ? record.message.content : record.customTitle ?? '',
-          updatedAt: Math.floor((await stat(file)).mtimeMs), origin: source(record.entrypoint), writer: null })
-        break
-      }
+      const row = await claudeRow(join(entry.parentPath, entry.name))
+      if (row) rows.push(row)
     }
   }
   return rows
@@ -489,11 +533,11 @@ export async function externalOwner(driver: Cli, root: string, nativeId: string,
 }
 
 export function nativeHistory(root: string, driver: Driver, owner: (id: string, root: string) => Owner | Promise<Owner>,
-  extraRoots: string[] = []) {
+  extraRoots: string[] = [], cached = dialogueCache()) {
   function scan(dir: string, id?: string) {
     switch (driver) {
       case 'codex': return codexRows(dir, dir !== root, id)
-      case 'agy': return agyRows(dir, id)
+      case 'agy': return Promise.all([dir, ...extraRoots].map(d => agyRows(d, id))).then(groups => groups.flat())
       case 'gemini': return geminiRows(dir, extraRoots, id)
       case 'claude': return claudeRows(dir, id)
     }
@@ -504,6 +548,7 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
       const items = await scan(dir)
       for (const row of items) {
         const prior = sessions.get(row.nativeId)
+        if (prior && driver === 'agy') throw new AdminError('ambiguous-native-session')
         if (!prior || (dir === prior.root && row.updatedAt > prior.updatedAt)) sessions.set(row.nativeId, { ...row, root: dir })
       }
     }
@@ -519,6 +564,7 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
     for (const dir of driver === 'codex' ? [root, ...extraRoots] : [root]) {
       const hits = await scan(dir, nativeId)
       if (hits.length > 1) throw new AdminError('ambiguous-native-session')
+      if (hits.length && driver === 'codex' && !existsSync(hits[0].file)) continue
       if (hits.length) return { ...hits[0], root: dir }
     }
     throw new AdminError('unknown-native-session')
@@ -539,63 +585,91 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
         throw new AdminError('stale-session')
       return { ...session, rollout: row.root === root ? undefined : row.file }
     },
-    async detail(nativeId: string, offset = 0, limit = 100, recent = false) {
-      const row = await find(nativeId)
+    async detail(nativeId: string, offset = 0, limit = 100, recent = false, revision?: string) {
+      const ids = driver === 'claude' ? await segments(root, nativeId) : [nativeId]
+      const rows = await Promise.all(ids.map(find))
+      const row = rows.at(-1)!
       const session = await describe(row)
-      const messages: Message[] = []
-      const result: Detail = { kind: 'detail', session, messages, next: null }
-      if (limit === 0) return result
-      let index = 0
-      let bytes = 0
-      for await (const rec of driver === 'agy' ? transcript(row, result, recent) : driver === 'gemini' ? geminiMessages(row.file) : records(row.file)) {
-        if (rec.isMeta || rec.isSidechain) continue
-        const item = driver === 'codex' ? rec.type === 'response_item' && rec.payload : rec.message
-        if (!item) continue
-        const role = item.type === 'function_call_output' || (driver === 'claude' && Array.isArray(item.content) &&
-          item.content.every((c: { type?: string }) => c.type === 'tool_result')) ? 'tool' : item.role
-        if (!['user', 'assistant', 'tool'].includes(role)) continue
-        const content = item.content ?? item.output
-        let text = typeof content === 'string' ? content : Array.isArray(content)
-          ? content.map(c => c.text ?? (role === 'tool' && typeof c.content === 'string' ? c.content : '')).filter(Boolean).join('\n') : ''
-        const meta = driver === 'agy' || driver === 'gemini' ? item.meta : undefined
-        const hasMeta = (role === 'user' && meta?.images?.length) || meta?.tools?.length || meta?.thinking
-        if (role === 'user' && isHiddenUserEnvelope(text)) continue
-        if (recent) {
-          if (role === 'tool' || (!text.trim() && !hasMeta)) continue
-          if (role === 'user' && text.length > 8000) text = truncateNotification(text)
-          if (text === '' && hasMeta) {
-            index++
-            if (!offset || index <= offset) {
-              messages.push({ role, text: '', meta })
-              if (messages.length > limit) messages.shift()
-            }
-          }
-          for (let at = 0; at < text.length;) {
-            let end = Math.min(at + 8000, text.length)
-            if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--
-            index++
-            if (!offset || index <= offset) {
-              messages.push({ role, text: text.slice(at, end), ...(meta && end === text.length && { meta }) })
-              if (messages.length > limit) messages.shift()
-            }
-            at=end
-          }
-          if (offset && index >= offset && driver !== 'agy') break
-          continue
-        }
-        if ((!text && !hasMeta) || index++ < offset) continue
-        if (result.next !== null) continue
-        const size = Buffer.byteLength(text) + (meta ? Buffer.byteLength(JSON.stringify(meta)) : 0)
-        if (messages.length === limit || (driver === 'agy' && messages.length && bytes + size > 512 * 1024)) {
-          result.next = offset + messages.length
-          if (driver !== 'agy') break
-          continue
-        }
-        bytes += size
-        messages.push({ role, text, ...(meta && { meta }) })
+      if (nativeId !== row.nativeId) {
+        session.nativeId = nativeId
+        session.loadSession = false
       }
-      if (recent && messages.length) result.next = (offset ? Math.min(index, offset) : index) - messages.length || null
-      return result
+      const result: Detail = { kind: 'detail', session, messages: [], next: null }
+      if (!limit) return result
+      for (const part of rows) {
+        if (part !== rows[0]) (result.clearedAt ??= []).push(result.messages.length)
+        if (driver === 'claude' || driver === 'codex') {
+          const { detail, previous, changed } = await cached(part.file, session)
+          if (rows.length === 1) {
+            result.revision = detail.revision
+            if (revision && revision === previous) result.replaceFrom = changed
+            result.messages = detail.messages
+          } else {
+            for (const m of detail.messages) result.messages.push(m)
+          }
+          if (detail.files) result.files = (result.files ?? []).concat(detail.files)
+          result.tokens = detail.tokens
+          result.live = !session.writer && Date.now() - session.updatedAt > 600000 ? { active: false } : detail.live
+        } else await readDialogue(part, result, recent)
+      }
+      return historyPage(result, result.replaceFrom ?? offset, limit, recent)
     },
   }
+}
+
+async function segments(root: string, id: string) {
+  if (!id.startsWith('local_') && !uuid.test(id)) return [id]
+  const path = join(dirname(root), 'Library/Application Support/Claude/claude-code-sessions')
+  const matches: string[][] = []
+  if (existsSync(path)) for (const entry of await readdir(path, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/^local_.*\.json$/.test(entry.name)) continue
+    if (id.startsWith('local_') && entry.name !== id + '.json') continue
+    const info = await readConfig(join(entry.parentPath, entry.name))
+    if (info.sessionId === id || info.cliSessionId === id) matches.push(info.cliSessionId ? [...(info.priorCliSessionIds ?? []), info.cliSessionId] : [])
+  }
+  if (matches.length > 1) throw new AdminError('ambiguous-native-session')
+  if (matches[0]?.length === 0) throw new AdminError('empty-native-session')
+  if (!matches.length && id.startsWith('local_')) throw new AdminError('unknown-native-session')
+  return matches[0] ?? [id]
+}
+
+async function readDialogue(row: Row, result: Detail, recent: boolean) {
+  for await (const { message } of row.driver === 'agy' ? transcript(row, result, recent) : geminiMessages(row.file)) {
+    const { content: text, meta } = message
+    const role = message.role as Message['role']
+    if (role === 'user' && isHiddenUserEnvelope(text)) continue
+    if (text || meta) result.messages.push({ role, text, ...(meta && { meta }) })
+  }
+}
+
+export function historyPage(result: Detail, offset = 0, limit = 100, recent = false) {
+  if (!limit) return { ...result, messages: [], next: null }
+  if (limit === Infinity) return result
+  const messages: Message[] = []
+  let index = 0, bytes = 0
+  for (let i = recent ? 0 : offset; i < result.messages.length; i++) {
+    const item = result.messages[i]
+    if (!recent) {
+      const size = Buffer.byteLength(item.text) + (item.meta ? Buffer.byteLength(JSON.stringify(item.meta)) : 0)
+      if (messages.length === limit || (messages.length && bytes + size > 512 * 1024))
+        return { ...result, messages, next: offset + messages.length }
+      bytes += size
+      messages.push(item)
+      continue
+    }
+    const { role, meta } = item
+    if (role === 'tool' || (!item.text.trim() && !meta)) continue
+    const text = role === 'user' && item.text.length > 8000 ? truncateNotification(item.text) : item.text
+    let at = 0
+    do {
+      let end = Math.min(at + 8000, text.length)
+      if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--
+      index++
+      messages.push({ role, text: text.slice(at, end), ...(meta && end === text.length && { meta }) })
+      if (messages.length > limit) messages.shift()
+      at = end
+    } while (at < text.length && (!offset || index < offset))
+    if (offset && index >= offset) break
+  }
+  return { ...result, messages, next: recent && messages.length ? index - messages.length || null : null }
 }

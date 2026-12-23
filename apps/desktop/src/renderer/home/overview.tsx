@@ -101,7 +101,7 @@ export default function Workbench({ rows, projects, needs, navigate, manage, cre
     <div className="stage-heading home-line">
       <h1>{t('工作台', 'Workbench')}</h1>
       <span className="stage-status" data-ready={idle}>{idle ? t('一切就绪', 'Ready') :
-        needs.count + t(' 项需要关注 · ', ' need attention · ') + running.length + t(' 个任务运行中', ' running')}</span>
+        needs.count + t(' 项需要关注 · ', ' need attention · ') + running.length + t(' 个任务进行中', ' running')}</span>
       <time>{now.toLocaleDateString(document.documentElement.lang, { month: 'short', day: 'numeric' })} · {time(now.getTime())}</time>
     </div>
     {away && <Summary key={away.from} {...{ away, needs, navigate }}/>}

@@ -33,7 +33,7 @@ window.show = (name, index = 0) => {
   const result = error ? name.slice(6) : handoff ? summaries[index] : undefined
   const report = handoff ? verification(reports[index]) : undefined
   const steps = name === 'agy' ? agy : ['waiting', 'stuck'].includes(name) ? agents :
-    name === 'actions' ? actions : name === 'stream' ? [success('pnpm test', { command: 'pnpm test', output: 'Pass\n'.repeat(20) })] : []
+    name === 'actions' ? actions : name === 'stream' ? [success('pnpm test', { command: 'pnpm test', status: 'running', output: 'Pass\n'.repeat(20) })] : []
   const session = name + index
   const provider = error && !result.includes('agy') ? 'claude' : ['actions', 'stream', 'handoff'].includes(name) ? 'codex' : 'agy'
   const row = { session, attempt: 'a', turnId: 't', run: 'run', projectId: 'Atlas', title: '搜索结果', state, provider,

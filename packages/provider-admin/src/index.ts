@@ -1,5 +1,7 @@
 export * from './auth.ts'
 export * from './catalog.ts'
-export * from './history.ts'
+export { externalOwner, ownershipEvidence, nativeHistory, historyPage } from './history.ts'
+export { subagentHistory } from './subagents.ts'
 export * from './install.ts'
 export * from './network.ts'
+export { dialogueCache } from './dialogue.ts'

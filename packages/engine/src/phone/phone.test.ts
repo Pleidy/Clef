@@ -228,7 +228,7 @@ it('passes Antigravity activity and bounded changes through phone.external and e
   }
 })
 
-it('negotiates v21 through v25 per peer while keeping Gemini child sessions visible', async () => {
+it('negotiates v21 through v26 per peer while keeping Gemini child sessions visible', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-phone-')
   const ledger = await openLedger(dir.path)
   const state = ledger.desktopState()
@@ -242,8 +242,8 @@ it('negotiates v21 through v25 per peer while keeping Gemini child sessions visi
     name: taskLabel({ title: 'Child', master_session_id: 'master', master_source: 'CLI' })! }, 1)
   vi.spyOn(ledger, 'desktopState').mockReturnValue(child.state)
   try {
-    expect(versions).toEqual({ min: 25, max: 25 })
-    for (const max of [21, 22, 23, 24, 25]) {
+    expect(versions).toEqual({ min: 26, max: 26 })
+    for (const max of [21, 22, 23, 24, 25, 26]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
@@ -257,7 +257,7 @@ it('negotiates v21 through v25 per peer while keeping Gemini child sessions visi
         { id: 'test', name: 'Test', ...(max >= 23 && { conflictPolicy: 'parallel' }) },
         { id: 'queued', name: 'Queued', conflictPolicy: 'queue' },
       ] }))
-      expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: 25 }, version: max })
+      expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: 26 }, version: max })
       expect(sent).toContainEqual(expect.objectContaining({ type: 'phone.summary', sessions: [
         expect.objectContaining({ session: 'child', parentSessionId: 'master' }),
       ] }))
@@ -270,5 +270,28 @@ it('negotiates v21 through v25 per peer while keeping Gemini child sessions visi
   } finally {
     vi.restoreAllMocks()
     await ledger.close()
+  }
+})
+
+it('keeps a Claude call without a result readable on installed phones', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-phone-claude-')
+  const root = join(dir.path, '.claude')
+  vi.stubEnv('HOME', dir.path)
+  vi.stubEnv('CLAUDE_CONFIG_DIR', root)
+  const project = join(root, 'projects/sample')
+  mkdirSync(project, { recursive: true })
+  const prompt = { type:'user', sessionId:'main', cwd:dir.path, message:{role:'user',content:'go'} }
+  writeFileSync(join(project,'main.jsonl'), [prompt,
+    {type:'assistant', message:{role:'assistant',content:[{type:'tool_use',name:'Read',id:'a'}]}},
+    {type:'system',subtype:'turn_duration',durationMs:1200}
+  ].map(r=>JSON.stringify(r)).join('\n'))
+  const ledger = await openLedger(dir.path)
+  try {
+    const send = vi.fn()
+    await external.externalReader(ledger, ()=>'Claude Code', ()=>false, send)({type:'phone.history',request:'r',session:'main'})
+    expect(PhoneFrame.parse(send.mock.lastCall![0])).toMatchObject({messages:[{text:'go'},{meta:{tools:[{status:'failed'}]}}]})
+  } finally {
+    await ledger.close()
+    vi.unstubAllEnvs()
   }
 })

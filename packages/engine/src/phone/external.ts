@@ -75,7 +75,9 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         if (page.files) result.files = page.files
         for (const { role, text, meta } of page.messages) {
           if (role === 'tool' || (!text.trim() && !meta?.tools?.length && !meta?.thinking && !(role === 'user' && meta?.images?.length)) || (role === 'user' && isHiddenUserEnvelope(text))) continue
-          result.messages.push({ role, text, ...(meta && { meta }) })
+          // Installed phones only understand the original three tool states.
+          const tools = meta?.tools?.map(tool => ({ ...tool, status: tool.status === 'stopped' ? 'failed' as const : tool.status }))
+          result.messages.push({ role, text, ...(meta && { meta: { ...meta, tools } }) })
         }
       }
     } catch {

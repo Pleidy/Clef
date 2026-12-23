@@ -53,6 +53,7 @@ export async function diagnostics(path: string, directory: string, state: State,
   const sessions = new Map(Object.keys(state.sessions).map((id, i) => [id, i + 1]))
   const turns = new Map(Object.keys(state.turns).map((id, i) => [id, i + 1]))
   const report = {
+    renderer: await readConfig(join(directory, 'diagnostics', 'renderer.json')),
     version, protocol: PROTOCOL_VERSION, generatedAt: Date.now(), redacted: true,
     platform: process.platform, os: release(), arch: process.arch,
     node: process.versions.node, sqlite: process.versions.sqlite,

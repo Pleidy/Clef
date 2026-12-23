@@ -48,6 +48,7 @@ export interface Settings {
   providers?: Partial<Record<Driver, { enabled?: boolean; authMode?: string; network?: ProviderNetwork; modelProfiles?: Model[] }>>
   modelServices?: import('./main/model-config').ModelService[]
   customProviders?: (Endpoint & { modelProfiles?: Model[] })[]
+  masterCopies?: boolean
   codexHistoryRoots?: string[]
   providerPaths?: Partial<Record<Driver, string>>
   providerKeys: Record<string, KeyRef>
@@ -149,6 +150,7 @@ export function startupHint(reason: string, t: (zh: string, en: string) => strin
 }
 
 export type Preferences = {
+  masterCopies?: boolean
   project?: string; shortcut: string; login: boolean; muted: string[]
   worktreeRoot?: string
   workspaceConflictPolicy: 'parallel' | 'queue' | 'worktree'
@@ -234,7 +236,8 @@ export interface DesktopApi extends SessionApi {
   onPanel(listener: (route: Route) => void): () => void
   quit(): Promise<void>
   dictate(): Promise<void>
-  preferences(policy?: Preferences['workspaceConflictPolicy'], worktrees?: 'choose' | 'default'): Promise<Preferences>
+  pageError(name: string, stack: string): Promise<void>
+  preferences(policy?: Preferences['workspaceConflictPolicy'], worktrees?: 'choose' | 'default', masterCopies?: boolean): Promise<Preferences>
   storage(reclaim?: boolean): Promise<StorageUsage>
   awayActivity(): Promise<{ from: number; to: number; items: DesktopActivity[] } | undefined>
   onReturn(listener: () => void): () => void

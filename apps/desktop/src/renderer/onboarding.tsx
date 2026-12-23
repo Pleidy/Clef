@@ -56,7 +56,7 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
     </section>}
     <MonitorPanel s={metrics}/>
     <div className="sh-metrics">
-      <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{running}</b>{t('运行中', 'Running')}</button>
+      <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{running}</b>{t('进行中', 'Running')}</button>
       <button onClick={() => api.showPanel('inbox')}><StatusDot state="waiting"/><b>{counts.needsYou}</b>{t('需要你', 'Needs you')}</button>
     </div>
     <SessionActivity s={metrics}/>

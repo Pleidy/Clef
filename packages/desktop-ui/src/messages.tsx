@@ -5,7 +5,6 @@ import type { Artifact, Decision, MessageBlock } from '@clef/contracts'
 import { blockKey, sections } from './blocks.ts'
 import { Lines } from './lines.tsx'
 import { duration, labels, Surface, type Appearance } from './ui.tsx'
-import { VirtualList } from './virtual.tsx'
 import './messages.css'
 
 const Markdown = lazy(() => import('./markdown.tsx'))
@@ -180,7 +179,7 @@ export default function MessageBlocks({ afterText, blocks, tools, images, decisi
         <option value="final">{t('只看最终回复', 'Final answer only')}</option>
       </select>
     </header>}
-    {shown.length > 80 ? <VirtualList count={shown.length} render={render} itemKey={key} /> : shown.map((_, i) => render(i))}
+    {shown.map((_, i) => render(i))}
     {images?.length ? <Gallery onOpenFile={onOpenFile} onRevealFile={onRevealFile} images={images} locale={locale} /> : null}
     {decisions?.filter(d => d.state.status === 'pending').map(d =>
       <div key={d.requestId} className="du-row du-decision"><MessageCircleQuestion />

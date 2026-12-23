@@ -9,7 +9,7 @@ import type { SessionTurn, TurnChanges } from '@clef/contracts'
 import type { CommandOutput, SessionRow, TaskInfo, TurnActivity } from '../ports'
 import { turnFile } from './turn-files'
 import { perform, useTask } from './actions'
-import { t } from './language'
+import { t, summary as cleanSummary } from './language'
 import { checkLabel, mergeLabel, turnStatus } from './model'
 import type { Selection } from './shell'
 import { MergeTag } from './tree'
@@ -59,7 +59,7 @@ export function Agents({ onLink, agents, agentId, onExpand, live }: {
         {agent.tokens != null && <small>·  {tokens(agent.tokens)}</small>}
         <span className="stretch"/>{agent.launched ? <small>{launched}</small> : agent.status === 'success' ? <small className="completed">{t('已完成', 'Done')}</small> :
           agent.status === 'failed' ? <small className="failed">{t('失败', 'Failed')}</small> :
-          live ? <small className="running">{t('运行中', 'Running')}</small> : <small>{t('已停止', 'Stopped')}</small>}
+          live ? <small className="running">{t('进行中', 'Running')}</small> : <small>{t('已停止', 'Stopped')}</small>}
       </summary>
       {agent.prompt && <RichText onLink={onLink} text={agent.prompt}/>}
       {agent.reads?.map(({ path, text }, index) => {
@@ -94,11 +94,12 @@ export function Command({ step, output, visible, expanded, load, live = false }:
       }}
       meta={step && status && <><Duration step={step} live={live}/>{status === 'success' ? <CircleCheck size={14} className="completed" aria-label={t('完成', 'Done')}/> :
         status === 'failed' ? <CircleX size={14} className="failed" aria-label={t('失败', 'Failed')}/> : <StatusDot state={status}/>}</>}>
+      {open && step?.command && step.command !== step.title && <pre>{step.command}</pre>}
       {open && error && <span role="alert">{error}</span>}
       {open && (output ? visible && <Suspense><Terminal output={output} offset={output.offset}/></Suspense> : step?.output ?? step?.changes?.map(f => f.path).join('\n'))}
     </CommandCard>
     {step?.status === 'failed' && <div role="alert" className="du-step-error">
-      {step.error ?? (step.exitCode != null ? t('退出码 ', 'Exit code ') + step.exitCode : t('调用失败', 'Call failed'))}
+      {step.error ? <span title={step.error}>{cleanSummary(step.error)}</span> : (step.exitCode != null ? t('退出码 ', 'Exit code ') + step.exitCode : t('调用失败', 'Call failed'))}
     </div>}
   </div>
 }

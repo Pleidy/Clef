@@ -1,9 +1,10 @@
-import { shellBody } from '../ports'
-import { Suspense, useLayoutEffect, useRef, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Operations, Process, Thinking, operationLabel, type Action } from './process'
+export { actionKind } from './process'
+import { memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { QuickReply } from './quick-reply'
 import type { MessageBlock, SessionTurn, TurnChanges } from '@clef/contracts'
 import { UserPrompt } from './prompt'
-import { draftFor, Layers, MessageBlocks, patchRows, SquareTerminal, Usage, type ToolDetail } from '@clef/desktop-ui'
+import { draftFor, Layers, MessageBlocks, patchRows, Usage, type ToolDetail } from '@clef/desktop-ui'
 import { Agents, Command, Time, TurnDiff } from './turn-cards'
 import { fileResolver, turnFile } from './turn-files'
 import { admin, perform, useTask } from './actions'
@@ -12,7 +13,6 @@ import { act, type OpenTask } from './task'
 import { t } from './language'
 import { displayedRequest } from './delegation'
 import { blockKey } from '@clef/desktop-ui/blocks'
-import { retryLabel } from './model'
 import { failureAction, type Route, type CommandOutput, type SessionRow, type TaskInfo, type TurnActivity } from '../ports'
 
 const locale = () => document.documentElement.lang === 'en' ? 'en' : 'zh-CN'
@@ -65,49 +65,10 @@ export function FailureActions({ row, turn, detail, open, navigate }: {
   </>
 }
 
-export function actionKind(title: string, command?: string) {
-  const body = shellBody(command ?? title).replace(/[ \t]+/g, ' ')
-  const parts = body.split(/&&|\|\||[;\n|]/).map(s => s.trim().replace(/^(?:\w+=\S+\s+)*(?:\S*\/)?/, ''))
-  if (parts.some(s => /^(?:sudo|rm|(?:npm|pnpm|yarn|bun|cargo|dotnet|deno|uv) publish|gh (?:\S+ )?(?:create|merge|close))\b/.test(s) ||
-    /^git\s+(?:(?:-C\s+\S+|--\S+)\s+)*(?:commit\b|push\b|clean\b|rebase\b|reset\b.*--hard\b|branch\b.*\s(?:-[dD]|--delete)\b)/.test(s))) return 'separate'
-  if (parts.every(s => /^(?:read_file|read|glob|grep|search_web|websearch|webfetch|rg|ls|cat|head|tail|find|pwd|wc|sed -n|git (?:status|diff|log|show))\b/i.test(s))) return 'read'
-  return command ? 'command' : 'other'
-}
-
-type Action = { card: ReactNode; kind: ReturnType<typeof actionKind>; failed: boolean }
-function Actions({ cards }: { cards: Action[] }) {
-  const [open, set] = useState(false)
-  const group = useRef<HTMLDetailsElement>(null)
-  const [jump, request] = useState(0)
-  useLayoutEffect(() => {
-    if (!jump) return
-    const last = [...group.current!.querySelectorAll<HTMLDetailsElement>('.du-step.failed details')].at(-1)!
-    last.open = true
-    last.querySelector('summary')!.focus({ preventScroll: true })
-    last.querySelector('summary')!.scrollIntoView({ block: 'center' })
-  }, [jump])
-  const failed = cards.filter(card => card.failed).length
-  const labels = { read: t('查看', 'View'), command: t('命令', 'Commands'), other: t('其他', 'Other') }
-  const summary = Object.entries(labels).flatMap(([kind, label]) => {
-    const count = cards.filter(card => card.kind === kind).length
-    return count ? [label + ' ' + count] : []
-  }).join(' · ')
-  return <details className="chat-actions" ref={group} onToggle={e => set(e.currentTarget.open)}>
-    <summary><SquareTerminal size={15}/>{summary}
-      {failed > 0 && <button className="failed" onClick={event => {
-        event.preventDefault()
-        group.current!.open = true
-        set(true)
-        request(value => value + 1)
-      }}>{failed} {t('项失败', 'failed')}</button>}</summary>
-    {open && cards.map(({ card }, index) => <div key={index}>{card}</div>)}
-  </details>
-}
-
-export function TurnContent({ onLink, master, handoff, agentId, row, turn, messages, outputs, detail, visible, open, inspect, onExpand, onFiles }: {
-  onLink(href: string): void; master?: string; handoff?: (activity?: TurnActivity) => ReactNode; compact: boolean
+export const TurnContent = memo(function TurnContent({ targeted, onLink, master, handoff, agentId, row, turn, messages, outputs, detail, visible, open, inspect, onExpand, onFiles, onOperation }: {
+  targeted?: boolean; onLink(href: string): void; master?: string; handoff?: (activity?: TurnActivity) => ReactNode; compact: boolean
   outputs: Map<string, CommandOutput | undefined>; onExpand?(open: boolean): void
-  onFiles?(files: TurnChanges['files']): void; agentId?: string; open: OpenTask; inspect?(action: TurnAction): void
+  onOperation?(label?: string): void; onFiles?(files: TurnChanges['files']): void; agentId?: string; open: OpenTask; inspect?(action: TurnAction): void
   row: SessionRow; turn: SessionTurn; messages: MessageBlock[]; detail?: TaskInfo; visible: boolean
 }) {
   const { turnId, sessionId } = turn
@@ -161,7 +122,6 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
   const order = new Map(activity?.messages.map(m => [m.id, m.index]))
   const replies = Map.groupBy(messages, m => order.get(m.messageId) ?? steps.length)
   const commands = new Map<string, Action>()
-  const change = steps.find(step => step.changes?.length && step.status === 'success')
   const diff = (inspect || row.turnId === turnId) && files.length > 0 && <TurnDiff onLink={onLink} key={turn.changes?.diffRef} turn={turn} visible={visible}
     expanded={false} files={files} workspace={workspace} root={root}
     review={inspect && turn.changes ? () => inspect({ kind: 'diff', turn, restored: entry?.restored }) : undefined}
@@ -169,7 +129,6 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
   for (const [i, step] of steps.entries()) {
     blocks.push(...replies.get(i) ?? [])
     if (step.kind === 'agent' && step !== agents[0]) continue
-    if (step.changes && !step.title.startsWith('write_file') && diff && step !== change && step.status === 'success') continue
     const status = !live && step.status === 'running' ? 'stopped' : step.status
     const block: MessageBlock = { turnId, sessionId, kind: step.kind === 'plan' ? 'plan' : 'tool', messageId: 'activity', blockId: step.id,
       text: step.title, version: 1, mode: status === 'running' ? 'replace' : 'final' }
@@ -179,46 +138,28 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
       const id = JSON.stringify([turnId, step.id])
       const output = outputs.get(id)
       remaining.delete(id)
-      const card = step === change && diff && !step.title.startsWith('write_file') ? diff : <Command step={step} live={live} output={output} visible={visible}
-        load={outputs.has(id) ? () => window.clef.readOutput(sessionId, id) : undefined} expanded={false}/>
-      const kind = actionKind(step.title, step.command)
-      if (!step.changes && kind !== 'separate') commands.set(blockKey(block), { card, kind, failed: step.status === 'failed' })
+      const card = <Command step={step} live={live} output={output} visible={visible}
+        load={outputs.has(id) ? () => window.clef.readOutput(sessionId, id) : undefined} expanded={status === 'failed'}/>
+      const [name, value] = step.title.split(' · ')
+      commands.set(blockKey(block), { card, name: step.changes?.length ? 'Edit' : name, value: step.changes?.[0]?.path ?? value ?? step.title,
+        command: step.command, status, ms: step.durationMs ?? (step.startedAt != null && step.endedAt != null ? step.endedAt - step.startedAt : undefined) })
       tools.set(blockKey(block), { ...step, status, card })
     }
     blocks.push(block)
   }
+  const current = [...commands.values()].findLast(c => c.status === 'running')
+  const operation = current && operationLabel(current)
+  useEffect(() => {
+    if (!onOperation || !operation) return
+    onOperation(operation)
+    return () => onOperation(undefined)
+  }, [onOperation, operation])
   blocks.push(...replies.get(steps.length) ?? [])
   for (const [id, output] of remaining) {
     const block: MessageBlock = { turnId, sessionId, kind: 'tool', messageId: 'output', blockId: id, text: t('终端输出','Terminal output'), version: 1, mode: 'final' }
     tools.set(blockKey(block), { status: 'success', card: <Command output={output} load={() => window.clef.readOutput(sessionId, id)} visible={visible} expanded={false}/> })
-    commands.set(blockKey(block), { card: tools.get(blockKey(block))!.card, kind: 'command', failed: false })
+    commands.set(blockKey(block), { card: tools.get(blockKey(block))!.card, name: 'command', value: block.text, command: block.text, status: 'success' })
     blocks.push(block)
-  }
-  const reading: MessageBlock[] = []
-  for (let i = 0; i < blocks.length;) {
-    if (blocks[i].kind === 'text') { reading.push(blocks[i++]); continue }
-    const start = i
-    while (i < blocks.length && blocks[i].kind !== 'text') i++
-    let group = blocks.slice(start, i)
-    const thinking = group.filter(block => block.kind === 'reasoningSummary')
-    const actions = group.filter(block => commands.has(blockKey(block)))
-    if (thinking.length && actions.length) {
-      group = group.flatMap(block => {
-        if (block === actions[0]) return [...thinking, ...actions]
-        return block.kind === 'reasoningSummary' || commands.has(blockKey(block)) ? [] : [block]
-      })
-    }
-    for (let j = 0; j < group.length;) {
-      const first = group[j]
-      reading.push(first)
-      if (!commands.has(blockKey(first))) { j++; continue }
-      const cards: Action[] = []
-      while (j < group.length && commands.has(blockKey(group[j]))) {
-        const key = blockKey(group[j++])
-        cards.push(commands.get(key)!)
-      }
-      tools.set(blockKey(first), { ...tools.get(blockKey(first))!, card: <Actions cards={cards}/> })
-    }
   }
   const questions = new Map(activity?.messages.filter(m => m.questions?.length).map(m => [m.id, m.questions!]))
   const enabled = visible && !!entry && detail?.info.status !== 'archived' && row.session === sessionId &&
@@ -227,6 +168,31 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
     return questions.get(id)?.map((question, index) =>
       <QuickReply key={JSON.stringify([turnId, id, index])} question={question} row={row} enabled={enabled}
         live={row.state === 'running' || (live && row.turnId === turnId)} body={body}/>)
+  }
+  function render(show: boolean) {
+    const reading: MessageBlock[] = []
+    for (let i = 0; i < blocks.length;) {
+      const first = blocks[i]
+      const key = blockKey(first)
+      if (first.kind === 'reasoningSummary') {
+        if (!show) { i++; continue }
+        let text = ''
+        while (blocks[i]?.kind === 'reasoningSummary') text += blocks[i++].text + '\n'
+        tools.set(key, { status: 'success', card: <Thinking text={text}/> })
+      } else if (commands.has(key)) {
+        const items: Action[] = []
+        while (blocks[i] && commands.has(blockKey(blocks[i]))) items.push(commands.get(blockKey(blocks[i++]))!)
+        const visible = show ? items : items.filter(a => a.status === 'failed' || a.status === 'waiting')
+        if (!visible.length) continue
+        tools.set(key, { ...tools.get(key)!, card: <Operations items={visible}/> })
+      } else i++
+      reading.push(first)
+    }
+    if (!reading.length && !activity?.images.length) return null
+    return <MessageBlocks onLink={onLink} key={agentId} locale={locale()} blocks={reading} tools={tools} images={activity?.images}
+          resolveFile={resolveFile} onOpenFile={path => onLink(turnFile(workspace, path).href)}
+          onRevealFile={path => reveal.run(async () => { await perform({ kind: 'file.reveal', sessionId, turnId, path }) })}
+          afterText={block => repliesFor(block.messageId, block.text)}/>
   }
   const cost = (amount?: number | null) => amount != null ? '$' + amount.toFixed(4) : undefined
   return <>
@@ -238,29 +204,18 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
         ? () => inspect({ kind: 'rewind', turn, prompt: cleanUserText }) : undefined}/>}
     {entry?.steers?.map(m => <UserPrompt onLink={onLink} key={m.messageId} prefix={t('插话', 'Steer') + ' · '} text={m.prompt} resolveFile={resolveFile}/>)}
     <div className={'turn-response' + (!messages.length && steps.length && live ? ' tools-only' : '')}>
-      {inspect && <div className="flex turn-head">
-        <details className="chat-duration"><summary>{data?.durationMs != null ?
-          data.durationMs < 1000 ? t('用时不足 1 秒','Under a second') :
-          t('用时 ' + (Math.round(data.durationMs/1000) >= 60 ? Math.floor(Math.round(data.durationMs/1000)/60) + ' 分 ' : '') +
-            Math.round(data.durationMs/1000)%60 + ' 秒', 'Took ' + Math.round(data.durationMs / 1000) + 's') :
-          live ? t('处理中', 'Working') : t('执行详情', 'Details')}</summary>
-          {row.provider} · {row.model} <Time at={activity?.messages[0]?.at ?? turn.providerEndedAt}/></details>
-        {live && retryLabel(row.activity)}
-        <span className="stretch"/>
-      </div>}
       <Suspense>
         {inspect && data && <Usage locale={locale()} usage={data.updatedAt == null ? undefined : { source: data.source, updatedAt: data.updatedAt,
         input: data.input ?? undefined, output: data.output ?? undefined, cacheRead: data.cacheRead ?? undefined,
-        cacheWrite: data.cacheWrite ?? undefined }} elapsedMs={data.durationMs ?? undefined}
+        cacheWrite: data.cacheWrite ?? undefined }}
         context={data.contextUsed != null && data.contextLimit != null ? { used: data.contextUsed, limit: data.contextLimit } : undefined}
         quota={quota?.usedPercent != null ? { remaining: (100 - quota.usedPercent) + '%', resetAt: quota.resetsAt ?? undefined } : undefined}
         estimate={cost(data.estimatedUsd)} billed={cost(data.billedUsd)}/>}
-        <MessageBlocks onLink={onLink} key={agentId} locale={locale()} blocks={reading} tools={tools} images={activity?.images}
-          resolveFile={resolveFile} onOpenFile={path => onLink(turnFile(workspace, path).href)}
-          onRevealFile={path => reveal.run(async () => { await perform({ kind: 'file.reveal', sessionId, turnId, path }) })}
-          afterText={block => repliesFor(block.messageId, block.text)}/>
+        <Process count={commands.size} live={live} ms={data?.durationMs ?? (turn.startedAt != null && turn.providerEndedAt != null ? turn.providerEndedAt - turn.startedAt : undefined)} reveal={targeted || !!agentId}>
+          {render}
+        </Process>
         {reveal.message && <output>{reveal.message}</output>}
-        {[...questions.keys()].filter(id => !reading.some(b => b.kind === 'text' && b.messageId === id))
+        {[...questions.keys()].filter(id => !messages.some(b => b.kind === 'text' && b.messageId === id))
           .map(id => repliesFor(id, turn.result ?? ''))}
       </Suspense>
       {!!turn.fileConflicts?.length && <div role="status" className="task-controls">
@@ -276,7 +231,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
           <small>{t('将在新工作树中重新执行本轮请求，原目录已写入的内容保留。', 'Reruns this request in a new worktree. Existing writes remain in the original checkout.')}</small>
         </>}
       </div>}
-      {(!change || change.title.startsWith('write_file')) && diff}
+      {diff}
       {turn.checkpoint === 'failed' && turn.checkpointError && <div role="alert" className="turn-menu">
         <span className="failed stretch">{t('检查点生成失败', 'Checkpoint failed')} · {turn.checkpointError}</span>
         {entry?.canRetryCheckpoint && <button disabled={reveal.busy} onClick={() => reveal.run(async () => {
@@ -287,4 +242,7 @@ export function TurnContent({ onLink, master, handoff, agentId, row, turn, messa
       {handoff?.(activity)}
     </div>
   </>
-}
+}, (a, b) => a.row.turnId !== a.turn.turnId && a.turn === b.turn && a.detail === b.detail &&
+  a.visible === b.visible && a.targeted === b.targeted && a.messages.length === b.messages.length &&
+  a.messages.every((m,i) => m === b.messages[i]) && a.outputs.size === b.outputs.size &&
+  [...a.outputs].every(([key, value]) => b.outputs.get(key) === value))

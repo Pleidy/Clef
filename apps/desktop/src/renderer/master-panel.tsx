@@ -6,13 +6,14 @@ import { lazy, Suspense, useState } from 'react'
 import { ArrowUpRight, Button, CircleCheck, FileCode, GitBranch, GitMerge, Inbox, SquareTerminal, StatusDot, Tabs, Tag } from '@clef/desktop-ui'
 import type { DesktopNotice, MergePreview, TurnChanges } from '@clef/contracts'
 import { noticeRoute, type SessionRow, type TaskInfo } from '../ports'
-import { t } from './language'
+import { t, summary as cleanSummary } from './language'
 import { checkLabel, turnStatus, mergeLabel, status, type Master, type TreeRun } from './model'
 import { dot, MergeTag, sessionRoute } from './tree'
 import { Icon, showDialog } from './ui'
 import { dependencies, project, stateName, time, tokens, useInfo, type Need, type RunNode, type RunFiles, type runUsage } from './master-run'
 import type { Selection } from './shell'
 import { childrenOf } from './child-model'
+import { Descendants } from './subagents'
 import { RunChildren } from './children'
 import './management.css'
 
@@ -45,8 +46,8 @@ export function Summary({ row, notices, visible = false, detail }: {
   const notice = notices.find(n => n.turnId === row.turnId && ['completed', 'failed'].includes(n.delivery.payload.kind))
   const info = useInfo(row, visible && !detail)
   const text = notice?.delivery.summary ?? (detail ?? info.detail)?.info.turns.find(t => t.turnId === row.turnId)?.outcome?.summary ?? row.failure
-  return text && <span className="m-summary">{row.checks && (detail || info.detail) &&
-    <b>{checkLabel(turnStatus(row, detail ?? info.detail).status, true)} · </b>}{text}</span>
+  return text && <span title={text} className="m-summary">{row.checks && (detail || info.detail) &&
+    <b>{checkLabel(turnStatus(row, detail ?? info.detail).status, true)} · </b>}{cleanSummary(text)}</span>
 }
 
 export function Results({ results, source, navigate, visible, notices }: {
@@ -82,7 +83,7 @@ function Needs({ items, navigate }: { items: Need[]; navigate: Navigate }) {
             <Tag tone="amber">{approval ? t('待审批', 'Approval') : decision ? t('提问', 'Question') :
               row.state === 'unknown' ? t('待核对', 'Review') : stateName(status(row.state))}</Tag>}
         </span>
-        {summary && <span className="m-description">{summary}</span>}
+        {summary && <span title={summary} className="m-description">{cleanSummary(summary)}</span>}
         {prompt && <span className={approval ? 'm-prompt cf-mono' : 'm-prompt'}>{prompt}</span>}
         <span className="m-line">{merge ? t('预览合并', 'Preview merge') : approval ? t('查看审批', 'Review request') :
           failed ? t('查看失败详情', 'Inspect failure') : decision ? t('回答提问', 'Answer question') : t('查看会话', 'Open session')}<ArrowUpRight size={13}/></span>
@@ -107,6 +108,7 @@ function Selected({ node: { row, before, done }, navigate, visible }: { node: Ru
       <div className="panel-row"><small>{t('模型', 'Model')}</small><span className="clip">{row.model ?? '—'}</span></div>
       <div className="panel-row"><small>{t('工作区', 'Workspace')}</small><span className="m-line"><Icon name="folder" size={14}/>{project(row)}</span></div>
     </section>
+    <Descendants {...{row,visible,navigate}}/>
     {!!before.length && <section>
       <h3 className="m-line">{t('前置子会话', 'Prerequisites')}<Tag tone="count">{before.length}</Tag>
         <span className="stretch"/><small>{done}/{before.length}</small></h3>

@@ -1,9 +1,9 @@
-import { t } from './language'
+import { t, explanation } from './language'
 import { chooseEffort } from '@clef/client-runtime'
 import { Suspense, useCallback, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Choice, draftFor, ChevronDown, X, Composer, GitBranch, type Submission } from '@clef/desktop-ui'
 import { CHAT_APPROVAL_MODES, DEFAULT_CHAT_APPROVAL, type AgentTask, type Execution, type ProviderCapabilities } from '@clef/contracts'
-import { startupHint, type DispatchContext, type SessionRow, type TaskAction, type TaskInfo, type TaskModel, type TaskRoute, type TaskSetup } from '../ports'
+import { type DispatchContext, type SessionRow, type TaskAction, type TaskInfo, type TaskModel, type TaskRoute, type TaskSetup } from '../ports'
 import { useProviders, providerStatus } from './onboarding'
 import { perform } from './actions'
 import { ownershipText } from './external-history'
@@ -31,7 +31,7 @@ function reason(code: string) {
     'stale-attempt': t('会话已更新，请重新打开', 'Session changed. Reopen it.'), 'inactive-parent': t('当前会话已关闭，无法委派', 'Cannot delegate from a closed session'),
     'provider-disabled': t('执行端已停用', 'Enable this provider in Settings.'), 'engine-updating': t('引擎正在更新', 'Engine updating'), archived: t('会话已归档', 'Session archived')
   }
-  return reasons[code] ?? startupHint(code, t) ?? code
+  return reasons[code] ?? explanation(code)
 }
 export async function act(action: TaskAction, context?: DispatchContext) {
   const result = await api.taskAction(action, context).catch(() => {
@@ -168,9 +168,9 @@ function ContextMeter({ usage }: { usage?: ContextUsage }) {
     </svg><span role="tooltip">{t('背景信息窗口','Context window')}<br/>{percent}% {t('已用','used')}<br/>
       <b>{usage.contextUsed.toLocaleString()} / {usage.contextLimit.toLocaleString()} tokens</b></span></span>
 }
-type Props = { pane?: boolean; summaryPage?: boolean; usage?: ContextUsage; disconnected?: boolean; row: SessionRow; info?: SessionInfo; open: OpenTask; inAgent?: boolean; sessions?: SessionRow[]; placeholder?: string; toolbar?: ReactNode }
+type Props = { runningChildren?: number; pane?: boolean; summaryPage?: boolean; usage?: ContextUsage; disconnected?: boolean; row: SessionRow; info?: SessionInfo; open: OpenTask; inAgent?: boolean; sessions?: SessionRow[]; placeholder?: string; toolbar?: ReactNode }
 
-function Editor({ row, pane, summaryPage, usage, disconnected, info, open, setup, sessions, placeholder, toolbar, inAgent }: Props & { setup: TaskSetup }) {
+function Editor({ row, runningChildren, pane, summaryPage, usage, disconnected, info, open, setup, sessions, placeholder, toolbar, inAgent }: Props & { setup: TaskSetup }) {
   const id = useId()
   const draft = row.session
   const { delegate, proposal } = useDelegation(sessions)
@@ -295,17 +295,16 @@ function Editor({ row, pane, summaryPage, usage, disconnected, info, open, setup
     ...info?.queue.map(m => ({ operationId: m.messageId, prompt: m.prompt })) ?? []]
   const blocked = queued && sessions?.filter(s => s.run === row.run && !s.reused && s.taskId &&
     row.dependsOn?.includes(s.taskId) && ['failed', 'unknown', 'stopped'].includes(s.state))
-  const receipts = summaryPage ? [] : sessions?.filter(s => !s.reused && s.parentSessionId === row.session && s.run === row.run) ?? []
+  const receipts = summaryPage ? [] : sessions?.filter(s => !s.reused && s.parentSessionId === row.session && s.run === row.run && (s.pending || ['completed','failed','stopped','unknown'].includes(s.state))) ?? []
   const busy = !!row && ['queued', 'running', 'starting', 'waiting', 'responding'].includes(row.state)
   const options = selectedModels(provider)
   const selected = pending.configured ? pending.execution : initial
   const choice = options?.find(o => o.id === selected?.model)
   return <><div className="task-editor">
     {error && <p role="alert">{error}</p>}
-    {receipts.length > 1 ? <details className="child-receipts">
-      <summary>{t('子会话进展','Child sessions')} · {receipts.filter(r => r.state === 'completed').length}/{receipts.length}</summary>
+    {!!receipts.length && <div className="child-receipts">
       {receipts.map(s => <ChildResult key={s.session} row={s} open={open}/>)}
-    </details> : receipts.length === 1 && <ChildResult key={receipts[0].session} row={receipts[0]} open={open}/>}
+    </div>}
     {proposal}
     {blocked?.map(dep => <div className="proposal" key={dep.attempt}>
       <strong>{t('受阻 · 前置任务未完成', 'Blocked by an unfinished task')} · {dep.title}</strong>
@@ -369,6 +368,7 @@ function Editor({ row, pane, summaryPage, usage, disconnected, info, open, setup
         await act(change.action === 'edit' ? { ...ids, kind: 'queueEdit', prompt: change.prompt } :
           { ...ids, kind: change.action === 'sendNow' ? 'queueSendNow' : 'queueRemove' })
       }}
+      runningChildren={runningChildren ?? sessions?.filter(s => !s.reused && s.parentSessionId === row.session && s.state === 'running').length}
       onStop={held || (pane && status(row.state) === 'running') ? undefined : sessionId => void act({ kind: 'stop', target: { sessionId } }).catch(e => fail(String(e)))}/>}
   </div>
   {pane && <PaneModel provider={choice?.group ?? provider?.name ?? row.provider}

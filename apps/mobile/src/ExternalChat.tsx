@@ -209,7 +209,7 @@ function Progress({ live }: { live: ExternalLive }) {
     <View style={s.row}><ActivityIndicator size="small" color={colors.blue}/>
       <Text style={[s.caption, { flex: 1 }]}>{live.phase === 'thinking' ? '思考中' : '处理中'}
         {live.startedAt != null && ' · ' + duration(Math.max(0, Math.floor((now - live.startedAt) / 1000)))}
-        {!!live.backgroundTasks && ' · ' + live.backgroundTasks + ' 个后台任务运行中'}
+        {!!live.backgroundTasks && ' · ' + live.backgroundTasks + ' 个后台任务进行中'}
       </Text>
     </View>
   </View>

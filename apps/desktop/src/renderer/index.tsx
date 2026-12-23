@@ -1,3 +1,4 @@
+import { Boundary } from './boundary'
 import { attentionFor } from '@clef/contracts'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -318,6 +319,7 @@ function App() {
     const f = flags[row.session]
     return showArchived || !f?.archived || attentionFor(row,noted).phase==='waiting' || row.session === current?.session
   })), [model, records, flags, current?.session, noted, showArchived])
+  const children = current ? descendants(tree, current.session) : []
   const selectedMaster = tree.masters.get(route.masterSessionId ?? current?.masterSessionId ?? current?.session ?? '')
   const master = selectedMaster && !selectedMaster.row && flags[selectedMaster.id]?.name ?
     { ...selectedMaster, title: flags[selectedMaster.id].name! } : selectedMaster
@@ -406,6 +408,7 @@ function App() {
         if (compact && file) setPanel(false)
         browse(file ? undefined : {})
       } : last && (() => show({ page: 'files', row: last }))} manage={row => show({ page: 'manage', row })}>
+      <Boundary key={history.index} home={home}>
       {creating || searching ? <dialog className="work-page" ref={showPage} aria-label={title} onCancel={e => {
         if (e.target !== e.currentTarget) return
         e.preventDefault()
@@ -436,7 +439,8 @@ function App() {
         selection={{ master, run, navigate }} notices={notices} right={right} disconnected={model.online === false}
         terminal={terminal ? () => setTerminal(false) : undefined} file={file} browse={browse}
         tool={page => page === 'files' ? browse({}) : show({ page, row: current })}
-        pendingChildren={descendants(tree, current.session).filter(r => r.pending && attentionFor(r, noted).phase === 'waiting')}
+        runningChildren={children.filter(r => status(r.state) === 'running').length}
+        pendingChildren={children.filter(r => r.pending && r.state !== 'unknown' && r.state !== 'stopped' && attentionFor(r, noted).phase === 'waiting')}
         view={model.view(current.session)} visible/> :
       live ? <Suspense><Live navigate={navigate} create={create} rows={panes} position={livePosition.current}
         subscriptions={subscriptions} render={(row, onCurrentPage) =>
@@ -446,9 +450,10 @@ function App() {
       !hasSessions && !model.online ? <Empty online={model.online} create={create}/> :
       <Workbench {...{ rows, needs, projects, navigate, away, create }} manage={row => show({ page: 'manage', row })}/>}
       {route.panel === 'home' && !route.away && right && <Suspense><HomePanel {...homeData} records={rows} visible={visible} online={model.online}/></Suspense>}
+      </Boundary>
     </Shell>
   </>
 }
 
 const root = createRoot(document.getElementById('root')!)
-root.render(<App/>)
+root.render(<Boundary><App/></Boundary>)

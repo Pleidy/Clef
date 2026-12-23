@@ -1,0 +1,246 @@
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, utimesSync, mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { ProviderAdminResult } from '@clef/contracts'
+import { expect, it } from 'vitest'
+import { nativeHistory, subagentHistory } from '../src/index.ts'
+
+const owner = () => ({ writer: null })
+const stamp = (n: number) => new Date(n * 1000).toISOString()
+function write(file: string, ...lines: object[]) {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n')
+}
+const message = (role: string, content: unknown) => ({ role, content })
+const user = (text: string) => message('user', text)
+const answer = (text: string) => message('assistant', text)
+const tool = (id: string, name: string, input: object) => ({ type: 'tool_use', id, name, input })
+const response = (payload: object, at: number) => ({ type: 'response_item', payload, timestamp: stamp(at) })
+const event = (type: string, at: number) => ({ type: 'event_msg', payload: { type }, timestamp: stamp(at) })
+
+it('reads local and current desktop IDs across clear boundaries without following forks or guessing collisions', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-segments-')
+  const root = join(dir.path, '.claude')
+  const desktop = join(dir.path, 'Library/Application Support/Claude/claude-code-sessions')
+  const history = nativeHistory(root, 'claude', owner)
+  const local = 'local_' + randomUUID()
+  const ids = [randomUUID(), randomUUID(), randomUUID()]
+  for (const [i, sessionId] of ids.entries()) write(join(root, 'projects', 'one', sessionId + '.jsonl'),
+    { type: 'user', sessionId, cwd: dir.path, message: user(String(i)) })
+  await expect(history.detail(local)).rejects.toThrow('unknown-native-session')
+  const info = { sessionId: local, cliSessionId: ids[2], forkedFromSessionId: randomUUID() }
+  const file = join(desktop, 'one', local + '.json')
+  write(file, { sessionId: local })
+  await expect(history.detail(local, 0, 0)).rejects.toThrow('empty-native-session')
+  write(file, info)
+  expect((await history.detail(local)).messages).toEqual([{ role: 'user', text: '2' }])
+  write(file, { ...info, priorCliSessionIds: ids.slice(0, 2) })
+  for (const id of [local, ids[2]]) {
+    const page = await history.detail(id, 1, 1)
+    expect(page).toMatchObject({ session: { nativeId: id }, clearedAt: [1, 2], messages: [{ text: '1' }], next: 2 })
+    expect((await history.detail(id)).messages.map(m => m.text)).toEqual(['0', '1', '2'])
+  }
+  write(join(desktop, 'two', local + '.json'), info)
+  for (const id of [local, ids[2]]) await expect(history.detail(id)).rejects.toThrow('ambiguous-native-session')
+})
+
+it('keeps the Claude logical chain and pairs reverse results with tool, plan, thinking and turn times', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-dialogue-')
+  const path = join(dir.path, 'projects/p/s.jsonl')
+  const row = <T extends { role: string }>(n: number, msg: T, parent = n - 1) => ({ type: msg.role, uuid: n, parentUuid: parent,
+    sessionId: 's', cwd: dir.path, message: msg, timestamp: stamp(n) })
+  write(path, row(1, user('before')), row(2, user('discarded')), row(20, answer('old'), 2), row(21, user('replacement'), 1),
+    { type: 'system', subtype: 'compact_boundary', uuid: 3, parentUuid: null, logicalParentUuid: 1 },
+    row(4, user('after')), row(5, message('assistant', [
+      { type: 'thinking', thinking: 'plan' }, tool('a', 'Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' }),
+      tool('b', 'Bash', { command: 'ls' }), tool('c', 'TodoWrite', { todos: [{ content: 'edit', status: 'completed' }] }),
+    ])), row(6, message('user', [{ type: 'tool_result', tool_use_id: 'b', is_error: true }])),
+    row(7, message('user', ['a', 'c'].map(tool_use_id => ({ type: 'tool_result', tool_use_id })))),
+    row(8, { ...answer('done'), stop_reason: 'end_turn' }), { ...row(9, user('hidden')), isSidechain: true })
+  const page = await nativeHistory(dir.path, 'claude', owner).detail('s')
+  expect(page.messages.map(m => m.text)).toEqual(['before', 'replacement', 'after', '', 'done'])
+  expect(page.messages[3].meta).toMatchObject({ thinking: 'plan', steps: [{ title: 'edit', status: 'done' }],
+    tools: [{ summary: 'a.ts', status: 'done', durationMs: 2000 }, { summary: 'ls', status: 'failed', durationMs: 1000 }, { status: 'done' }],
+    files: [{ path: 'a.ts', additions: 1, deletions: 1 }] })
+  expect(page.messages[4].meta?.durationMs).toBe(4000)
+  expect(page.live?.active).toBe(false)
+})
+
+it('reads Codex reasoning, patch and calls through compaction and removes rolled back turns', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-rollout-')
+  const file = join(dir.path, 'sessions/test.jsonl')
+  write(file, { type: 'session_meta', payload: { id: 's', cwd: dir.path, source: 'cli' } },
+    response(user('first'), 1), { type: 'compacted' }, response(user('discarded'), 2),
+    { type: 'event_msg', payload: { type: 'thread_rolled_back', num_turns: 1 } },
+    { ...response(user('hidden'), 3), isSidechain: true }, event('task_started', 4), response(user('next'), 4),
+    response({ type: 'reasoning', summary: [{ text: 'think' }] }, 5),
+    response({ type: 'function_call', call_id: 'a', name: 'exec_command', arguments: '{"cmd":"pwd"}' }, 6),
+    response({ type: 'custom_tool_call', call_id: 'b', name: 'apply_patch',
+      input: '*** Begin Patch\n*** Update File: a.ts\n@@\n-old\n+new\n*** End Patch' }, 7),
+    response({ type: 'custom_tool_call_output', call_id: 'b', output: 'ok' }, 8),
+    response({ type: 'function_call_output', call_id: 'a', output: 'Process exited with code 1' }, 9),
+    response(answer('done'), 10), event('task_complete', 11))
+  const history = nativeHistory(dir.path, 'codex', owner)
+  const page = await history.detail('s')
+  expect(page.messages.map(m => m.text)).toEqual(['first', 'next', '', '', '', 'done'])
+  expect(page.messages[2].meta?.thinking).toBe('think')
+  expect(page.messages[3].meta?.tools).toMatchObject([{ summary: 'pwd', status: 'failed', durationMs: 3000 }])
+  expect(page.messages[4].meta?.tools).toMatchObject([{ status: 'done', durationMs: 1000 }])
+  expect(page.files).toMatchObject([{ path: 'a.ts', additions: 1, deletions: 1 }])
+  expect(page.messages[5].meta?.durationMs).toBe(7000)
+  appendFileSync(file, JSON.stringify(event('task_started', 12)))
+  expect((await history.detail('s')).live).toMatchObject({ active: true, startedAt: 12000 })
+})
+
+it('joins both agy roots, rejects duplicate masters and coalesces WAL descendants, idle, killed and reawakened activity', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-agy-')
+  const roots = ['antigravity', 'antigravity-cli'].map(n => join(dir.path, n, 'brain'))
+  const root = randomUUID(), other = randomUUID()
+  const file = (i: number, id: string) => join(roots[i], id, '.system_generated/logs/transcript_full.jsonl')
+  const start = { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'go', created_at: stamp(1) }
+  const end = { type: 'PLANNER_RESPONSE', source: 'MODEL', content: 'done', created_at: stamp(2) }
+  write(file(0, other), start)
+  write(file(1, root), start)
+  const history = nativeHistory(roots[0], 'agy', owner, [roots[1]])
+  expect((await history.list()).sessions).toHaveLength(2)
+  expect((await history.detail(root)).messages[0].text).toBe('go')
+  using db = new DatabaseSync(join(dirname(roots[1]), 'conversation_summaries.db'))
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE conversation_summaries(conversation_id,parent_conversation_id,agent_name,status,not_fully_idle,killed,step_count)')
+  const add = db.prepare('INSERT INTO conversation_summaries VALUES(?,?,?,?,?,?,?)')
+  add.run('a', root, 'one', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, 3)
+  add.run('b', 'a', 'two', '', 0, 1, 2)
+  add.run('c', root, 'three', 'CASCADE_RUN_STATUS_IDLE', 0, 0, 1)
+  add.run('d', 'b', 'four', '', 0, 0, 1)
+  write(file(1, 'a'), start)
+  write(file(1, 'b'), start, end)
+  write(file(1, 'c'), start)
+  using registry = new DatabaseSync(join(dirname(roots[0]), 'conversation_summaries.db'))
+  registry.exec('CREATE TABLE conversation_summaries(conversation_id,parent_conversation_id,agent_name,status,not_fully_idle,killed,step_count)')
+  registry.prepare('INSERT INTO conversation_summaries(conversation_id) VALUES(?)').run(root)
+  const query = subagentHistory()
+  const watch = [{ nativeId: 'a' }, { nativeId: 'b' }]
+  const page = await query('agy', roots, root, undefined, watch)
+  expect(page.agents).toMatchObject([{ status: 'running', operations: 3 }, { status: 'completed' },
+    { parentId: 'a', status: 'stopped' }, { parentId: 'b', status: 'missing' }])
+  expect(page.updates).toHaveLength(2)
+  const same = watch.map((w, i) => ({ ...w, revision: page.updates[i].revision }))
+  expect((await query('agy', roots, root, undefined, same)).updates).toEqual([])
+  expect((await query('agy', roots, root, 3000)).agents[0].status).toBe('stopped')
+  write(file(1, 'a'), start, end)
+  const update = await query('agy', roots, root, 3000, same)
+  expect(update.updates).toMatchObject([{ replaceFrom: 1, detail: { messages: [{ text: 'done' }] } }])
+  expect(update.agents[0].status).toBe('completed')
+  write(file(1, 'a'), start, end, { ...start, created_at: stamp(4) })
+  expect((await query('agy', roots, root, 3000)).agents[0].status).toBe('running')
+  write(file(0, root), start)
+  await expect(history.detail(root)).rejects.toThrow('ambiguous-native-session')
+})
+
+it('retains missing Codex edges and reads grandchildren past a missing rollout', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-agents-')
+  using db = new DatabaseSync(join(dir.path, 'state_5.sqlite'))
+  db.exec(`CREATE TABLE thread_spawn_edges(parent_thread_id,child_thread_id,status);
+    CREATE TABLE threads(id,rollout_path,agent_nickname,agent_role,tokens_used);
+    INSERT INTO thread_spawn_edges VALUES('root','a','active'),('a','b','failed'),('b','c','active')`)
+  for (const id of ['b', 'c']) {
+    const path = join(dir.path, id + '.jsonl')
+    db.prepare('INSERT INTO threads VALUES(?,?,?,?,?)').run(id, path, 'name', 'role', 17)
+    write(path, response(user('go'), 1), event(id === 'c' ? 'task_complete' : 'task_failed', 2))
+  }
+  const tree = await subagentHistory()('codex', [dir.path], 'root', 3000, [{ nativeId: 'c' }])
+  expect(tree.agents).toMatchObject([{ status: 'missing' }, { status: 'failed', parentId: 'a', tokens: 17 }, { status: 'completed', parentId: 'b' }])
+  expect(tree.updates[0].detail.messages[0].text).toBe('go')
+  ProviderAdminResult.parse({ type: 'provider.admin.result', requestId: 'r', result: tree })
+})
+
+it('links Claude children by spawn tool ID, retains sidechain activity and excludes Warmup and compaction', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-agents-')
+  const agent = (id: string) => join(dir.path, 'projects/p/root/subagents/agent-' + id)
+  const start = { type: 'user', isSidechain: true, message: user('go'), timestamp: stamp(1) }
+  write(agent('a') + '.jsonl', start, { type: 'assistant', isSidechain: true, timestamp: stamp(2),
+    message: message('assistant', [tool('spawn', 'Agent', {})]) })
+  write(agent('b') + '.meta.json', { toolUseId: 'spawn', description: 'worker', agentType: 'review', model: 'm' })
+  write(agent('b') + '.jsonl', start, { type: 'assistant', message: { ...answer('done'), stop_reason: 'end_turn', usage: { input_tokens: 3, output_tokens: 4 } }, timestamp: stamp(3) })
+  write(agent('f') + '.meta.json', { finished: true })
+  write(agent('f') + '.jsonl', start, { type: 'user', message: message('user', [{ type: 'tool_result', tool_use_id: 'id' }]) })
+  write(agent('c') + '.meta.json', { description: 'missing' })
+  write(agent('acompact1') + '.jsonl', start)
+  write(agent('w') + '.jsonl', { type: 'user', message: user('Warmup') })
+  const read = subagentHistory()
+  const page = await read('claude', [dir.path], 'root', undefined, [{ nativeId: 'a' }])
+  expect(page.agents).toHaveLength(4)
+  expect(page.agents.find(a => a.nativeId === 'f')?.status).toBe('completed')
+  expect(page.agents).toContainEqual(expect.objectContaining({ status: 'missing', nativeId: 'c' }))
+  expect(page.agents).toContainEqual(expect.objectContaining({ parentId: 'a', status: 'completed', name: 'worker', role: 'review', tokens: 7 }))
+  expect(page.updates[0].detail.live).toMatchObject({ active: true, phase: 'working' })
+  expect((await read('claude', [dir.path], 'root', 4000)).agents.find(a => a.nativeId === 'a')?.status).toBe('stopped')
+})
+
+it('retains parallel Claude calls across cycles, repeated IDs and interim answers and reads only appended bytes', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-parallel-')
+  const file = join(home.path, 'projects/p/s.jsonl')
+  const row = <T extends { role: string }>(uuid: string, parentUuid: string, message: T) => ({ type: message.role, uuid, parentUuid, message,
+    cwd: home.path, sessionId: 's', timestamp: stamp(1) })
+  const ask = row('u', 'missing', user('first'))
+  const call = (id: string) => row(id, 'u', message('assistant', [tool(id, 'Read', { file_path: id })]))
+  const done = (id: string) => row('out', id, message('user', [{ type: 'tool_result', tool_use_id: id }]))
+  write(file, ask, row('a', 'b', answer('a')), row('b', 'a', answer('b')), call('x'), call('y'),
+    row('z', 'x', { ...answer('progress'), stop_reason: null }), done('x'))
+  const history = nativeHistory(home.path, 'claude', owner)
+  const first = await history.detail('s')
+  expect(first.live?.active).toBe(true)
+  expect(first.messages.at(-1)?.meta?.durationMs).toBeUndefined()
+  expect(first.messages.flatMap(m => m.meta?.tools ?? []).map(t => t.status)).toEqual(['done', 'running'])
+  appendFileSync(file, JSON.stringify(done('y')) + '\n' + JSON.stringify(row('end', 'out', { ...answer('final'), stop_reason: 'end_turn' })))
+  const delta = await history.detail('s', 0, 100, false, first.revision)
+  expect(delta.replaceFrom).toBe(4)
+  expect(delta.messages[0].meta?.tools?.[0].status).toBe('done')
+  expect(delta.live?.active).toBe(false)
+  write(file, ask)
+  expect((await history.detail('s')).messages).toEqual([{ role: 'user', text: 'first' }])
+  utimesSync(file, 1, 1)
+  expect((await history.detail('s')).live?.active).toBe(false)
+})
+
+it('uses the Claude filename and last valid conversation record for inherited files', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-inherited-')
+  const file = join(home.path, 'projects/p/new.jsonl')
+  write(file, { type: 'user', sessionId: 'old', cwd: '/old', message: user('previous') },
+    { type: 'assistant', sessionId: 'old', cwd: '/old', message: answer('earlier') },
+    { type: 'user', sessionId: 'new', cwd: '/new', message: user('current') },
+    { type: 'api-request-blob', cwd: '/ignored', message: user('x'.repeat(70000)) },
+    { type: 'assistant', isSidechain: true, cwd: '/side', message: answer('side') })
+  const history = nativeHistory(home.path, 'claude', owner)
+  const page = await history.detail('new')
+  expect(page.session).toMatchObject({ nativeId: 'new', cwd: '/new', title: 'current' })
+  expect(page.messages.map(m => m.text)).toEqual(['previous', 'earlier', 'current'])
+})
+
+it('counts only user and assistant rows for Claude questions, tools, results and usage in both histories', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-blobs-')
+  const ask = { type: 'user', uuid: 'q', parentUuid: null, cwd: home.path, sessionId: 's', message: user('real') }
+  const request = { type: 'assistant', uuid: 'a', parentUuid: 'q', message: {
+    ...message('assistant', [tool('ok','Read',{}), tool('bad','Read',{}), tool('lost','Read',{})]),
+    id: 'm', usage: { input_tokens: 3, output_tokens: 2 } } }
+  const result = (id: string, error: boolean) => ({ type: 'user', message: message('user',
+    [{ type: 'tool_result', tool_use_id: id, is_error: error, content: 'Exit code: 1' }]) })
+  const rows = [ask, request, { ...result('ok',true), type:'api-request-blob' },
+    result('ok',false), result('bad',true),
+    { ...ask, type: 'api-request-blob', uuid: 'copy', message: user('copy') },
+    { ...request, type:'api-request-blob', message:{ ...request.message, id:'copied' } },
+    { ...request, type:'new-record-format', message:{ ...request.message, id:'unknown' } },
+    { type: 'system', subtype: 'turn_duration', durationMs: 5000, message: answer('ignore') }]
+  write(join(home.path, 'projects/p/s.jsonl'), ...rows)
+  write(join(home.path, 'projects/p/s/subagents/agent-one.jsonl'), ...rows)
+  const main = await nativeHistory(home.path, 'claude', owner).detail('s')
+  const tree = await subagentHistory()('claude', [home.path], 's', undefined, [{nativeId:'one'}])
+  expect(tree.agents[0]).toMatchObject({ operations:3, tokens:5, status:'completed' })
+  for (const page of [main,tree.updates[0].detail]) {
+    expect(page.messages.map(m => m.text)).toEqual(['real',''])
+    expect(page.tokens).toBe(5)
+    expect(page.messages[1].meta?.tools?.map(t => t.status)).toEqual(['done','failed','stopped'])
+    expect(page.live?.active).toBe(false)
+    ProviderAdminResult.parse({type:'provider.admin.result',requestId:'r',result:page})
+  }
+})

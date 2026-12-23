@@ -61,3 +61,4 @@ svg, .dot { flex: none }
 }
 .undo { position: fixed; z-index: 5; bottom: 24px; left: 50%; transform: translateX(-50%); box-shadow: 0 4px 24px var(--clef-shadow); background: var(--clef-surface); padding: 12px 18px; border: 1px solid var(--clef-line); border-radius: 12px; display: flex; gap: 16px }
 .undo button { display: flex; align-items: center; color: var(--clef-accent) }
+.page-error { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 60vh }

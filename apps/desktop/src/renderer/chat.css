@@ -10,7 +10,6 @@
 .proposal, .child-result { padding:10px 14px; border:1px solid var(--clef-line); border-radius:14px; font-size:13px; margin-bottom:6px; max-height:32vh; overflow:auto; }
 .proposal input, .proposal button, .child-result button { margin:5px; padding:5px; border:1px solid var(--clef-line); border-radius:8px; }
 .child-receipts { max-height:24vh; overflow:auto; font-size:13px; }
-.child-receipts > summary { padding:6px 10px; color:var(--clef-muted); cursor:pointer; }
 .child-result summary { cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .child-result p { white-space:pre-wrap; overflow-wrap:anywhere; }
 #new-project { --field:35px; width:300px; padding:7px; border-radius:16px; font-size:13px; }

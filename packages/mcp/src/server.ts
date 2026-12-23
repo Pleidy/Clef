@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { claudeSessionInstructions, mcpName, productVersion } from "@clef/product";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -12,6 +15,14 @@ const callers = new Map([
   ["opencode", "MCP"], ["pi", "MCP"], ["dsh", "MCP"],
 ]);
 const toolName = z.enum(names);
+
+export async function fillMaster(name: string, args: Record<string, unknown>) {
+  if (process.env.CLEF_PARENT_ATTEMPT || args.parent_attempt_id || args.master_session_id !== undefined || !["agent_start", "agent_run", "agent_review", "agent_batch"].includes(name)) return;
+  const path = join(process.env.HOME ?? homedir(), ".claude", "sessions", process.ppid + ".json");
+  const parent = await readFile(path, "utf8").then(JSON.parse).catch(() => undefined);
+  const id = parent?.hostSessionId || parent?.sessionId || process.env.CLAUDE_CODE_HOST_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID;
+  if (id) args.master_session_id = id;
+}
 
 export function createServer(engine: Engine, clock: Clock = systemClock) {
   const client = new Orchestrator(engine, clock);
@@ -35,6 +46,7 @@ export function createServer(engine: Engine, clock: Clock = systemClock) {
     }
     try {
       const args = params.arguments ?? {};
+      await fillMaster(name, args);
       if (args.master_session_id) {
         const host = server.getClientVersion()?.name ?? "";
         args.master_source = callers.get(process.env.CLEF_CALLER ?? "") ??

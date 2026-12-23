@@ -1,3 +1,4 @@
+import { summary as cleanSummary } from './language'
 import { useEffect, useRef, useState } from 'react'
 import type { Submission } from '@clef/desktop-ui'
 import type { TaskRoute, SessionRow, TaskSetup } from '../ports'
@@ -104,8 +105,8 @@ export function ChildResult({ row, open }: { row: SessionRow; open: OpenTask }) 
     {detail ? detail.info.turns.map(entry =>
       <div key={entry.turnId} style={{ whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>
         {!!entry.input && <p>{entry.input}</p>}
-        <p>{entry.outcome?.summary || (entry.turnId === row.turnId && (row.failure || activityLabel(row)))}</p>
-      </div>) : <p>{row.activity ? activityLabel(row) : row.failure || t('正在加载…','Loading…')}</p>}
+        <p title={row.failure}>{cleanSummary(entry.outcome?.summary || (entry.turnId === row.turnId ? row.failure || activityLabel(row) : ''))}</p>
+      </div>) : <p>{row.activity ? activityLabel(row) : row.failure && cleanSummary(row.failure) || t('正在加载…','Loading…')}</p>}
     {error && <p>{t('读取失败，请打开子会话重试','Could not load history. Open the session to retry.')}</p>}
     <small>{row.branch}</small>
     <button onClick={() => open(row.run, row.session)}>{t('查看子会话','View session')}</button></details>

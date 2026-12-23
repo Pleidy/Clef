@@ -60,7 +60,7 @@ export function Power({ records, masters, open, running, visible }: Sessions & {
       <div className="pref-hint"><Smartphone size={14}/>{t('合盖或电脑进入睡眠后，手机可能无法连接 Clef。', 'Closing the lid or putting this Mac to sleep may interrupt phone access.')}</div>
     </>}
     <output>{message}</output>
-    <div className="pref-head"><h2>{t('运行中的任务', 'Running tasks')}<Tag tone="count">{running}</Tag></h2>
+    <div className="pref-head"><h2>{t('进行中的任务', 'Running tasks')}<Tag tone="count">{running}</Tag></h2>
       <button className="pref-bare" onClick={() => open({ panel: 'live' })}>{t('全局实时', 'Live view')}<ArrowUpRight size={14}/></button></div>
     <div className="pref-list">{tasks.map(row => <button className="pref-row pref-item" key={rowKey(row)} onClick={() => open(sessionRoute(row))}>
       <StatusDot state="running"/>
@@ -78,12 +78,14 @@ function bytes(value: number) {
 }
 
 export function Storage() {
+  const [copies, setCopies] = useState(true)
   const [usage, set] = useState<StorageUsage>()
   const [time, stamp] = useState('')
   const { run, busy, message } = useTask()
   function measure(reclaim = false) {
     return run(async () => {
       set(await api.storage(reclaim))
+      setCopies((await api.preferences()).masterCopies !== false)
       stamp(new Date().toTimeString().slice(0, 5))
     })
   }
@@ -92,16 +94,25 @@ export function Storage() {
     ['worktrees', GitBranch, t('工作树', 'Worktrees')], ['outputs', Archive, t('输出归档', 'Output archives')],
     ['database', Database, t('会话数据库', 'Session database')], ['checkpoints', Flag, t('检查点', 'Checkpoints')],
     ['indexes', Layers, t('可重建缓存', 'Rebuildable cache')], ['attachments', Paperclip, t('附件', 'Attachments')],
+    ['masterCopies', History, t('主会话副本','Conversation copies')],
     ['snapshots', Camera, t('快照', 'Snapshots')], ['wal', FileClock, 'WAL'], ['diagnostics', Activity, t('诊断', 'Diagnostics')],
   ] as const).map(([key, Icon, title]) => ({ key, Icon, title, size: usage?.[key] ?? 0 })).sort((a, b) => b.size - a.size)
   const total = items.reduce((sum, item) => sum + item.size, 0)
-  const opacity = [1, .8, .65, .52, .42, .35, .29, .23, .17]
+  const opacity = [1, .8, .65, .52, .42, .35, .29, .23, .17, .12]
   return <div className="storage">
     <div className="pref-title"><h1>{t('存储', 'Storage')}</h1>
       <Button disabled={busy} onClick={() => measure()}><RefreshCw size={14}/>{busy ? t('统计中…', 'Measuring…') : t('重新统计', 'Measure again')}</Button>
     </div>
     <p className="pref-summary">{time && t('上次统计于今天 ' + time + '，', 'Measured today at ' + time + '. ')}
       {t('仅包含这台 Mac 上的 Clef 数据。', 'Includes local Clef data on this Mac.')}</p>
+    <label className="cf-card pref-row">
+      <History size={18}/><span className="stretch"><strong>{t('保存外部主会话副本','Save external conversation copies')}</strong>
+        <span>{t('在本机保留派发过任务的对话，关闭后已有副本仍会保留。','Keep local copies of conversations that dispatch tasks. Turning this off keeps existing copies.')}</span></span>
+      <input type="checkbox" className="switch" checked={copies} disabled={busy} onChange={e => {
+        const checked = e.target.checked
+        void run(async () => setCopies((await api.preferences(undefined, undefined, checked)).masterCopies !== false))
+      }}/>
+    </label>
     {usage && <>
       <section className="cf-card pref-card storage-chart">
         <div className="pref-row">
@@ -224,7 +235,7 @@ export function Diagnostics({ online, service, counts, records, masters, open }:
       {online && <div className="diagnostic-metrics">
         <div><small>{t('引擎状态', 'Phase')}</small><div className="pref-value">{service?.phase ?? '—'}</div></div>
         <div><small>{t('可见任务', 'Visible tasks')}</small><div className="pref-value">{service?.tasks ?? '—'}</div></div>
-        <div><small>{t('运行中', 'Running')}</small><div className="pref-value running">{counts.running}</div></div>
+        <div><small>{t('进行中', 'Running')}</small><div className="pref-value running">{counts.running}</div></div>
         <div><small>{t('等待你', 'Needs you')}</small><div className="pref-value amber">{counts.needsYou}</div></div>
       </div>}
     </section>

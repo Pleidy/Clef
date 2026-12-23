@@ -109,8 +109,8 @@ export function HomeEmpty({ live, create, navigate }: Pick<HomeData, 'navigate'>
   return <div className="home-calm">
     <div className="home-orbit">{live ? <Wave/> : <span className="home-stamp"><Check size={25}/></span>}</div>
     <h2>{live ? t('当前没有实时运行的会话', 'No live sessions') : t('所有待办已清空', 'All caught up')}</h2>
-    <p>{live ? t('运行中和等待你处理的会话会显示在这里。', 'Running sessions and requests will appear here.') :
-      t('当前没有待确认操作或运行中的任务', 'No pending decisions or running tasks')}</p>
+    <p>{live ? t('进行中和等待你处理的会话会显示在这里。', 'Running sessions and requests will appear here.') :
+      t('当前没有待确认操作或进行中的任务', 'No pending decisions or running tasks')}</p>
     <div className="home-line">
       <button className="home-key" onClick={create}>{t('新建聊天', 'New chat')} <kbd>⌘N</kbd></button>
       <button onClick={() => navigate({ panel: live ? 'home' : 'live' })}>{live ? t('返回工作台', 'Back to workbench') : t('查看实时会话', 'View live sessions')}</button>

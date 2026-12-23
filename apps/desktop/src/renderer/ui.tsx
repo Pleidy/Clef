@@ -85,6 +85,7 @@ export function Virtual({ items, className, position, follow, target, arrivals }
   function latest() {
     const el = container.current!
     position.cursor = position.scroll = undefined
+    el.style.paddingBottom = ''
     el.scrollTop = el.scrollHeight
     previous.current = el.scrollTop
     show(false)
@@ -103,6 +104,11 @@ export function Virtual({ items, className, position, follow, target, arrivals }
   useLayoutEffect(() => {
     const el = container.current!
     if (!follow) return
+    el.style.paddingBottom = ''
+    if (position.scroll !== undefined && position.scroll + el.clientHeight > el.scrollHeight) {
+      const bottom = parseFloat(getComputedStyle(el).paddingBottom)
+      el.style.paddingBottom = bottom + position.scroll + el.clientHeight - el.scrollHeight + 'px'
+    }
     el.scrollTop = position.scroll ?? el.scrollHeight
     previous.current = el.scrollTop
     show(position.scroll !== undefined && el.scrollHeight > el.clientHeight)
@@ -133,7 +139,7 @@ export function Virtual({ items, className, position, follow, target, arrivals }
       if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pause(e.currentTarget)
     }}
     onClickCapture={e => {
-      if ((e.target as Element).closest('details:not([open]) > summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
+      if ((e.target as Element).closest('details > summary, .round-summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
     }}
     onScroll={e => {
       const el = e.currentTarget
@@ -141,7 +147,8 @@ export function Virtual({ items, className, position, follow, target, arrivals }
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight
       const down = el.scrollTop > previous.current
       previous.current = el.scrollTop
-      if (gap <= 0 || (down && gap <= 40)) {
+      if ((gap <= 0 && position.scroll === undefined) || (down && gap <= 40)) {
+        el.style.paddingBottom = ''
         position.scroll = position.cursor = undefined
         show(false)
       } else pause(el)

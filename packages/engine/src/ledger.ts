@@ -235,7 +235,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     apply(next)
     return next.receipt.status === 'accepted'
   })
-  const admin = providerAdmin(directory, () => state, serial, (request, target) => command(request, actor('desktop'), target), keys, now, desktop.sessionSummary)
+  const admin = providerAdmin(directory, () => state, serial, (request, target) => command(request, actor('desktop'), target), keys, now, desktop.sessionSummary, desktop.agyAgents)
   const held = async (session: SessionData) => !!(await admin.sessionOwnership(session))?.holder
   const executor = effects(directory, submit, () => state, workspace, desktop, admin, services.clock, track)
 
@@ -271,7 +271,9 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       sequences.set(row.deliveryId,++seq)
       deliveryBySeq.set(seq,row)
     }
+    const previous = state
     state = next.state
+    admin.copies.changed(previous, next)
     state.maxDeliverySeq = seq
     for (const event of next.events) desktop.append(event, state)
     executor.idle.refresh()
@@ -393,6 +395,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
             view.reset(epoch)
             desktop.reset(state,purge)
             for (const listener of listeners) listener()
+            await admin.copies.drain()
             await clean(directory,store,state,prefs)
           } finally { files.resume() }
           return wire

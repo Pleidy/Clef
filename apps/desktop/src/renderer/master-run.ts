@@ -1,3 +1,4 @@
+import { childPhase } from './child-model'
 import { attentionFor, reminderId } from '@clef/contracts'
 import type { DesktopNotice, MergePreview, TurnChanges, UsageReport } from '@clef/contracts'
 import type { SessionRow, TaskInfo } from '../ports'
@@ -69,11 +70,11 @@ export function runNeeds(run: TreeRun, notices: DesktopNotice[], noted: readonly
   const merges: Need[] = []
   const byTurn = Map.groupBy(notices.filter(n => n.delivery.runId === run.run), n => n.turnId)
   for (const row of run.rows) {
-    if (attentionFor(row, noted).phase !== 'waiting') continue
+    if (childPhase(row) === 'failed' || attentionFor(row, noted).phase !== 'waiting') continue
     const items = (byTurn.get(row.turnId) ?? []).filter(n => !n.decision || !noted.includes(reminderId(n.decision)))
     const decisions = items.filter(n => n.decision?.state.status === 'pending' && n.decision.prompt.kind !== 'worktree')
     for (const notice of decisions) requests.push({ row, notice })
-    if (!decisions.length && (row.state === 'waiting' || row.state === 'unknown')) {
+    if (!decisions.length && row.state === 'waiting') {
       requests.push({ row })
     }
     if (row.merge === 'ready' && !row.reused) {

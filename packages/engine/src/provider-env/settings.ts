@@ -16,6 +16,7 @@ type Proxy = Endpoint & Provider & {
 }
 export type Settings = {
   project?: string
+  masterCopies?: boolean
   codexHistoryRoots?: string[]
   idleSleep?: boolean
   providerKeys?: Record<string, KeyRef>

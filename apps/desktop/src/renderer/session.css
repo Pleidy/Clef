@@ -67,13 +67,8 @@
   margin:24px 0 18px auto; white-space:pre-wrap; overflow-wrap:anywhere; width:fit-content; max-width:84%;
 }
 .turn-response { position: relative; padding-bottom: 8px }
-.turn-head { gap: 7px; font-size: 13px; line-height: 20px; margin-bottom: 6px }
-.turn-head b { font-weight: 600 }
 .turn-activity { color: var(--clef-soft); padding: 3px; font-size: 13px; gap: 11px }
-.turn-response .du-usage:not(:has(details[open])), .turn-response .du-messages > header { position: absolute; top: 0; right: 90px; border: 0 }
-.turn-response .du-messages > header { right: 122px; padding: 0; max-width: 30% }
-.turn-response .du-messages > header .du-muted { display: none }
-.turn-response .du-messages > header select { font-size: 12px; padding-block: 0; max-width: 100% }
+.turn-response .du-usage:not(:has(details[open])) { position: absolute; top: 0; right: 90px; border: 0 }
 .turn-response .du-usage summary { padding: 0 5px; height: 20px }
 .turn-response .du-usage details:not([open]) summary { gap: 0; font-size: 0 }
 .turn-response .du-usage details:not([open]) summary :is(span,svg:last-child) { display: none }
@@ -86,8 +81,8 @@
 .turn-response .du-block + .du-block:has(> .du-md) { margin-top: 14px }
 .turn-response .du-block:has(> .du-md) + .du-block:has(> .cf-review) { margin-top: 15px }
 .turn-response .du-step:has(> .cf-card) { border: none; color: inherit; background: none }
-.turn-response .du-block:has(> .du-thinking) + .du-block:has(> .chat-actions),
-.turn-response .du-block:has(> .chat-actions) + .du-block:has(> .du-thinking) { margin-top:3px }
+.turn-response .du-block:has(> .thought) + .du-block:has(> .chat-actions),
+.turn-response .du-block:has(> .chat-actions) + .du-block:has(> .thought) { margin-top:3px }
 .turn-response .du-step .du-step-error { padding: 6px 14px }
 .turn-response .cf-review { border: 1px solid var(--clef-line); border-radius: 12px }
 .turn-response .cf-review summary svg:last-child { height: 13px; width: 13px; color: var(--clef-muted) }
@@ -179,8 +174,6 @@
   .live .agent-thread { padding-top: 15px }
   .live .agent-thread::before { height: 26px }
   .live .agent-thread > p, .live .agent-thread > .rich-text { padding-top: 7px }
-  .live .tools-only .turn-head { position: absolute; right: 110px; top: 11px; z-index: 1; max-width: calc(100% - 110px); border-radius: 7px }
-  .live .tools-only .turn-head > :not(.turn-menu) { display: none }
   .live .tools-only .turn-menu { background: var(--clef-surface) }
   .live .tools-only .turn-menu > small { display: none }
   .live .tools-only .du-usage:not(:has(details[open])) { right: 144px; top: 11px }
@@ -194,18 +187,10 @@
 .session-title > small { font-size:11px; margin-top:2px }
 .turn-response .du-messages > header { display:none }
 .turn-response .du-messages .du-block { padding:0 }
-.turn-head, .chat-actions, .chat-duration { color:var(--clef-soft); font-size:13px }
-.chat-actions > summary, .chat-duration > summary { display:flex; align-items:center; gap:6px; cursor:pointer; width:fit-content; list-style:none; line-height:22px; }
-:is(.chat-actions,.chat-duration) > summary::after { content:'⌄'; transform:translateY(-2px); }
-:is(.chat-actions,.chat-duration)[open] > summary::after { transform:rotate(180deg) }
-.chat-actions[open] { margin-bottom:10px }
-.chat-actions[open] > div { margin-top:6px; color:var(--clef-ink); }
-.chat-actions > summary:hover, .chat-duration > summary:hover { color:var(--clef-ink) }
 .session .live .task-editor { padding-bottom:15px }
 .app-shell { --clef-layout-reading:780px }
 .session .live .session-title { padding:8px 0 0; min-height:28px }
 .live .timeline .turn-input:has(.attachment-strip) { width:fit-content; white-space:pre-wrap }
-.turn-head .turn-menu > small { display:none }
 .turn-response .du-usage:not(:has(details[open])) { right:39px }
 .live .turn-response .cf-card:has(.file-totals) { width:fit-content; max-width:100% }
 .live .turn-response .cf-card:has(.file-totals):is([open],:has([open])) { width:100% }
@@ -275,8 +260,6 @@
 .rewind footer button:last-child:enabled:hover { filter:brightness(1.1) }
 .rewind footer button:disabled { opacity:.5 }
 .stall-hint { min-width:0; overflow-wrap:anywhere }
-.chat-actions > summary { white-space:nowrap }
-.chat-actions > summary button { font-weight:550; text-decoration:underline; text-underline-offset:3px }
 .latest-anchor { position:relative; height:0; z-index:2 }
 .latest-anchor button { position:absolute; bottom:12px; right:8px; display:flex; align-items:center; gap:7px; padding:7px 13px; font-size:13px; line-height:20px; border-radius:20px; background:var(--clef-surface); border:1px solid var(--clef-line); box-shadow:0 2px 10px #0002 }
 .latest-anchor b { background:var(--clef-accent); color:var(--clef-surface); min-width:20px; padding-inline:5px; text-align:center; border-radius:10px }

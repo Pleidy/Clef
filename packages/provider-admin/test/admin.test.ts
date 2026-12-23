@@ -219,7 +219,7 @@ it('browses native Codex SQLite and Claude JSONL read-only and rejects a TUI wri
   expect((await history.detail('s')).messages).toEqual([{ role: 'assistant', text: 'ok' }])
   await expect(history.available('s')).rejects.toThrow('native-busy')
   const path = join(home.path, 'projects/root/c.jsonl')
-  json(path, { sessionId: 'c', cwd: home.path, entrypoint: 'sdk-cli', message: { role: 'user', content: 'hi' } })
+  json(path, { type: 'user', sessionId: 'c', cwd: home.path, entrypoint: 'sdk-cli', message: { role: 'user', content: 'hi' } })
   const before = readFileSync(path)
   const second = nativeHistory(home.path, 'claude', owner)
   expect(await second.available('c')).toMatchObject({ nativeId: 'c', origin: 'headless', writer: null })
@@ -441,7 +441,7 @@ it('keeps long system notifications in one parseable recent history entry', asyn
   const path = join(home.path, 'projects/root/c.jsonl')
   const content = '<task-notification><status>completed</status><output-file>/tmp/log</output-file>' +
     '<summary>Built</summary><result>' + 'x'.repeat(9000) + '</result></task-notification>'
-  json(path, { sessionId: 'c', cwd: home.path, message: { role: 'user', content } })
+  json(path, { type: 'user', sessionId: 'c', cwd: home.path, message: { role: 'user', content } })
   const page = await history.detail('c', 0, 10, true)
   expect(page.messages).toHaveLength(1)
   expect(page.next).toBeNull()

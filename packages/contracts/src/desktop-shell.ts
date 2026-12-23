@@ -60,7 +60,7 @@ const DesktopActivity = z.strictObject({
 export type DesktopActivity = z.infer<typeof DesktopActivity>
 export const StorageUsage = z.strictObject({
   database: count, wal: count, outputs: count, indexes: count, attachments: count, checkpoints: count,
-  diagnostics: count, snapshots: count, worktrees: count, reclaimable: count,
+  diagnostics: count, masterCopies: count.optional(), snapshots: count, worktrees: count, reclaimable: count,
 })
 export type StorageUsage = z.infer<typeof StorageUsage>
 export const ShellMessage = z.discriminatedUnion('type', [

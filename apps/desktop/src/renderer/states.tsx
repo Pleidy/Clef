@@ -7,7 +7,7 @@ import {
 } from '@clef/desktop-ui'
 import type { FileLocation } from './files'
 import type { Selection } from './shell'
-import { t } from './language'
+import { t, summary as cleanSummary } from './language'
 import './states.css'
 
 export function Empty({ online, create }: { online?: boolean; create(): void }) {
@@ -89,7 +89,7 @@ export function Failure({ text, checks, turnId, browse, children }: {
   return <div className="execution-failure" role="alert">
     <CircleAlert size={17}/>
     <div><b>{checks ? t('检查未通过', 'Checks failed') : t('执行失败', 'Execution failed')}</b>
-      <p>{source && browse && text.endsWith(source[0]) ? text.slice(0, source.index) : text}</p>
+      <p title={text}>{cleanSummary(source && browse && text.endsWith(source[0]) ? text.slice(0, source.index) : text)}</p>
       {source && browse && <button onClick={() => browse({ turnId, path: source[1], line: Number(source[2]) })}>
         <FileCode size={14}/>{source[1]}:{source[2]}<ArrowUpRight size={13}/>
       </button>}

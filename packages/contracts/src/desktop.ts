@@ -24,7 +24,7 @@ export type NativeAgent = z.infer<typeof NativeAgent>
 
 // One current attempt per session in a run. No messages, patches or decision prompts.
 export const SessionSummary = z.strictObject({
-  run: id, session: id, attempt: id, turnId: id, title: id, provider: id, model: id.optional(),
+  run: id, session: id, attempt: id, turnId: id, title: id, provider: id, model: id.optional(), effort: id.optional(),
   permissionMode: id.optional(), masterSessionId: id.optional(), taskId: id.optional(), dependsOn: z.array(id).optional(),
   reused: z.literal(true).optional(), agentCount: count.optional(),
   parentSessionId: id.optional(), origin: z.enum(["main", "delegated", "provider"]),
@@ -39,7 +39,7 @@ export const SessionSummary = z.strictObject({
 export type SessionSummary = z.infer<typeof SessionSummary>
 
 export const SessionTurn = z.strictObject({
-  sessionId: id, attemptId: id, turnId: id, progress: z.array(phase),
+  sessionId: id, attemptId: id, turnId: id, startedAt: count.optional(), progress: z.array(phase),
   checks,
   checkpointError: z.string().optional(), fileConflicts: z.array(FileConflict).optional(),
   result: z.string().optional(), changes: TurnChanges.optional(), ...workspace,

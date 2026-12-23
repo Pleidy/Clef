@@ -189,7 +189,7 @@ export function projections(store: Store, directory: string, read: () => State, 
       stalled: turn.status === 'running' && silence.get(turnId) === null ? true : undefined,
       workspaceOwner: owner ? { session: owner.session, run: owner.run, title: owner.title, provider: owner.provider,
         state: owner.state, stalled: owner.stalled, startedAt: owner.startedAt } : undefined,
-      provider: execution.routeId, model: execution.model || undefined, parentSessionId,
+      provider: execution.routeId, model: execution.model || undefined, effort: execution.effort || undefined, parentSessionId,
       origin: masterSessionId ? 'delegated' : 'main', projectId: workspaceId,
       projectRoot: worktree?.project, branch: worktree?.branch, checks: turn.outcome?.checks, updatedAt,
       activity: turn.status === 'running' ? activity || label.workflow_stage : undefined,
@@ -247,7 +247,7 @@ export function projections(store: Store, directory: string, read: () => State, 
     const steps = old?.kind === 'sessionTurn' ? old.value.progress : []
     const status = phase(turn)
     const value: SessionTurn = {
-      sessionId, turnId, attemptId, checkpoint, fileConflicts: turn.fileConflicts, checkpointError: turn.checkpointError, merge: mergeState(turn), changes, providerEndedAt: turn.endedAt,
+      sessionId, turnId, attemptId, checkpoint, fileConflicts: turn.fileConflicts, checkpointError: turn.checkpointError, merge: mergeState(turn), changes, startedAt: turn.startedAt, providerEndedAt: turn.endedAt,
       progress: steps.at(-1) === status ? steps : [...steps, status],
       checks: outcome?.checks, result: outcome?.summary ?? turn.interruptionReason,
     }
@@ -358,6 +358,11 @@ export function projections(store: Store, directory: string, read: () => State, 
     for (const restart of overviewWatchers) restart()
   }
   return { reset, output, append, restore, watch, owns, sessionSummary,
+    agyAgents(turnId: string) {
+      return [...agents.get(turnId)?.current.values() ?? []].flatMap(({ item }) =>
+        item.kind === 'nativeAgent' && item.value.agentId.startsWith('agy:') ?
+          [{ nativeId: item.value.agentId.slice(4), role: item.value.title }] : [])
+    },
     received(turnId: string) { if (silence.has(turnId)) resetSilence(turnId) },
     close() { for (const cancel of silence.values()) cancel?.() },
   }

@@ -72,7 +72,7 @@ export function DispatchPanel({ master, run, navigate, project, projectName, run
             <div className="run-progress">{counts.map((state, i) => <StatusDot key={i} state={state}/>)}</div>
             <small>{(['running', 'waiting', 'queued'] as const).filter(s => counts.includes(s)).map((s, i) =>
               <span key={s}>{i > 0 && ' · '}<span className={s === 'waiting' ? 'amber' : ''}>{counts.filter(state => state === s).length}
-                {s === 'running' ? t(' 个运行中', ' running') : s === 'waiting' ? t(' 个等待你', ' needs you') : t(' 个排队中', ' queued')}</span></span>)}</small>
+                {s === 'running' ? t(' 个进行中', ' running') : s === 'waiting' ? t(' 个等待你', ' needs you') : t(' 个排队中', ' queued')}</span></span>)}</small>
           </> : batch && <small>{tasks.length}{t(' 个子会话 · ', ' child sessions · ')}{ready}{t(' 个可立即开始', ' ready to start')}</small>}
         </section>
         <section>

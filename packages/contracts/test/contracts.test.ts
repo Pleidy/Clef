@@ -12,8 +12,8 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v25 retains Gemini history, takeover and integration while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([25, 21, 21])
+test("v26 retains Gemini history, takeover and integration while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([26, 21, 21])
   for (const command of [{ kind: "history" }, { kind: "takeover", nativeId: "s", runId: "r", prompt: "continue" },
     { kind: "preview", enabled: true }]) {
     ProviderAdminRequest.parse({ type: "provider.admin", requestId: "1", command: { ...command, driver: "gemini" } })
@@ -28,6 +28,20 @@ test("all public JSON Schemas match the newest protocol version", () => {
   expect(PROTOCOL_VERSION).toBe(Math.max(...versions))
   expect(serializeSchemas(), "Bump PROTOCOL_VERSION and run pnpm snapshot for wire changes")
     .toBe(readFileSync(filename, "utf8"))
+})
+
+test("phone history and all its nested display fields match the installed v25 schemas", () => {
+  const previous = JSON.parse(readFileSync(new URL("v25.json", directory), "utf8")).schemas
+  const current = JSON.parse(serializeSchemas()).schemas
+  // Shared definition numbers depend on traversal order, including desktop-only schemas.
+  function expanded(schemas: typeof current, key: string) {
+    return JSON.parse(JSON.stringify(schemas[key], (_, value) => {
+      while (value?.$ref?.startsWith("__shared#/$defs/")) value = schemas.__shared.$defs[value.$ref.split("/").at(-1)]
+      return value
+    }))
+  }
+  for (const key of ["PhoneFrame", "ExternalLive", "ExternalMessageMeta", "ExternalTool", "ExternalFileChange", "ExternalStep", "ExternalImage"])
+    expect(expanded(current, key)).toEqual(expanded(previous, key))
 })
 
 test("relay signing accepts exactly one of proof or error", () => {

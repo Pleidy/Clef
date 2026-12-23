@@ -5,18 +5,16 @@ import { Child } from './children'
 import { t } from './language'
 import { Summary } from './master-panel'
 import { stateName, time, useRunFiles } from './master-run'
-import { status } from './model'
+import { useNoted } from './list-sync'
+import { childNoted, childState } from './child-model'
 import { Virtual } from './ui'
 
-function phase(row: SessionRow) {
-  if (row.state === 'unknown') return 'stopped'
-  const state = status(row.state)
-  return state === 'queued' ? 'running' : state
-}
-
-export function executionCounts(rows: SessionRow[]) {
+export function executionCounts(rows: SessionRow[], noted: readonly string[] = []) {
   const counts = { running: 0, waiting: 0, completed: 0, failed: 0, stopped: 0 }
-  for (const row of rows) counts[phase(row)]++
+  for (const row of rows) {
+    const state = childState(row)
+    if (state !== 'waiting' || !childNoted(row,noted)) counts[state]++
+  }
   return counts
 }
 
@@ -30,7 +28,7 @@ function Details({ row, notices, visible, detail }: {
   const prompt = notices.find(n => n.turnId === row.turnId && n.decision?.state.status === 'pending')?.decision?.prompt
   const merges = prompt?.kind === 'worktree' ? [{ row, preview: prompt.preview }] : []
   const files = useRunFiles([row], merges, visible).get(row.turnId)
-  const state = phase(row)
+  const state = childState(row)
   const at = start(row)
   return <span className="ext-details">
     <span className="flex">
@@ -49,7 +47,7 @@ export function ExternalOverview({ rows, notices, visible, navigate }: {
   rows: SessionRow[]; notices: DesktopNotice[]; visible: boolean; navigate(route: Route): void
 }) {
   const position = useRef({})
-  const counts = executionCounts(rows)
+  const counts = executionCounts(rows, useNoted())
   const items = rows.toSorted((a, b) => (start(b) ?? 0) - (start(a) ?? 0)).map(row => ({
     key: row.session, height: 120,
     content: <Child row={row} navigate={navigate}>{(inView, detail) =>
@@ -57,7 +55,7 @@ export function ExternalOverview({ rows, notices, visible, navigate }: {
     </Child>,
   }))
   return <>
-    <h3>{t('外部编排总览', 'External orchestration overview')}</h3>
+    <h3>{t('派出的任务', 'Dispatched tasks')}</h3>
     <div className="ext-counts flex">
       <span>{t('总计', 'Total')} {rows.length}</span>
       <span className="running">{stateName('running')} {counts.running}</span>

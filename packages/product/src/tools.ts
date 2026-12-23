@@ -25,7 +25,7 @@ type Frame = Call & {
   part?: { callID?: string; tool?: string; state?: Call & { output?: string } }
   step_update?: Call & AgyTool & { step_type?: string; tool_call?: Call; step_index?: number; state?: string
     tool_info?: AgyTool
-    subagent_info?: { subagents: { role: string; initial_prompt: string; conversation_id: string; log_uri?: string }[] } }
+    subagent_info?: { subagents: { role: string; initial_prompt: string; conversation_id?: string; log_uri?: string }[] } }
 }
 type Tool = {
   durationMs?: number; title?: string; prompt?: string; logUri?: string
@@ -112,6 +112,7 @@ export function toolUpdates() {
       add(frame.toolCallId ?? frame.id, frame, type === 'tool_result')
     } else if (frame.event === 'step_update' && step?.step_type === 'subagent' && step.state === 'DONE') {
       for (const agent of step.subagent_info?.subagents ?? []) {
+        if (!agent.conversation_id) continue
         updates.push({ type: 'subAgentActivity', tool: 'invoke_subagent', id: 'agy:' + agent.conversation_id,
           title: agent.role, prompt: agent.initial_prompt, logUri: agent.log_uri, status: 'started' })
       }

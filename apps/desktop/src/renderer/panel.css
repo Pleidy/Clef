@@ -60,3 +60,23 @@
 .note-action { display:flex; align-items:center; justify-content:flex-end; gap:4px; margin:3px 0; color:var(--clef-muted); font-size:12px }
 .note-action > button { padding:4px 9px; background:var(--clef-rail); border-radius:7px; color:var(--clef-soft); font-weight:400 }
 .note-action > button:hover { background:var(--clef-active); color:var(--clef-accent) }
+.agent-tree {margin:3px 0 5px 10px;padding-left:6px;border-left:1px solid var(--clef-line);font-size:12px;color:var(--clef-muted)}
+.agent-tree button {display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;text-align:left;gap:3px;padding:7px;border-radius:8px;color:inherit}
+.agent-tree button:hover,.agent-tree button[aria-current=true] {background:var(--clef-active)}
+.agent-tree strong,.child-line .child-title {font-size:13px;font-weight:550;color:var(--clef-ink)}
+.agent-tree strong i,.child-title i {margin-right:7px}
+.agent-tree button span {grid-column:1/-1;padding-left:14px}
+.agent-tree summary {cursor:pointer;padding:4px 6px}
+.agent-path {display:flex;align-items:center;gap:8px;color:var(--clef-soft);font-size:13px;padding:14px 0 0}
+.agent-path b {color:var(--clef-ink)}
+.agent-path small,.agent-path svg,.agent-brief button {flex:none}
+.agent-path button:hover {color:var(--clef-accent)}
+footer.agent-brief {background:none;color:var(--clef-muted);font-size:12px;margin-bottom:10px}
+.child-line {position:relative}
+.child-line > .note-action {position:absolute;right:0;top:20px;font-size:11px}
+.child-line:has(> .note-action) .child-summary {padding-right:60px}
+.child-summary {grid-column:1/-1;padding-left:14px}
+.child-line[data-noted=true] > button {opacity:.55}
+.agent-panel h3 {margin:16px 0 8px}
+.agent-panel .agent-tree {margin-top:10px}
+.run-children .child-line > button {line-height:20px;padding-block:7px}

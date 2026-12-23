@@ -1,3 +1,4 @@
+import { copyPath } from './provider-admin/copies.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, realpath, rm, rmdir } from 'node:fs/promises'
 import { join, dirname, resolve } from 'node:path'
@@ -121,6 +122,7 @@ export async function clean(directory:string,store:Store,state:State,prefs:Retur
     await store.writeIndex({groups:[...sessions.map(id=>'title/'+id),...turns.map(id=>'turn/'+id)]
       .map(key=>({scope:'sessions',key,stamp:'',rows:[]}))})
     prefs.forget(sessions,turns,attempts)
+    for (const id of sessions) await rm(copyPath(directory, id), { force: true })
     const safe = async (path:string) => {
       const info = await lstat(path).catch(e=>{ if (e.code!=='ENOENT') throw e })
       return !info || info.isDirectory()

@@ -224,7 +224,7 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     if (result.type !== 'receipt'||result.result.status!=='accepted')
       throw Error(result.type==='receipt'&&result.result.status==='rejected'? result.result.reason:'未确认操作结果')
     const r=result.result
-    if (a.kind==='finishRun' && r.state==='pending') throw Error('仍有运行中的任务，无法结案')
+    if (a.kind==='finishRun' && r.state==='pending') throw Error('仍有进行中的任务，无法结案')
     if (r.ref?.startsWith('feature/')) {
       for (let n=0;n<240 && live();n++) {
         const v = JSON.parse((await ledger.item(r.ref))||'{}')

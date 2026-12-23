@@ -1,3 +1,4 @@
+import { masterCopies } from './copies.ts'
 import { readLabel, taskLabel } from '@clef/wire'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -12,7 +13,7 @@ import { IntegrationError, integrations } from '@clef/integrations'
 import { MissingKey, keychainServices } from '@clef/keychain'
 import type { State, Transition, Turn } from '@clef/orchestrator'
 import {
-  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, networkEnv, providerNetwork, requiresExit,
+  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, dialogueCache, subagentHistory, networkEnv, providerNetwork, requiresExit,
 } from '@clef/provider-admin'
 import type { Command as Launch, ProviderKeys } from '@clef/providers'
 import { turnUsage, usageReport, type UsageSample } from '@clef/usage'
@@ -38,7 +39,8 @@ function assets(directory: string, home: string) {
 }
 
 export function providerAdmin(directory: string, read: () => State, serial: Serial, dispatch: Dispatch,
-  keys: ProviderKeys = providerKeys(directory), now = Date.now, summary?: (id: string) => SessionSummary | undefined) {
+  keys: ProviderKeys = providerKeys(directory), now = Date.now, summary?: (id: string) => SessionSummary | undefined,
+  agyAgents?: (turnId: string) => { nativeId: string, role: string }[]) {
   const home = process.env.HOME ?? homedir()
   const settings = adminSettings(directory)
   const cli = cliAdmin(directory, home, settings, keys)
@@ -107,16 +109,20 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       : join(directory, 'providers', routeId)
     return ownership(driver, session.providerSessionId, root, session.sessionId)
   }
+  const agyRoots = ['antigravity', 'antigravity-cli'].map(name => join(home, '.gemini', name, 'brain'))
+  const copies = masterCopies(directory, read, () => settings.read().masterCopies !== false, history)
+  const agents = subagentHistory()
+  const cached = dialogueCache()
   function history(driver: NativeHistorySession['driver'], exclude?: string) {
     const config = settings.read()
     const roots = driver === 'gemini' ? [config.project, ...Object.values(read().tasks)
       .flatMap(task => [task.workspaceId, task.checkoutRoot, task.worktree?.path])].filter((path): path is string => !!path)
-      : config.codexHistoryRoots
-    return nativeHistory(driver === 'agy' ? join(home,'.gemini','antigravity','brain') : cli.root(driver, 'native_env'), driver, async (id, root) => {
+      : driver === 'agy' ? agyRoots.slice(1) : config.codexHistoryRoots
+    return nativeHistory(driver === 'agy' ? agyRoots[0] : cli.root(driver, 'native_env'), driver, async (id, root) => {
       const info = await ownership(driver, id, root, exclude)
       const { holder } = info
       return { ownership: info, writer: holder?.kind === 'clef' ? 'headless' : holder ? 'unknown' : null, sessionId: holder?.kind === 'clef' ? holder.sessionId : undefined }
-    }, roots)
+    }, roots, cached)
   }
   // Several visible child rows can request their usage at the same time.
   // Index once per turn table, including historical attempts.
@@ -232,9 +238,23 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
         }
         return page
       }
+      case 'subagents': {
+        const state = read()
+        const session: SessionData = state.sessions[c.sessionId]
+        const routeId = session?.execution?.routeId
+        const driver = routeId && route(settings.read(), routeId)?.driver
+        if (!session?.providerSessionId || !routeId || !(driver === 'agy' || driver === 'claude' || driver === 'codex'))
+          throw new AdminError('unknown-native-session')
+        const roots = driver === 'agy' ? agyRoots : [driver === routeId ?
+          cli.root(driver, settings.profile(driver).authMode, !!session.nativeHistory) : join(directory, 'providers', routeId)]
+        const attempt = state.attempts[session.attemptId]
+        const turns = attemptTurns(session.attemptId, state)
+        const known = driver === 'agy' && agyAgents ? turns.flatMap(t => agyAgents(t.turnId)) : []
+        return agents(driver, roots, session.providerSessionId, state.turns[attempt.currentTurnId].endedAt, c.watch, known)
+      }
       case 'detail': {
-        const page = await history(c.driver).detail(c.nativeId, c.offset, c.limit)
-        if (c.driver === 'gemini') page.session.loadSession = await cli.geminiLoadSession()
+        const page = await copies.detail(c.driver, c.nativeId, c.offset, c.limit, false, c.revision)
+        if (c.driver === 'gemini' && !page.copyAt) page.session.loadSession = await cli.geminiLoadSession()
         return page
       }
       case 'takeover': return serial(async () => {
@@ -280,7 +300,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       return { type: 'provider.health' as const, requestId, driver, installed, version, loggedIn: authorized }
     },
     recentHistory(session: NativeHistorySession, offset: number) {
-      return history(session.driver).detail(session.nativeId, offset, 12, true)
+      return copies.detail(session.driver, session.nativeId, offset, 12, true)
     },
     agyResult: cli.agyResult,
     // Desktop-only, bounded live sample. Never read history or run a provider here.
@@ -406,7 +426,8 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
         if (turn.endedAt !== undefined) meters.delete(turn.turnId)
       }
     },
-    close: jobs.close,
+    copies,
+    async close() { await jobs.close(); await copies.drain() },
   }
 }
 

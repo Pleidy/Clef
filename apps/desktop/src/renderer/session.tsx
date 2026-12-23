@@ -1,3 +1,5 @@
+import { Running, Dispatch } from './process'
+import { AgentPage } from './subagents'
 import { useFileViewer } from './file-viewer'
 import { turnFile } from './turn-files'
 import { RichText } from './prompt'
@@ -44,9 +46,9 @@ export function stallHint(row: SessionRow) {
   return t('执行端已连续 5 分钟没有返回事件', 'No provider events for 5 minutes')
 }
 
-function Timeline({ pendingChildren, onLink, interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onExpand, onFiles }: {
+function Timeline({ pendingChildren, onLink, interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onExpand, onFiles, onOperation }: {
   pendingChildren?: SessionRow[]; onLink(href: string): void; interrupted: boolean; disconnected: boolean; browse?(file: FileLocation): void
-  selection?: Selection; target?: Route; onExpand(open: boolean): void; onFiles(files: TurnChanges['files']): void
+  onOperation(label?: string): void; selection?: Selection; target?: Route; onExpand(open: boolean): void; onFiles(files: TurnChanges['files']): void
   view: View; row: SessionRow; visible: boolean; detail?: TaskInfo; open: OpenTask; inspect?(action: TurnAction): void
 }) {
   const compact = useCompact()
@@ -75,6 +77,17 @@ function Timeline({ pendingChildren, onLink, interrupted, disconnected, browse, 
   const commands = Map.groupBy([...view.commands], ([, turn]) => turn)
   const history = detail && new Set(detail.info.turns.map(turn => turn.turnId))
   const replies = new Set<string>()
+  const dispatches = new Map<string, SessionRow[]>()
+  if (selection?.master?.id === row.session) {
+    const turns = [...view.turns.values()].filter(turn => turn.attemptId === row.attempt)
+    for (const child of childrenOf(selection.master)) {
+      const turn = turns.findLast(turn => (turn.startedAt ?? 0) <= (child.createdAt ?? 0)) ?? turns[0]
+      if (!turn) continue
+      const list = dispatches.get(turn.turnId) ?? []
+      list.push(child)
+      dispatches.set(turn.turnId, list)
+    }
+  }
   let first = true
   for (const turn of view.turns.values()) {
     if (history && !history.has(turn.turnId)) continue
@@ -92,15 +105,17 @@ function Timeline({ pendingChildren, onLink, interrupted, disconnected, browse, 
     const handoff = selection?.master && selection.master.id !== row.session && selection.run && (phase === 'completed' || phase === 'failed')
       ? (activity?: TurnActivity) => <Handoff onLink={onLink} master={selection.master!} run={selection.run!} navigate={selection.navigate}
           turn={turn} row={row} detail={detail} verification={activity?.verification}/> : undefined
-    items.push({ key: id, height: 185, content: <TurnContent onLink={onLink} master={inspect && first && selection?.master?.id !== row.session ? selection?.master?.title : undefined}
+    items.push({ key: id, height: 185, content: <TurnContent targeted={target?.turnId === id} onLink={onLink} master={inspect && first && selection?.master?.id !== row.session ? selection?.master?.title : undefined}
       handoff={handoff} compact={compact} open={open} inspect={inspect} row={row}
       turn={turn} agentId={target?.turnId === id ? target.agentId : undefined} messages={messages} outputs={outputs}
-      detail={detail} visible={visible && !disconnected} onExpand={onExpand} onFiles={id === row.turnId ? onFiles : undefined}/> })
+      detail={detail} visible={visible && !disconnected} onExpand={onExpand} onOperation={id === row.turnId ? onOperation : undefined} onFiles={id === row.turnId ? onFiles : undefined}/> })
     first = false
+    const children = dispatches.get(id)
+    if (children && selection) items.push({key:id+'/dispatch',height:90,content:<Dispatch rows={children} navigate={selection.navigate}/>})
     const failed = phase === 'failed' || !!hint && turn.result !== 'review'
     if (failed || turn.checks === 'failed') {
       items.push({ key: id + '/failure', height: 110, content: <Failure checks={turn.checks === 'failed'}
-        text={hint ?? turn.result ?? (id === row.turnId ? row.failure : undefined) ?? ''} turnId={id} browse={browse}>
+        text={turn.result ?? (id === row.turnId ? row.failure : undefined) ?? ''} turnId={id} browse={browse}>
           {inspect && detail && history?.has(id) && <FailureActions {...{ row, turn, detail, open }} navigate={selection?.navigate}/>}
         </Failure> })
     } else if (paused) {
@@ -251,11 +266,11 @@ export type SessionProps = {
   disconnected?: boolean; terminal?(): void; file?: FileLocation; browse?(file?: FileLocation): void
   target?: Route; archived?: boolean; right?: boolean; selection?: Selection
   tool?(page: 'manage' | 'files' | 'git' | 'export'): void
-  notices?: DesktopNotice[]; pendingChildren?: SessionRow[]; sessions?: SessionRow[]
+  notices?: DesktopNotice[]; runningChildren?: number; pendingChildren?: SessionRow[]; sessions?: SessionRow[]
   view: View; row: SessionRow; visible: boolean; open: OpenTask; pane?: boolean
 }
 
-export function SessionPage({ panel, indexes, right, disconnected = false, terminal, file, browse, selection, tool, view, row, visible, open, pane, target, archived, pendingChildren, sessions, notices = [], detail, error, reload }: SessionProps & {
+export function SessionPage({ panel, indexes, right, disconnected = false, terminal, file, browse, selection, tool, view, row, visible, open, pane, target, archived, pendingChildren, runningChildren = 0, sessions, notices = [], detail, error, reload }: SessionProps & {
   detail?: TaskInfo; error: string; reload(): void
 }) {
   const master = selection?.master
@@ -279,6 +294,7 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
   }
   const selected = !!right && activeTab === 'run' && !file && !viewer.active
   const [inAgent, expand] = useState(false)
+  const [operation, setOperation] = useState<string>()
   const [liveFiles, setFiles] = useState<TurnChanges['files']>()
   useEffect(() => { setFiles(undefined) }, [row.turnId])
   const online = useNetwork()
@@ -320,6 +336,8 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
   const pendingDecision = pane && decisions.some(d => d.state.status === 'pending')
   decisions.sort((a, b) => Number(b.state.status === 'pending') - Number(a.state.status === 'pending'))
   const usage = detail?.usage?.turns.find(u => u.turnId === row.turnId)
+  if (target?.agentId?.startsWith('history/') && selection) return <AgentPage key={target.agentId}
+    id={target.agentId.slice(8)} {...{row,master,visible}} right={!!right} navigate={selection.navigate}/>
   return <section data-status={row.state} className={'session' + (pane ? ' pane' : '')}>
     {pane && <PaneHeading {...{ row, selection, open, tool }}/>}
     <div className="split">
@@ -349,15 +367,19 @@ export function SessionPage({ panel, indexes, right, disconnected = false, termi
             {t('重启执行端', 'Restart provider')}</button>
         </div>}
         {!pane && !view.turns.size && !disconnected && !error ? <Loading selection={selection}/> :
-        <Timeline pendingChildren={pendingChildren} onLink={pane ? window.clef.openLink : viewer.open} interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onExpand={expand} onFiles={setFiles} target={target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
+        <Timeline pendingChildren={pendingChildren} onLink={pane ? window.clef.openLink : viewer.open} interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onExpand={expand} onFiles={setFiles} onOperation={setOperation} target={target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
         {row.origin !== 'provider' && (!!pendingChildren?.length || decisions.length > 0) && <div className="requests">
           {!!pendingChildren?.length && <ChildRequests rows={pendingChildren} items={notices} open={open}/>}
           {decisions.map(d => <DecisionCard key={decisionId(d)} decision={d} row={row} pane={pane}/>)}
         </div>}
         {message && <p role="status">{message}</p>}
         {error && !disconnected && <p role="alert">{error}</p>}
+        {!pane && !pendingDecision && <Running active={row.state === 'running'} start={row.startedAt}
+          operation={operation} label={row.activity ? activityLabel(row) : undefined}
+          waiting={runningChildren}
+          tokens={usage?.input != null && usage.output != null ? usage.input + usage.output : undefined}/>}
         {!pendingDecision && (row.origin === 'provider' ? <p className="handled">{t('原生代理 · 仅可查看', 'Native agent · Read only')}</p> :
-          <Reply pane={pane} usage={usage} disconnected={disconnected} row={row} info={detail?.info} open={open} inAgent={inAgent} sessions={sessions}/>)}
+          <Reply runningChildren={runningChildren} pane={pane} usage={usage} disconnected={disconnected} row={row} info={detail?.info} open={open} inAgent={inAgent} sessions={sessions}/>)}
         {!row.pending && (row.state === 'waiting' || row.state === 'unknown' || row.merge === 'conflict') &&
           <Acknowledgement id={attentionFor(row).key}/>}
         {pane && (pendingDecision || row.origin === 'provider') && <PaneModel provider={row.provider} model={row.model}/>}

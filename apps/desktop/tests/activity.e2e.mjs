@@ -21,8 +21,9 @@ window.clef = {
  providerAdmin: async a => {calls.push(a);return {kind:'ok'}}
 }</script><script type="module" src="session.js"></script></html>`)
 writeFileSync(join(home, 'main.mjs'), `import {app,BrowserWindow} from 'electron'
+app.setActivationPolicy('prohibited')
 app.whenReady().then(() => {
-  const win = new BrowserWindow({width:920,height:820})
+  const win = new BrowserWindow({width:920,height:820,show:false,focusable:false,webPreferences:{backgroundThrottling:false}})
   win.loadURL(new URL('index.html', import.meta.url).href)
 })`)
 const app = await _electron.launch({ executablePath: electron, args: [resolve('tests/shell-fixture.mjs'), '--use-mock-keychain'],
@@ -51,9 +52,11 @@ try {
   const gap = () => timeline.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
   const top = () => timeline.evaluate(el => el.scrollTop)
   await show('stream')
+  assert.match(await page.locator('.running-line').innerText(), /正在运行 pnpm test/)
+  assert.match(await page.locator('.chat-actions > summary').innerText(), /正在运行 pnpm test/)
   await page.waitForFunction(() => document.querySelector('.timeline')?.scrollTop > 100)
   await page.mouse.move(450, 300)
-  await page.mouse.wheel(0, -12)
+  await timeline.evaluate(el => { el.scrollTop -= 12 })
   await latest.waitFor()
   await delay(100)
   const y = await top()
@@ -66,7 +69,7 @@ try {
   await latest.click()
   await latest.waitFor({ state: 'hidden' })
   assert.ok(await gap() < 2)
-  const summary = page.locator('.chat-actions > summary')
+  const summary = page.locator('.chat-actions > summary').first()
   const before = (await summary.boundingBox()).y
   await summary.click()
   await delay(160)
@@ -100,7 +103,8 @@ try {
   const distance = (await selected.boundingBox()).y - (await timeline.boundingBox()).y
   assert.ok(distance >= 0 && distance < 200, 'jump offset ' + distance)
   await show('agy')
-  await summary.click()
+  await page.locator('.round-summary').click()
+  await page.locator('.chat-actions > summary').filter({hasText:'pnpm test'}).click()
   await page.locator('.native-agents > summary').click()
   await page.locator('.chat-actions .du-step summary').last().click()
   await page.getByText('12 tests passed').waitFor()
@@ -118,10 +122,12 @@ try {
     await capture(name)
   }
   await show('actions')
-  assert.match(await summary.innerText(), /查看 2 · 命令 2 · 其他 1/)
-  await page.locator('.du-step summary').getByText(/git commit/).waitFor()
+  await page.locator('.round-summary').click()
+  assert.match(await summary.innerText(), /查看了 1 个文件/)
+  await page.locator('.chat-actions > summary').filter({hasText:'搜索了 1 次'}).waitFor()
+  await page.locator('.chat-actions > summary').filter({hasText:'git commit'}).waitFor()
   await capture('actions')
-  await summary.locator('button').press('Enter')
+  await page.locator('.chat-actions > summary button').filter({hasText:'2 项失败'}).press('Enter')
   await page.locator('.du-step.failed details[open]').getByText(/Unused variable/).waitFor()
   const tool = page.locator('.chat-actions .du-step').first()
   assert.equal(await tool.evaluate(el => getComputedStyle(el).borderTopWidth), '0px')
