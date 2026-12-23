@@ -23,6 +23,6 @@ export const UsageReport = z.strictObject({
     source: id, updatedAt: count.nullable(), contextUsed: count.nullable(), contextLimit: count.nullable(),
     stopCause: z.enum(["quota", "auth", "rateLimit"]).nullable(),
   })),
-  quotas: z.array(quota.extend({ routeId: id, remainingMs: count.nullable(), stale: z.boolean() })),
+  quotas: z.array(quota.extend({ routeId: id, exhaustsAt: count.optional(), remainingMs: count.nullable(), stale: z.boolean() })),
 })
 export type UsageReport = z.infer<typeof UsageReport>

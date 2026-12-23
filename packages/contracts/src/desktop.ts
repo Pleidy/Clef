@@ -30,7 +30,9 @@ export const SessionSummary = z.strictObject({
   parentSessionId: id.optional(), origin: z.enum(["main", "delegated", "provider"]),
   projectRoot: id.optional(), branch: id.optional(), checks, createdAt: count.optional(), updatedAt: count.optional(),
   activity: id.optional(), failure: z.string().optional(),
-  stalled: z.literal(true).optional(),
+  stalled: z.literal(true).optional(), repeatedCommand: z.strictObject({ command: id, times: count }).optional(),
+  stoppedBy: id.optional(),
+  quotaPause: z.strictObject({ resetsAt: count.optional(), auto: z.boolean() }).optional(),
   workspaceOwner: z.strictObject({
     session: id, run: id, title: id, provider: id, state: phase, stalled: z.literal(true).optional(), startedAt: count.optional(),
   }).optional(),

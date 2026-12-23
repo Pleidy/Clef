@@ -50,8 +50,16 @@ export function allowedExecution(caps: ComposerCapabilities, selected?: Executio
   }
 }
 
+export function commandPrefix(value: string) {
+  return value.replace(/^／/, '/').replace(/^＠/, '@')
+}
+
+export function pastedFiles(files: File[], text: string) {
+  return text.trim() ? files.filter(f => !(f.type.startsWith('image/') && /^(?:image\.(?:png|jpe?g)|)$/i.test(f.name))) : files
+}
+
 export function completion(text: string, caret: number) {
-  const prefix = text.slice(0, caret)
+  const prefix = commandPrefix(text.slice(0, caret))
   const match = /(?:^|\s)(@[^\s@]*)$|^(\/[^\s/]*)$/.exec(prefix)
   if (!match) return
   const token = match[1] ?? match[2]

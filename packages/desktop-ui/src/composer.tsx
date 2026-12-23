@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type KeyboardEvent } from 'react'
 import { ArrowUp, AtSign, AudioLines, ChevronDown, CircleAlert, Clock3, CornerDownLeft, FileText, ListEnd, Mic, Paperclip,
-  Pencil, Plus, SlidersHorizontal, Square, Trash2, X } from 'lucide-react'
+  Plus, SlidersHorizontal, Square, Trash2, X } from 'lucide-react'
 import type { Execution, ProviderCapabilities } from '@clef/contracts'
-import { allowedExecution, completion, draftFor, hasContent, projectPath, type Attachment, type Submission } from './drafts.ts'
+import { allowedExecution, commandPrefix, pastedFiles, completion, draftFor, hasContent, projectPath, type Attachment, type Submission } from './drafts.ts'
 import { labels, Surface, type Appearance } from './ui.tsx'
 import { AccessChoice, ModelPanel } from './choice.tsx'
 import { Attachments, type Preview } from './attachments.tsx'
@@ -14,7 +14,7 @@ export interface QueuedMessage {
   prompt: string
   attachments?: string[]
 }
-export type QueueChange = { operationId: string; action: 'edit'; prompt: string } | { operationId: string; action: 'withdraw' | 'sendNow' }
+export type QueueChange = { operationId: string; action: 'withdraw' | 'sendNow' }
 
 export interface ComposerProps extends Appearance {
   sessionId: string
@@ -51,17 +51,16 @@ export interface ComposerProps extends Appearance {
   onDictate?: (sessionId: string) => Promise<string | void>
 }
 
-function QueueRow({ item, onQueueChange, locale, steer }: Pick<ComposerProps, 'locale' | 'onQueueChange'> & { item: QueuedMessage; steer: boolean }) {
+function QueueRow({ restore, item, onQueueChange, locale, steer }: Pick<ComposerProps, 'locale' | 'onQueueChange'> & { restore(): void; item: QueuedMessage; steer: boolean }) {
   const t = labels(locale)
-  const [edited, edit] = useState<string>()
   const [error, fail] = useState('')
   const [saving, setSaving] = useState(false)
   const operationId = item.operationId
-  async function change(action: QueueChange) {
+  async function change(action: QueueChange, take = false) {
     setSaving(true)
     try {
       await onQueueChange!(action)
-      edit(undefined)
+      if (take) restore()
       fail('')
     } catch (err) {
       fail(String(err))
@@ -72,19 +71,13 @@ function QueueRow({ item, onQueueChange, locale, steer }: Pick<ComposerProps, 'l
   return <div className="du-queue-item">
     <div className="du-row">
       <Clock3 />
-      {edited == null ? <span className="du-fill du-cut" title={item.prompt}>{item.prompt}</span>
-        : <textarea autoFocus className="du-fill" aria-label={t('队列消息', 'Queued message')}
-            value={edited} onChange={e => edit(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') edit(undefined) }} />}
+      <span className="du-fill du-cut" title={item.prompt}>{item.prompt}</span>
       {item.attachments?.length ? <span title={item.attachments.join(', ')}><Paperclip /> {item.attachments.length}</span> : null}
-      {onQueueChange && (edited == null ? <>
+      {onQueueChange && <>
         {steer && <button disabled={saving} onClick={() => change({ operationId, action: 'sendNow' })}><ArrowUp />{t('立即发送', 'Send now')}</button>}
-        <button disabled={saving} onClick={() => edit(item.prompt)}><Pencil />{t('编辑', 'Edit')}</button>
+        <button disabled={saving} onClick={() => change({ operationId, action: 'withdraw' }, true)}><CornerDownLeft />{t('取回修改', 'Edit in composer')}</button>
         <button disabled={saving} onClick={() => change({ operationId, action: 'withdraw' })}><Trash2 />{t('撤回', 'Withdraw')}</button>
-      </> : <>
-        <button disabled={!edited.trim() && !item.attachments?.length || saving} onClick={() => change({ operationId, action: 'edit', prompt: edited })}>
-          {t('保存', 'Save')}</button>
-        <button disabled={saving} onClick={() => edit(undefined)}>{t('取消', 'Cancel')}</button>
-      </>)}
+      </>}
     </div>
     {error && <div role="alert" className="du-danger">{error}</div>}
   </div>
@@ -170,7 +163,7 @@ function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: 
   }, [listId, active])
 
   function edit(value: string, caret: number) {
-    store.edit({ prompt: value })
+    store.edit({ prompt: commandPrefix(value) })
     const token = completion(value, caret)
     setMenu((token?.kind === 'file' ? !!findFiles || !!sessions?.length || !!targets?.length : commands.length > 0) ? token : undefined)
     setMatches(undefined)
@@ -240,7 +233,7 @@ function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: 
       send(!busy ? 'send' : steer && !event.altKey && !event.metaKey ? 'steer' : 'queue')
     }
   }
-  function add(files: FileList) {
+  function add(files: FileList | File[]) {
     for (const file of files) {
       if (!onUpload || !accepts(file.type.startsWith('image/'))) {
         store.update({ error: t('当前模型不支持此附件', 'Unsupported attachment for this model') + ' · ' + file.name })
@@ -286,7 +279,11 @@ function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: 
   return <Surface className={compact ? 'du-composer du-compact' : 'du-composer'} {...appearance}>
     {queue?.length ? <div className="du-queue">
       <div className="du-heading"><ListEnd />{t('排队消息', 'Queued')} · {queue.length}</div>
-      {queue.map(item => <QueueRow key={item.operationId} item={item} steer={steer} onQueueChange={onQueueChange} locale={appearance.locale} />)}
+      {queue.map(item => <QueueRow key={item.operationId} item={item} restore={() => {
+        const value = [store.read().draft.prompt, item.prompt].filter(Boolean).join('\n')
+        store.edit({ prompt: value })
+        position(value.length)
+      }} steer={steer} onQueueChange={onQueueChange} locale={appearance.locale} />)}
     </div> : null}
     {failures.map((failure, i) => <div className="du-alert" role="alert" key={i}>
       <CircleAlert /><span className="du-fill du-cut" title={failure.error}>{failure.error} · {failure.draft.prompt}</span>
@@ -342,11 +339,22 @@ function SessionComposer({ sessionId, autoFocus, busy, disconnected, execution: 
         value={prompt} onChange={e => edit(e.target.value, e.target.selectionStart)} onKeyDown={keyDown}
         aria-controls={menu ? listId : undefined} aria-activedescendant={menu && options[active] ? listId + active : undefined}
         onPaste={e => {
-          const text = e.clipboardData.getData('text/plain')
+          const data = e.clipboardData
+          const plain = data.getData('text/plain')
+          let text = plain
+          if (!plain && data.files.length && data.types.includes('text/html')) {
+            const template = document.createElement('template')
+            template.innerHTML = data.getData('text/html')
+            template.content.querySelectorAll('style,script').forEach(node => node.remove())
+            template.content.querySelectorAll('tr,br,p').forEach(node => node.after('\n'))
+            template.content.querySelectorAll('td:not(:last-child),th:not(:last-child)').forEach(node => node.after('\t'))
+            text = template.content.textContent?.trim() ?? ''
+          }
+          const files = pastedFiles([...data.files], text)
           const large = text && accepts(false) && onUpload && new Blob([text]).size > 32 * 1024
           if (e.clipboardData.files.length || large) {
             e.preventDefault()
-            if (e.clipboardData.files.length) add(e.clipboardData.files)
+            if (files.length) add(files)
             if (large && onUpload) void store.attach(new File([text], t('粘贴文本.txt','Pasted text.txt'), { type: 'text/plain' }), f => onUpload(sessionId, f))
             else if (text) {
               const el = e.currentTarget

@@ -8,7 +8,7 @@ const page = { offset: count.optional(), limit: positive.optional() }
 export const AgentTask = z.strictObject({
   prompt: z.string(), execution: Execution, sessionId: id.optional(), projectId: id.optional(),
   parentAttemptId: id.optional(), label: id.optional(), taskIntent: z.enum(["write", "analysis", "review"]).optional(),
-  isolation: z.enum(["auto", "shared", "worktree"]).optional(), dependsOn: z.array(id).optional(),
+  isolation: z.enum(["auto", "shared", "worktree"]).optional(), dependsOn: z.array(id).optional(), includeUpstream: z.boolean().optional(),
 })
 export type AgentTask = z.infer<typeof AgentTask>
 

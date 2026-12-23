@@ -26,13 +26,23 @@ export function stateCount(state: Status) {
 }
 
 export function sessionStateLabel(row: Pick<SessionRow, 'state' | 'stalled' | 'activity' | 'agentCount'>): string {
-  if (row.stalled) return row.activity?.startsWith('commandExecution · ') ? t('命令运行较久', 'Long-running command') : t('可能卡住', 'Possibly stuck')
+  if (row.stalled) return t('可能在原地打转', 'May be stuck in a loop')
   if (row.activity === 'waitingForAgents' || row.agentCount && row.state === 'running' && row.activity) return activityLabel(row)
   if (row.state === 'unknown') return t('结果待核对', 'Result needs review')
   if (row.state === 'starting') return t('启动中', 'Starting')
   if (row.state === 'responding') return t('正在发送决定', 'Sending decision')
   const phase = status(row.state)
   return stateLabel(phase, states[phase])
+}
+
+export function quotaRecovery(resetsAt: number, now: number) {
+  const date = new Date(resetsAt)
+  const today = date.toDateString() === new Date(now).toDateString()
+  const time = date.toLocaleString(t('zh-CN','en'), {
+    month: today ? undefined : 'short', day: today ? undefined : 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
+  return t(time + ' 恢复', 'Resets at ' + time)
 }
 
 export function timing(row: SessionRow) {
@@ -84,7 +94,6 @@ export function activityLabel(row: Pick<SessionRow, 'state' | 'activity' | 'agen
   if (retry) return retry
   if (row.activity === 'waitingForAgents') return row.agentCount == null ? t('等待子代理', 'Waiting for subagents')
     : t('等待子代理 · ' + row.agentCount + ' 个', 'Waiting for subagents · ' + row.agentCount)
-  if (row.activity?.startsWith('commandExecution · ')) return t('等待命令结束', 'Waiting for command to finish')
   if (row.stalled && !row.activity) return t('等待执行端响应', 'Waiting for provider response')
   const steps: Record<string, string> = {
     run_command: t('执行命令', 'Executing command'), write_file: t('修改文件', 'Editing files'),

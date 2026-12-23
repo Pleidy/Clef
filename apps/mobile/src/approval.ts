@@ -30,7 +30,10 @@ export function approval(text: string) {
     if (value) lines.push({ label, value, code })
   }
   let title: string
-  if (['commandExecution', 'Bash', 'shell'].includes(tool)) {
+  if (tool === 'ExitPlanMode') {
+    title = '审阅方案'
+    line('方案', input.plan || '未提供方案正文')
+  } else if (['commandExecution', 'Bash', 'shell'].includes(tool)) {
     title = '运行命令'
     line('命令', input.command || '执行端未提供命令', true)
     line('工作目录', input.cwd || '会话工作目录', true)

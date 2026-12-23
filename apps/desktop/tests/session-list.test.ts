@@ -8,7 +8,7 @@ import type { SessionRow } from '../src/ports'
 import { projectRepositories } from '../src/main/repositories'
 import { Overview } from '../src/renderer/model'
 import { navigationRoots } from '../src/renderer/tree'
-import { effectiveSort, moveBeforeOrAfter, readView, sections, stamp, type Mode, type Sort } from '../src/renderer/session-list'
+import { heldSections, effectiveSort, moveBeforeOrAfter, readView, sections, stamp, type Mode, type Sort } from '../src/renderer/session-list'
 
 const now = new Date(2026, 11, 13, 0, 15)
 function at(days: number) { return new Date(2026, 11, 13 - days, 0, 8).getTime() }
@@ -108,4 +108,14 @@ it('only counts open session questions, forms, approvals and active quick questi
   const noted = [reminderId(approval.decision!), reminderId(question.decision!), quickKey('q')]
   expect(collectNeeds(notices, quick, noted)).toEqual({ count: 1, pending: [form], quickReplies: [] })
   expect(collectNeeds([], [])).toEqual({ count: 0, pending: [], quickReplies: [] })
+})
+
+it('keeps the hovered row in place while refreshing status and appending new chats', () => {
+  const list = (rows: SessionRow[]) => sections(roots(rows), view('status','updated'), {}, repos, now)
+  const before = list([row('one', 1), row('two', 2)])
+  const next = list([row('one', 1), row('two', 0, { state:'running' }), row('new', 0)])
+  const held = heldSections(before, next)
+  expect(held.groups[0][1].map(r => [r.id, r.running])).toEqual([['one',false],['two',true]])
+  expect(held.added.map(r => r.id)).toEqual(['new'])
+  expect(next.groups[0][1][0].id).toBe('two')
 })

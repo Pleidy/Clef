@@ -29,17 +29,17 @@ window.show = (name, index = 0) => {
   const error = name.startsWith('error/')
   const handoff = name === 'handoff'
   const live = ['waiting', 'stuck', 'command', 'stream'].includes(name)
-  const state = error ? 'failed' : live ? 'running' : 'completed'
+  const state = name === 'stopped' ? 'stopped' : error ? 'failed' : live ? 'running' : 'completed'
   const result = error ? name.slice(6) : handoff ? summaries[index] : undefined
   const report = handoff ? verification(reports[index]) : undefined
-  const steps = name === 'agy' ? agy : ['waiting', 'stuck'].includes(name) ? agents :
+  const steps = name === 'agy' ? agy : name === 'waiting' ? agents :
     name === 'actions' ? actions : name === 'stream' ? [success('pnpm test', { command: 'pnpm test', status: 'running', output: 'Pass\n'.repeat(20) })] : []
   const session = name + index
   const provider = error && !result.includes('agy') ? 'claude' : ['actions', 'stream', 'handoff'].includes(name) ? 'codex' : 'agy'
   const row = { session, attempt: 'a', turnId: 't', run: 'run', projectId: 'Atlas', title: '搜索结果', state, provider,
-    checks: report?.checks, origin: handoff ? 'delegated' : 'main', agentCount: 2, stalled: ['stuck', 'command'].includes(name),
-    activity: name === 'command' ? 'commandExecution · ' + (Date.now() - 420000) + ' · pnpm test --run' :
-      ['waiting', 'stuck'].includes(name) ? 'waitingForAgents' : undefined }
+    checks: report?.checks, origin: handoff ? 'delegated' : 'main', agentCount: 2, stalled: name === 'stuck', repeatedCommand: name === 'stuck' ? { times:8, command:'pnpm test' } : undefined,
+    activity: name === 'command' ? 'commandExecution' :
+      name === 'waiting' ? 'waitingForAgents' : undefined }
   const detail = { info: { status: 'open', queue: [], capabilities: { commands: [] }, workspaceId: 'Atlas',
     artifacts: report?.reason || report?.checks === 'passed' ? [{ kind: 'file', turnId: 't' }] : [],
     turns: [{ turnId: 't', input: '检查目录搜索结果的排序。', status: live ? state : 'ended' }] },

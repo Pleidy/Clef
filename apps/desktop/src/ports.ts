@@ -322,7 +322,7 @@ export type TaskSetup = { project?: string; worktreeRoot?: string; projects: Pro
 export type TaskModel = CatalogModel & { recommendedEffort?: string; isDefault?: boolean; builtin?: boolean }
 export type TaskInfo = { checkoutRoot: string; info: SessionInfo & { execution?: Execution }; usage?: UsageReport }
 export type DispatchContext = { operationId?: string; masterSessionId?: string; runTitle?: string; batchAttachments?: string[][] }
-export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' | 'resume' | 'queueEdit' | 'queueRemove' |
+export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' | 'resume' | 'quotaQueue' | 'queueEdit' | 'queueRemove' |
   'queueSendNow' | 'isolate' | 'retryCheckpoint' | 'stop' | 'finishRun' | 'continue' | 'retry' | 'skipDependency' | 'sessionCommand' | 'compact' | 'attachment.save' }>
 export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' | 'undo' | 'convertProject' | 'cleanupWorktree' }>
 export interface TurnActivity {

@@ -1,3 +1,4 @@
+import { FinalOption } from './reading'
 import { FileViewer, useFileViewer } from './file-viewer'
 import { PanelResizer } from './layout'
 import { Changes, recordedAction, recordedItems } from './recorded'
@@ -9,15 +10,15 @@ import type { DesktopNotice, NativeHistorySession } from '@clef/contracts'
 import { type Route, type SessionRow } from '../ports'
 import { childrenOf, chatRun, continuation } from './child-model'
 import { ChildrenButton, RunChildren } from './children'
-import { DecisionCard } from './decision'
+import { DecisionCard, Requests } from './decision'
 import { dialogue, findHistory, ownershipText, sendExternal } from './external-history'
 import { ExternalOverview } from './external-overview'
 import { t, explanation } from './language'
 import { turnFile, fileResolver } from './turn-files'
-import { isLive, type Master, type TreeRun } from './model'
+import { isLive, sessionStateLabel, type Master, type TreeRun } from './model'
 import { useRunFiles } from './master-run'
 import { sessionRoute } from './tree'
-import { showDialog, Virtual } from './ui'
+import { showDialog, Virtual, type ListItem } from './ui'
 import './session.css'
 import './external-chat.css'
 
@@ -55,15 +56,48 @@ export function historyView(state: HistoryState, childCount: number, claude = fa
   }
 }
 
+function PreviousTasks({ rows, navigate }: { rows: SessionRow[]; navigate(route: Route): void }) {
+  const [expanded, expand] = useState(false)
+  const [results, setResults] = useState(new Map<string,string>())
+  const [copied, copy] = useState(false)
+  const turns = JSON.stringify(rows.map(r => [r.session,r.turnId,r.state]))
+  useEffect(() => {
+    if (!expanded) return
+    let active = true
+    copy(false)
+    void Promise.all(rows.map(async r => {
+      const { info } = await window.clef.taskInfo(r.session)
+      const task = info.turns.find(turn => turn.turnId === r.turnId)
+      return [r.turnId, [task?.input,task?.outcome?.summary || r.failure].filter(Boolean).join('\n')] as const
+    })).then(entries => { if (active) setResults(new Map(entries)) })
+    return () => { active = false }
+  },[expanded, turns])
+  const summary = rows.map(r => [r.title + ' · ' + sessionStateLabel(r), results.get(r.turnId)].join('\n'))
+  return <details className="previous-tasks" onToggle={e => expand(e.currentTarget.open)}>
+    <summary>{t('之前派发的任务','Previous tasks')} · {rows.length}</summary>
+    {expanded && <>
+      <button disabled={rows.some(r => !results.has(r.turnId))} onClick={async () => {
+        await navigator.clipboard.writeText(summary.join('\n\n'))
+        copy(true)
+      }}>{copied ? t('已复制','Copied') : t('复制摘要','Copy summary')}</button>
+      {rows.map((r,i) => <button key={r.session} onClick={() => navigate(sessionRoute(r))}>{summary[i]}</button>)}
+    </>}
+  </details>
+}
+
 type Props = {
+  masters?: Map<string,Master>
   externalActivity(id: string, active: boolean): void
   master: Master; run: TreeRun; records: SessionRow[]; notices: DesktopNotice[]
   visible: boolean; right: boolean; offline: boolean; navigate(route: Route): void; panel(show: boolean): void
 }
 
-export default function ExternalChat({ externalActivity, master, run, records, notices, visible, right, offline, navigate, panel }: Props) {
+export default function ExternalChat({ masters, externalActivity, master, run, records, notices, visible, right, offline, navigate, panel }: Props) {
+  const [final, setFinal] = useState(() => localStorage.finalOnly === 'true')
   const query = window.clef.providerAdmin
   const id = master.id
+  const link = 'previousMaster.' + id
+  const [previous, selectPrevious] = useState(localStorage.getItem(link) ?? '')
   const viewer = useFileViewer(panel, id)
   const preview = useCallback((ref: string, original: boolean) => window.clef.previewExternalImage(id, ref, original), [id])
   const rows = childrenOf(master)
@@ -86,6 +120,8 @@ export default function ExternalChat({ externalActivity, master, run, records, n
   // Recover the in-flight turn after navigating back from a child session.
   const active = records.find(r => continuation(r) && r.run.startsWith(chatRun(id)) && isLive(r))
   const own = active ?? (claim && records.find(r => r.session === claim.sessionId && r.run === claim.runId))
+  const pending = own ? notices.flatMap(({ decision }) => decision?.state.status === 'pending' && decision.turnId === own.turnId &&
+    decision.prompt.kind !== 'worktree' ? [decision] : []) : []
   const inUse = !!active || !!(claim && !own)
   const agy = session?.driver === 'agy'
   const canEnd = !agy && own && isLive(own)
@@ -175,7 +211,12 @@ export default function ExternalChat({ externalActivity, master, run, records, n
 
   const current = live?.tools?.findLast(tool => tool.status === 'running')
   const waiting = rows.filter(r => r.state === 'running').length
-  const items = recordedItems({ id, messages, rows, navigate, open: viewer.open, workspace, resolveFile, preview, live: live?.active, clearedAt: history?.clearedAt })
+  const prior = new Set(history?.priorIds)
+  if (previous) prior.add(previous)
+  if (history?.clearedAt?.length) prior.add(id)
+  const earlier = records.filter(r => !r.reused && r.masterSessionId && prior.has(r.masterSessionId) && r.session !== r.masterSessionId)
+  const others = [...masters?.values() ?? []].filter(m => !m.row && m.id !== id && m.runs.some(r => r.rows.length))
+  const items: ListItem[] = recordedItems({ id, messages, rows, navigate, open: viewer.open, workspace, resolveFile, preview, live: live?.active, clearedAt: history?.clearedAt })
   if (!items.length && !missing) items.push({ key:'empty', height:80, content:<p className="external-empty">
     {message || t('暂无可显示的对话。','No messages yet.')}</p> })
   const driver = agy ? 'Antigravity' : session?.driver === 'gemini' ? 'Gemini CLI' : session?.driver === 'claude' ? 'Claude Code' : session?.driver === 'codex' ? 'Codex' : master.source || 'CLI'
@@ -194,7 +235,16 @@ export default function ExternalChat({ externalActivity, master, run, records, n
     {actions && createPortal(<div className="flex">
       <ChildrenButton count={missing ? 0 : rows.length} selected={right && !viewer.active && page === 'run'} show={() => right && !viewer.active && page === 'run' ? panel(false) : show()}/>
       <details><summary aria-label={t('会话操作', 'Session actions')}><Ellipsis size={17}/></summary>
-        <div className="shell-pop"><button onClick={() => navigate({ panel:'master', masterSessionId:id, runId:run.run, summary:true })}>
+        <div className="shell-pop"><FinalOption final={final} change={setFinal}/>
+          {!!others.length && <label>{t('接续之前的主会话','Continue from a previous chat')}
+            <select value={previous} onChange={e => {
+              selectPrevious(e.target.value)
+              if (e.target.value) localStorage.setItem(link,e.target.value)
+              else localStorage.removeItem(link)
+            }}><option value="">{t('自动识别','Automatic')}</option>
+              {others.map(m => <option key={m.id} value={m.id}>{m.title} · {m.id.slice(-8)}</option>)}
+            </select></label>}
+          <button onClick={() => navigate({ panel:'master', masterSessionId:id, runId:run.run, summary:true })}>
           {t('任务管理', 'Manage tasks')}</button></div></details>
     </div>, actions)}
     <div className="split">
@@ -203,10 +253,12 @@ export default function ExternalChat({ externalActivity, master, run, records, n
           <button disabled={checking} onClick={() => refresh(n => n + 1)}>{t('重新检查','Check again')}</button></div>}
         {history?.copyAt != null && <div className="history-notice">{t('原对话已被清理，这是 Clef 在 ', 'The original was removed. Clef saved this copy on ') +
           new Date(history.copyAt).toLocaleString(document.documentElement.lang) + t(' 存的副本','')}</div>}
+        {!!earlier.length && <PreviousTasks rows={earlier} navigate={navigate}/>}
         {overview ? <ExternalOverview {...{ rows, notices, visible, navigate }}/> :
-          <Virtual className="timeline" arrivals={{replies:items.map(item => item.key),requests:new Set()}} items={items} position={position.current} follow/>}
-        {own && notices.map(({ decision, delivery }) => decision?.state.status === 'pending' && decision.turnId === own.turnId &&
-          decision.prompt.kind !== 'worktree' && <DecisionCard key={delivery.resultId} decision={decision} row={own}/>)}
+          <Virtual reading={final} className="timeline" arrivals={{replies:items.map(item => item.key),requests:new Set()}} items={items} position={position.current} follow/>}
+        {own && pending.length > 0 && <Requests pending={pending}>
+          {pending.map(decision => <DecisionCard key={decision.requestId} decision={decision} row={own}/>)}
+        </Requests>}
         {(failure || own?.failure) && <small role="alert" title={own?.failure}>{failure || (own?.failure && explanation(own.failure))}</small>}
         {!missing && <div className="external-status flex" title={status}>
           <Running active={live?.active} waiting={waiting} tokens={history?.tokens} start={live?.startedAt}

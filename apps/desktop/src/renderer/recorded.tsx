@@ -2,7 +2,7 @@ import { memo, Suspense, type ReactNode } from 'react'
 import { parseSystemNotification, type ExternalFileChange, type ExternalTool } from '@clef/contracts'
 import { MessageBlocks, DiffViewer, ExternalLink, type Preview } from '@clef/desktop-ui'
 import type { Route, SessionRow } from '../ports'
-import { UserPrompt } from './prompt'
+import { PromptActions, UserPrompt } from './prompt'
 import type { Dialogue } from './external-history'
 import { Dispatch, dispatched, Operations, Process, Thinking, type Action } from './process'
 import { t } from './language'
@@ -31,6 +31,12 @@ export function recordedItems({ messages, clearedAt, ...props }: Omit<Props,'cle
     turns.at(-1)!.push(m)
   }
   return turns.map((part, i) => ({
+    reply: part.some(m => m.role !== 'user' && !!m.text && !parseSystemNotification(m.text)),
+    questions: part[0].role === 'user' && part[0].text && !parseSystemNotification(part[0].text) ? [part[0].text] : [],
+    search: () => part.flatMap(m => [
+      ...(m.role === 'user' && !parseSystemNotification(m.text) ? [] : [m.text]),
+      m.meta?.thinking ?? '', ...m.meta?.tools?.map(tool => tool.summary) ?? [], ...Object.values(m.outputs ?? {})
+    ]),
     key: String(items[i]), height: 194, content: <RecordedTurn {...props} messages={part}
       live={props.live && i === turns.length - 1} clear={cuts.has(items[i])}/>
   }))
@@ -46,9 +52,13 @@ const RecordedTurn = memo(function RecordedTurn({ id, messages, rows, navigate, 
     return <div className="record-text" key={key}><Suspense fallback={<p>{value}</p>}>
       <MessageBlocks onLink={open} resolveFile={resolveFile} locale={document.documentElement.lang === 'en' ? 'en' : 'zh-CN'}
         blocks={[{sessionId:id,turnId:key,messageId:key,blockId:key,version:1,mode:'final',kind:'text',text:value}]}/>
-    </Suspense></div>
+    </Suspense><PromptActions reply text={value}/></div>
   }
-  function activity(show: boolean) {
+  function activity(show: boolean, final: boolean) {
+    if (final) {
+      const last = messages.findLast(m => m.role !== 'user' && m.text && !parseSystemNotification(m.text))
+      return last && text(last.text, 'final')
+    }
     const content: ReactNode[] = []
     let ops: Action[] = []
     function flush() {

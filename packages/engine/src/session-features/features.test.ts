@@ -69,6 +69,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     notify('turn/started', { turn: { id: turn } })
     if (prompt.startsWith('请根据')) return finish(prompt.includes('+commit') ? 'Add change' : 'Wrong patch')
     if (prompt === 'interrupt') return process.exit(0)
+    if (prompt === 'quota') {
+      notify('account/rateLimits/updated', {rateLimits:{primary:{usedPercent:100,resetsAt:Date.now()+60000}}})
+      return notify('turn/completed', {turn:{id:turn,status:'failed',error:{message:'Quota',codexErrorInfo:'usageLimitExceeded'}}})
+    }
     if (prompt.startsWith('hold')) {
       if (prompt === 'hold-quick') {
         const ask = (id, text) => notify('item/completed', { item: { type: 'agentMessage', id, text,
@@ -647,12 +651,22 @@ it('serializes queued writers, isolates a queued writer and reuses its dirty che
   expect(await f.item('diff/' + third.turnId)).toContain('-second\n+third')
 }, 30000)
 
+it('sends the completed upstream result and changed files to the dependent task by default', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-up-')
+  await using f = await fixture(dir.path)
+  const parent = await f.start('parent', { taskId: 'base', label: '准备' })
+  await f.ready(parent.turnId)
+  const child = await f.start('child', { dependsOn: ['base'] })
+  await f.ready(child.turnId)
+  expect(read(join(f.cwd, 'file'))).toBe('上游任务 · 准备 · base\ndone\n改动文件：file\n\nchild\n')
+}, 30000)
+
 it('orders dependent previews, preserves a conflict and only removes a discarded checkout explicitly', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-m-')
   await using f = await fixture(dir.path)
   const parent = await f.start('parent', { taskId: 'base', isolation: 'worktree' })
   await f.ready(parent.turnId, 'ready')
-  const child = await f.start('child', { isolation: 'worktree', dependsOn: ['base'] })
+  const child = await f.start('child', { isolation: 'worktree', dependsOn: ['base'], includeUpstream: false })
   await f.ready(child.turnId, 'ready')
   const plan = await f.send({ kind: 'mergePlan', sessionId: child.sessionId })
   expect(JSON.parse(await f.item(plan.ref!)).map((row: SessionInfo) => row.sessionId)).toEqual([parent.sessionId, child.sessionId])
@@ -789,3 +803,21 @@ it('switches a desktop chat on its next turn and isolates the new provider from 
   expect(JSON.parse(record).claude).toBe('approved only')
   expect(record).not.toContain(previous.providerSessionId!)
 }, 25000)
+
+it('switching providers clears only the selected chat’s quota pause', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-quota-switch-')
+  await using f = await fixture(dir.path, false, 'desktop')
+  const first = await f.start('quota', {taskId:'one'})
+  await f.ready(first.turnId)
+  const other = await f.start('quota')
+  await f.ready(other.turnId)
+  const task = {kind:'dispatch',runId:'r',taskId:'one',sessionId:first.sessionId} as const
+  const queued = await f.send({kind:'resume',sessionId:first.sessionId,attemptId:first.attemptId,prompt:'queued'})
+  expect(queued.state).toBe('queued')
+  const switched = await f.send({...task, execution:{routeId:'responses',model:'unit-model'},prompt:'switch'})
+  expect(switched.state).toBe('started')
+  await f.ready(queued.turnId!)
+  expect((await f.info(first.sessionId)).turns.map(t => t.input)).toEqual(['quota','switch','queued'])
+  const peer = await f.send({kind:'resume',sessionId:other.sessionId,attemptId:other.attemptId,prompt:'later'})
+  expect(peer.state).toBe('queued')
+}, 15000)

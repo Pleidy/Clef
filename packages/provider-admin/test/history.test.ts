@@ -38,7 +38,7 @@ it('reads local and current desktop IDs across clear boundaries without followin
   write(file, { ...info, priorCliSessionIds: ids.slice(0, 2) })
   for (const id of [local, ids[2]]) {
     const page = await history.detail(id, 1, 1)
-    expect(page).toMatchObject({ session: { nativeId: id }, clearedAt: [1, 2], messages: [{ text: '1' }], next: 2 })
+    expect(page).toMatchObject({ session: { nativeId: id }, priorIds: ids.slice(0,2), clearedAt: [1, 2], messages: [{ text: '1' }], next: 2 })
     expect((await history.detail(id)).messages.map(m => m.text)).toEqual(['0', '1', '2'])
   }
   write(join(desktop, 'two', local + '.json'), info)

@@ -86,3 +86,8 @@ it('groups chats by published project and falls back to status for legacy peers'
   expect(chatGroups(rows, projects, 'clef').Clef).toEqual(rows.sessions)
   expect(chatGroups(summary, projects, '')).toEqual(groups(summary))
 })
+
+it('shows the full Claude plan for approval', () => {
+  const plan = '## 搜索\n' + '按名称排序。'.repeat(500)
+  expect(approval(text('ExitPlanMode',{plan})).lines[0].value).toBe(plan)
+})

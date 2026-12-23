@@ -21,7 +21,7 @@ export type SessionData = NativeSession & {
 export function forTurn(session: SessionData, { execution, messageId }: Message): SessionData {
   if (!execution) return session
   if (execution.routeId === session.execution?.routeId) return { ...session, execution }
-  const next = { ...session, execution, contextStart: messageId }
+  const next = { ...session, execution, contextStart: messageId, quotaPause: undefined }
   delete next.providerSessionId
   delete next.commands
   delete next.nativeHistory
@@ -171,8 +171,14 @@ export function afterProvider(next: Transition, action: ProviderAction & NativeE
   const completed = events.find(e => e.type === 'turnChanged' && e.turn.status === 'ended' &&
     e.turn.checkpoint !== 'pending')
   if (completed?.type !== 'turnChanged') return
-  const { sessionId, attemptId, turnId } = completed.turn
+  advanceQueue(next, completed.turn, at)
+}
+
+export function advanceQueue(next: Transition, turn: Turn, at: number) {
+  const { state, events } = next
+  const { sessionId, attemptId, turnId } = turn
   const { session, attempt } = context(state, sessionId)
+  if (session.quotaPause || turn.status !== 'ended' || turn.checkpoint === 'pending') return
   if (session.status !== 'open' || attempt.currentTurnId !== turnId || !session.messages?.length) return
   const [message, ...messages] = session.messages
   const edit: Event = { type: 'sessionChanged', session: { ...forTurn(session, message), messages } as SessionData,

@@ -12,7 +12,7 @@ import { withEfforts } from './model-efforts'
 import { activity } from './task-activity'
 import type { TurnActivity, SessionAction, SettingsStore, TaskAction, TaskProfile, TaskRoute } from '../ports'
 
-const actions: TaskAction['kind'][] = ['batch', 'dispatch', 'resume', 'queueEdit', 'queueRemove', 'queueSendNow', 'isolate', 'retryCheckpoint',
+const actions: TaskAction['kind'][] = ['batch', 'dispatch', 'resume', 'quotaQueue', 'queueEdit', 'queueRemove', 'queueSendNow', 'isolate', 'retryCheckpoint',
   'stop', 'finishRun', 'continue', 'retry', 'skipDependency', 'sessionCommand', 'compact', 'attachment.save']
 const sessionActions: SessionAction['kind'][] = ['fork', 'rewind', 'undo', 'convertProject', 'cleanupWorktree']
 const id = z.string().min(1)

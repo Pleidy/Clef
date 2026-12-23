@@ -121,7 +121,7 @@ describe('runs, tasks, attempts and turns', () => {
     const s = scenario()
     const started = s.start()
     expect(started.state.sessions.s1!.access).toBe('full')
-    const dependency = { dependsOn: ['task1'] }
+    const dependency = { dependsOn: ['task1'], includeUpstream: false }
     expect(s.send(dispatch('2', dependency)).receipt.status).toBe('queued')
     expect(s.send(dispatch('3', { ...dependency, workspaceId: 'w1', shared: false })).effects).toEqual([])
     const ended = s.send({ ...finish, artifacts: [{ kind: 'verification', ref: 'report' }] })
@@ -212,6 +212,7 @@ describe('runs, tasks, attempts and turns', () => {
     s.send(dispatch('2', { parentSessionId: 's1', workspaceId: 'w1', shared: false }))
     s.start(dispatch('3'))
     const stopped = s.send({ type: 'stop', sessionId: 's0' })
+    expect(['t0','t1','t2','t3'].map(id => s.state.turns[id]!.stoppedBy)).toEqual(['s0','s0','s0',undefined])
     expect(stopped.effects.map(e => e.intent.kind)).toEqual(['stop', 'stop'])
     expect(['t0', 't1', 't2', 't3'].map(id => s.state.turns[id]!.status))
       .toEqual(['stopped', 'stopped', 'stopped', 'running'])
@@ -377,4 +378,27 @@ describe('effect recovery', () => {
     expect(s.send({ type: 'recover' }).effects).toEqual([])
     expect(['t1', 't2', 't3'].map(id => s.state.turns[id]!.status)).toEqual(['waiting', 'stopped', 'archived'])
   })
+})
+
+it('holds unclaimed starts for the exhausted provider and releases them together', () => {
+  const s = scenario()
+  const execution = {routeId:'one'}
+  s.start(dispatch('1',{execution}))
+  const pending = s.send(dispatch('2',{execution}))
+  s.send(dispatch('3',{execution:{routeId:'other'}}))
+  s.send({...finish, completed:false, quotaPause:{resetsAt:1000, auto:false}})
+  expect(s.state.turns.t2!.status).toBe('queued')
+  expect(s.state.turns.t3!.status).toBe('starting')
+  expect(s.send({type:'sent',effectId:pending.effects[0]!.effectId}).receipt.status).toBe('rejected')
+  const resumed = s.send({type:'quotaQueue',sessionId:'s1',action:'resume'})
+  expect(resumed.effects).toMatchObject([{turnId:'t2'}])
+})
+
+it('includes upstream results by default and waits for the change list', () => {
+  const s = scenario()
+  s.start()
+  s.send(dispatch('2',{dependsOn:['task1']}))
+  const ended = s.send(finish)
+  expect(ended.state.turns.t2).toMatchObject({includeUpstream:true,status:'queued'})
+  expect(s.confirm(ended).effects[0]).toMatchObject({turnId:'t2'})
 })

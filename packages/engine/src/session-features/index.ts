@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Command, Execution, SessionInfo } from '@clef/contracts'
-import { checkout, taskStatus, transition, type Actor, type Change, type Effect, type State } from '@clef/orchestrator'
+import { checkout, project, taskStatus, transition, type Actor, type Change, type Effect, type State } from '@clef/orchestrator'
 import type { Store } from '@clef/store'
 import { localHost, readLabel } from '@clef/wire'
 import { hasSnapshot, removeWorktree, repository, waitForRepository } from '@clef/workspace'
@@ -14,7 +14,7 @@ import { historyCommand } from './history.ts'
 import { item, reject, type Jobs, type Plan } from './jobs.ts'
 import type { NativeRuntime } from './native.ts'
 import { publish } from './publish.ts'
-import { context, forTurn, history, turnVerification, journal, sessionChange, turnChange, type Message, type TurnData } from './state.ts'
+import { advanceQueue, context, forTurn, history, turnVerification, journal, sessionChange, turnChange, type Message, type TurnData } from './state.ts'
 
 type Body = Command['body']
 type Normal = (body: Body) => Promise<Plan>
@@ -115,6 +115,17 @@ export async function planFeatures(directory: string, state: State, store: Store
     result: { status: 'accepted', state: value, sessionId, attemptId, ref },
   })
 
+  if (body.kind === 'quotaQueue') {
+    const next = transition(state, { type: 'quotaQueue', operationId: id, sessionId, action: body.action }, at)
+    if (next.receipt.status === 'rejected') return reject('not-queued')
+    if (body.action === 'resume') {
+      for (const peer of Object.values(state.sessions)) {
+        if (peer.quotaPause && peer.execution?.routeId === session.execution?.routeId)
+          advanceQueue(next, context(next.state, peer.sessionId).turn, at)
+      }
+    }
+    return change('updated', next.events)
+  }
   if (body.kind === 'sessionInfo') {
     const ownership = await native.ownership(session)
     const turns = history(state, sessionId)
@@ -247,10 +258,21 @@ export async function planFeatures(directory: string, state: State, store: Store
       execution = resolved
     }
     const prompt = body.prompt ?? '继续'
-    if (busy(turn) && (turn.status !== 'ended' || queued.length)) {
+    const pause = session.quotaPause
+    const switching = execution && execution.routeId !== session.execution?.routeId
+    const waiting = pause?.resetsAt != null && at < pause.resetsAt && !switching
+    if (waiting || busy(turn) && (turn.status !== 'ended' || !pause && queued.length)) {
       const message: Message = { messageId: randomUUID(), prompt, execution }
-      if (body.kind === 'resume' && body.mode === 'steer' && steer) return sendNow(message)
-      const plan = change('queued', [sessionChange({ ...session, messages: [...queued, message] })], message.messageId)
+      if (!waiting && body.kind === 'resume' && body.mode === 'steer' && steer) return sendNow(message)
+      const release = pause && !waiting
+      const resumeQueued = release && turn.status === 'queued'
+      const pending = resumeQueued && switching ? forTurn(session, { ...message, messageId: turnId }) : session
+      const changes: Change[] = [sessionChange({ ...pending, quotaPause: release ? undefined : pause, messages: [...queued, message] })]
+      if (resumeQueued) {
+        const ready = project(state, { ...changes[0], operationId: id, at })
+        changes.push(...transition(ready, {type:'schedule', operationId:id}, at).events)
+      }
+      const plan = change('queued', changes, message.messageId)
       // The ledger starts the plan only after the queue write commits.
       plan.start = () => native.clearQuick(turnId)
       Object.assign(plan.result, { turnId: message.messageId, runId: task.runId,
@@ -258,13 +280,13 @@ export async function planFeatures(directory: string, state: State, store: Store
       return plan
     }
     const restarting = session.status === 'stopped' || turn.status === 'interrupted'
-    if (restarting || execution) {
+    if (restarting || execution || pause) {
       const messages = [...queued]
       const message = !body.prompt && messages.length ? messages.shift()! : { messageId: randomUUID(), prompt, execution }
       const resumed = forTurn(session, message)
       const waitForNative = !!(await native.ownership(resumed))?.holder
       if (waitForNative && !(body.kind === 'resume' && body.mode === 'queue')) return reject('native-busy')
-      const reopen = journal(state, id, at, sessionId, [sessionChange({ ...resumed, messages, status: 'open' })])
+      const reopen = journal(state, id, at, sessionId, [sessionChange({ ...resumed, messages, status: 'open', quotaPause: undefined })])
       const previous = reopen.next.state
       const next = transition(restarting ? { ...previous, turns: { ...previous.turns, [turnId]: { ...turn, status: 'ended' } } } : previous,
         { type: 'nextTurn', waitForNative, previousTurnId: turnId, attemptId, operationId: id, input: message.prompt, turnId: message.messageId }, at)

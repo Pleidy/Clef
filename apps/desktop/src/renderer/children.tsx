@@ -8,6 +8,7 @@ import type { NativeAgent } from '@clef/contracts'
 import type { SessionRow, TaskInfo, TurnActivity } from '../ports'
 import { checkLabel, turnStatus, retryLabel, type Master, type Overview, timing } from './model'
 import { t, summary } from './language'
+import { OpenBeside } from './alongside'
 import { sessionRoute } from './tree'
 import { useInfo } from './master-run'
 import type { Selection } from './shell'
@@ -95,6 +96,7 @@ export function Child({ row, current, navigate, children }: {
       current={row.session === current} onClick={() => navigate(sessionRoute(row))}>
       {children?.(visible, detail)}
     </Line>
+    {row.session !== current && <OpenBeside row={row}/>}
     <Descendants {...{row,navigate,visible}}/>
     {!children && !seen && <Acknowledgement id={attentionFor(row, noted).key}/>}
   </div>

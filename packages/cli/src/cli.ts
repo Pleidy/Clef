@@ -8,7 +8,7 @@ const aliases: Record<string, string> = {
   since: "since_ms", operation_id: "operationId",
 };
 const numbers = new Set(["after", "all", "timeout_sec", "since_ms", "offset", "limit", "max_parallel"]);
-const encoded = new Set(["tasks", "cursor", "decision", "session_ids", "answer", "preview", "depends_on"]);
+const encoded = new Set(["tasks", "cursor", "decision", "session_ids", "answer", "preview", "depends_on", "include_upstream"]);
 const strings = [
   "id", "name", "after", "all", "batch", "run", "attempt", "timeout", "since", "operation-id",
   "session-id", "session-ids", "run-id", "attempt-id", "batch-id", "consumer",
@@ -16,7 +16,7 @@ const strings = [
   "master-title", "master-source", "message-id", "turn-id", "action", "master-session-id", "master-cwd", "run-title", "workflow-stage", "conflict-policy", "custom-provider-id",
   "task-intent", "permission-mode", "prompt", "tasks", "max-parallel", "timeout-sec",
   "since-ms", "cursor", "detail", "ref", "offset", "limit", "summary", "decision",
-  "note", "status", "title", "answer", "preview", "task-id", "depends-on", "parent-attempt-id",
+  "note", "status", "title", "answer", "preview", "task-id", "depends-on", "include-upstream", "parent-attempt-id",
 ];
 const flag = { type: "boolean" } as const;
 

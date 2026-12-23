@@ -70,3 +70,8 @@
   .decision-options label, .decision-options button { min-height: 54px; padding: 6px 10px }
   .decision .request-detail form > label { margin-top: 0 }
 }
+
+.approval-marks { margin-bottom: 12px; font-size: 13px; color: var(--clef-ink) }
+.approval-marks mark { background: light-dark(#ffe4b4, #62451f); color: inherit; padding: 2px 4px; margin-inline: 2px; border-radius: 4px }
+.plan-body { font-size: 14px; line-height: 1.6 }
+.plan-body + textarea { margin-top: 12px; width: 100%; padding: 8px; color: inherit; background: var(--clef-rail); border: 1px solid var(--clef-line); border-radius: 8px }

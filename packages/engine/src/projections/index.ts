@@ -1,4 +1,3 @@
-import { commandInfo } from '@clef/product'
 import { continuation, parentOf, nativeParents } from '../delete.ts'
 import { readLabel, systemClock, type Clock } from '@clef/wire'
 import { realpathSync, statSync } from 'node:fs'
@@ -173,20 +172,22 @@ export function projections(store: Store, directory: string, read: () => State, 
     const prior = overview.current.get(key)?.item
     const last = prior?.kind === 'sessionSummary' && prior.value.turnId === turnId ? prior.value : undefined
     const active = output.activeStep(turnId)
-    const activity = active?.command && silence.get(turnId) === null
-      ? 'commandExecution · ' + active.startedAtMs + ' · ' + commandInfo(active.command).command
-      : active ? active.command ? 'commandExecution' : active.tool ?? active.type : output.agentLogs.has(turnId) ? 'waitingForAgents'
+    const activity = active ? active.command ? 'commandExecution' : active.tool ?? active.type : output.agentLogs.has(turnId) ? 'waitingForAgents'
       : tool ? tool.step : last?.activity
+    const watching = turn.status === 'running' && activity !== 'waitingForAgents' &&
+      !Object.values(state.sessions).some(s => s.parentSessionId === sessionId &&
+        state.turns[state.attempts[s.attemptId].currentTurnId].endedAt == null)
+    const repeatedCommand = watching ? output.repeatedCommand(turnId) : undefined
     const holder = turn.status === 'queued' && turn.workspaceOwnerTurnId && state.turns[turn.workspaceOwnerTurnId]
     const owner = holder && sessionSummary(holder.sessionId)
     const failure = turn.interruptionReason || (turn.outcome?.work === 'failed' ? turn.outcome.summary :
       tool?.failure ?? last?.failure)
     const value: SessionSummary = {
-      createdAt:created.get(sessionId),
+      createdAt:created.get(sessionId), stoppedBy: turn.stoppedBy, quotaPause: state.sessions[sessionId].quotaPause,
       permissionMode: access === 'read-only' ? 'read-only' : execution.permissionMode,
       masterSessionId, taskId, dependsOn: dependsOn.filter(dep => !turn.skippedDependencies?.includes(dep)), reused: current ? undefined : true, agentCount: agents.get(turnId)?.current.size,
       run, session: sessionId, attempt: attemptId, turnId, title,
-      stalled: turn.status === 'running' && silence.get(turnId) === null ? true : undefined,
+      repeatedCommand, stalled: watching && (repeatedCommand || !active?.command && silence.get(turnId) === null) ? true : undefined,
       workspaceOwner: owner ? { session: owner.session, run: owner.run, title: owner.title, provider: owner.provider,
         state: owner.state, stalled: owner.stalled, startedAt: owner.startedAt } : undefined,
       provider: execution.routeId, model: execution.model || undefined, effort: execution.effort || undefined, parentSessionId,

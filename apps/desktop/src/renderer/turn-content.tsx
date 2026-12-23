@@ -1,9 +1,10 @@
 import { Operations, Process, Thinking, operationLabel, type Action } from './process'
 export { actionKind } from './process'
-import { memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { FindText } from './reading'
+import { useContext, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { QuickReply } from './quick-reply'
 import type { MessageBlock, SessionTurn, TurnChanges } from '@clef/contracts'
-import { UserPrompt } from './prompt'
+import { PromptActions, UserPrompt } from './prompt'
 import { draftFor, Layers, MessageBlocks, patchRows, Usage, type ToolDetail } from '@clef/desktop-ui'
 import { Agents, Command, Time, TurnDiff } from './turn-cards'
 import { fileResolver, turnFile } from './turn-files'
@@ -72,6 +73,7 @@ export const TurnContent = memo(function TurnContent({ targeted, onLink, master,
   row: SessionRow; turn: SessionTurn; messages: MessageBlock[]; detail?: TaskInfo; visible: boolean
 }) {
   const { turnId, sessionId } = turn
+  const query = useContext(FindText).toLowerCase()
   const [activity, update] = useState<TurnActivity>()
   const entry = detail?.info.turns.find(t => t.turnId === turnId)
   const preview = useMemo(() => (ref: string, original: boolean) => window.clef.previewAttachment(ref, original, undefined, sessionId, turnId), [sessionId, turnId])
@@ -139,10 +141,10 @@ export const TurnContent = memo(function TurnContent({ targeted, onLink, master,
       const output = outputs.get(id)
       remaining.delete(id)
       const card = <Command step={step} live={live} output={output} visible={visible}
-        load={outputs.has(id) ? () => window.clef.readOutput(sessionId, id) : undefined} expanded={status === 'failed'}/>
+        load={outputs.has(id) ? () => window.clef.readOutput(sessionId, id) : undefined} expanded={status === 'failed' || !!query && [step.title, step.command, step.output].some(s => s?.toLowerCase().includes(query))}/>
       const [name, value] = step.title.split(' · ')
       commands.set(blockKey(block), { card, name: step.changes?.length ? 'Edit' : name, value: step.changes?.[0]?.path ?? value ?? step.title,
-        command: step.command, status, ms: step.durationMs ?? (step.startedAt != null && step.endedAt != null ? step.endedAt - step.startedAt : undefined) })
+        command: step.command, output: step.output, status, ms: step.durationMs ?? (step.startedAt != null && step.endedAt != null ? step.endedAt - step.startedAt : undefined) })
       tools.set(blockKey(block), { ...step, status, card })
     }
     blocks.push(block)
@@ -169,7 +171,7 @@ export const TurnContent = memo(function TurnContent({ targeted, onLink, master,
       <QuickReply key={JSON.stringify([turnId, id, index])} question={question} row={row} enabled={enabled}
         live={row.state === 'running' || (live && row.turnId === turnId)} body={body}/>)
   }
-  function render(show: boolean) {
+  function render(show: boolean, final: boolean) {
     const reading: MessageBlock[] = []
     for (let i = 0; i < blocks.length;) {
       const first = blocks[i]
@@ -189,10 +191,10 @@ export const TurnContent = memo(function TurnContent({ targeted, onLink, master,
       reading.push(first)
     }
     if (!reading.length && !activity?.images.length) return null
-    return <MessageBlocks onLink={onLink} key={agentId} locale={locale()} blocks={reading} tools={tools} images={activity?.images}
+    return <MessageBlocks finalOnly={final} onLink={onLink} key={agentId} locale={locale()} blocks={reading} tools={tools} images={activity?.images}
           resolveFile={resolveFile} onOpenFile={path => onLink(turnFile(workspace, path).href)}
           onRevealFile={path => reveal.run(async () => { await perform({ kind: 'file.reveal', sessionId, turnId, path }) })}
-          afterText={block => repliesFor(block.messageId, block.text)}/>
+          afterText={block => <><PromptActions reply text={block.text}/>{repliesFor(block.messageId, block.text)}</>}/>
   }
   const cost = (amount?: number | null) => amount != null ? '$' + amount.toFixed(4) : undefined
   return <>

@@ -153,9 +153,11 @@ export function transition(previous: State, command: Command, now: number): Tran
       const task = state.tasks[state.attempts[turn.attemptId]!.taskId]!
       if (finishing.has(task.taskId)) continue
       const session = state.sessions[turn.sessionId]!
+      if (session.quotaPause) continue
       const { access } = session
       const { workspaceOwnerTurnId, ...unblocked } = turn
-      if (task.dependsOn.some(dep => !turn.skippedDependencies?.includes(dep) && taskStatus(state, dep) !== 'succeeded')) {
+      if (task.dependsOn.some(dep => !turn.skippedDependencies?.includes(dep) &&
+        (taskStatus(state, dep) !== 'succeeded' || turn.includeUpstream && finishing.has(dep)))) {
         if (workspaceOwnerTurnId) putTurn(unblocked)
         continue
       }
@@ -178,6 +180,7 @@ export function transition(previous: State, command: Command, now: number): Tran
     putAttempt(attempt)
     putTurn({
       attemptId, turnId, sessionId, workspaceId: state.tasks[taskId]!.workspaceId,
+      ...(command.type === 'dispatch' && command.dependsOn?.length && command.includeUpstream !== false && { includeUpstream: true }),
       input, status: 'queued', checkpoint: 'none', merge: 'unavailable',
       ...('waitForNative' in command && command.waitForNative && { waitForNative: true as const }),
     })
@@ -217,7 +220,8 @@ export function transition(previous: State, command: Command, now: number): Tran
         effect.turnId === turn.turnId && effect.intent.kind === 'start' && inFlight(effect))
       invalidate(turn, status)
       putSession({ ...session, status })
-      if (turn.status !== 'ended') putTurn({ ...turn, status, endedAt: now })
+      if (turn.status !== 'ended') putTurn({ ...turn, status, endedAt: now,
+        ...(command.type === 'stop' && { stoppedBy: root }) })
       if (turn.endedAt === undefined && command.type !== 'retry') {
         deliver(turn, { kind: 'completion', outcome: { work: 'failed', checks: 'not-run', summary: status } },
           'stop/' + turn.turnId)
@@ -458,6 +462,20 @@ export function transition(previous: State, command: Command, now: number): Tran
         enqueue(turn, { kind: 'checkpoint' })
         return accepted
       }
+      case 'schedule':
+        schedule()
+        return accepted
+      case 'quotaQueue': {
+        const source = state.sessions[cmd.sessionId]
+        if (!source?.quotaPause) return reject('not-queued')
+        for (const session of Object.values(state.sessions)) {
+          if (!session.quotaPause || session.execution?.routeId !== source.execution?.routeId) continue
+          const { quotaPause, ...rest } = session
+          putSession(cmd.action === 'resume' ? rest : { ...session, quotaPause: { ...quotaPause, auto: cmd.action === 'auto' } })
+        }
+        if (cmd.action === 'resume') schedule()
+        return accepted
+      }
       case 'finish': {
         const turn = currentTurn(state, cmd)
         if (!turn || (turn.status !== 'running' && !(cmd.providerExited &&
@@ -473,6 +491,21 @@ export function transition(previous: State, command: Command, now: number): Tran
         if (cmd.providerExited) {
           invalidate(turn, 'provider-exited', true)
           putSession({ ...session, process: 'dead' })
+        }
+        if (cmd.quotaPause) {
+          for (const peer of Object.values(state.sessions)) {
+            if (peer.status !== 'open' || peer.execution?.routeId !== session.execution?.routeId) continue
+            const current = state.turns[state.attempts[peer.attemptId]!.currentTurnId]!
+            if (peer.sessionId !== session.sessionId && current.endedAt !== undefined && !peer.quotaPause) continue
+            putSession({ ...peer, quotaPause: cmd.quotaPause })
+            if (current.status === 'starting') {
+              const start = Object.values(state.effects).find(e => e.turnId === current.turnId && e.intent.kind === 'start' && e.status === 'unclaimed')
+              if (start) {
+                putEffect({ ...start, status:'void', reason:'quota' })
+                putTurn({ ...current, status:'queued' })
+              }
+            }
+          }
         }
         const capture = turn.status !== 'starting' && session.access === 'full' && !turn.checkpointError
         putTurn({ ...turn, status: 'ended', outcome, endedAt: now, checkpoint: capture ? 'pending' : turn.checkpointError ? 'failed' : 'none' })

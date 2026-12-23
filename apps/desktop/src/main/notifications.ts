@@ -12,11 +12,12 @@ import { consumerId } from './link'
 
 export function notificationCenter(directory: string, store: SettingsStore, engine: LocalEngine,
   navigate: (route: Route) => void, publish: (items: DesktopNotice[], quickItems: QuickNotice[], needsYou: number) => void, t: (zh: string, en: string) => string,
-  subtitle: (delivery: DesktopNotice['delivery']) => string) {
+  subtitle: (delivery: DesktopNotice['delivery']) => string, viewing: (session: string) => boolean) {
   const file = join(directory, 'notification-cursor')
   const visible = new Map<string, Notification>()
   const sending = new Set<string>()
   let items: DesktopNotice[] = []
+  const seenQuick = new Set<string>()
   const shownQuick = new Map<string, Notification>()
   let quickItems: QuickNotice[] = []
   const quickList = () => quickItems.filter(q => !noted.includes(quickKey(q.id)))
@@ -57,6 +58,7 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
       visible.delete(id)
     }
     const activeQuick = quickList()
+    for (const id of seenQuick) if (!activeQuick.some(q => q.id === id)) seenQuick.delete(id)
     for (const [id, notification] of shownQuick) {
       if (activeQuick.some(q => q.id === id)) continue
       notification.close()
@@ -113,7 +115,8 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
         }))
         const { muted = [] } = await store.read()
         for (const q of quickList()) {
-          if (closed || shownQuick.has(q.id) || muted.includes(q.project) || !Notification.isSupported()) continue
+          if (closed || shownQuick.has(q.id) || seenQuick.has(q.id) || muted.includes(q.project) || !Notification.isSupported()) continue
+          if (viewing(q.sessionId)) { seenQuick.add(q.id); continue }
           const notification = new Notification({
             id: quickKey(q.id), title: t('需要你', 'Needs you') + ' · ' + q.title,
             body: q.heading ? q.heading + ' · ' + q.body : q.body,
@@ -124,10 +127,10 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
         }
         let end = watermark
         for (const item of next) {
-          const { resultId, seq } = item.delivery
+          const { resultId, seq, sessionId } = item.delivery
           if (seq <= watermark || closed) continue
           end = Math.max(end, seq)
-          if (find(resultId) && !muted.includes(item.project) && Notification.isSupported()) show(item)
+          if (find(resultId) && !(sessionId && viewing(sessionId)) && !muted.includes(item.project) && Notification.isSupported()) show(item)
         }
         if (end > watermark) await writeFile(file, String(end), { mode: 0o600 })
       }).catch(() => console.warn('无法更新系统通知'))

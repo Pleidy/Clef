@@ -1,3 +1,4 @@
+import { FindText, Reveal, FinalOnly, useReading } from './reading'
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
 import { useVisibleClock } from '@clef/desktop-ui'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -62,9 +63,9 @@ export function showDialog(node: HTMLDialogElement | null) {
   return () => node.close()
 }
 
-export interface ListItem { key: string; height: number; content: ReactNode }
-export function Virtual({ items, className, position, follow, target, arrivals }: {
-  items: ListItem[]; className: string; arrivals?: { replies: string[]; requests: Set<string> }
+export interface ListItem { reply?: boolean; activity?: boolean; questions?: string[]; search?(): string[]; key: string; height: number; content: ReactNode }
+export function Virtual({ reading, load, items, className, position, follow, target, arrivals }: {
+  reading?: boolean; load?(): void; items: ListItem[]; className: string; arrivals?: { replies: string[]; requests: Set<string> }
   position: { scroll?: number; measurements?: VirtualItem[]; cursor?: { reply?: string; requests: Set<string> } }; follow?: boolean; target?: { turnId?: string }
 }) {
   const container = useRef<HTMLDivElement>(null)
@@ -130,11 +131,21 @@ export function Virtual({ items, className, position, follow, target, arrivals }
       pause(container.current!)
     }
   }, [index, target, list])
+  const reader = useReading(items, container, reading != null, i => {
+    list.scrollToIndex(i, { align: 'start' })
+    pause(container.current!)
+  }, offset => {
+    if (offset == null) return latest()
+    const el = container.current!
+    el.scrollTop = offset
+    pause(el)
+  }, load)
+  const lastReply = items.findLastIndex(item => item.reply)
   const cursor = position.cursor
   const count = away && arrivals && cursor ? arrivals.replies.length - 1 -
     (cursor.reply ? arrivals.replies.lastIndexOf(cursor.reply) : -1) +
     [...arrivals.requests].filter(id => !cursor.requests.has(id)).length : 0
-  return <><div className={className} ref={container}
+  return <FinalOnly.Provider value={!!reading}>{reader.controls}<div className={className} ref={container}
     onWheelCapture={e => {
       if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pause(e.currentTarget)
     }}
@@ -144,6 +155,7 @@ export function Virtual({ items, className, position, follow, target, arrivals }
     onScroll={e => {
       const el = e.currentTarget
       if (!follow) { position.scroll = el.scrollTop; return }
+      reader.track()
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight
       const down = el.scrollTop > previous.current
       previous.current = el.scrollTop
@@ -154,13 +166,15 @@ export function Virtual({ items, className, position, follow, target, arrivals }
       } else pause(el)
     }}>
     <div style={{ height: total, position: 'relative' }}>
-      {list.getVirtualItems().map(item => <div key={item.key} ref={list.measureElement} data-index={item.index}
+      {list.getVirtualItems().map(item => <div key={item.key} ref={list.measureElement} data-index={item.index} data-last-reply={item.index === lastReply}
         style={{ position: 'absolute', top: 0, width: '100%', transform: 'translateY(' + item.start + 'px)' }}>
-        {items[item.index].content}
+        <Reveal.Provider value={reader.target === item.index}>
+          <FindText.Provider value={reader.target === item.index ? reader.query ?? '' : ''}>{items[item.index].content}</FindText.Provider>
+        </Reveal.Provider>
       </div>)}
     </div>
   </div>
   {follow && arrivals && away && <div className="latest-anchor">
     <button onClick={latest}>↓ {t('回到最新', 'Back to latest')}{count > 0 && <b>{count}</b>}</button>
-  </div>}</>
+  </div>}</FinalOnly.Provider>
 }

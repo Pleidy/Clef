@@ -19,7 +19,7 @@ const execution = {
   provider: str, cwd: str, model_profile: str, model: str, effort: str, label: str,
   isolation: str, task_intent: str, permission_mode: str, read_only: bool, fast: bool, parent_attempt_id: str,
 };
-const task = { ...prompt, ...execution, task_id: str, depends_on: { type: "array", items: str } };
+const task = { ...prompt, ...execution, task_id: str, include_upstream: bool, depends_on: { type: "array", items: str } };
 const dispatch = { ...group, ...run, ...task };
 const wait = { timeout_sec: num, consumer: str };
 const sync = { ...group, ...run, ...prompt, ...execution, ...wait };
@@ -31,12 +31,12 @@ function tool(name: ToolName, properties: Record<string, object>, required?: str
 }
 
 export const tools: Tool[] = [
-  tool("agent_start", { ...dispatch, ...operation }, ["prompt"], "列会话入口"),
-  tool("agent_reply", { ...run, ...prompt, decision: obj, answer: obj, ...operation }, ["session_id"], "列会话入口"),
+  tool("agent_start", { ...dispatch, ...operation }, ["prompt"]),
+  tool("agent_reply", { ...run, ...prompt, decision: obj, answer: obj, ...operation }, ["session_id"]),
   tool("agent_batch", {
     ...group, ...run, ...execution, ...operation, max_parallel: num,
     tasks: { type: "array", items: { type: "object", properties: task, required: ["prompt"] } },
-  }, ["tasks"], "按 run_id 查会话入口"),
+  }, ["tasks"]),
   tool("agent_wait", {
     ...target, ...wait, turn_id: str, all: num, master_session_id: str, session_ids: { type: "array", items: str }, since_ms: num, cursor: obj, peek: bool,
   }),

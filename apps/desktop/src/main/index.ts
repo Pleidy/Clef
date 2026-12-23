@@ -91,7 +91,7 @@ const center = notificationCenter(directory, store, local, navigate, (items, qui
   const title = [...summaries.values()].find(row => row.session === master)?.title ?? master
   const number = [...runs.get(master) ?? []].indexOf(delivery.runId) + 1
   return title + ' › ' + (number ? 'Run ' + String(number).padStart(2, '0') : delivery.runId)
-})
+}, session => !!window?.isFocused() && !window.isMinimized() && !!sessions?.showing(session))
 const phone = phonePairing(directory, event => publish('pair', event))
 let auditNotice:Notification|undefined
 const remote = remoteController(app.isPackaged ? join(process.resourcesPath,'remote/clef-remote-host')

@@ -88,7 +88,7 @@ it("dispatches once, scopes batches and binds merge and discard to the previewed
     const run_id = "batch-run";
     const input = { cwd, operationId: "dispatch", run_id, max_parallel: 2,
       tasks: [{ task_id: "first", prompt: "甲" }, { prompt: "乙", isolation: "worktree" },
-        { prompt: "丙", isolation: "worktree", depends_on: ["first"] }] };
+        { prompt: "丙", isolation: "worktree", depends_on: ["first"], include_upstream: false }] };
     const batch = await call("agent_batch", input);
     expect(batch.started).toHaveLength(3);
     expect(batch.wait).toBe(`clef wait --batch ${batch.batch} --all 3`);

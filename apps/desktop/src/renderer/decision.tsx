@@ -1,7 +1,7 @@
 import { Acknowledgement } from './Acknowledgement'
 import { reminderId } from '@clef/contracts'
 import type { Answer, Decision, DecisionResult } from '@clef/contracts'
-import { useId, useState } from 'react'
+import { useId, useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { t } from './language'
 import { useReply } from './reply-drafts'
 import { Question } from './home/question'
@@ -19,6 +19,16 @@ export function Result({ result }: { result: DecisionResult }) {
     : choice.kind === 'reply' ? choice.text : choice.kind === 'form' ? Object.entries(choice.values).map(([key, value]) => key + ' · ' + value).join(t('，', ', '))
     : choice.kind === 'reject' ? t('拒绝 ', 'Reject ') + (choice.reason ?? '') : choice.kind === 'merge' ? t('合并', 'Merge') : t('放弃', 'Discard')
   return <p>{actor} · {new Date(decidedAt).toLocaleString(t('zh-CN', 'en'))} · {text}</p>
+}
+
+export function Requests({ pending, children }: { pending: Decision[]; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const first = pending[0] && reminderId(pending[0])
+  useLayoutEffect(() => { ref.current!.scrollTop = 0 }, [first])
+  return <>
+    {pending.length > 1 && <div className="pending-count" role="status">{t('待处理', 'Pending')} · {pending.length}</div>}
+    <div ref={ref} className="requests">{children}</div>
+  </>
 }
 
 export function DecisionCard(props: { decision: Decision; row: SessionRow; pane?: boolean }) {
@@ -73,7 +83,10 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
           <time>{new Date(requestedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
           {content.raw ? <details><summary title={t('原始 JSON', 'Raw JSON')}>{source}<ChevronDown size={11}/></summary>{content.raw}</details> : source}
         </>}
-        actions={conflicts && conflicts.length ? <>
+        actions={content.plan ? <>
+          <Button onClick={() => submit({kind:'reject', reason:text || t('请继续修改方案','Please revise the plan')})}>{t('继续修改','Request changes')}</Button>
+          <Button tone="primary" onClick={() => submit({kind:'approve', scope:'once'})}>{t('同意并开始','Approve and start')}</Button>
+        </> : conflicts && conflicts.length ? <>
           <Button tone="danger" onClick={() => submit({ kind: 'approve', scope: 'once', conflict: 'overwrite' })}>{t('覆盖', 'Overwrite')}</Button>
           <Button onClick={() => submit({ kind: 'approve', scope: 'once', conflict: 'wait' })}>{t('等对方本轮结束', 'Wait for the other turn')}</Button>
           <Button onClick={async () => {
@@ -108,6 +121,8 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
             <p>{t('转为独立工作树会在新工作树中重新执行本轮请求，原目录已写入的内容保留。', 'Moving reruns this request in a new worktree. Existing writes remain in the original checkout.')}</p>
           </div>}
           {content.body}
+          {content.plan && <textarea rows={2} aria-label={t('修改意见','Feedback')} value={text} onChange={e => setText(e.target.value)}
+            placeholder={t('修改意见（可选）','Feedback for revision (optional)')}/>}
           {prompt.kind === 'question' && <form id={id} onSubmit={e => { e.preventDefault(); void submit({ kind: 'reply', text }) }}>
             <div className="decision-options">{prompt.options?.map(o =>
               <Button key={o} aria-pressed={text === o} onClick={() => edit({ option: o })}>{o}</Button>)}</div>

@@ -51,6 +51,9 @@ try {
   const latest = page.locator('.latest-anchor button')
   const gap = () => timeline.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
   const top = () => timeline.evaluate(el => el.scrollTop)
+  await show('stopped')
+  await page.locator('.step .cf-dot[data-state="stopped"]').waitFor()
+  assert.equal(await page.locator('.step strong').innerText(), '已中断')
   await show('stream')
   assert.match(await page.locator('.running-line').innerText(), /正在运行 pnpm test/)
   assert.match(await page.locator('.chat-actions > summary').innerText(), /正在运行 pnpm test/)
@@ -102,6 +105,13 @@ try {
   await delay(300)
   const distance = (await selected.boundingBox()).y - (await timeline.boundingBox()).y
   assert.ok(distance >= 0 && distance < 200, 'jump offset ' + distance)
+  await show('history', 1)
+  await page.keyboard.press('Meta+f')
+  await page.locator('.find-bar input').fill('历史回复 0')
+  await page.getByText('1 / 1', {exact:true}).waitFor()
+  await page.getByText('历史回复 0', {exact:true}).waitFor()
+  await page.keyboard.press('Escape')
+  await delay(200)
   await show('agy')
   await page.locator('.round-summary').click()
   await page.locator('.chat-actions > summary').filter({hasText:'pnpm test'}).click()
@@ -110,15 +120,15 @@ try {
   await page.getByText('12 tests passed').waitFor()
   await page.locator('.agent-thread').first().getByText('已结束').waitFor()
   await capture('agy')
-  for (const [name, hint] of [['waiting','等待子代理 · 2 个'],['stuck','子代理也已连续'],['command','命令已运行 7 分钟']]) {
+  for (const [name, hint] of [['waiting','等待子代理 · 2 个'],['stuck','同一条命令执行了 8 次'],['command','执行命令']]) {
     await show(name)
-    if (name !== 'command') await page.locator('.native-agents > summary').click()
+    if (name === 'waiting') await page.locator('.native-agents > summary').click()
     await page.getByText(hint).first().waitFor()
-    if (name !== 'waiting') {
-      assert.equal(await page.locator('.task-controls strong').innerText(), name === 'command' ? '命令运行较久' : '可能卡住')
+    if (name === 'stuck') {
+      assert.equal(await page.locator('.task-controls strong').innerText(), '可能在原地打转')
       await page.locator('.turn-activity .cf-dot[data-state="waiting"]').waitFor()
       assert.doesNotMatch(await page.locator('.turn-activity').innerText(), /可能卡住|commandExecution|waitingForAgents/)
-    }
+    } else assert.equal(await page.locator('.stall-hint').count(), 0)
     await capture(name)
   }
   await show('actions')

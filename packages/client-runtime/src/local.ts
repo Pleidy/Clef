@@ -20,7 +20,7 @@ function task(args: Args) {
   return {
     sessionId: args.session_id, prompt: args.prompt, projectId: args.cwd ?? master_cwd ?? process.cwd(),
     isolation: args.isolation, taskIntent: args.task_intent, parentAttemptId: process.env.CLEF_PARENT_ATTEMPT || args.parent_attempt_id,
-    label: taskLabel({ title, master_session_id, master_title, master_source: args.master_source as TaskLabel["master_source"], master_cwd, run_title, workflow_stage, conflict_policy }), dependsOn: args.depends_on,
+    label: taskLabel({ title, master_session_id, master_title, master_source: args.master_source as TaskLabel["master_source"], master_cwd, run_title, workflow_stage, conflict_policy }), dependsOn: args.depends_on, includeUpstream: args.include_upstream,
     execution: {
       routeId: args.custom_provider_id ?? args.provider ?? "codex", profile: args.model_profile, model: args.model,
       effort: args.effort, fast: args.fast, permissionMode: args.read_only ? "read-only" : args.permission_mode,

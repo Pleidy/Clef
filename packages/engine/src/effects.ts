@@ -11,7 +11,7 @@ import {
   type Command, type HistoryMessage, type CodexOptions, type ProviderEvent,
 } from '@clef/providers'
 import { AdminError, providerFetch, requiresExit, type ProviderRequest } from '@clef/provider-admin'
-import { systemClock, type Clock } from '@clef/wire'
+import { readLabel, systemClock, type Clock } from '@clef/wire'
 import { exitMonitor } from './lifecycle/exits.ts'
 import { idleSessions, type Resident } from './lifecycle/idle.ts'
 import { providerHistory, type SessionData } from './session-features/state.ts'
@@ -31,6 +31,22 @@ const handshakeMs = 60_000
 const authentication = /authentication required|unauthenticated|not logged in|login required/i
 
 type Submit = (action: ProviderAction) => Promise<boolean>
+
+export function upstream(state: State, turnId: string) {
+  const turn = state.turns[turnId]
+  if (!turn.includeUpstream) return ''
+  const task = state.tasks[state.attempts[turn.attemptId].taskId]
+  return task.dependsOn.map(id => {
+    const source = state.turns[state.attempts[state.tasks[id].currentAttemptId].currentTurnId]
+    const name = readLabel(state.sessions[source.sessionId].name).title
+    const status = [source.outcome?.work === 'failed' && '失败', turn.skippedDependencies?.includes(id) && '已跳过'].filter(Boolean)
+    const paths = source.changes?.files.map(f => f.path) ?? state.attempts[source.attemptId].artifacts
+      .filter(a => a.turnId === source.turnId && a.kind === 'file').map(a => a.ref)
+    const body = [source.outcome?.summary, paths.length && '改动文件：' + paths.join('、')].filter(Boolean).join('\n')
+    return ['上游任务 · ' + [name, id, ...status].filter(Boolean).join(' · '),
+      body.length > 4000 ? body.slice(0, 4000) + '\n… 查看全文：agent_view detail=item ref=outcome/' + source.turnId + '，改动 ref=changes/' + source.turnId : body].join('\n')
+  }).join('\n\n')
+}
 
 export function effects(directory: string, submit: Submit, read: () => State, workspace: Workspace, desktop: ReturnType<typeof projections>,
   admin: ProviderAdmin, clock: Clock | undefined, track: (job: Promise<unknown>,sessionId?:string) => void) {
@@ -62,7 +78,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
       admin.keyReference(execution.routeId))
     if (effect.intent.access === 'read-only') options.profile!.permissionMode = 'read-only'
     const rules = provider.profiles.find(p => p.id === execution.profile)?.guardrails
-    const input = rules?.enabled && rules.text ? rules.text + '\n\n' + effect.intent.input : effect.intent.input
+    const input = [rules?.enabled && rules.text, upstream(read(), turnId), effect.intent.input].filter(Boolean).join('\n\n')
     const cli = provider.driver!
     if (cli === 'gemini') options.geminiAuth = admin.geminiAuth()
     const sessionData: SessionData = read().sessions[sessionId]

@@ -45,6 +45,11 @@ export class ProviderOutput {
     return ops.findLast(op => !op.done && op.item.command)?.item ?? ops.findLast(op => !op.done)?.item ??
       (this.replying.has(turn) ? { type: 'agentMessage' } : undefined)
   }
+  private lastCommand = new Map<string, { command: string; times: number }>()
+  repeatedCommand(turn: string) {
+    const last = this.lastCommand.get(turn)
+    if (last && last.times >= 8) return last
+  }
   private live = new Map<string, Map<string, MessageBlock>>()
   private stream: (session: string) => ProjectionStream | undefined
   private persist: Persist
@@ -96,6 +101,7 @@ export class ProviderOutput {
       this.childTurns.delete(id)
       this.completedBlocks.delete(id)
       this.liveOps.delete(id)
+      this.lastCommand.delete(id)
       this.agentLogs.delete(id)
       this.replying.delete(id)
     }
@@ -189,6 +195,15 @@ export class ProviderOutput {
       const operation = { type, id: key, status, tool, exitCode, command, changes, summary, text: body, kind, agentThreadId,
         startedAtMs: command ? item.startedAtMs ?? Date.now() : undefined,
         ...(questions.length > 0 && { questions }) }
+      if (final && changes?.length) this.lastCommand.delete(turnId)
+      else if (command) {
+        const last = this.lastCommand.get(turnId)
+        if (last?.command !== command) this.lastCommand.delete(turnId)
+        if (final && !ops.get(key)?.done) {
+          const times = (this.lastCommand.get(turnId)?.times ?? 0) + 1
+          this.lastCommand.set(turnId, { command, times })
+        }
+      }
       ops.set(key, { item: operation, done: final })
       if (ops.size > 80) ops.delete(ops.keys().next().value!)
       for (const notify of this.operations) notify(sessionId, turnId, operation, final)
@@ -258,6 +273,7 @@ export class ProviderOutput {
     this.tools.delete(turnId)
     this.completedBlocks.delete(turnId)
     this.liveOps.delete(turnId)
+    this.lastCommand.delete(turnId)
     this.agentLogs.delete(turnId)
     this.replying.delete(turnId)
     this.childTurns.delete(turnId)

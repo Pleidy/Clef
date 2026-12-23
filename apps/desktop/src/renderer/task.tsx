@@ -1,13 +1,13 @@
 import { t, explanation } from './language'
 import { chooseEffort } from '@clef/client-runtime'
-import { Suspense, useCallback, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Choice, draftFor, ChevronDown, X, Composer, GitBranch, type Submission } from '@clef/desktop-ui'
+import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useVisibleClock, Choice, draftFor, ChevronDown, X, Composer, GitBranch, type Submission } from '@clef/desktop-ui'
 import { CHAT_APPROVAL_MODES, DEFAULT_CHAT_APPROVAL, type AgentTask, type Execution, type ProviderCapabilities } from '@clef/contracts'
 import { type DispatchContext, type SessionRow, type TaskAction, type TaskInfo, type TaskModel, type TaskRoute, type TaskSetup } from '../ports'
 import { useProviders, providerStatus } from './onboarding'
 import { perform } from './actions'
 import { ownershipText } from './external-history'
-import { sessionStateLabel, status } from './model'
+import { quotaRecovery, sessionStateLabel, status } from './model'
 import { cachedModels, useModelCatalog } from './model-catalog'
 import { selectedModels, selectedRoute, destination } from './bound-models'
 import { PaneModel } from './home/pane'
@@ -300,12 +300,27 @@ function Editor({ row, runningChildren, pane, summaryPage, usage, disconnected, 
   const options = selectedModels(provider)
   const selected = pending.configured ? pending.execution : initial
   const choice = options?.find(o => o.id === selected?.model)
+  const pause = routeId === current && (!choice || choice.routeId === (row.bindingRoute ?? row.provider)) ? row.quotaPause : undefined
+  const pauseRef = useRef<HTMLDivElement>(null)
+  const now = useVisibleClock(pauseRef, !!pause?.resetsAt)
+  const waiting = pause?.resetsAt != null && now < pause.resetsAt
+  const queueAction = (action: 'auto' | 'manual' | 'resume') => void act({kind:'quotaQueue', sessionId:row.session, action}).catch(e => fail(String(e)))
   return <><div className="task-editor">
     {error && <p role="alert">{error}</p>}
     {!!receipts.length && <div className="child-receipts">
       {receipts.map(s => <ChildResult key={s.session} row={s} open={open}/>)}
     </div>}
     {proposal}
+    {pause && <div className="task-controls" role="status" ref={pauseRef}>
+      <strong>{row.provider} · {waiting ? t('额度用完，新消息将排队','Quota exhausted. New messages will queue.') :
+        pause.resetsAt ? t('已到恢复时间，发送消息即可继续','Reset time reached. Send a message to resume.') :
+          t('额度用完，恢复时间未知，发送消息可重试','Quota exhausted. Reset time unknown. Send a message to retry.')}</strong>
+      {waiting && <span>{quotaRecovery(pause.resetsAt!, now)}</span>}
+      {waiting && <label><input type="checkbox" checked={pause.auto}
+        onChange={e => queueAction(e.target.checked ? 'auto':'manual')}/>{t('到点自动继续','Resume automatically at reset')}</label>}
+      <button onClick={() => queueAction('resume')}>{t('继续队列','Resume queue')}</button>
+      {setup.routes.length > 1 && <span className="flex">{t('切换执行端','Switch provider')}{picker}</span>}
+    </div>}
     {blocked?.map(dep => <div className="proposal" key={dep.attempt}>
       <strong>{t('受阻 · 前置任务未完成', 'Blocked by an unfinished task')} · {dep.title}</strong>
       <button onClick={() => open(dep.run, dep.session)}>{t('查看前置任务', 'Open dependency')}</button>
@@ -350,7 +365,7 @@ function Editor({ row, runningChildren, pane, summaryPage, usage, disconnected, 
       <button aria-label={t('移除摘要','Remove summary')} onClick={() => store.edit({handoff:undefined})}><X size={13}/></button>
     </div>}
     {!provider && <p role="alert">{picker}{t('执行端不可用，请选择已启用的执行端。', 'Provider unavailable. Choose an enabled provider.')}</p>}
-    {provider && <Composer evidence={evidence} compact={pane} modelCatalog={catalog.status} sessions={sessions} previewModel={previewModel} modelOptions={options} hint={text => delegationHint(setup.routes, text, current)} continuation beforeModel={picker}
+    {provider && <Composer evidence={evidence} compact={pane} modelCatalog={catalog.status} sessions={sessions} previewModel={previewModel} modelOptions={options} hint={text => delegationHint(setup.routes, text, current)} continuation beforeModel={pause && setup.routes.length > 1 ? undefined : picker}
       profiles={provider.presets} onProfile={selectProfile}
       placeholder={held ? t('输入消息，释放后自动发送', 'Queue a message') : pane ? t('输入 / 以使用命令', 'Type / for commands') : placeholder ?? (inAgent ? t('向「' + row.title + '」追加指令…', 'Send instructions to “' + row.title + '”…') : undefined)}
       toolbar={toolbar ?? ( <span className="task-info">
@@ -365,8 +380,7 @@ function Editor({ row, runningChildren, pane, summaryPage, usage, disconnected, 
       onDictate={api.dictate} onUpload={upload} preview={api.previewAttachment} findFiles={directory ? findFiles : undefined} onSubmit={send}
       queue={queue} onQueueChange={async change => {
         const ids = { sessionId: row!.session, messageId: change.operationId }
-        await act(change.action === 'edit' ? { ...ids, kind: 'queueEdit', prompt: change.prompt } :
-          { ...ids, kind: change.action === 'sendNow' ? 'queueSendNow' : 'queueRemove' })
+        await act({ ...ids, kind: change.action === 'sendNow' ? 'queueSendNow' : 'queueRemove' })
       }}
       runningChildren={runningChildren ?? sessions?.filter(s => !s.reused && s.parentSessionId === row.session && s.state === 'running').length}
       onStop={held || (pane && status(row.state) === 'running') ? undefined : sessionId => void act({ kind: 'stop', target: { sessionId } }).catch(e => fail(String(e)))}/>}

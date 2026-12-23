@@ -4,7 +4,7 @@ import Markdown from '../src/markdown.tsx'
 import { describe, expect, it } from 'vitest'
 import type { MessageBlock } from '@clef/contracts'
 import { BlockStream, blockKey, sections } from '../src/blocks.ts'
-import { allowedExecution, completion, DraftSession, hasContent, projectPath, type Submission } from '../src/drafts.ts'
+import { allowedExecution, completion, pastedFiles, DraftSession, hasContent, projectPath, type Submission } from '../src/drafts.ts'
 import { patchRows } from '../src/patch.ts'
 import { deletionBlock, groupSessions } from '../src/records.ts'
 import { capabilities, sample } from '../preview/fixtures.ts'
@@ -185,4 +185,16 @@ it('renders Markdown and inline images for each carousel slide', () => {
   expect(html).toContain('<span title="a.png">one</span>')
   expect(html).toContain('<span title="file:///b.png">two</span>')
   expect(html).not.toContain('du-code')
+})
+
+it('completes full-width commands and mentions at the beginning of the input', () => {
+  expect(completion('／rev', 4)).toEqual(completion('/rev', 4))
+  expect(completion('＠src', 4)).toEqual(completion('@src', 4))
+})
+
+it('drops a rendered image only beside text and keeps named files', () => {
+  const render = new File([], 'image.png', {type:'image/png'})
+  const file = new File([], 'map.png', {type:'image/png'})
+  expect(pastedFiles([render, file], 'a\tb')).toEqual([file])
+  expect(pastedFiles([render], '')).toEqual([render])
 })

@@ -1,4 +1,5 @@
-import { Suspense, useLayoutEffect, useRef, useState } from 'react'
+import { Reveal } from './reading'
+import { useContext, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { Attachments, Check, Copy, Markdown, Undo2, type Attachment, type Preview } from '@clef/desktop-ui'
 import { t } from './language'
 
@@ -22,6 +23,8 @@ export function RichText({ text, prefix, markdown = true, onLink = window.clef.o
   const body = useRef<HTMLDivElement>(null)
   const [long, setLong] = useState(false)
   const [open, setOpen] = useState(false)
+  const reveal = useContext(Reveal)
+  useLayoutEffect(() => { if (reveal) setOpen(true) }, [reveal])
   useLayoutEffect(() => {
     const element = body.current!
     const measure = () => setLong(element.offsetHeight > 160)
@@ -43,7 +46,7 @@ export function RichText({ text, prefix, markdown = true, onLink = window.clef.o
   </div>
 }
 
-function PromptActions({ text, rewind }: { text: string; rewind?(): void }) {
+export function PromptActions({ text, rewind, reply }: { text: string; reply?: boolean; rewind?(): void }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useLayoutEffect(() => () => clearTimeout(timer.current), [])
@@ -53,8 +56,8 @@ function PromptActions({ text, rewind }: { text: string; rewind?(): void }) {
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setCopied(false), 1400)
   }
-  return <div className="prompt-actions">
-    <button type="button" aria-label={t('复制', 'Copy')} onClick={copy}>
+  return <div className={reply ? 'reply-copy' : 'prompt-actions'}>
+    <button type="button" aria-label={reply ? t('复制回复', 'Copy reply') : t('复制', 'Copy')} onClick={copy}>
       {copied ? <Check size={15}/> : <Copy size={15}/>}
     </button>
     {rewind && <button type="button" aria-label={t('回退到此处', 'Undo to this point')} onClick={rewind}>

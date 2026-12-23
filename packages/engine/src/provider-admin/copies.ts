@@ -51,8 +51,8 @@ export function masterCopies(directory: string, read: () => State, enabled: () =
     }
     page ??= await history(driver).detail(id, 0, Infinity)
     if (page.session.driver !== driver) return
-    const { messages, files, clearedAt, session: { cwd, title, origin } } = page
-    const bytes = await compress(JSON.stringify({ kind: 'detail', messages, files, clearedAt, next: null,
+    const { messages, files, clearedAt, priorIds, session: { cwd, title, origin } } = page
+    const bytes = await compress(JSON.stringify({ kind: 'detail', messages, files, clearedAt, priorIds, next: null,
       session: { nativeId: id, driver: page.session.driver, cwd, title, origin, writer: null, loadSession: false } }))
     const path = copyPath(directory, id)
     const old = await readFile(path).catch(() => undefined)

@@ -6,7 +6,7 @@ import * as wire from '@clef/wire'
 import { expect, it, vi } from 'vitest'
 import { Sessions } from '../src/main/sessions'
 import { DecisionCard } from '../src/renderer/decision'
-import { activityLabel, sessionStateLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, stateCount, status } from '../src/renderer/model'
+import { quotaRecovery, activityLabel, sessionStateLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, stateCount, status } from '../src/renderer/model'
 import { Badge, Elapsed } from '../src/renderer/ui'
 import { startupHint, type SessionEvent } from '../src/ports'
 
@@ -15,10 +15,16 @@ const row: SessionSummary = {
   origin: 'main', projectId: '/tmp/project', turnId: 't1', pending: 0, checkpoint: 'none', merge: 'unavailable'
 }
 
+it('shows the quota reset minute and only adds the date for another day', () => {
+  const reset = new Date(2026, 11, 24, 2, 33, 45).getTime()
+  expect(quotaRecovery(reset, reset - 60000)).toBe('02:33 恢复')
+  expect(quotaRecovery(reset, reset - 86400000)).toBe('12月24日 02:33 恢复')
+})
+
 it('labels stalled commands, subagents and unknown activities without leaking wire identifiers', () => {
-  const command = { ...row, activity: 'commandExecution · 100 · npm test', stalled: true } as const
-  expect(sessionStateLabel(command)).toBe('命令运行较久')
-  expect(activityLabel(command)).toBe('等待命令结束')
+  const command = { ...row, activity: 'commandExecution', stalled: true } as const
+  expect(sessionStateLabel(command)).toBe('可能在原地打转')
+  expect(activityLabel(command)).toBe('执行命令')
   expect(activityLabel({ ...row, activity: 'waitingForAgents' })).toBe('等待子代理')
   expect(activityLabel({ ...row, activity: 'dynamicToolCall' })).toBe('正在执行')
   expect(activityLabel({ ...row, activity: 'write_file' })).toBe('修改文件')

@@ -41,6 +41,23 @@ try {
     for(let i=0;i<60;i++){list.scrollTop=(1-i/59)*list.scrollHeight;await frame()}
     return {open:opened-start,scroll60:performance.now()-opened}
   }))
+  const questions = page.locator('.question-index')
+  await questions.locator('summary').click()
+  assert.equal(await questions.locator('button').count(), 500)
+  await questions.locator('button').nth(18).click()
+  const prompt = page.locator('.timeline').getByText('检查第 18 组文件', {exact:true})
+  await prompt.waitFor()
+  await delay(200)
+  assert.equal(await prompt.locator('xpath=ancestor::*[@data-index][1]').locator('.round-summary').getAttribute('aria-expanded'), 'true')
+  await page.keyboard.press('Meta+f')
+  await page.locator('.find-bar input').fill('499 组文件')
+  await page.getByText('1 / 2', {exact:true}).waitFor()
+  await page.keyboard.press('Enter')
+  await page.getByText('2 / 2', {exact:true}).waitFor()
+  await page.keyboard.press('Shift+Enter')
+  await page.getByText('1 / 2', {exact:true}).waitFor()
+  await page.keyboard.press('Escape')
+  await prompt.waitFor()
   const show = async (name, selector) => {
     await page.evaluate(name=>window.show(name),name)
     await page.locator(selector).first().waitFor()

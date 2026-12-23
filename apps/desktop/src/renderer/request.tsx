@@ -1,3 +1,6 @@
+import { Fragment, Suspense, type ReactNode } from 'react'
+import { Markdown } from '@clef/desktop-ui'
+import { markedText } from './approval-marks'
 import type { Decision } from '@clef/contracts'
 import {
   ArrowDownToLine, ArrowUpFromLine, Copy, DiffCard, FileCode, FlaskConical, Folder, Globe, Pencil, Tag, Terminal,
@@ -33,6 +36,18 @@ export function CopyCommand({ command, terminal }: { command: string; terminal?:
   return <div className="request-code">{terminal && <Terminal size={15}/>}<code>{command}</code>
     <button type="button" aria-label={t('复制命令', 'Copy command')} onClick={() => navigator.clipboard.writeText(command)}><Copy size={14}/></button>
   </div>
+}
+
+function Marks({ fields }: { fields: Record<string,unknown> }): ReactNode {
+  return Object.entries(fields).map(([name, value]) => {
+    const nested = value && typeof value === 'object' ? <Marks fields={value as Record<string,unknown>}/> : null
+    const text = /command|path|file|cwd|directory|grantRoot|^read$|^write$|^\d+$/i.test(name) && typeof value === 'string' ? value : name
+    const parts = markedText(text)
+    return <Fragment key={name}>{nested}{parts.length > 0 && <div className="approval-marks">
+      <b>{t('注意这些字符','Check these characters')}</b>
+      <pre>{parts.map((p,i) => p.label ? <mark key={i}>{p.label}</mark> : p.text)}</pre>
+    </div>}</Fragment>
+  })
 }
 
 function approval(tool: string, values: Record<string, unknown>) {
@@ -87,13 +102,18 @@ function approval(tool: string, values: Record<string, unknown>) {
 
 export function requestDetails({ prompt, impact }: Pick<Decision, 'prompt' | 'impact'>) {
   const detail = parse(prompt.text)
+  if (prompt.kind === 'approval' && detail?.tool === 'ExitPlanMode') {
+    return { plan: true, title: t('审阅方案','Review plan'), body: <div className="du plan-body">
+      <Suspense fallback={detail.input.plan}><Markdown text={detail.input.plan || t('未提供方案正文','No plan text provided')}/></Suspense>
+    </div>, raw: null }
+  }
   const parsedImpact = parse(impact)
   const raw = parsedImpact ?? detail
   const { title, body } = prompt.kind === 'approval' && detail?.tool ?
     approval(detail.tool, detail.input.rawInput ?? detail.input) :
     prompt.kind === 'approval' ? { title: t('执行端请求批准', 'Approval requested'), body: <p>{prompt.text}</p> } :
     { title: Array.isArray(detail) ? t('填写回答', 'Complete the form') : prompt.text, body: null }
-  return { title, body: <>{body}{impact && impact !== prompt.text && !parsedImpact && <p>{t('影响', 'Impact')} · {impact}</p>}</>,
+  return { plan: false, title, body: <>{prompt.kind === 'approval' && detail?.input && <Marks fields={detail.input}/>}{body}{impact && impact !== prompt.text && !parsedImpact && <p>{t('影响', 'Impact')} · {impact}</p>}</>,
     raw: raw && <pre>{JSON.stringify(raw, null, 2)}</pre> }
 }
 

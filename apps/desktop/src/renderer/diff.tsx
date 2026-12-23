@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, CornerUpLeft, MessageSquare, X, GitBranch } from '@clef/desktop-ui'
 import { patchRows, VirtualList, Highlight, type Edit } from '@clef/desktop-ui/diff'
 import type { FeatureProgress, MergePreview, SessionTurn } from '@clef/contracts'
-import type { SessionRow } from '../ports'
+import type { Note } from './review-notes'
 import { Icon } from './ui'
 import { useTask } from './actions'
 import { t } from './language'
@@ -150,14 +150,14 @@ export function Restore({ action, close, restoredTurn }: { action: TurnAction; c
   </dialog>
 }
 
-type Side = 'before' | 'after'
+type Side = Note['side']
 
-export function Patch({ patch, path, row, attemptId, split, review, conflict, close }: {
-  patch: string; path: string; row: SessionRow; attemptId: string; split: boolean; review: boolean; conflict?: MergePreview; close(): void
+export function Patch({ patch, path, turn, notes, save, split, review, conflict }: {
+  patch: string; path: string; turn: string; notes: Note[]; save(note: Note, previous?: Note): void
+  split: boolean; review: boolean; conflict?: MergePreview
 }) {
-  const [line, select] = useState<{ side: Side; number: number }>()
+  const [line, select] = useState<Note>()
   const [text, setText] = useState('')
-  const { busy, run, message } = useTask()
   const compact = useCompact()
   const rows = useMemo(() => {
     const { rows } = patchRows(patch, split)
@@ -171,9 +171,13 @@ export function Patch({ patch, path, row, attemptId, split, review, conflict, cl
   function cell(edit: Edit | undefined, side: Side) {
     if (!edit) return <div/>
     const number = edit[side]!
-    const selected = line?.number === number && line.side === side
+    const note = notes.find(n => n.path === path && n.number === number && n.side === side)
+    const selected = !!note || line?.number === number && line.side === side
     return <div className={'patch-code ' + edit.type} data-selected={selected}>
-      {review ? <button title={t('批注', 'Comment')} onClick={() => select({ number, side })}>{number}</button> : <span>{number}</span>}
+      {review ? <button title={note?.text ?? t('批注', 'Comment')} onClick={() => {
+        select(note ?? { turn, path, number, side, code: edit.text, text: '' })
+        setText(note?.text ?? '')
+      }}>{number}</button> : <span>{number}</span>}
       <i>{conflict ? '' : edit.type === 'add' ? '+' : edit.type === 'remove' ? '−' : ''}</i>
       <code><Highlight text={edit.text} language={path.split('.').at(-1)!}/></code>
     </div>
@@ -200,23 +204,18 @@ export function Patch({ patch, path, row, attemptId, split, review, conflict, cl
         cell(edit, before ? 'before' : 'after')}
       {active && <form className="patch-comment" onSubmit={e => {
         e.preventDefault()
-        void run(async () => {
-          const result = await window.clef.taskAction({ kind: 'resume', sessionId: row.session, attemptId,
-            prompt: path + ':' + line.number + ' · ' + side + '\n' + text })
-          if (result.status === 'accepted') close()
-          else return result.status === 'rejected' ? result.reason : t('待核对', 'Unconfirmed')
-        })
+        save({ ...line, text }, line)
+        select(undefined)
       }} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); select(undefined) } }}>
         <div className="flex"><MessageSquare size={14}/><b>{t('行内批注', 'Line comment')}</b>
           <small className="stretch clip">{path.split('/').at(-1)} · {t('第 ', 'Line ')}{line.number}{t(' 行', '')} · {side}</small>
           <button type="button" onClick={() => select(undefined)} aria-label={t('关闭批注', 'Close comment')}><X size={14}/></button>
         </div>
         <textarea required autoFocus value={text} onChange={e => setText(e.target.value)} aria-label={t('批注', 'Comment')}/>
-        <div className="flex"><small className="stretch clip">{t('接收方', 'To')} · {row.title}</small>
+        <div className="flex"><span className="stretch"/>
           <Button tone="plain" onClick={() => select(undefined)}>{t('取消', 'Cancel')}</Button>
-          <Button tone="primary" type="submit" disabled={busy}><CornerUpLeft size={14}/>{t('发回原会话', 'Send to session')}</Button>
+          <Button tone="primary" type="submit">{t('保存批注', 'Save comment')}</Button>
         </div>
-        {message && <output>{message}</output>}
       </form>}
     </>
   }

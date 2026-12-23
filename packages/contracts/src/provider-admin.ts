@@ -119,7 +119,7 @@ const historyMeta = ExternalMessageMeta.extend({ tools: z.array(historyTool).opt
 const item = z.strictObject({ outputs: z.record(z.string(), z.string()).optional(), role: z.enum(["user", "assistant", "tool"]), text: z.string(), meta: historyMeta.optional() })
 const detail = z.strictObject({ kind: z.literal("detail"), session, messages: z.array(item), next: count.nullable(),
   live: ExternalLive.optional(), files: z.array(ExternalFileChange).optional(),
-  revision: id.optional(), replaceFrom: count.optional(), tokens: count.optional(), clearedAt: z.array(count).optional(), copyAt: count.optional() })
+  revision: id.optional(), replaceFrom: count.optional(), tokens: count.optional(), clearedAt: z.array(count).optional(), priorIds: z.array(id).optional(), copyAt: count.optional() })
 export const ExternalAgent = z.strictObject({
   nativeId: id, parentId: id, name: z.string(), role: z.string().optional(), model: z.string().optional(),
   status: z.enum(["running", "completed", "stopped", "failed", "missing"]),

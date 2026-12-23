@@ -27,7 +27,7 @@ it('deduplicates native quick notices, respects mute, navigates and closes dismi
   const publish = vi.fn()
   const read = vi.fn(async () => ({ muted: ['quiet'], providerKeys: {}, preventSleep: false, idleSleep: false }))
   const center = notificationCenter(dir.path, { read, write: vi.fn() }, {} as LocalEngine,
-    navigate, publish, zh => zh, () => '')
+    navigate, publish, zh => zh, () => '', () => false)
   const q: QuickNotice = { id: 'q', sessionId: 's', runId: 'r', turnId: 't', attemptId: 'a',
     title: 'Test', project: 'project', heading: 'Choice', body: 'Pick', options: ['A'], at: 1 }
   const other = { ...q, id: 'other' }
@@ -57,7 +57,7 @@ it('clears the Dock and tray counts when only passive notices remain without mar
   const publish = vi.fn()
   const read = vi.fn(async () => ({ muted: ['quiet'], providerKeys: {}, preventSleep: false, idleSleep: false }))
   const center = notificationCenter(dir.path, { read, write: vi.fn() }, {} as LocalEngine,
-    vi.fn(), publish, zh => zh, () => '')
+    vi.fn(), publish, zh => zh, () => '', () => false)
   const stopped = { project: 'quiet', turnId: 't', delivery: {
     resultId: 'stop/t', seq: 1, summary: 'stopped', payload: { kind: 'failed' },
   } } as DesktopNotice
@@ -73,5 +73,25 @@ it('clears the Dock and tray counts when only passive notices remain without mar
   expect(publish).toHaveBeenLastCalledWith(passive, [], 0)
   expect(center.list()).toEqual(passive)
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  center.close()
+})
+
+it('keeps foreground questions and completions in the list without notifying again on blur', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-viewing-')
+  let focused = true
+  const read = vi.fn(async () => ({ muted: [], providerKeys: {}, preventSleep: false, idleSleep: false }))
+  const center = notificationCenter(dir.path,{read,write:vi.fn()},{} as LocalEngine,vi.fn(),vi.fn(),zh=>zh,()=>'',id=>focused && id==='here')
+  const done = {title:'Done',project:'p',delivery:{resultId:'done',sessionId:'here',seq:1,payload:{kind:'completed'}}} as DesktopNotice
+  const quick = {id:'one',sessionId:'here',runId:'r',turnId:'t',attemptId:'a',title:'Ask',project:'p',heading:'',body:'?',options:[],at:1}
+  shown.mockClear()
+  center.receive([done],[quick,{...quick,id:'two',sessionId:'there'}])
+  await vi.waitFor(()=>expect(shown).toHaveBeenCalledTimes(1))
+  expect(shown.mock.calls[0][0].id).toBe(quickKey('two'))
+  expect(center.list()).toContain(done)
+  expect(center.quickList()).toHaveLength(2)
+  focused = false
+  center.receive([done],[quick,{...quick,id:'three'}])
+  await vi.waitFor(()=>expect(shown).toHaveBeenCalledTimes(2))
+  expect(shown.mock.calls[1][0].id).toBe(quickKey('three'))
   center.close()
 })

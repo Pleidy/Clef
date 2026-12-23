@@ -595,6 +595,7 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
         session.loadSession = false
       }
       const result: Detail = { kind: 'detail', session, messages: [], next: null }
+      if (ids.length > 1) result.priorIds = ids.slice(0, -1)
       if (!limit) return result
       for (const part of rows) {
         if (part !== rows[0]) (result.clearedAt ??= []).push(result.messages.length)

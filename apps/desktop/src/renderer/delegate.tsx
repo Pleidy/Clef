@@ -9,7 +9,7 @@ import { activityLabel, checkLabel, states, status, turnStatus } from './model'
 import { useInfo } from './master-run'
 import { act, type OpenTask } from './task'
 
-type Job = { taskId: string; prompt: string; dependsOn: string[] }
+type Job = { includeUpstream?: boolean; taskId: string; prompt: string; dependsOn: string[] }
 type Parent = { runId: string; sessionId: string; attemptId: string }
 type Plan = { jobs: Job[]; provider: string; project: string; approve(jobs?: Job[]): void }
 
@@ -90,6 +90,9 @@ export function useDelegation(sessions?: SessionRow[]) {
       {plan.jobs.slice(0, i).map(prev => <label key={prev.taskId}><input type="checkbox" checked={job.dependsOn.includes(prev.taskId)}
         onChange={e => set({ ...plan, jobs: plan.jobs.map(v => v === job ? { ...v, dependsOn: e.target.checked ?
           [...v.dependsOn, prev.taskId] : v.dependsOn.filter(id => id !== prev.taskId) } : v) })}/>{t('依赖','After')} {prev.prompt}</label>)}
+      {!!job.dependsOn.length && <label><input type="checkbox" checked={job.includeUpstream !== false}
+        onChange={e => set({ ...plan, jobs: plan.jobs.map(v => v === job ? { ...v, includeUpstream: e.target.checked } : v) })}/>
+        {t('带上上游结论和改动文件','Include upstream results and changed files')}</label>}
     </div>)}
     <button onClick={() => plan.approve()}>{t('取消','Cancel')}</button>
     <button disabled={plan.jobs.some(j => !j.prompt.trim())} onClick={() => plan.approve(plan.jobs)}>{t('确认派发','Confirm delegation')}</button>

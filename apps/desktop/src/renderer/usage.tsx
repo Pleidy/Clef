@@ -38,6 +38,7 @@ function Quotas({ quotas }: Pick<UsageReport, 'quotas'>) {
             </>}
           </div>
           {!stale && used !== null && <progress aria-label={label} max={100} value={used}/>}
+          {q.exhaustsAt && q.exhaustsAt > now && <small className="pref-row amber">{t('按现在的速度，大约 ', 'At this rate, quota runs out around ') + new Date(q.exhaustsAt).toLocaleTimeString(document.documentElement.lang,{hour:'2-digit',minute:'2-digit'}) + t(' 用完','')}</small>}
           <small>{t("更新于 ","Updated ")}{date(q.updatedAt)}</small>
           <small className="pref-row" data-stale={stale}>
             {stale ? <CircleAlert size={13}/> : <Clock size={13}/>}

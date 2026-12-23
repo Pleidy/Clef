@@ -95,3 +95,7 @@
   .conflict-help { margin-top: 10px; border: 0; padding: 0 }
   .conflict-help p { font-size: 12px }
 }
+.review-notes { border-top:1px solid var(--clef-line); max-height:24vh; overflow:auto; font-size:13px; padding:8px 0 }
+.review-notes > div { padding:4px 0; color:var(--clef-soft) }
+.review-notes .clip { max-width:38% }
+.review-notes input { padding:6px 8px; border-radius:6px; background:var(--clef-panel) }

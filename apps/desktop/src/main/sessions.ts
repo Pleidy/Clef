@@ -284,6 +284,8 @@ export class Sessions {
     }
   }
 
+  showing(session: string) { return this.visible.has(session) }
+
   show(session: string | string[] | null, reset?: string) {
     this.visible = new Set(Array.isArray(session) ? session : session ? [session] : [])
     if (!this.connected) return

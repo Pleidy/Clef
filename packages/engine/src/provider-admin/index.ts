@@ -401,6 +401,13 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       }
       return { ...command, args, secretEnvKey, env: { ...command.env, ...env, CLEF_PARENT_ATTEMPT: session.attemptId, CLEF_DATA_DIR: directory } }
     },
+    quotaPause(turnId: string) {
+      const sample = meters.get(turnId)?.read()
+      const exhausted = sample?.quotas?.filter(q => (q.usedPercent ?? 0) >= 100 && (!q.resetsAt || q.resetsAt > now()))
+      if (sample?.stopCause !== 'quota' && !(sample?.stopCause === 'rateLimit' && exhausted?.length)) return
+      const times = exhausted?.flatMap(q => q.resetsAt ? [q.resetsAt] : [])
+      return { auto: false, resetsAt: times?.length ? Math.max(...times) : undefined }
+    },
     observe(turnId: string, frame: object) {
       if (!meters.has(turnId)) meters.set(turnId, turnUsage(now))
       meters.get(turnId)!.observe(frame)

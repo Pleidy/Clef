@@ -19,6 +19,7 @@ export const GitAction = z.discriminatedUnion('action', [
 export type GitAction = z.infer<typeof GitAction>
 
 export const SessionCommands = [
+  z.strictObject({ kind: z.literal('quotaQueue'), ...session, action: z.enum(['auto','manual','resume']) }),
   z.strictObject({ kind: z.literal('sessionInfo'), ...session }),
   z.strictObject({ kind: z.literal('queueEdit'), ...queued, prompt: id }),
   z.strictObject({ kind: z.literal('queueRemove'), ...queued }),

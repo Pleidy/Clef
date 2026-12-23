@@ -72,7 +72,7 @@ function Editor() {
         setBusy(true)
       }}
       onQueueChange={async change => update(items => items.flatMap(item =>
-        item.operationId !== change.operationId ? [item] : change.action === 'edit' ? [{ ...item, prompt: change.prompt }] : []))} />
+        item.operationId !== change.operationId ? [item] : []))} />
     {submitted && <output className="preview-result">{submitted}</output>}
   </>
 }

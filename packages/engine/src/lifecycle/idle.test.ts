@@ -63,13 +63,17 @@ if (process.argv[2] === 'exec') {
     }
     if (prompt === 'hold') {
       const timer = setInterval(() => {
+        if (fs.existsSync(root + '/quota')) {
+          clearInterval(timer)
+          send({ method:'account/rateLimits/updated',params:{rateLimits:{primary:{
+            usedPercent:100,windowDurationMins:300,resetsAt:Number(fs.readFileSync(root + '/quota','utf8'))
+          }}} })
+          send({ method:'turn/completed', params:{turn:{id:'native',status:'failed',error:{message:'Quota',codexErrorInfo:'usageLimitExceeded'}}} })
+          return
+        }
         if (fs.existsSync(root + '/exit')) {
           fs.writeSync(2, 'worker failed')
           process.exit(17)
-        }
-        if (fs.existsSync(root + '/event')) {
-          clearInterval(timer)
-          send({ method: 'progress', params: {} })
         }
       }, 10)
       return
@@ -123,7 +127,7 @@ if (process.argv[2] === 'exec') {
       label: prompt, execution: { routeId: prompt === 'silent-init' || prompt === 'gateway' ? 'agy' : 'codex' } })
   }
   return {
-    ledger, command, dispatch, done, timers, configure, writer,
+    ledger, command, dispatch, done, timers, configure, writer, clock,
     advance(ms: number) {
       now += ms
       for (const [action, at] of deadlines) if (at <= now) {
@@ -304,23 +308,37 @@ it('fails a running process without a terminal event and releases its checkout',
   expect(f.writes()).toContain('native next')
 })
 
-it('warns after five quiet minutes and clears the warning on the next provider frame', async () => {
+it('warns on silence and repeated commands but not one long command', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-silent-')
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   const summary = () => f.ledger.desktop.sessionSummary(first.sessionId!)
   await vi.waitFor(() => expect(summary()?.state).toBe('running'))
   const effect = Object.values(f.ledger.desktopState().effects).find(e => e.turnId === first.turnId)!
+  f.advance(300000)
+  expect(summary()?.stalled).toBe(true)
+  f.ledger.desktop.received(first.turnId!)
   await f.ledger.desktop.output.command(effect, { method: 'item/started', params: {
     item: { id: 'c', type: 'commandExecution', startedAtMs: 100, command: "/bin/bash -lc 'A=1 pnpm test'" },
   } })
   f.advance(299_999)
   expect(summary()?.stalled).toBeUndefined()
   f.advance(1)
-  expect(summary()).toMatchObject({ state: 'running', stalled: true, activity: 'commandExecution · 100 · pnpm test' })
-  writeFileSync(join(dir.path, 'event'), '')
-  await vi.waitFor(() => expect(summary()?.stalled).toBeUndefined())
+  expect(summary()?.stalled).toBeUndefined()
+  f.ledger.desktop.received(first.turnId!)
   expect(summary()?.activity).toBe('commandExecution')
+  for (let i=0;i<8;i++) await f.ledger.desktop.output.command(effect, {method:'item/completed',params:{
+    item:{id:i ? 'c'+i : 'c',type:'commandExecution',command:'pnpm test',status:'completed'}
+  }})
+  expect(summary()?.stalled).toBe(true)
+  const step = (method: string, item: object) => f.ledger.desktop.output.command(effect, { method, params: { item } })
+  const ninth = { id:'ninth', type:'commandExecution', command:'pnpm test' }
+  await step('item/started', ninth)
+  expect(summary()).toMatchObject({stalled:true,repeatedCommand:{command:'pnpm test',times:8}})
+  await step('item/completed', ninth)
+  expect(summary()?.repeatedCommand?.times).toBe(9)
+  await step('item/completed', {id:'edit', type:'fileChange', changes:[{path:'src/index.ts'}]})
+  expect(summary()?.stalled).toBeUndefined()
 })
 
 it('uses checkpoint-only changes in the desktop, inbox and report even with successful commands', async () => {
@@ -337,7 +355,7 @@ it('uses checkpoint-only changes in the desktop, inbox and report even with succ
   }))
 })
 
-it('keeps a silent turn live while an agy child log is active, then warns', async () => {
+it('does not warn while waiting for a subagent', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-quiet-')
   const home = realpathSync(dir.path)
   vi.stubEnv('HOME', home)
@@ -367,7 +385,7 @@ it('keeps a silent turn live while an agy child log is active, then warns', asyn
     f.advance(300000)
     expect(summary()?.stalled).toBeUndefined()
     f.advance(300000)
-    expect(summary()?.stalled).toBe(true)
+    expect(summary()?.stalled).toBeUndefined()
   } finally { vi.unstubAllEnvs() }
 })
 
@@ -506,3 +524,62 @@ it('deletes a waiting tree without draining its sibling and never recycles deliv
   expect(await ledger.lookup('more')).toMatchObject({result:{status:'rejected',reason:'session-deleted'}})
   expect(await ledger.unread({consumerId:'test'})).toEqual([])
 },15000)
+
+it('keeps queued messages on quota failure and resumes only after opting in', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-quota-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('hold')
+  const sessionId = first.sessionId!
+  const attemptId = first.attemptId!
+  const summary = () => f.ledger.desktop.sessionSummary(sessionId)
+  await vi.waitFor(() => expect(summary()?.state).toBe('running'))
+  const queued = await f.command({kind:'resume',attemptId,sessionId,prompt:'next',mode:'queue'})
+  const reset = f.clock.now() + 60000
+  writeFileSync(join(dir.path,'quota'),String(reset))
+  await f.done(first.turnId!)
+  expect(summary()?.quotaPause).toEqual({auto:false,resetsAt:reset})
+  expect(f.writes()).not.toContain('native next')
+  await f.command({kind:'quotaQueue',sessionId,action:'auto'})
+  f.advance(60000)
+  await vi.waitFor(() => expect(f.writes()).toContain('native next'), {timeout:5000})
+  await f.done(queued.turnId!)
+  expect(summary()?.quotaPause).toBeUndefined()
+})
+
+it.each(['known','unknown'])('sends new input before the paused queue when reset is %s', async reset => {
+  using dir = mkdtempDisposableSync('/tmp/cf-send-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('hold')
+  const sessionId = first.sessionId!
+  const send = (prompt: string) => f.command({kind:'resume',sessionId,attemptId:first.attemptId!,prompt})
+  await vi.waitFor(() => expect(f.ledger.desktop.sessionSummary(sessionId)?.state).toBe('running'))
+  const queued = await send('first queued')
+  writeFileSync(join(dir.path,'quota'), reset === 'known' ? String(f.clock.now() + 60000) : '')
+  await f.done(first.turnId!)
+  expect(f.ledger.desktop.sessionSummary(sessionId)?.quotaPause).toBeDefined()
+  if (reset === 'known') {
+    expect((await send('second queued')).state).toBe('queued')
+    f.advance(60000)
+  }
+  expect((await send('new')).state).toBe('started')
+  expect(f.ledger.desktop.sessionSummary(sessionId)?.quotaPause).toBeUndefined()
+  await f.done(queued.turnId!)
+  await vi.waitFor(() => expect(f.writes().filter(s => s.startsWith('native '))).toEqual([
+    'native hold', 'native new', 'native first queued', ...(reset === 'known' ? ['native second queued'] : []),
+  ]), {timeout:5000})
+})
+
+it('reschedules a session paused before its first turn could start', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-queued-quota-')
+  await using f = await fixture(dir.path)
+  const first = await f.writer('hold')
+  await vi.waitFor(() => expect(f.ledger.desktop.sessionSummary(first.sessionId!)?.state).toBe('running'))
+  const second = await f.writer('pending')
+  writeFileSync(join(dir.path,'quota'), '')
+  await f.done(first.turnId!)
+  expect(f.ledger.desktop.sessionSummary(second.sessionId!)?.quotaPause).toBeDefined()
+  const input = await f.command({kind:'resume',sessionId:second.sessionId!,attemptId:second.attemptId!,prompt:'follow-up'})
+  await f.done(input.turnId!)
+  expect(f.writes()).toContain('native pending')
+  expect(f.ledger.desktop.sessionSummary(first.sessionId!)?.quotaPause).toBeDefined()
+})

@@ -36,6 +36,7 @@ export type Session = {
   name: string
   execution?: Execution
   access: Access
+  quotaPause?: { resetsAt?: number; auto: boolean }
   shared?: boolean
   analysis?: boolean
   status: 'open' | 'stopped' | 'archived'
@@ -43,6 +44,8 @@ export type Session = {
 }
 
 export type Turn = TurnRef & {
+  stoppedBy?: string
+  includeUpstream?: boolean
   skippedDependencies?: string[]
   workspaceOwnerTurnId?: string
   waitForNative?: true

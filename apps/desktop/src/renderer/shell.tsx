@@ -42,6 +42,8 @@ export function Shell({ activeExternalIds, children, route, current, master, run
 }) {
   const shell = usePanelWidths(collapsed)
   const siblings = childrenOf(master)
+  const [hover, setHover] = useState(false)
+  const [keyboard, setKeyboard] = useState(false)
   const sidebar = <button className="shell-icon" aria-label={t('切换侧边栏', 'Toggle sidebar')} onClick={collapse}><PanelLeft/></button>
   const overview = route.panel === 'home' || route.panel === 'live'
   const inbox = route.panel === 'inbox'
@@ -52,7 +54,10 @@ export function Shell({ activeExternalIds, children, route, current, master, run
     overview ? LayoutGrid : route.panel === 'terminal' || current ? SquareTerminal : Settings
   const settings = !overview && !workflows && !inbox && !creating && !searching && !current && !master && route.panel !== 'terminal'
   return <div ref={shell} className={'app-shell' + (collapsed ? ' folded' : '') + (right ? ' with-panel' : '')}>
-    <aside className="rail">
+    <aside className="rail" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}
+      onPointerDown={() => setKeyboard(false)} onKeyDown={() => setKeyboard(true)}
+      onFocus={e => { if (e.target.matches(':focus-visible')) setKeyboard(true) }}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboard(false) }}>
       <PanelResizer side="left"/>
       <div className="rail-top"><button className="brand" onClick={() => navigate({ panel: 'home' })}><Brand/>Clef</button>{sidebar}</div>
       <nav className="rail-nav">
@@ -61,7 +66,7 @@ export function Shell({ activeExternalIds, children, route, current, master, run
         <button aria-current={overview} onClick={() => navigate({ panel: 'home' })}><LayoutGrid/>{t('总览', 'Overview')}</button>
       </nav>
       {route.panel === 'welcome' ? <Suspense><WelcomeTree visible={visible}/></Suspense> :
-        <SessionTree {...{ activeExternalIds, projects, tree, current, route, visible, notices, navigate, manage, remove, flags, change, showArchived, setShowArchived }}/>}
+        <SessionTree hold={hover || keyboard} {...{ activeExternalIds, projects, tree, current, route, visible, notices, navigate, manage, remove, flags, change, showArchived, setShowArchived }}/>}
       {sync && <button className="side-row failed" onClick={sync}>{t('重试同步手机目录', 'Retry phone sync')}</button>}
       <footer>
         <StatusDot state={model.online === false ? 'waiting' : model.online ? 'completed' : 'stopped'}/>

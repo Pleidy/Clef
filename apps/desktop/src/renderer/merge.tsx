@@ -8,6 +8,7 @@ import {
 } from '@clef/desktop-ui'
 import type { DesktopApi, TurnActivity, WorkAction } from '../ports'
 import { perform, useTask } from './actions'
+import { saveNotes, reviewNotes, reviewPrompt, staleNotes, type Note } from './review-notes'
 import { Patch, type TurnAction } from './diff'
 import { t } from './language'
 import { checkLabel } from './model'
@@ -45,7 +46,7 @@ function quote(path: string) {
 
 export default function Merge({ row, view, action, selection, notices = [], right, visible, act, busy, message, close, undo }: Props) {
   const preview = 'preview' in action ? action.preview : undefined
-  const turn = 'turn' in action ? action.turn : view.turns.get(row.turnId)
+  const turn = 'turn' in action ? view.turns.get(action.turn.turnId) ?? action.turn : view.turns.get(row.turnId)
   const impact = preview && view.decisions(row.attempt).findLast(d => d.turnId === row.turnId && d.prompt.kind === 'worktree')?.impact
   const conflict = action.kind === 'conflict'
   const discard = action.kind === 'discard'
@@ -74,6 +75,22 @@ export default function Merge({ row, view, action, selection, notices = [], righ
     }
   }, [current])
   const patches = useMemo(() => data?.patch?.split(/^(?=diff --git )/m), [data])
+  const [notes, setNotes] = useState(() => reviewNotes.get(row.session) ?? [])
+  const sending = useTask()
+  const stale = useMemo(() => patches ? staleNotes(notes, turn!.turnId, original, patches) : [], [notes, turn, original, patches])
+  function update(next: Note[]) {
+    setNotes(next)
+    saveNotes(row.session, next)
+  }
+  function send() {
+    return sending.run(async () => {
+      const result = await window.clef.taskAction({ kind: 'resume', sessionId: row.session, attemptId: row.attempt,
+        prompt: reviewPrompt(notes, stale) })
+      if (result.status !== 'accepted') return result.status === 'rejected' ? result.reason : t('待核对', 'Unconfirmed')
+      update((reviewNotes.get(row.session) ?? []).filter(n => !notes.includes(n)))
+      close()
+    })
+  }
   const totals = <Stats additions={files.reduce((n, f) => n + (f.additions ?? 0), 0)}
     deletions={files.reduce((n, f) => n + (f.deletions ?? 0), 0)}/>
   const checks = turn?.checks
@@ -87,10 +104,15 @@ export default function Merge({ row, view, action, selection, notices = [], righ
   const duration = (step: TurnActivity['steps'][number]) => step.startedAt != null && step.endedAt != null &&
     ((step.endedAt - step.startedAt) / 1000).toFixed(1) + ' s'
   useEffect(() => {
-    if (!visible || data) return
-    void work(async () => setData(preview ? await window.clef.mergeReview(preview) :
-      { patch: await window.clef.diff(row.session, turn!.turnId) }))
-  }, [visible])
+    if (!visible) return
+    let active = true
+    setData(undefined)
+    void work(async () => {
+      const value = preview ? await window.clef.mergeReview(preview) : { patch: await window.clef.diff(row.session, turn!.turnId) }
+      if (active) setData(value)
+    })
+    return () => { active = false }
+  }, [visible, turn?.changes?.diffRef, preview])
   useEffect(() => {
     if (visible && turn) return window.clef.turnActivity(turn.turnId, false, a => setSteps(a.steps))
   }, [visible, turn?.turnId])
@@ -177,8 +199,9 @@ export default function Merge({ row, view, action, selection, notices = [], righ
                 {'patch' in file ? conflictTag : <Stats {...file}/>}
                 {open ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
               </button>
-              {open && patch && <Patch row={row} attemptId={turn?.attemptId ?? row.attempt} path={file.path} patch={patch} split={review && split} review={review}
-                conflict={conflict ? preview : undefined} close={close}/>}
+              {open && patch && <Patch turn={turn?.turnId ?? row.turnId} notes={notes.filter(n => !stale.includes(n))}
+                save={(note, previous) => update(previous && notes.includes(previous) ? notes.map(n => n === previous ? note : n) : [...notes, note])} path={file.path} patch={patch} split={review && split} review={review}
+                conflict={conflict ? preview : undefined}/>}
               {open && conflict && !patch && <p>{t('请在编辑器中查看冲突。', 'Inspect the conflict in your editor.')}</p>}
             </section>
           })}
@@ -198,12 +221,25 @@ export default function Merge({ row, view, action, selection, notices = [], righ
         {!data && !error && <small>{t('正在读取差异…', 'Loading changes…')}</small>}
       </div>
       {(error || message && !conflict) && <output>{error || message}</output>}
+      {review && !!notes.length && <div className="review-notes">
+        {notes.map((note, i) => <div className="flex" key={i}>
+          {stale.includes(note) && <strong className="amber">{t('原行已变动', 'Original line changed')}</strong>}
+          <span className="clip" title={note.code}>{note.path}:{note.number} · {note.side === 'before' ? t('修改前','Before') : t('修改后','After')}</span>
+          <input className="stretch" aria-label={t('编辑批注', 'Edit comment')} value={note.text}
+            onChange={e => update(notes.map(n => n === note ? { ...note, text: e.target.value } : n))}/>
+          <button aria-label={t('删除批注', 'Delete comment')} onClick={() => update(notes.filter(n => n !== note))}><X size={14}/></button>
+        </div>)}
+        {sending.message && <output>{sending.message}</output>}
+      </div>}
       <footer className="flex">
         {review ? <>
           <Button tone="plain" onClick={preview ? () => setReview(false) : close}><ArrowLeft size={14}/>
             {preview ? t('返回合并预览', 'Back to merge preview') : t('返回会话', 'Back to session')}</Button>
           {'turn' in action && !action.restored && <Button tone="danger" onClick={undo}>{t('撤销本轮改动', 'Undo changes from this turn')}</Button>}
-          <span className="stretch"/><small>{t('文件 ', 'File ')}{index + 1}{t(' / ', ' of ')}{files.length}</small>
+          <span className="stretch"/>
+          {!!notes.length && patches && <Button tone="primary" disabled={sending.busy} onClick={send}>
+            {t('发送 ' + notes.length + ' 条批注', 'Send ' + notes.length + (notes.length === 1 ? ' comment' : ' comments'))}</Button>}
+          <small>{t('文件 ', 'File ')}{index + 1}{t(' / ', ' of ')}{files.length}</small>
           <button aria-label={t('上一文件', 'Previous file')} disabled={!index} onClick={() => show(index - 1)}><ChevronLeft size={15}/></button>
           <button aria-label={t('下一文件', 'Next file')} disabled={index + 1 >= files.length} onClick={() => show(index + 1)}><ChevronRight size={15}/></button>
         </> : conflict ? <>

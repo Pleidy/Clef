@@ -74,7 +74,7 @@
 .turn-response .du-usage details:not([open]) summary :is(span,svg:last-child) { display: none }
 .turn-response .du-usage:has(details[open]) { margin: 10px 0; padding-block: 8px }
 .turn-response .du-usage details[open] summary { margin-bottom: 10px }
-.turn-response:not(:hover,:has(:focus-visible)) :is(.du-usage:not(:has([open])),.du-messages > header) { opacity: 0 }
+.turn-response:not(:hover,:has(:focus-visible)) .du-usage:not(:has([open])) { opacity: 0 }
 .live .turn-response .du-messages .du-block { padding: 0 }
 .turn-response .du-block + .du-block, .turn-response > .cf-review, .turn-response > .du-step, .turn-response .cf-review + .cf-review { margin-top: 10px }
 .turn-response .du-block:has(.native-agents), .turn-response .du-block:has(.native-agents) + .du-block { margin-top: 15px }
@@ -177,7 +177,6 @@
   .live .tools-only .turn-menu { background: var(--clef-surface) }
   .live .tools-only .turn-menu > small { display: none }
   .live .tools-only .du-usage:not(:has(details[open])) { right: 144px; top: 11px }
-  .live .tools-only .du-messages > header { right: 176px; top: 11px; max-width: 90px }
   .live .tools-only .du-block:has(.native-agents) + .du-block { margin-top: 8px }
   .live .tools-only .du-block:has(.native-agents) { margin-top: 10px }
 }
@@ -185,7 +184,6 @@
 .session-title { padding:10px 0 5px }
 .session-title h1 { font-size:16px; line-height:24px }
 .session-title > small { font-size:11px; margin-top:2px }
-.turn-response .du-messages > header { display:none }
 .turn-response .du-messages .du-block { padding:0 }
 .session .live .task-editor { padding-bottom:15px }
 .app-shell { --clef-layout-reading:780px }
@@ -260,8 +258,8 @@
 .rewind footer button:last-child:enabled:hover { filter:brightness(1.1) }
 .rewind footer button:disabled { opacity:.5 }
 .stall-hint { min-width:0; overflow-wrap:anywhere }
-.latest-anchor { position:relative; height:0; z-index:2 }
-.latest-anchor button { position:absolute; bottom:12px; right:8px; display:flex; align-items:center; gap:7px; padding:7px 13px; font-size:13px; line-height:20px; border-radius:20px; background:var(--clef-surface); border:1px solid var(--clef-line); box-shadow:0 2px 10px #0002 }
+.latest-anchor { display:flex; justify-content:center; padding:4px 0 }
+.latest-anchor button { display:flex; align-items:center; gap:7px; padding:7px 13px; font-size:13px; line-height:20px; border-radius:20px; background:var(--clef-surface); border:1px solid var(--clef-line); box-shadow:0 2px 10px #0002 }
 .latest-anchor b { background:var(--clef-accent); color:var(--clef-surface); min-width:20px; padding-inline:5px; text-align:center; border-radius:10px }
 .execution-failure > div { flex:1; min-width:0 }
 .execution-failure .turn-menu { justify-content:start; gap:6px 14px; margin-top:10px }
@@ -273,3 +271,34 @@
 .check-evidence div { display:flex; align-items:baseline; gap:12px; padding-top:4px }
 .check-evidence code { flex:1; white-space:pre-wrap; overflow-wrap:anywhere }
 .child-check { grid-column:1/-1; font-size:12px }
+
+#chat-actions { display:flex; align-items:center; gap:6px }
+#chat-actions .question-index .shell-pop { width:min(340px,70vw) }
+#chat-actions .question-index button { display:flex; align-items:center; gap:10px }
+.question-index button[aria-current=true] { background:var(--clef-active); color:var(--clef-accent) }
+.question-index small { min-width:24px; text-align:right; font-variant-numeric:tabular-nums }
+.find-bar { padding:6px 9px; margin:8px 0; border:1px solid var(--clef-line); border-radius:10px; color:var(--clef-soft); background:var(--clef-surface) }
+.find-bar input,.review-notes input { min-width:0; flex:1; background:transparent; color:var(--clef-ink); border:none }
+.find-bar button,.reply-copy button,.beside-session header button { padding:4px; border-radius:6px; display:flex }
+.find-bar button:hover,.reply-copy button:hover,.beside-session header button:hover { background:var(--clef-panel) }
+.find-bar small { font-variant-numeric:tabular-nums }
+::highlight(chat-match) { background:#ffe28b; color:#392901 }
+.reply-copy { color:var(--clef-muted); margin:4px 0 0 -4px; width:fit-content }
+.reply-copy button { color:inherit }
+.timeline [data-last-reply=false] :is(.du-block,.record-text):not(:hover,:focus-within) > .reply-copy,
+.timeline :is(.du-block,.record-text):has(~ :is(.du-block,.record-text) .reply-copy):not(:hover,:focus-within) > .reply-copy { opacity:0 }
+.pending-count { padding:6px 0; font-size:13px; color:var(--clef-amber) }
+.beside-session { display:flex; flex-direction:column; flex:1; min-width:0; border-left:1px solid var(--clef-line) }
+.beside-session > header { padding:10px 16px; border-bottom:1px solid var(--clef-line); font-weight:550 }
+.beside-session > .session { flex:1; min-height:0 }
+.dispatch-list .open-beside,.child-line > .open-beside { display:grid; place-items:center; width:28px; min-height:28px; flex:none; padding:0; border-radius:6px }
+.child-line > .open-beside { position:absolute; top:5px; right:0 }
+.child-line:has(> .open-beside) > button:first-child { width:calc(100% - 22px) }
+.child-line:has(> .open-beside) > .note-action { right:30px }
+
+.previous-tasks { flex: none; max-height: 38vh; overflow: auto; padding: 10px 14px; border-radius: 12px; background: var(--clef-rail); font-size: 13px }
+.previous-tasks summary { cursor: pointer; font-weight: 600 }
+.previous-tasks button { display: block; white-space: pre-wrap; text-align: left; margin-top: 10px; line-height: 1.6; overflow-wrap: anywhere }
+.previous-tasks button:first-of-type, .previous-tasks button:hover { color: var(--clef-accent) }
+.shell-pop label:has(select) { display: grid; gap: 6px; padding: 6px 10px; font-size: 13px }
+.shell-pop label select { max-width: 210px }

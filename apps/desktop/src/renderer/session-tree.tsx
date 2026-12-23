@@ -1,5 +1,5 @@
 import { useNoted } from './list-sync'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, Monitor, Plus, Search, X } from '@clef/desktop-ui'
 import type { DesktopNotice, ListPatch } from '@clef/contracts'
 import type { Route, SessionRow } from '../ports'
@@ -7,7 +7,7 @@ import { sessionStateLabel, type Overview } from './model'
 import type { Flags } from './workspace'
 import { navigationRoots, runName, sessionRoute, type Root } from './tree'
 import { external } from './child-model'
-import { activity, effectiveSort, labels, moveBeforeOrAfter, projectOf, readView, sections, stamp, type ListView } from './session-list'
+import { activity, heldSections, effectiveSort, labels, moveBeforeOrAfter, projectOf, readView, sections, stamp, type ListView } from './session-list'
 import { organize } from './list-sync'
 import { ListMenu, menuKeys, placeMenu } from './list-menu'
 import { t } from './language'
@@ -22,8 +22,8 @@ export type ListActions = {
   manage(row: SessionRow): void
 }
 
-export function SessionTree({ activeExternalIds, tree, projects, current, route, visible, navigate, manage, remove, flags, change, showArchived, setShowArchived }: ListActions & {
-  projects: Map<string, string>; tree: ReturnType<Overview['tree']>; current?: SessionRow; route: Route
+export function SessionTree({ hold, activeExternalIds, tree, projects, current, route, visible, navigate, manage, remove, flags, change, showArchived, setShowArchived }: ListActions & {
+  hold: boolean; projects: Map<string, string>; tree: ReturnType<Overview['tree']>; current?: SessionRow; route: Route
   visible: boolean; notices: DesktopNotice[]; navigate(route: Route): void
 }) {
   const [sources, toggleSources] = useState(() => localStorage.getItem('clef:show-origins') === '1')
@@ -112,12 +112,13 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
   const matches = filter ? roots.filter(item => [item.title, name(projectOf(item)), item.row.projectId, item.row.provider,
     ...item.master?.runs.flatMap(run => [runName(run), ...run.rows.map(s => s.title)]) ?? []]
     .some(label => label?.toLowerCase().includes(filter))) : roots
-  const { pins, groups } = sections(matches, view, flags, repos, now, item=>{
+  const next = sections(matches, view, flags, repos, now, item=>{
     const id=flags[item.id]?.folder
     if (!id || folders[id]?.removed) return projectOf(item)
     return paths.get(id) ?? (id.startsWith('local/') ? id : projectOf(item))
   }, showArchived)
   if(mode==='project') {
+    const { groups } = next
     if(!filter) for(const [id,folder] of Object.entries(folders)) {
       if(id.startsWith('local/') && !folder.removed && !groups.some(([k])=>k===id)) groups.push([id,[]])
     }
@@ -126,6 +127,12 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
       return Number(!!y?.pinned)-Number(!!x?.pinned)||(x?.order??0)-(y?.order??0)
     })
   }
+  const scope = JSON.stringify([mode, view.sort, filter, showArchived])
+  const [frozen, freeze] = useState<{ scope: string; order: typeof next }>()
+  useLayoutEffect(() => {
+    freeze(hold ? { scope, order: next } : undefined)
+  }, [hold, scope])
+  const { pins, groups, added } = hold && frozen?.scope === scope ? heldSections(frozen.order, next) : { ...next, added: [] }
   const selectedGroup = groups.find(([, items]) => items.some(item => item.id === selected))
   const reveal = selectedGroup && mode + '/' + selectedGroup[0]
   useEffect(() => {
@@ -133,6 +140,7 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
   }, [reveal, selected])
 
   function update(patch: Partial<ListView>) {
+    if (patch.order && frozen) freeze(undefined)
     if (patch.mode || patch.sort || patch.order) organize({ mode: patch.mode, sort: patch.sort, order: patch.order })
     setView(v => ({ ...v, ...patch }))
   }
@@ -206,7 +214,7 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
       </div>
     })
   }
-  const peers = [pins, ...groups.map(([, items]) => items)].find(items => items.some(r => r.id === context)) ?? []
+  const peers = [added, pins, ...groups.map(([, items]) => items)].find(items => items.some(r => r.id === context)) ?? []
   const position = peers.findIndex(r => r.id === context)
   const target = peers[position]
   const flag = target && (flags[target.id] ?? {})
@@ -250,6 +258,7 @@ export function SessionTree({ activeExternalIds, tree, projects, current, route,
         {shown && rows(items)}
       </section>
     })}
+    {rows(added)}
     <div ref={popup} popover="auto" role="menu" className="list-menu row-menu" onKeyDown={menuKeys}
       onClick={e => { if ((e.target as HTMLElement).closest('button')) popup.current?.hidePopover() }}
       onToggle={e => {

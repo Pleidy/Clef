@@ -1,4 +1,5 @@
-import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useVisibleClock } from './clock.ts'
 import { Copy, Download, ExternalLink, FolderOpen, Maximize2, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, ListChecks, MessageCircleQuestion, Terminal, X } from 'lucide-react'
 import type { Artifact, Decision, MessageBlock } from '@clef/contracts'
@@ -21,6 +22,7 @@ export interface TurnImage extends Pick<Artifact, 'artifactId' | 'ref' | 'summar
   localPath?: string
 }
 export interface MessageProps extends Appearance {
+  finalOnly?: boolean
   afterText?: (block: MessageBlock) => ReactNode
   blocks: readonly MessageBlock[]
   tools?: ReadonlyMap<string, ToolDetail>
@@ -127,32 +129,54 @@ function Thumbnail({ image, locale, open, ...actions }: ImageActions & { image: 
   </div>
 }
 
-function Gallery({ images, locale, ...actions }: ImageActions & { images: readonly TurnImage[] }) {
+type GalleryProps = ImageActions & { images: readonly TurnImage[] }
+
+function ImagePreview({ images, locale, start, dismiss, ...actions }: GalleryProps & { start: number; dismiss(): void }) {
   const t = labels(locale)
+  const [index, select] = useState(start)
+  const selected = images[index]
   const dialog = useRef<HTMLDialogElement>(null)
-  const [selected, select] = useState<TurnImage>()
-  return <div className="du-gallery" data-multiple={images.length>1}>
-    {images.map(image => <Thumbnail {...actions} key={image.artifactId} image={image} locale={locale}
-      open={() => { select(image); dialog.current!.showModal() }} />)}
-    <dialog ref={dialog} aria-label={t('图片预览', 'Image preview')} onClose={() => select(undefined)}>
-      {selected && <><header className="du-row">
+  useLayoutEffect(() => dialog.current!.showModal(), [])
+  return <Surface className="du-gallery" locale={locale}>
+    <dialog ref={dialog} aria-label={t('图片预览', 'Image preview')} onClose={dismiss} onKeyDown={e => {
+      if (e.key === 'ArrowLeft') select((index + images.length - 1) % images.length)
+      if (e.key === 'ArrowRight') select((index + 1) % images.length)
+    }}>
+      <header className="du-row">
         <ImageFile image={selected} locale={locale} {...actions} onOpenFile={actions.onOpenFile && (path => {
           dialog.current!.close()
           actions.onOpenFile!(path)
         })}/>
+        {images.length > 1 && <small>{index + 1} / {images.length}</small>}
         <button aria-label={t('关闭', 'Close')} onClick={() => dialog.current!.close()}><X /></button>
-      </header><img src={selected.src} alt={selected.summary ?? selected.ref} /></>}
+      </header><img src={selected.src} alt={selected.summary ?? selected.ref} />
     </dialog>
+  </Surface>
+}
+
+function Gallery({ images, ...actions }: GalleryProps) {
+  function open(start: number) {
+    const host = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(host)
+    root.render(<ImagePreview {...actions} images={images} start={start} dismiss={() => {
+      root.unmount()
+      host.remove()
+    }}/>)
+  }
+  return <div className="du-gallery" data-multiple={images.length>1}>
+    {images.map((image, i) => <Thumbnail {...actions} key={image.artifactId} image={image} open={() => open(i)}/>)}
   </div>
 }
 
-export default function MessageBlocks({ afterText, blocks, tools, images, decisions, onDecision, onLink, resolveFile, onOpenFile, onRevealFile, ...appearance }: MessageProps) {
+export default function MessageBlocks({ finalOnly, afterText, blocks, tools, images, decisions, onDecision, onLink, resolveFile, onOpenFile, onRevealFile, ...appearance }: MessageProps) {
   const { locale } = appearance
   const t = labels(locale)
-  const [mode, setMode] = useState('all')
+  const [localMode, setMode] = useState('all')
+  const mode = finalOnly == null ? localMode : finalOnly ? 'final' : 'all'
   const items = useMemo(() => sections(blocks), [blocks])
+  const last = mode === 'final' && items.findLast(item => item.kind === 'text' && item.mode === 'final')
   const shown = items.filter(item => {
-    if (item.kind !== 'tool') return mode !== 'final' || (item.kind === 'text' && item.mode === 'final')
+    if (item.kind !== 'tool') return mode !== 'final' || item === last
     const detail = tools?.get(blockKey(item))
     return mode === 'all' || (mode === 'success' && detail?.status !== 'success') ||
       detail?.error || detail?.status === 'failed' || detail?.status === 'waiting'
@@ -170,7 +194,7 @@ export default function MessageBlocks({ afterText, blocks, tools, images, decisi
     </div>
   }
   return <Surface {...appearance} className="du-messages">
-    {items.some(x => x.kind !== 'text') && <header className="du-row">
+    {finalOnly == null && items.some(x => x.kind !== 'text') && <header className="du-row">
       <span className="du-muted du-fill">{t('执行过程', 'Activity')}</span>
       <select aria-label={t('显示模式', 'Display mode')} value={mode} onChange={e => setMode(e.target.value)}>
         <option value="all">{t('全部', 'All steps')}</option>

@@ -83,7 +83,7 @@ function actionFor(directory: string, state: State, body: Command['body']): Acti
       type: 'dispatch', runId: body.runId, taskId: body.taskId,
       sessionId: body.sessionId ?? agentId('s'), attemptId, turnId: randomUUID(),
       workspaceId: body.projectId ? resolve(body.projectId) : scratch(directory, attemptId), name: routeId, execution: body.execution,
-      input: body.prompt, dependsOn: body.dependsOn, access: permissionMode === 'read-only' ? 'read-only' : 'full',
+      input: body.prompt, includeUpstream: body.includeUpstream, dependsOn: body.dependsOn, access: permissionMode === 'read-only' ? 'read-only' : 'full',
       ...(parent && { parentSessionId: parent.sessionId }),
     }
   }
@@ -225,6 +225,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     if (cmd.type === 'sent' && state.effects[cmd.effectId]?.intent.kind === 'start' && await held(state.sessions[sessionId])) {
       cmd.waitForNative = true
     }
+    if (cmd.type === 'finish' && cmd.completed === false) cmd.quotaPause = admin.quotaPause(cmd.turnId)
     const cmdTime = now()
     const next = transition(state, cmd, cmdTime)
     recordThread(next, action)
@@ -248,6 +249,22 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     void job.then(done,done)
   }
   const features = featureJobs(store, () => state, now, serial, apply, track,deletingSessions)
+  let cancelResume: (() => void) | undefined
+  function scheduleResume() {
+    cancelResume?.()
+    if (closing || draining) return
+    const due = Object.values(state.sessions).filter(s => s.quotaPause?.auto && s.quotaPause.resetsAt)
+      .sort((a,b) => a.quotaPause!.resetsAt! - b.quotaPause!.resetsAt!)[0]
+    if (!due) return
+    const { sessionId } = due
+    cancelResume = (services.clock ?? systemClock).schedule(Math.max(0, due.quotaPause!.resetsAt! - now()), () => {
+      track(serial(async () => {
+        const pause = state.sessions[sessionId]?.quotaPause
+        if (pause?.auto && pause.resetsAt! <= now()) await command({type:'command', operationId:randomUUID(),
+          body:{kind:'quotaQueue', sessionId, action:'resume'}}, actor('desktop'))
+      }))
+    })
+  }
   let cancelCheck: (() => void) | undefined
   function checkWaiters() {
     if (closing || draining || cancelCheck || !state.queue.some(id => state.turns[id].waitForNative)) return
@@ -261,6 +278,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     })
   }
   await executor.recover(track)
+  scheduleResume()
   checkWaiters()
 
   function apply(next: Transition) {
@@ -277,6 +295,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     state.maxDeliverySeq = seq
     for (const event of next.events) desktop.append(event, state)
     executor.idle.refresh()
+    if (next.events.some(e => e.type === 'sessionChanged')) scheduleResume()
     checkWaiters()
     for (const listener of listeners) listener()
     if (closing) return
@@ -541,6 +560,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     async close() {
       closing = true
       cancelCheck?.()
+      cancelResume?.()
       await tail
       await executor.close(draining)
       await admin.close()

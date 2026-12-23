@@ -3,7 +3,7 @@ import { hkdfSync } from 'node:crypto'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { connectWebSocket, Pairing, taskLabel, versions, type Clock, type Json, type WireSession } from '@clef/wire'
-import { DirectInvite, PhoneFrame, type PhoneAdmin, type PhoneNotice } from '@clef/contracts'
+import { DirectInvite, PhoneFrame, PROTOCOL_VERSION, type PhoneAdmin, type PhoneNotice } from '@clef/contracts'
 import { challenge, phoneAuth, verify } from '@clef/relay/auth'
 import { transition } from '@clef/orchestrator'
 import { openLedger } from '../ledger.ts'
@@ -242,7 +242,12 @@ it('negotiates v21 through v26 per peer while keeping Gemini child sessions visi
     name: taskLabel({ title: 'Child', master_session_id: 'master', master_source: 'CLI' })! }, 1)
   vi.spyOn(ledger, 'desktopState').mockReturnValue(child.state)
   try {
-    expect(versions).toEqual({ min: 26, max: 26 })
+    vi.spyOn(ledger.desktop, 'sessionSummary').mockReturnValue({
+      run:'run', session:'child', attempt:'a', turnId:'turn', title:'Child', provider:'gemini',
+      origin:'delegated', projectId:dir.path, state:'running', pending:0, checkpoint:'none', merge:'unavailable',
+      stoppedBy:'master', repeatedCommand:{command:'pwd',times:8}, quotaPause:{auto:true,resetsAt:1000},
+    })
+    expect(versions).toEqual({ min: PROTOCOL_VERSION, max: PROTOCOL_VERSION })
     for (const max of [21, 22, 23, 24, 25, 26]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
@@ -257,8 +262,18 @@ it('negotiates v21 through v26 per peer while keeping Gemini child sessions visi
         { id: 'test', name: 'Test', ...(max >= 23 && { conflictPolicy: 'parallel' }) },
         { id: 'queued', name: 'Queued', conflictPolicy: 'queue' },
       ] }))
-      expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: 26 }, version: max })
-      expect(sent).toContainEqual(expect.objectContaining({ type: 'phone.summary', sessions: [
+      expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: PROTOCOL_VERSION }, version: max })
+      const summaries = sent.filter(frame => frame && typeof frame === 'object' && 'type' in frame && frame.type === 'phone.summary')
+      for (const frame of summaries) {
+        const summary = PhoneFrame.parse(frame)
+        if (summary.type !== 'phone.summary') throw Error(summary.type)
+        for (const row of summary.sessions) {
+          expect(row).not.toHaveProperty('stoppedBy')
+          expect(row).not.toHaveProperty('repeatedCommand')
+          expect(row).not.toHaveProperty('quotaPause')
+        }
+      }
+      expect(summaries).toContainEqual(expect.objectContaining({ sessions: [
         expect.objectContaining({ session: 'child', parentSessionId: 'master' }),
       ] }))
       await peer({ type: 'phone.history', session: 'master', request: 'r' })

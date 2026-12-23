@@ -46,7 +46,7 @@ interface Frame {
     update?: { sessionUpdate: string; used?: number; size?: number }
   }
   rate_limits?: { limit_name?: string; limit_id?: string; primary?: Limits; secondary?: Limits }
-  rate_limit_info?: { unifiedWindows?: Record<string, Limits>; rateLimitType?: string; resetsAt?: number; utilization?: number }
+  rate_limit_info?: { status?: string; unifiedWindows?: Record<string, Limits>; rateLimitType?: string; resetsAt?: number; utilization?: number }
   total_cost_usd?: number; billed_usd?: number; error?: Failure
   usage?: Tokens; modelUsage?: Record<string, { contextWindow?: number }>
   message?: { id?: string; role?: string; usage?: Tokens }
@@ -59,7 +59,7 @@ export function stopCause(error?: Failure, status?: number): Row['stopCause'] {
   if (typeof error === 'object') status ??= error?.httpStatus
   if (['usageLimitExceeded', 'quota_exceeded', 'insufficient_quota', 'billing_error'].includes(String(code))) return 'quota'
   if (status === 401 || [401, 'unauthorized', 'authentication_error', 'invalid_api_key', 'token_expired'].includes(code!)) return 'auth'
-  if (status === 429 || [429, 'rate_limit_error', 'rate_limit_exceeded'].includes(code!)) return 'rateLimit'
+  if (status === 429 || [429, 'rate_limit', 'rate_limit_error', 'rate_limit_exceeded'].includes(code!)) return 'rateLimit'
   return null
 }
 
@@ -80,7 +80,7 @@ function windows(frame: Frame, updatedAt: number): QuotaWindow[] {
   const values = info?.unifiedWindows ?? (info?.rateLimitType ? { [info.rateLimitType]: info } : {})
   for (const [name, data] of Object.entries(values)) {
     result.push({ family: 'claude', window: name === 'five_hour' ? '5h' : name === 'seven_day' ? 'weekly' : name,
-      usedPercent: valid(data.utilization) ? data.utilization * 100 : null, resetsAt: time(data.resetsAt),
+      usedPercent: info?.status === 'rejected' && info.rateLimitType === name ? 100 : valid(data.utilization) ? data.utilization * 100 : null, resetsAt: time(data.resetsAt),
       source: 'claude.rate_limit_event', updatedAt })
   }
   return result
@@ -119,7 +119,7 @@ export function turnUsage(now = Date.now) {
       const { method, type, params, usage, message } = frame
       const quota = windows(frame, now())
       if (quota.length) save(sample?.source ?? quota[0].source, { quotas: [...sample?.quotas ?? [], ...quota] })
-      const cause = stopCause(params?.turn?.error ?? params?.error ?? frame.error, frame.status)
+      const cause = frame.rate_limit_info?.status === 'rejected' ? 'quota' : stopCause(params?.turn?.error ?? params?.error ?? frame.error, frame.status)
       if (cause) save(sample?.source ?? 'provider.error', { stopCause: cause })
       if (method === 'turn/started') turn = params?.turn?.id
       if (method === 'thread/tokenUsage/updated' && params?.tokenUsage) {
@@ -172,9 +172,15 @@ export type UsageTurn = Pick<Row, 'taskId' | 'attemptId' | 'turnId' | 'sessionId
   { startedAt?: number, endedAt?: number, usage?: UsageSample }
 
 export function usageReport(rows: UsageTurn[], asOf: number, extra: (QuotaWindow & { routeId: string })[] = []): UsageReport {
+  const samples = new Map<string, QuotaWindow[]>()
   const quotas = new Map<string, UsageReport['quotas'][number]>()
   function add({ routeId, ...q }: QuotaWindow & { routeId: string }) {
     const key = JSON.stringify([routeId, q.family, q.window])
+    if (q.resetsAt && q.usedPercent != null) {
+      const history = samples.get(key) ?? []
+      history.push(q)
+      samples.set(key, history)
+    }
     if ((quotas.get(key)?.updatedAt ?? -1) > q.updatedAt) return
     const remainingMs = q.resetsAt === null ? null : Math.max(0, q.resetsAt - asOf)
     quotas.set(key, { ...q, routeId, remainingMs, stale: remainingMs === 0 })
@@ -186,6 +192,16 @@ export function usageReport(rows: UsageTurn[], asOf: number, extra: (QuotaWindow
       stopCause: usage?.stopCause ?? null, contextUsed: usage?.contextUsed ?? null, contextLimit: usage?.contextLimit ?? null,
       durationMs: startedAt !== undefined && endedAt !== undefined ? Math.max(0, endedAt - startedAt) : null }
   })
+  for (const [key, series] of samples) {
+    const q = quotas.get(key)!
+    if (!q.resetsAt || q.usedPercent == null || q.usedPercent >= 100) continue
+    const previous = series.filter(p => p.resetsAt === q.resetsAt && p.updatedAt < q.updatedAt &&
+      p.updatedAt >= asOf - 3600000).sort((a,b) => a.updatedAt - b.updatedAt)[0]
+    if (!previous || q.usedPercent <= previous.usedPercent!) continue
+    const rate = (q.usedPercent - previous.usedPercent!) / (q.updatedAt - previous.updatedAt)
+    const end = Math.round(q.updatedAt + (100 - q.usedPercent) / rate)
+    if (end > asOf && end < q.resetsAt) q.exhaustsAt = end
+  }
   const totals = sum([])
   const coverage = {} as UsageReport['coverage']
   for (const key of Object.keys(totals) as (keyof UsageTotals)[]) {

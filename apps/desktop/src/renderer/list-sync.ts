@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ListPatch } from '@clef/contracts'
 import type { Flags } from './workspace'
+import { saveNotes } from './review-notes'
 import { readView } from './session-list'
 
 const storage = typeof localStorage === 'undefined' ? undefined : localStorage
@@ -37,7 +38,7 @@ export function queuedChats() {
   return queue.flatMap(p=>[...Object.keys(p.chats??{}),...p.order??[]])
 }
 export function forgetChats(ids:Set<string>) {
-  for (const id of ids) externalDrafts.delete(id)
+  for (const id of ids) { externalDrafts.delete(id); saveNotes(id, []) }
   for (const patch of queue) {
     for (const id of ids) delete patch.chats?.[id]
     if (patch.order) patch.order = patch.order.filter(id=>!ids.has(id))

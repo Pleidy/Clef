@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { OpenBeside } from './alongside'
+import { FindText, FinalOnly, Reveal } from './reading'
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, FileText, GitBranch, Pencil, Search, Sparkles, SquareTerminal, X, ArrowUpRight, displayModel, useVisibleClock } from '@clef/desktop-ui'
 import { shellBody, type Route, type SessionRow } from '../ports'
 import { compactTokens, childState } from './child-model'
@@ -72,6 +74,8 @@ export function Operations({ items }: { items: Action[] }) {
 }
 function Operation({ items }: { items: Action[] }) {
   const [open, set] = useState(false)
+  const query = useContext(FindText).toLowerCase()
+  const reveal = !!query && items.some(item => [item.value, item.command, item.output].some(text => text?.toLowerCase().includes(query)))
   const group = useRef<HTMLDetailsElement>(null)
   const [jump, request] = useState(0)
   const { kind, label, examples, repeat } = describe(items)
@@ -89,7 +93,7 @@ function Operation({ items }: { items: Action[] }) {
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'nearest' })
   }, [jump])
-  return <details ref={group} className="chat-actions" data-error={!!failed} data-stopped={!!stopped} onToggle={e => set(e.currentTarget.open)}>
+  return <details open={reveal || open} ref={group} className="chat-actions" data-error={!!failed} data-stopped={!!stopped} onToggle={e => set(e.currentTarget.open)}>
     <summary title={stopped ? noResult : undefined}><Icon size={15}/><span className="clip">{label} <span>{examples}</span></span>
       <span className="op-status">{!!stopped && <span className="stopped">{items.length > 1 && stopped + ' '}{t('已中断','Interrupted')}</span>}
       {failed > 0 && items.length > 1 && <button onClick={e => { e.preventDefault(); group.current!.open = true; set(true); request(n => n + 1) }}>
@@ -97,7 +101,7 @@ function Operation({ items }: { items: Action[] }) {
       <small>{repeat ? '×' + repeat : ''}</small><time>{ms >= 1000 && elapsed(ms)}</time>
       {failed ? <X size={14}/> : running ? <i className="rail-spinner"/> : stopped ? <X size={14}/> : <Check size={14}/>}
     </summary>
-    {open && items.map((a, i) => <div className="op-detail" key={i} tabIndex={-1} data-failed={a.status === 'failed'}>
+    {(reveal || open) && items.map((a, i) => <div className="op-detail" key={i} tabIndex={-1} data-failed={a.status === 'failed'}>
       {a.status === 'stopped' && <small>{noResult}</small>}
       {a.card ?? <><pre>{a.command || a.value}</pre>{a.output && <pre title={a.output}>{explanation(a.output)}</pre>}</>}
     </div>)}
@@ -112,13 +116,17 @@ export function folded(count: number, live: boolean, reveal: boolean, expanded: 
 }
 
 export function Process({ count, live, ms, reveal = false, children }: {
-  count: number; live: boolean; ms?: number | null; reveal?: boolean; children(show: boolean): ReactNode
+  count: number; live: boolean; ms?: number | null; reveal?: boolean; children(show: boolean, final: boolean): ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const final = useContext(FinalOnly)
+  const jumping = useContext(Reveal)
   const [expanded, set] = useState(false)
   const [manual, toggle] = useState<boolean>()
+  useLayoutEffect(() => { toggle(undefined) }, [final])
   useLayoutEffect(() => { if (reveal) toggle(true) }, [reveal])
-  const show = live || !count || (manual ?? !folded(count, live, reveal, expanded))
+  useLayoutEffect(() => { if (jumping) toggle(undefined) }, [jumping])
+  const show = manual ?? (jumping || reveal || !final && !folded(count, live, reveal, expanded))
   useLayoutEffect(() => {
     if (!live) return
     const el = ref.current!
@@ -130,7 +138,7 @@ export function Process({ count, live, ms, reveal = false, children }: {
     {!live && count > 0 && <button className="round-summary" aria-expanded={show} onClick={() => toggle(!show)}>
       {ms != null && t('用时 ', 'Took ') + elapsed(ms) + ' · '}{count}{t(' 项操作', ' actions')}<span>›</span>
     </button>}
-    {children(show)}
+    {children(show, final && !show)}
   </div>
 }
 
@@ -138,11 +146,11 @@ export function Dispatch({ rows, navigate }: { rows: SessionRow[], navigate(rout
   const labels = {running:t('进行中','Running'),completed:t('已完成','Completed'),waiting:t('待处理','Needs attention'),
     stopped:t('已中断','Interrupted'),failed:t('失败','Failed')}
   return <section className="dispatch-list"><b><ArrowUpRight size={16}/>{t('派出了 ' + rows.length + ' 个任务', 'Dispatched ' + rows.length + ' tasks')}</b>
-    {rows.map(r => <button key={r.session} onClick={() => navigate(sessionRoute(r))}>
+    {rows.map(r => <div className="flex" key={r.session}><button onClick={() => navigate(sessionRoute(r))}>
       <i data-state={childState(r)}/><strong className="clip">{summary(r.title)}</strong>
       <span className="stretch clip">{[r.provider, r.model && displayModel(r.model), r.effort].filter(Boolean).join(' · ')}</span>
       {labels[childState(r)]} ›
-    </button>)}</section>
+    </button><OpenBeside row={r}/></div>)}</section>
 }
 export function Running({ active, start, label, operation, waiting, tokens }: {
   active?: boolean; start?: number; label?: string; operation?: string; waiting: number; tokens?: number

@@ -517,6 +517,7 @@ it('shares the runtime check across direct streams and aborts both when the Clau
       Object.assign(state.sessions, { [id]: { sessionId: id, execution, access: 'read-only' } })
       Object.assign(state.attempts, { [id]: { taskId: id } })
       Object.assign(state.tasks, { [id]: { workspaceId: home.path } })
+      Object.assign(state.turns, { [id]: { turnId: id, sessionId: id, attemptId: id, input: id } })
       return runtime.run({
         sessionId: id, attemptId: id, turnId: id, effectId: id, workspaceId: home.path, status: 'sent', recoveries: 0,
         intent: { kind: 'start', input: id, access: 'read-only' },

@@ -111,3 +111,17 @@ export function sections(roots: Root[], view: ListView, flags: Record<string, Fl
   if (rank) groups.sort(([a], [b]) => rank.indexOf(a) - rank.indexOf(b))
   return { pins, groups }
 }
+
+export function heldSections(previous: ReturnType<typeof sections>, next: ReturnType<typeof sections>) {
+  const latest = new Map([...next.pins, ...next.groups.flatMap(([, rows]) => rows)].map(row => [row.id, row]))
+  function refresh(rows: Root[]) {
+    return rows.flatMap(row => {
+      const value = latest.get(row.id)
+      latest.delete(row.id)
+      return value ?? []
+    })
+  }
+  const pins = refresh(previous.pins)
+  const groups = previous.groups.map(([key, rows]): [string, Root[]] => [key, refresh(rows)])
+  return { pins, groups, added: [...latest.values()] }
+}

@@ -93,6 +93,7 @@ export type Dispatch = TurnRef & {
   workspaceId: string
   checkoutRoot?: string
   worktree?: { project: string; path: string; branch: string }
+  includeUpstream?: boolean
   dependsOn?: string[]
   sessionId: string
   name: string
@@ -107,6 +108,8 @@ export type Dispatch = TurnRef & {
 
 export type Action =
   | Dispatch
+  | { type: 'schedule' }
+  | { type: 'quotaQueue'; sessionId: string; action: 'auto' | 'manual' | 'resume' }
   | ({ type: 'skipDependency'; dependencyAttemptId: string } & TurnRef)
   | ({ type: 'retry'; previousAttemptId: string; sessionId: string; input: string } & TurnRef)
   | ({ type: 'isolate'; nextTurnId: string } & TurnRef)
@@ -116,6 +119,7 @@ export type Action =
   | ({ type: 'nextTurn'; waitForNative?: boolean; access?: 'full' | 'read-only'; execution?: Execution; previousTurnId: string; input: string } & TurnRef)
   | ({
     type: 'finish'
+    quotaPause?: { resetsAt?: number; auto: boolean }
     providerExited?: true
     completed: boolean | null
     checks: Outcome['checks']

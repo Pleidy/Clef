@@ -1,8 +1,10 @@
+import { Alongside } from './alongside'
+import { reviewNotes } from './review-notes'
 import { Boundary } from './boundary'
 import { attentionFor } from '@clef/contracts'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { forgetDraft } from '@clef/desktop-ui'
+import { X, forgetDraft } from '@clef/desktop-ui'
 import { queuedChats, externalDrafts, forgetChats, organize, useListSync, useNoted } from './list-sync'
 import { preloadModels, refreshModels } from './model-catalog'
 import type { DesktopNotice, QuickNotice, ServiceStatus } from '@clef/contracts'
@@ -92,6 +94,7 @@ function App() {
   const searching = route.panel === 'search'
   const settings = ['home', 'live', 'master', 'session', 'inbox', 'new', 'search', 'workflows'].includes(route.panel) ? undefined : route
   const compact = useCompact()
+  const [beside, setBeside] = useState<string>()
   const [panel, setPanel] = useState<boolean>()
   const [terminal, setTerminal] = useState(false)
   const [file, setFile] = useState<FileLocation>()
@@ -100,6 +103,7 @@ function App() {
     if (file) setPanel(true)
   }
   function resetPanels() {
+    setBeside(undefined)
     setPanel(undefined)
     setFile(undefined)
     setTerminal(false)
@@ -288,7 +292,7 @@ function App() {
   const reconcile = useEffectEvent(()=>{
     const valid = new Set(records.flatMap(r=>r.masterSessionId?[r.session,r.masterSessionId]:[r.session]))
     const stored = Object.keys(localStorage).filter(k=>k.startsWith('desktop-ui.draft.')).map(k=>k.slice(17))
-    const missing = new Set([...Object.keys(flags),...queuedChats(),...externalDrafts.keys(),...stored.filter(id=>!id.startsWith('new/')),
+    const missing = new Set([...Object.keys(flags),...queuedChats(),...externalDrafts.keys(),...reviewNotes.keys(),...stored.filter(id=>!id.startsWith('new/')),
       ...[route.sessionId,route.masterSessionId].filter((id):id is string=>!!id)].filter(id=>!valid.has(id)))
     if (missing.size) forget(missing)
   })
@@ -325,7 +329,9 @@ function App() {
     { ...selectedMaster, title: flags[selectedMaster.id].name! } : selectedMaster
   const run = master?.runs.find(r => r.run === (route.runId ?? current?.run)) ?? (creating ? undefined : master?.runs[0])
   useEffect(() => setPanel(undefined), [compact])
-  const right = !live && !workflows && (panel ?? (!compact && (current ? !!master || !!current.agentCount || !!target?.agentId || !!target?.preview || !!current.pending || ['ready','conflict'].includes(current.merge)
+  const child = beside ? records.find(r => r.session === beside) : undefined
+  useEffect(() => { if (compact && child) navigate(sessionRoute(child)) }, [compact, child])
+  const right = !child && !live && !workflows && (panel ?? (!compact && (current ? !!master || !!current.agentCount || !!target?.agentId || !!target?.preview || !!current.pending || ['ready','conflict'].includes(current.merge)
     : !creating)))
   const narrowPanel = compact && right && !!(current || master)
   const key = current && rowKey(current)
@@ -351,10 +357,10 @@ function App() {
   const active = !settings ? ((inbox || route.away) && right ? inspected : searching && right ? previewSession : current?.session) ?? null : null
   useEffect(() => {
     if (!live) {
-      subscriptions.current = active
-      void api.showSession(active)
+      subscriptions.current = child ? [...active ? [active] : [], child.session] : active
+      void api.showSession(subscriptions.current)
     }
-  }, [active, live])
+  }, [active, live, child?.session])
   function openTask(run: string, session: string) {
     navigate({ panel: 'session', sessionId: session, runId: run })
   }
@@ -409,6 +415,7 @@ function App() {
         browse(file ? undefined : {})
       } : last && (() => show({ page: 'files', row: last }))} manage={row => show({ page: 'manage', row })}>
       <Boundary key={history.index} home={home}>
+      <Alongside.Provider value={!compact && (current || route.panel === 'master') ? row => setBeside(row.session) : undefined}>
       {creating || searching ? <dialog className="work-page" ref={showPage} aria-label={title} onCancel={e => {
         if (e.target !== e.currentTarget) return
         e.preventDefault()
@@ -431,7 +438,7 @@ function App() {
         previous={history.entries.slice(0, history.index).findLast(r => r.panel === 'master' || r.panel === 'session')}
         online={model.online} counts={counts} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense></div> :
       route.panel === 'master' && master && run && external(master) && !route.summary ?
-        <Suspense><ExternalChat externalActivity={externalActivity} key={master.id} {...{ master, run, navigate, visible, right, notices, records }} panel={setPanel} offline={model.online === false}/></Suspense> :
+        <Suspense><ExternalChat masters={tree.masters} externalActivity={externalActivity} key={master.id} {...{ master, run, navigate, visible, right, notices, records }} panel={setPanel} offline={model.online === false}/></Suspense> :
       route.panel === 'master' && master && run ? MasterPage && <MasterPage key={JSON.stringify([master.id, run.run])}
         {...{ master, run, navigate, notices, right, visible }} showPanel={() => setPanel(true)} open={openTask}
         create={create}/> :
@@ -450,6 +457,14 @@ function App() {
       !hasSessions && !model.online ? <Empty online={model.online} create={create}/> :
       <Workbench {...{ rows, needs, projects, navigate, away, create }} manage={row => show({ page: 'manage', row })}/>}
       {route.panel === 'home' && !route.away && right && <Suspense><HomePanel {...homeData} records={rows} visible={visible} online={model.online}/></Suspense>}
+      </Alongside.Provider>
+      {child && <aside className="beside-session">
+        <header className="flex"><button className="clip stretch" onClick={() => navigate(sessionRoute(child))}>{child.title}</button>
+          <button aria-label={t('关闭子会话视图','Close side view')} onClick={() => setBeside(undefined)}><X size={16}/></button>
+        </header>
+        <Session key={child.session} beside row={child} view={model.view(child.session)} visible={visible}
+          sessions={rows} notices={notices} open={openTask} disconnected={model.online === false}/>
+      </aside>}
       </Boundary>
     </Shell>
   </>

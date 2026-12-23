@@ -51,3 +51,16 @@ it('reports a bill independently and keeps an unreported turn visible', () => {
   expect(report.coverage).toMatchObject({ input: 1, output: 1, cacheRead: 1, billedUsd: 1, estimatedUsd: 0 })
   expect(report.turns[0]).toMatchObject({ input: null, output: null, source: 'unknown', updatedAt: null })
 })
+
+it('forecasts only a rising window that will run out before reset', () => {
+  const sample = (usedPercent: number, updatedAt: number, resetsAt: number | null) =>
+    ({routeId:'code',family:'codex',window:'5h',source:'codex.rateLimits',usedPercent,updatedAt,resetsAt})
+  const first = sample(50, 1000, 6000)
+  const later = sample(70, 2000, 6000)
+  expect(usageReport([],2000,[first,later]).quotas[0].exhaustsAt).toBe(3500)
+  for (const series of [[first],[first,sample(55,2000,6000)],[first,sample(80,2000,null)]])
+    expect(usageReport([],2000,series).quotas[0].exhaustsAt).toBeUndefined()
+  const claude = turnUsage(() => 1000)
+  claude.observe({type:'rate_limit_event',rate_limit_info:{status:'rejected',rateLimitType:'five_hour',resetsAt:5}})
+  expect(claude.read()).toMatchObject({stopCause:'quota',quotas:[{usedPercent:100,resetsAt:5000}]})
+})

@@ -11,7 +11,7 @@ export function ownershipText(info?: SessionOwnership) {
   const holder = info?.holder
   if (holder?.kind === 'external') return t('外部客户端', 'External client') + ' · ' + holder.name + '（PID ' + holder.pid +
     t('）占用，进程退出后释放', ') is using this session until the process exits')
-  if (holder?.kind === 'clef') return 'Clef · ' + holder.title + (holder.stalled ? t('（可能卡住）', ' (Possibly stuck)') : '') +
+  if (holder?.kind === 'clef') return 'Clef · ' + holder.title + (holder.stalled ? t('（可能在原地打转）', ' (May be stuck in a loop)') : '') +
     t(' 占用，本轮结束后释放', ' is using this session until its turn ends')
   if (info && !info.detectable) return t('无法确认是否有其他客户端正在使用该会话', 'Cannot tell whether another client is using this session')
 }
@@ -35,7 +35,7 @@ export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: 
   return session
 }
 
-export async function dialogue({ nativeId, driver }: NativeHistorySession, query: Query, prior?: Pick<History, 'revision' | 'messages'>): Promise<Pick<History, 'messages' | 'live' | 'files' | 'clearedAt' | 'copyAt' | 'revision' | 'tokens'>> {
+export async function dialogue({ nativeId, driver }: NativeHistorySession, query: Query, prior?: Pick<History, 'revision' | 'messages'>): Promise<Pick<History, 'messages' | 'live' | 'files' | 'clearedAt' | 'priorIds' | 'copyAt' | 'revision' | 'tokens'>> {
   let messages: Dialogue = []
   let offset = 0
   for (;;) {
@@ -48,7 +48,7 @@ export async function dialogue({ nativeId, driver }: NativeHistorySession, query
       if (message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
       messages.push(message)
     }
-    if (result.next === null) return { messages, tokens: result.tokens, live: result.live, files: result.files, clearedAt: result.clearedAt, copyAt: result.copyAt, revision: result.revision }
+    if (result.next === null) return { messages, tokens: result.tokens, live: result.live, files: result.files, clearedAt: result.clearedAt, priorIds: result.priorIds, copyAt: result.copyAt, revision: result.revision }
     if (result.next <= offset) throw Error('invalid-cursor')
     offset = result.next
   }
