@@ -8,19 +8,19 @@
     "platforms": ["ios"],
     "userInterfaceStyle": "automatic",
     "ios": {
-      "buildNumber": "10067",
+      "buildNumber": "10068",
       "bundleIdentifier": "com.clef.app",
       "infoPlist": {
-        "NSPhotoLibraryAddUsageDescription": "将你选择的聊天图片保存到相册。",
+        "NSPhotoLibraryAddUsageDescription": "将你选择的聊天或远控图片保存到相册。",
         "NSLocalNetworkUsageDescription": "Clef 需要访问本地网络，以便与附近的电脑配对并加密同步会话和审批。",
         "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true, "NSAllowsArbitraryLoads": false }
       }
     },
     "plugins": [
-      ["expo-camera", { "cameraPermission": "扫描电脑上的 Clef 配对二维码。" }],
+      ["expo-camera", { "cameraPermission": "扫描电脑上的配对二维码，或拍照作为聊天附件发送给电脑。" }],
       ["expo-image-picker", {
         "photosPermission": "从照片中选择要发送给电脑上执行端的图片。",
-        "cameraPermission": false
+        "cameraPermission": "扫描电脑上的配对二维码，或拍照作为聊天附件发送给电脑。"
       }],
       "expo-secure-store",
       "./plugins/withClefRemote"

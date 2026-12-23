@@ -228,7 +228,37 @@ it('passes Antigravity activity and bounded changes through phone.external and e
   }
 })
 
-it('negotiates v21 through v26 per peer while keeping Gemini child sessions visible', async () => {
+it('uses the original history cursor after filtering and keeps the latest output within budget',async()=>{
+  const session={driver:'codex',nativeId:'s',cwd:'/repo',updatedAt:1}
+  const detail={kind:'detail',session}
+  const admin={
+    request:async({command}:{command:{driver:string}})=>({result:command.driver==='codex'?detail:{kind:'error',code:'unknown-native-session'}}),
+    recentHistory:vi.fn(),
+  }
+  const send=vi.fn()
+  const read=external.externalReader({admin} as never,()=>'Codex',()=>false,send,()=>true)
+  const request={type:'phone.history',session:'s',request:'read',recent:true} as const
+  const giant={role:'assistant',text:'\x01'.repeat(200000)}
+  const newest={role:'assistant',text:'new'}
+  const older=[{role:'tool',text:'skip'},giant]
+  admin.recentHistory.mockResolvedValueOnce({...detail,next:5,messages:[...older,newest]})
+  await read(request)
+  expect(send.mock.lastCall![0]).toMatchObject({next:7,messages:[newest]})
+  admin.recentHistory.mockResolvedValueOnce({...detail,next:5,messages:older})
+  await read({...request,offset:7})
+  expect(send.mock.lastCall![0]).toMatchObject({next:5,messages:[giant]})
+  const outputs=Object.fromEntries(Array.from({length:60},(_,i)=>[i,'x'.repeat(950)]))
+  const files=Array.from({length:85},(_,i)=>({path:String(i),additions:1,deletions:0}))
+  admin.recentHistory.mockResolvedValueOnce({...detail,next:null,files,messages:[{...newest,outputs},{...newest,outputs}]})
+  await read(request)
+  const page=send.mock.lastCall![0]
+  expect(page.fileCount).toBe(85)
+  expect(page.files).toHaveLength(80)
+  expect(page.messages[1].outputs).toEqual(outputs)
+  expect(Buffer.byteLength(JSON.stringify(page.messages.map((m:{outputs:unknown})=>m.outputs)))).toBeLessThanOrEqual(65536)
+})
+
+it('negotiates v21 through v28 per peer while keeping Gemini child sessions visible', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-phone-')
   const ledger = await openLedger(dir.path)
   const state = ledger.desktopState()
@@ -245,10 +275,10 @@ it('negotiates v21 through v26 per peer while keeping Gemini child sessions visi
     vi.spyOn(ledger.desktop, 'sessionSummary').mockReturnValue({
       run:'run', session:'child', attempt:'a', turnId:'turn', title:'Child', provider:'gemini',
       origin:'delegated', projectId:dir.path, state:'running', pending:0, checkpoint:'none', merge:'unavailable',
-      stoppedBy:'master', repeatedCommand:{command:'pwd',times:8}, quotaPause:{auto:true,resetsAt:1000},
+      activity:'commandExecution', stoppedBy:'master', repeatedCommand:{command:'pwd',times:8}, quotaPause:{auto:true,resetsAt:1000},
     })
     expect(versions).toEqual({ min: PROTOCOL_VERSION, max: PROTOCOL_VERSION })
-    for (const max of [21, 22, 23, 24, 25, 26]) {
+    for (const max of [21, 22, 23, 24, 25, 26, 27, 28]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
@@ -268,6 +298,7 @@ it('negotiates v21 through v26 per peer while keeping Gemini child sessions visi
         const summary = PhoneFrame.parse(frame)
         if (summary.type !== 'phone.summary') throw Error(summary.type)
         for (const row of summary.sessions) {
+          if(row.session==='child')expect(row.activity).toBe(max>=28?'commandExecution':undefined)
           expect(row).not.toHaveProperty('stoppedBy')
           expect(row).not.toHaveProperty('repeatedCommand')
           expect(row).not.toHaveProperty('quotaPause')
@@ -276,6 +307,12 @@ it('negotiates v21 through v26 per peer while keeping Gemini child sessions visi
       expect(summaries).toContainEqual(expect.objectContaining({ sessions: [
         expect.objectContaining({ session: 'child', parentSessionId: 'master' }),
       ] }))
+      if(max>=28){
+        const at=sent.length
+        await peer({type:'phone.organize',request:'refresh',seed:false,patch:{},refresh:true})
+        expect(sent.slice(at)).toContainEqual(expect.objectContaining({type:'phone.summary'}))
+        expect(sent.at(-1)).toMatchObject({type:'phone.preferences',ack:'refresh'})
+      }
       await peer({ type: 'phone.history', session: 'master', request: 'r' })
       expect(PhoneFrame.parse(sent.at(-1))).toEqual(max >= 22 ? history : {
         type: 'phone.external', request: 'r', session: 'master', state: 'readonly', messages: [], next: null,

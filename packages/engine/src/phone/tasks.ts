@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { basename } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { readLabel, taskLabel } from '@clef/wire'
 import type { Command, Execution, LocalCatalog } from '@clef/contracts'
 import { actor } from '../decisions/wire.ts'
@@ -10,7 +10,7 @@ type Task = Extract<Command['body'], { kind: 'dispatch' | 'resume' }>
 // run, session, parent, permissions or isolation flags to the project launcher.
 export function task(body: Task, paths: string[], catalog: LocalCatalog, device: string, operation: string, previous?: Execution) {
   const prompt = [body.prompt, ...paths.map(path => '附件 · ' + path)].join('\n')
-  const attachments = paths.length ? paths.map(path => basename(path)) : undefined
+  const attachments = paths.length ? paths.map(path => join(basename(dirname(path)), basename(path))) : undefined
   const by = actor('mobile', device)
   const selection = (execution: NonNullable<typeof body.execution>) => {
     const { routeId, model, profile, effort, fast, serviceId } = execution
@@ -34,7 +34,7 @@ export function task(body: Task, paths: string[], catalog: LocalCatalog, device:
     if (base && capability) return { ...base, model, effort, fast, ...(serviceId && { serviceId }) }
   }
   if (body.kind === 'resume') {
-    if (!body.execution) return { by, body: { ...body, prompt, attachments } }
+    if (!body.execution) return { by, body: { ...body, prompt: paths.length ? prompt : body.prompt, attachments } }
     const { effort, fast } = body.execution
     const preset = selection(body.execution)
     if (!preset) return

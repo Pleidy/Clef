@@ -62,6 +62,21 @@ export async function applyWorktree(state: State, effect: Effect, choice: Worktr
   await submit({ type: 'confirmed', effectId: effect.effectId, merge: result.status, preview: result.preview })
 }
 
+export async function filePatch(state:State, turn:TurnData, path:string, merge=false) {
+  const worktree = tree(state, turn)
+  if (merge && worktree) {
+    const detail = Object.values(state.decisions).findLast(d=>d.turnId===turn.turnId && d.request.detail?.kind==='worktree')?.request.detail
+    if (detail?.kind !== 'worktree') return
+    const file = detail.preview.files?.find(f=>f.path===path)
+    if (!file) return
+    const review = await mergeReview(worktree,detail.preview,turn.merge==='conflict',[file])
+    return review.patch ?? review.conflicts?.find(f=>f.path===path)?.patch
+  }
+  const changes = turn.changes
+  const file = changes?.files.find(f=>f.path===path)
+  if (file && changes) return turnDiff(worktree?.project ?? turn.workspaceId,{...changes,files:[file]},turn.shadow)
+}
+
 export function changeItem(state: State, ref: string) {
   const [kind, id, targetHead, head] = ref.split('/')
   const turn: TurnData = state.turns[id]

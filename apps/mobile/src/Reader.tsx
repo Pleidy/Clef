@@ -20,7 +20,8 @@ function cellBody({item}:{item:Cell}) {
   // Recycled cells must not carry local disclosure, media or selection state across messages.
   return <View key={item.id} style={{paddingVertical:6}}>{item.node}</View>
 }
-export function Reader({ children, position, latest, jump }: {
+export function Reader({ children, position, latest, jump, needsDecision }: {
+  needsDecision?: boolean
   children: ReactNode, position: ReadingPosition, latest: string, jump?:string
 }) {
   const data = useMemo(()=>{
@@ -118,11 +119,11 @@ export function Reader({ children, position, latest, jump }: {
           if(e.contentSize.height-e.layoutMeasurement.height-e.contentOffset.y<28)follow()
         }}
         onLayout={layout} onContentSizeChange={layout}/>
-      {away && <Pressable accessibilityRole="button" accessibilityLabel="回到最新消息" hitSlop={6} onPress={() => follow(true)}
+      {away && <Pressable accessibilityRole="button" accessibilityLabel={needsDecision?'需要你确认':'回到最新消息'} hitSlop={6} onPress={() => follow(true)}
         style={[s.row, { alignSelf: 'center', position: 'absolute', bottom: 10, borderRadius: 24, gap: 4,
-          paddingHorizontal: unread ? 13 : 10, height: 38, backgroundColor: colors.surface, borderColor: colors.line,
+          paddingHorizontal: unread || needsDecision ? 13 : 10, minHeight:44,minWidth:44, backgroundColor: colors.surface, borderColor: colors.line,
           borderWidth: 1, boxShadow: '0 2px 10px rgba(0,0,0,0.09)' }]}>
-        {unread && <Text style={s.caption}>新消息</Text>}<Icon name="arrow.down" size={17}/>
+        {(needsDecision || unread) && <Text style={s.caption}>{needsDecision?'需要你确认':'新消息'}</Text>}<Icon name="arrow.down" size={17}/>
       </Pressable>}
     </View>
   </Hold.Provider>

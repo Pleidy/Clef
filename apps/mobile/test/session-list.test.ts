@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PhoneSummary } from '@clef/contracts'
 import { empty, type Local, type Session } from '../src/tasks'
-import { calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
+import { activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
 
 const now = new Date(2026, 11, 13, 0, 10)
 const day = (offset = 0) => new Date(2026, 11, 13 - offset, 0, 5).getTime()
@@ -21,19 +21,19 @@ function show(local: Local, sessions: Session[], search = '', archived = false, 
 const names = (result: ReturnType<typeof show>) => result.groups.map(g => g.rows.map(item => item.title))
 
 describe('手机会话列表', () => {
-  it('opens all groups despite legacy folds and preserves temporary folds across search', () => {
+  it('keeps saved folds across search and reload', () => {
     const local = fixture()
     delete local.listView
     local.folders = { a: { collapsed: true }, b: { pinned: true, name: '项目乙' } }
     local.chats = { old: { archived: true }, new: { name: '旧覆盖' }, moved: { folder: 'b' } }
     const sessions = [chat('new',{title:'联调'}), chat('old'), chat('moved')]
     expect(show(local, sessions).groups.map(g => [g.name, g.collapsed])).toEqual([['项目乙', false], ['Clef', false]])
-    const folded = new Set(['project/a'])
-    const inDrawer = (q: string) => sessionList(local, {type:'phone.summary', sessions, decisions:[], more:false}, q, false, now, folded)
+    local.folded=['project/a']
+    const inDrawer = (q: string) => show(local,sessions,q)
     expect(inDrawer('').groups[1].collapsed).toBe(true)
     expect(inDrawer(' 联调 ').groups[0].collapsed).toBe(false)
     expect(inDrawer('').groups[1].collapsed).toBe(true)
-    expect(show(local, sessions).groups[1].collapsed).toBe(false)
+    expect(show(JSON.parse(JSON.stringify(local)), sessions).groups[1].collapsed).toBe(true)
     expect(local.folders.a.collapsed).toBe(true)
     expect(names(show(local, sessions, '项目乙'))).toEqual([['moved']])
     expect(names(show(local, sessions, '', true))).toEqual([['old']])
@@ -48,6 +48,15 @@ describe('手机会话列表', () => {
     expect(names(result)).toEqual([['pin'], ['parent'], ['wait']])
     expect(result.groups[1].rows[0].at).toBe(day())
     expect(result.counts.get('a')).toBe(3)
+  })
+  it('filters pending, active and ended conversations and names the running step',()=>{
+    const local=fixture()
+    const sessions=[chat('fail',{state:'failed'}),chat('busy',{state:'running',activity:'commandExecution'}),chat('done')]
+    const list=(filter:'需要你'|'进行中'|'已结束')=>sessionList(local,{type:'phone.summary',sessions,decisions:[],more:false},'',false,now,filter)
+    expect(names(list('需要你'))).toEqual([['fail']])
+    expect(names(list('进行中'))).toEqual([['busy']])
+    expect(activityLabel(list('进行中').groups[0].rows[0])).toBe('正在运行命令')
+    expect(names(list('已结束'))).toEqual([['done']])
   })
   it('uses local calendar boundaries across a year change and never fabricates missing dates', () => {
     expect([0, 1, 2, 6, 7, 29, 30].map(i => calendar(day(i), now).period)).toEqual([0, 1, 2, 2, 3, 3, 4])

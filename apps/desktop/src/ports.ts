@@ -77,7 +77,8 @@ export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remot
   | 'report'
   | 'appearance' | 'general' | 'usage' | 'modeldial' | 'integrations'
 export type WorkerDraft = {routeId:string;model:string;effort:string}
-export { checkLabel, handoffStatus, checkReason, shellBody } from '@clef/product/checks'
+export { actionKind, category, groups, describe as describeProcess, type ProcessAction } from '@clef/product/process'
+export { checkLabel, handoffStatus, checkReason } from '@clef/product/checks'
 export type Route = { claudeNetwork?: boolean; worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
 export const quickKey = (id: string) => JSON.stringify(['quick', id])
 export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {

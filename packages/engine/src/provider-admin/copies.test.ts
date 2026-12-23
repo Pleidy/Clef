@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { initialState, transition } from '@clef/orchestrator'
@@ -36,13 +36,21 @@ it('records only display history at finish and at most once per minute while vie
     const path = copyPath(directory, 'master')
     const saved = () => gunzipSync(readFileSync(path)).toString()
     write('start')
+    for(const [role,part] of [
+      ['assistant',{type:'tool_use',id:'call',name:'Bash',input:{command:'pwd'}}],
+      ['user',{type:'tool_result',tool_use_id:'call',content:'phone-only-output'}],
+    ])appendFileSync(file,'\n'+JSON.stringify({type:role,sessionId:'master',cwd:home.path,message:{role,content:[part]}}))
     admin.copies.changed(before, next)
     await admin.copies.drain()
     expect(existsSync(path)).toBe(false)
-    await read()
+    const desktop=await read()
+    if(desktop.kind!=='detail')throw Error(desktop.kind)
     expect(existsSync(path)).toBe(false)
     await admin.copies.drain()
     expect(statSync(path).mode & 0o777).toBe(0o600)
+    expect(JSON.parse(saved()).messages).toEqual(desktop.messages)
+    expect(saved()).not.toContain('phone-only-output')
+    expect(JSON.stringify(await admin.recentHistory(desktop.session,0,true))).toContain('phone-only-output')
     expect(saved()).not.toContain('private-record')
     expect(saved()).toContain('"text":"start"')
     expect(await store.usage()).toMatchObject({ masterCopies: statSync(path).size })

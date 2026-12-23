@@ -1,7 +1,12 @@
 import { isHiddenUserEnvelope } from '@clef/contracts'
+import { clip } from '../projections/operation.ts'
 import { randomUUID } from 'node:crypto'
-import type { NativeHistorySession, PhoneExternal, PhoneFrame, ProviderAdminCommand } from '@clef/contracts'
+import type { NativeHistorySession, ExternalImage, PhoneExternal, PhoneFrame, ProviderAdminCommand } from '@clef/contracts'
 import type { openLedger } from '../ledger.ts'
+
+function files(list:NonNullable<PhoneExternal['files']>) {
+  return list.slice(0,80).map(f=>({...f,path:clip(f.path,1024),patch:f.patch && clip(f.patch,4096)}))
+}
 
 type Request = Extract<PhoneFrame, { type: 'phone.history' }>
 type Ledger = Awaited<ReturnType<typeof openLedger>>
@@ -9,7 +14,8 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 // Never accept a driver, path or run identifier from the phone. A ticket only covers
 // the exact external master and history revision just displayed on this connection.
 export function externalReader(ledger: Ledger, allowed: (id: string) => string | undefined,
-  control: () => boolean, send: (frame: PhoneExternal) => void) {
+  control: () => boolean, send: (frame: PhoneExternal) => void, modern = () => false,
+  remember?: (session:string,cwd:string,images:ExternalImage[])=>void) {
   const tickets = new Map<string, { id: string; expires: number; expected: NativeHistorySession }>()
   const query = async (command: ProviderAdminCommand, verify?: (target: NativeHistorySession) => boolean) =>
     (await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command }, verify)).result
@@ -55,13 +61,17 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         const same = recent && !offset && (revision === version ||
           (driver === 'agy' && revision === version + '/active' && Date.now() - current.updatedAt <= 600000))
         const page: Awaited<ReturnType<typeof query>> = same ? {kind:'detail',session:current,messages:[],next:null} as const :
-          recent ? await ledger.admin.recentHistory(current,offset) :
+          recent ? await ledger.admin.recentHistory(current,offset,modern()) :
             await query({ kind: 'detail', driver, nativeId: session, offset, limit: 64 })
         if (recent && page.kind === 'detail') {
           result.revision = same ? revision : String(page.session.updatedAt) + (page.live?.active ? '/active' : '')
           result.unchanged = !!same
         }
         if (page.kind !== 'detail' || page.session.nativeId !== session || page.session.driver !== driver || !allowed(session)) throw Error()
+        if (modern()) {
+          result.copyAt = page.copyAt
+          remember?.(session,current.cwd,page.messages.flatMap(m=>m.meta?.images ?? []))
+        }
         result.driver = driver
         result.state = driver === 'agy' || current.loadSession === false || page.session.loadSession === false || current.cwd === 'unresolved' ? 'readonly' : writer || page.session.writer ? 'busy' : !control() ? 'readonly' : 'available'
         if (result.state === 'available') {
@@ -71,14 +81,42 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
           tickets.set(session, { id: result.ticket, expires: Date.now() + 120000, expected: page.session })
         } else tickets.delete(session)
         result.next = page.next
-        if (page.live) result.live = page.live
-        if (page.files) result.files = page.files
-        for (const { role, text, meta } of page.messages) {
+        if (page.live) result.live = modern() ? {...page.live,focus:page.live.focus && clip(page.live.focus,800),
+          tools:page.live.tools?.slice(-80).map(t=>({...t,name:clip(t.name,128),summary:clip(t.summary,800)}))} : page.live
+        if (page.files) result.files = modern() ? files(page.files) : page.files
+        if (modern() && page.files && page.files.length>80) result.fileCount=page.files.length
+        let remaining=64*1024, bytes=0
+        for (let i=page.messages.length-1;i>=0;i--) {
+          const { role, text, meta, outputs }=page.messages[i]
           if (role === 'tool' || (!text.trim() && !meta?.tools?.length && !meta?.thinking && !(role === 'user' && meta?.images?.length)) || (role === 'user' && isHiddenUserEnvelope(text))) continue
           // Installed phones only understand the original three tool states.
           const tools = meta?.tools?.map(tool => ({ ...tool, status: tool.status === 'stopped' ? 'failed' as const : tool.status }))
-          result.messages.push({ role, text, ...(meta && { meta: { ...meta, tools } }) })
+          if (modern()) {
+            const tails:Record<string,string>={}
+            for(const [id,s] of Object.entries(outputs??{}).reverse()){
+              if(!remaining)break
+              if(Number(id)>=80)continue
+              const tail=clip(s.slice(-2048).trimEnd().split('\n').slice(-6).join('\n'),960)
+              const size=Buffer.byteLength(JSON.stringify([id,tail]))+1
+              if(size>remaining){remaining=0;break}
+              tails[id]=tail
+              remaining-=size
+            }
+            const message:PhoneExternal['messages'][number]={role,text:clip(text,256*1024),
+              ...(Object.keys(tails).length && {outputs:tails}),
+              ...(meta?.files && meta.files.length>80 && {fileCount:meta.files.length}),meta:meta && {...meta,
+              files:meta.files && files(meta.files),thinking:meta.thinking && clip(meta.thinking,4096),
+              steps:meta.steps?.slice(0,80).map(s=>({...s,title:clip(s.title,512)})),
+              tools:tools?.slice(0,80).map(t=>({...t,name:clip(t.name,128),summary:clip(t.summary,800)}))}}
+            bytes+=Buffer.byteLength(JSON.stringify(message))+1
+            if(bytes>1024*1024 && result.messages.length){
+              result.next=(page.next??0)+i+1
+              break
+            }
+            result.messages.push(message)
+          } else result.messages.push({ role, text, ...(meta && { meta: { ...meta, tools } }) })
         }
+        result.messages.reverse()
       }
     } catch {
       result.state = 'error'

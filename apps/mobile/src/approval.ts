@@ -74,3 +74,15 @@ export function questions(prompt: Extract<Decision['prompt'], { kind: 'form' }>)
     return options ? { ...field, options: options.map((o: { label: string }) => o.label) } : field
   }) }
 }
+
+export function directAnswer({prompt,impact}:Decision){
+  if(prompt.kind==='form'){
+    if(prompt.fields.length!==1)return false
+    const field=prompt.fields[0]
+    return field.type==='choice'||field.type==='boolean'
+  }
+  if(prompt.kind!=='question'||!prompt.options?.length)return false
+  const raw=parse(impact)
+  const question=Array.isArray(raw)?raw[0]:raw
+  return !question?.multiSelect && !question?.isOther && !question?.isSecret
+}

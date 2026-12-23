@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Client } from '../src/client'
 import { Downloads } from '../src/downloads'
-import { cached, clearAttachments, entry, fetchAttachment, type Asset } from '../src/attachments'
+import { File, Directory, Paths } from 'expo-file-system'
+import { remotePicture, cacheUpload, cached, clearAttachments, entry, fetchAttachment, type Asset } from '../src/attachments'
 
 vi.mock('../src/crypto', () => ({
   bytes(data: string, length: number) {
@@ -91,4 +92,35 @@ it('receives three chunks out of order, writes in order, and stops on a switch',
   const second = read()
   downloads.cancel()
   await expect(second).rejects.toThrow('中断')
+})
+
+it('moves confirmed originals into the download cache keyed by the verified content revision', async () => {
+  const file = new File(new Directory(Paths.cache,'draft'),'photo.jpg')
+  file.writeSync(new Uint8Array())
+  file.open().writeBytesSync(new Uint8Array(5))
+  const asset = {...base,input:true,name:'照片.jpg'}
+  cacheUpload('phone',file,asset)
+  expect(file.exists).toBe(false)
+  const download = vi.fn()
+  const target = entry('phone','turn',1,{...asset,id:'new-handle'})
+  expect(await fetchAttachment({download} as unknown as Client,'sub',target,()=>{})).toBe(cached(target))
+  expect(download).not.toHaveBeenCalled()
+})
+
+it('renews an inline image handle after a failed download and on reconnect for the original',async()=>{
+  const tool=vi.fn()
+  const download=vi.fn(async (_s,id,_size,_offset,write)=>{
+    if(id==='stale')throw Error('断开')
+    write(btoa('hello'),5)
+  })
+  const device={deviceId:'photo'}
+  const client={current:device,device,tool,download,subscribed:()=>true}
+  for(const id of ['stale','ok','new'])tool.mockResolvedValueOnce({asset:{...base,id,name:'x.png',
+    image:{width:1,height:1,preview:{size:5,id:id==='stale'?id:'small'}}}})
+  const picture=remotePicture(client as unknown as Client,'s','x.png')
+  await expect(picture.load(true)).rejects.toThrow('断开')
+  await picture.load(true)
+  client.device={...device}
+  await picture.load()
+  expect(download.mock.calls.map(c=>c[1])).toEqual(['stale','small','new'])
 })

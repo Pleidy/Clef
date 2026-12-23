@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ProviderAdminResult } from '@clef/contracts'
 import { expect, it } from 'vitest'
-import { nativeHistory, subagentHistory } from '../src/index.ts'
+import { photoSource, nativeHistory, subagentHistory } from '../src/index.ts'
 
 const owner = () => ({ writer: null })
 const stamp = (n: number) => new Date(n * 1000).toISOString()
@@ -89,6 +89,13 @@ it('reads Codex reasoning, patch and calls through compaction and removes rolled
   expect(page.messages[4].meta?.tools).toMatchObject([{ status: 'done', durationMs: 1000 }])
   expect(page.files).toMatchObject([{ path: 'a.ts', additions: 1, deletions: 1 }])
   expect(page.messages[5].meta?.durationMs).toBe(7000)
+  const desktop=structuredClone(page.messages)
+  expect(desktop[4]).not.toHaveProperty('outputs')
+  const phone=await history.detail('s',0,12,'content')
+  expect((await history.detail('s',0,Infinity)).messages).toEqual(desktop)
+  expect((await history.detail('s')).messages).toEqual(desktop)
+  expect(phone.messages[4].outputs?.[0]).toBe('ok')
+  expect(phone.messages[3].outputs?.[0]).toContain('code 1')
   appendFileSync(file, JSON.stringify(event('task_started', 12)))
   expect((await history.detail('s')).live).toMatchObject({ active: true, startedAt: 12000 })
 })
@@ -243,4 +250,18 @@ it('counts only user and assistant rows for Claude questions, tools, results and
     expect(page.live?.active).toBe(false)
     ProviderAdminResult.parse({type:'provider.admin.result',requestId:'r',result:page})
   }
+})
+
+it('reads an inline user image in chunks without sending its base64 in mobile history',async()=>{
+  using dir=mkdtempDisposableSync('/tmp/clef-history-image-')
+  const data=Buffer.from('会话图片内容')
+  const image={type:'input_image',image_url:'data:image/png;base64,'+data.toString('base64')}
+  write(join(dir.path,'sessions/test.jsonl'),{type:'session_meta',payload:{id:'s',cwd:dir.path,source:'cli'}},
+    response(message('user',[image]),1),response(answer('字'.repeat(30000)),2))
+  const history=nativeHistory(dir.path,'codex',owner)
+  const page=await history.detail('s',0,12,'content')
+  expect(page.messages[1].text).toHaveLength(30000)
+  expect(JSON.stringify(page)).not.toContain(data.toString('base64'))
+  const photo=photoSource.get(page.messages[0].meta!.images![0])!
+  expect(await photo.read(4,7)).toEqual(data.subarray(4,11))
 })

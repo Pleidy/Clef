@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { PhoneFrame } from '@clef/contracts'
 import { OutputStore } from '@clef/output'
 import type { Turn } from '@clef/orchestrator'
@@ -9,6 +9,7 @@ import { openStore } from '@clef/store'
 import { evidence } from '../commands/provider.ts'
 import { toolSteps } from '../files/tools.ts'
 import { ProviderOutput } from '../projections/provider.ts'
+import { operationDetails } from '../projections/operation.ts'
 import { activity } from './activity.ts'
 import { task } from './tasks.ts'
 
@@ -35,7 +36,8 @@ it('serves only scoped attachments and public summaries, including chunked gener
   mkdirSync(join(dir.path, 'attachments', folder), { recursive: true })
   writeFileSync(join(dir.path, 'attachments', folder, '原稿.txt'), 'draft')
   await view.history(t, ['linked.pdf', 'report.pdf', 'index.html', 'plot.svg'], () => true, [folder + '/原稿.txt'])
-  const frame = frames[0]
+  expect(frames[0]).toMatchObject({assets:[{name:'原稿.txt',input:true}]})
+  const frame = frames.at(-1)!
   if (frame.type !== 'phone.activity') throw Error('expected activity')
   expect(JSON.stringify(frame)).not.toContain('private bytes')
   expect(frame.steps[0].detail).toBe('Public')
@@ -216,4 +218,60 @@ it('keeps legacy ACP diff paths separate until each edit succeeds', () => {
   update('failed', { status: 'failed' })
   update('src', { status: 'completed' })
   expect(report.result(true, '').artifacts.map(a => a.ref)).toEqual(['test/index.ts', 'src/index.ts'])
+})
+
+it('publishes live source files and old flat uploads using content revisions', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-live-input-'))
+  const folder = 'eca04fa4-f82f-4813-80ee-823730eadaa2'
+  mkdirSync(join(dir.path,'attachments',folder),{recursive:true})
+  const refs = [folder+'/code.ts',folder+'/a.yaml',folder+'.log']
+  for (const ref of refs) writeFileSync(join(dir.path,'attachments',ref),'abc')
+  const sent:PhoneFrame[]=[]
+  const view = activity(dir.path,'sub',v=>sent.push(v),true,true)
+  await view.inputs('t',refs,()=>true)
+  expect(sent[0]).toMatchObject({assets:['code.ts','a.yaml',folder+'.log'].map(name=>({name,input:true,
+    revision:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'}))})
+})
+
+it('sends the current operation, a bounded failure tail and per-edit counts only to v28',()=>{
+  const turn={turnId:'t'} as Turn
+  const frames:PhoneFrame[]=[]
+  const push=(value:PhoneFrame)=>frames.push(PhoneFrame.parse(value))
+  const live=activity('','s',push,true,true,true)
+  const command={id:'1',type:'commandExecution',command:'pnpm test'}
+  live.live(turn,command,false)
+  expect(frames.at(-1)).toMatchObject({steps:[{command:'pnpm test',state:'running'}]})
+  live.live(turn,{...command,status:'failed',exitCode:2,durationMs:73,aggregatedOutput:'字'.repeat(4000)+'\n末行'},true)
+  live.live(turn,{id:'2',type:'fileChange',changes:[{path:'a.ts',diff:'--- a\n+++ b\n-a\n+b\n+c'}]},true)
+  live.live(turn,{id:'3',type:'dynamicToolCall',tool:'Read',arguments:{file_path:'b.ts'}},true)
+  const frame=frames.at(-1)!
+  if(frame.type!=='phone.activity')throw Error()
+  expect(frame.steps).toMatchObject([{error:'退出码 2',durationMs:73,output:expect.stringMatching(/末行$/)},
+    {detail:'a.ts',additions:2,deletions:1},{tool:'Read',detail:'b.ts'}])
+  expect(Buffer.byteLength(JSON.stringify(frame.steps[0]))).toBeLessThanOrEqual(2048)
+  activity('','s',push,true,true).live(turn,command,true)
+  expect(frames.at(-1)).not.toHaveProperty('steps.0.command')
+})
+
+it('keeps the duration captured at completion when subscribing mid-turn',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'clef-step-time-'))
+  const db=await openStore(dir.path)
+  const clock=vi.spyOn(Date,'now').mockReturnValue(1000)
+  try{
+    const output=new ProviderOutput(dir.path,db,()=>undefined,async()=>{},()=>{},async()=>{})
+    const effect={sessionId:'s',turnId:'t',attemptId:'a'} as Parameters<typeof output.command>[0]
+    const item={id:'step',type:'commandExecution',command:'pwd'}
+    await output.command(effect,{method:'item/started',params:{item}})
+    clock.mockReturnValue(1450)
+    await output.command(effect,{method:'item/completed',params:{item}})
+    clock.mockReturnValue(50000)
+    const frames:PhoneFrame[]=[]
+    const view=activity(dir.path,'watch',f=>frames.push(f),true,true,true)
+    output.follow('s','t',()=>{},(op,done)=>view.live({turnId:'t'} as Turn,op,done))()
+    expect(frames.at(-1)).toMatchObject({steps:[{durationMs:450}]})
+  }finally{clock.mockRestore();await db.close()}
+})
+it('ignores malformed operation fields and normalizes elapsed milliseconds',()=>{
+  const bad={arguments:{old_string:1,new_string:['x'],query:{},path:false},durationMs:-1.5}
+  expect(operationDetails(bad as never)).toEqual({durationMs:0})
 })

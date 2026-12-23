@@ -1,10 +1,12 @@
+import { photoSource, type InlinePhoto } from '@clef/provider-admin'
+import { clip } from '../projections/operation.ts'
 import { resolve } from 'node:path'
 import { blockKey, checkout } from '@clef/orchestrator'
 import { mobileActions } from './actions.ts'
 import { continuation, nativeParents, parentOf } from '../delete.ts'
-import { sessionRows } from '../commands/queries.ts'
+import { sessionRows, queuedMessages } from '../commands/queries.ts'
 import { temporary } from '../projects/index.ts'
-import type { TurnData } from '../session-features/state.ts'
+import type { TurnData, SessionData } from '../session-features/state.ts'
 import { preferences } from './preferences.ts'
 import { repositoryLookup } from './repository.ts'
 import { externalReader } from './external.ts'
@@ -24,7 +26,7 @@ import { boundModels } from './models.ts'
 import { launcher, task } from './tasks.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
-type Detail = { reading?: { ref: string, text: string, next: number }, attach?: () => void, activity?: ReturnType<typeof activity>, scanned: Set<string>, pending: Promise<void>, leave: () => void, sessionId: string, requestId: string, cursor: Cursor, turnId?: string, more?: boolean, questions: Map<string, string>, stop?: () => void }
+type Detail = { queue?: string, inputs?: Set<string>, reading?: { ref: string, text: string, next: number }, attach?: () => void, activity?: ReturnType<typeof activity>, scanned: Set<string>, pending: Promise<void>, leave: () => void, sessionId: string, requestId: string, cursor: Cursor, turnId?: string, more?: boolean, questions: Map<string, string>, stop?: () => void }
 
 function steers(turn: TurnData) {
   return JSON.stringify(turn.steers?.map(({ messageId, prompt }) => ({ messageId, prompt })) ?? [])
@@ -49,6 +51,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   remote?: () => Extract<import('@clef/contracts').PhoneFrame, {type:'phone.remote'}>) {
   function updateRemote() { if (version && remote) send(remote()) }
   const photos = uploads(directory, device)
+  let writing = Promise.resolve()
   const by = actor('mobile', device.deviceId)
   const lookup = async (id: string) => await ledger.lookup(id, by) ?? ledger.lookup(id, launcher(device.deviceId))
   let announceTimer: ReturnType<typeof setTimeout> | undefined
@@ -80,14 +83,22 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     if (version === 21 && value.type === 'phone.external' && value.driver === 'gemini') {
       value = { type: 'phone.external', request: value.request, session: value.session, state: 'readonly', messages: [], next: null }
     }
-    if (!closed && device.status === 'active') link.send(value, compress(value))
+    if (!closed && device.status === 'active') link.send(value, value.type !== 'phone.chunk' && compress(value))
   }
-  const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles)
   const prefs = preferences(ledger, directory)
   const announceList = (value: ListPatch) => send({ type: 'phone.preferences', value })
   const external = new Map<string, string>()
+  const media = activity(directory,'preview',send,false,true,true)
+  const roots = new Map<string,{cwd:string,images:Map<string,InlinePhoto|undefined>}>()
+  const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles,
+    {media, root:id=>external.has(id) ? roots.get(id) : undefined})
   const history = externalReader(ledger, id => external.get(id),
-    () => !closed && device.status === 'active' && device.access === 'control', send)
+    () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images)=>{
+      const previous = roots.get(session)
+      const files = previous?.cwd===cwd ? previous.images : new Map<string,InlinePhoto|undefined>()
+      for(const image of images) files.set(image.file,photoSource.get(image))
+      roots.set(session,{cwd,images:files})
+    })
   let scheduled = false
   const repository = repositoryLookup(() => {
     if (scheduled || closed) return
@@ -98,7 +109,9 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     prefs.listeners.delete(announceList)
     closed = true
     // A submitted photo can still be awaiting the ledger commit.
-    void ledger.serial(async () => photos.close(device.status === 'active' && device.access === 'control')).catch(() => {})
+    void ledger.serial(async () => {
+      void writing.then(() => photos.close(device.status === 'active' && device.access === 'control')).catch(() => {})
+    }).catch(() => {})
     ledger.listeners.delete(update)
     detail?.stop?.()
     detail?.leave()
@@ -171,6 +184,8 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
           createdAt: created.get(row.session), updatedAt: projection?.updatedAt ?? turn?.endedAt ?? turn?.startedAt,
           startedAt: turn?.startedAt, endedAt: turn?.endedAt ?? (row.state === 'waiting' ? projection?.updatedAt : undefined),
           tokens: totals.get(row.attempt), continuation: borrowed ? true : undefined,
+          ...(version>=28 && projection?.activity && {activity:clip(projection.activity,128)}),
+          ...(version>=28 && row.state==='stopped' && projection?.stoppedBy && {canContinue:true}),
           pendingKeys: projection?.pendingKeys,
           checksFailed: projection?.checks === 'failed' || undefined,
           mergeState: projection?.merge === 'ready' || projection?.merge === 'conflict' ? projection.merge : undefined,
@@ -281,7 +296,27 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     if (page.snapshot) {
       view.questions.clear()
       view.scanned.clear()
-      view.activity = activity(directory,requestId,value=>{ if(detail===view) send(value) },true,true)
+      view.inputs = undefined
+      view.queue = undefined
+      view.activity = activity(directory,requestId,value=>{ if(detail===view) send(value) },true,true,version >= 28)
+    }
+    if (version >= 28) {
+      const turn = session && state.turns[state.attempts[session.attempt].currentTurnId]
+      const steer = !!turn && turn.status === 'running' && ledger.canSteer(turn.turnId)
+      const source = [...queuedMessages(state, state.sessions[sessionId] as SessionData)]
+      if (turn?.status === 'queued') source.unshift({messageId:turn.turnId, prompt:turn.input ?? ''})
+      const messages = source.map(({ messageId, prompt, execution }) => ({
+        messageId, steer: steer && !execution,
+        prompt: Buffer.from(prompt.slice(0, 8192)).subarray(0, 8192).toString().replace(/^(?:照片附件|附件) · .*$/gm, '').trim(),
+      }))
+      const key = JSON.stringify([steer, messages])
+      if (key !== view.queue) {
+        view.queue = key
+        for (let i = 0; i === 0 || i < messages.length; i += 1) {
+          send({ type: 'phone.queue', subscriptionId: requestId, steer, more: i + 1 < messages.length, messages: messages.slice(i, i + 1) })
+        }
+        for (const { messageId } of messages) loadInputs(view, messageId)
+      }
     }
     if (page.snapshot || turnId !== view.turnId) {
       view.stop?.()
@@ -295,7 +330,10 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     for (const event of page.events) {
       if (event.kind === 'state') {
         const turn: TurnData = state.turns[event.id]
-        if (turn?.steers?.length) steering.add(event.id)
+        if (turn?.steers?.length) {
+          steering.add(event.id)
+          if (version >= 28) for (const m of turn.steers) loadInputs(view, m.messageId)
+        }
         const input = turn?.input
         if (input != null && !(event.id in results) && input.length <= remaining) {
           results[event.id] = input
@@ -372,12 +410,25 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   }
 
   // Reissue handles on the current subscription only. Never accept file paths from a peer.
+  function loadInputs(view: Detail, id: string) {
+    const seen = view.inputs ??= new Set()
+    if (seen.has(id)) return
+    seen.add(id)
+    const activity = view.activity
+    const alive = () => !closed && detail === view && view.activity === activity && !(ledger.desktopState().turns[id] as TurnData)?.hidden
+    void ledger.attachmentRefs(id).then(refs => {
+      if (refs.length && alive()) return activity?.inputs(id, refs, alive)
+    }).catch(() => seen.delete(id))
+  }
   function scan(view: Detail, id: string, completedOnly = false) {
     const state = ledger.desktopState()
     const turn: TurnData = state.turns[id]
     if (!turn || turn.hidden || turn.sessionId !== view.sessionId || view.scanned.has(id)) return
     if (turn.endedAt === undefined || turn.checkpoint === 'pending') {
-      if (!completedOnly) view.activity?.start(turn)
+      if (!completedOnly) {
+        view.activity?.start(turn)
+        loadInputs(view, id)
+      }
       return
     }
     view.scanned.add(id)
@@ -510,10 +561,12 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     if (version && typeof raw === 'object' && raw && 'type' in raw && String(raw.type).startsWith('phone.')) {
       const message = PhoneFrame.parse(raw)
       if (message.type === 'phone.action') {
+        if (version < 28 && (['queueDraft','preview','paths','subagents'].includes(message.action.kind) || message.action.kind==='diff' && message.action.path)) return
         void actions(message).catch(() => link.close())
         return
       }
       if (message.type === 'phone.organize') {
+        if(version>=28 && message.refresh){previous='';await overview()}
         const value = device.access === 'control' ? prefs.apply(message.patch, message.seed) : prefs.read()
         return send({ type: 'phone.preferences', value, ack: message.request })
       }
@@ -539,7 +592,8 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         return
       }
       if (message.type === 'phone.download') {
-        if (detail?.requestId === message.subscriptionId) void detail.activity?.download(message.id, message.offset).catch(() => link.close())
+        if (version>=28 && message.subscriptionId==='preview') void media.download(message.id,message.offset).catch(()=>link.close())
+        else if (detail?.requestId === message.subscriptionId) void detail.activity?.download(message.id, message.offset).catch(() => link.close())
         return
       }
       if (message.type === 'phone.probe') return send(message)
@@ -566,8 +620,18 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         return send({ type: 'phone.item', subscriptionId, ref, text: chunk, offset, more })
       }
       if (message.type === 'phone.revoke') return revoke()
-      if (message.type === 'phone.upload') return send(device.access === 'readOnly'
-        ? { type: 'phone.progress', id: message.id, received: 0, status: 'failed' } : photos.receive(message))
+      if (message.type === 'phone.upload') {
+        // Keep disk I/O ordered per connection, outside the ledger writer.
+        writing = writing.then(async () => {
+          const progress = device.access === 'readOnly'
+            ? { type: 'phone.progress' as const, id: message.id, received: 0, status: 'failed' as const, reason: '这台手机仅可查看' }
+            : await photos.receive(message).catch(() => ({ type: 'phone.progress' as const, id: message.id,
+              received: 0, status: 'failed' as const, reason: '电脑无法写入文件' }))
+          const { type, id, status, received } = progress
+          send(version >= 28 ? progress : { type, id, status, received })
+        })
+        return
+      }
       return link.close()
     }
     const frame = WireFrame.parse(raw)
@@ -601,7 +665,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       const sessionId = cursor.stream.slice(8)
       if (!ledger.desktopState().sessions[sessionId]) { previous = ''; return overview() }
       detail = { sessionId, scanned: new Set(), pending: Promise.resolve(),
-        activity: activity(directory, requestId, value => { if (detail?.requestId === requestId) send(value) }, true, true), leave: ledger.watchSession(sessionId), requestId, cursor, questions: new Map() }
+        activity: activity(directory, requestId, value => { if (detail?.requestId === requestId) send(value) }, true, true, version >= 28), leave: ledger.watchSession(sessionId), requestId, cursor, questions: new Map() }
       return publish(detail, frame)
     }
     if (body.kind === 'unsubscribe') {
@@ -612,7 +676,9 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       }
       return
     }
-    if (device.access === 'readOnly' || !['answer', 'merge', 'discard', 'stop', 'dispatch', 'resume'].includes(body.kind)) {
+    const queueAction = (body.kind === 'queueRemove' || body.kind === 'queueSendNow') && version >= 28 &&
+      sessions.has(body.sessionId) && !external.has(body.sessionId) && !sessions.get(body.sessionId)?.continuation
+    if (device.access === 'readOnly' || !queueAction && !['answer', 'merge', 'discard', 'stop', 'dispatch', 'resume'].includes(body.kind)) {
       return send({ type: 'receipt', operationId, recordedAt: Date.now(), digest: 'denied',
         result: { status: 'rejected', reason: device.access === 'readOnly' ? 'read-only' : 'phone-operation' } })
     }

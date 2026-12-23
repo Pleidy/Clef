@@ -2,17 +2,9 @@ import { memo, useMemo, useState, type ReactNode } from 'react'
 import { DynamicColorIOS, Linking, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { MarkedToken, Token, Tokens } from 'marked'
-import Prism from 'prismjs'
-import 'prismjs/components/prism-typescript.js'
-import 'prismjs/components/prism-jsx.js'
-import 'prismjs/components/prism-tsx.js'
-import 'prismjs/components/prism-json.js'
-import 'prismjs/components/prism-python.js'
-import 'prismjs/components/prism-bash.js'
-import 'prismjs/components/prism-swift.js'
-import 'prismjs/components/prism-sql.js'
-import 'prismjs/components/prism-diff.js'
-import { messageLink, parseMessage, tableWidths } from './reading'
+import { CodeLines } from './Syntax'
+import { BodyImage, FileLinks, FileText } from './FileLinks'
+import { fileTarget, inlinePath, messageParts, messageLink, parseMessage, tableWidths } from './reading'
 import { Copy } from './MessageTools'
 import { useDisclosure } from './Reader'
 import { colors } from './theme'
@@ -22,29 +14,8 @@ const codeBackground = DynamicColorIOS({ light: 'rgba(0,0,0,0.048)', dark: 'rgba
 const blue = DynamicColorIOS({ light: '#245eaa', dark: '#90bfff' })
 const purple = DynamicColorIOS({ light: '#8048a6', dark: '#ce9bff' })
 const green = DynamicColorIOS({ light: '#147056', dark: '#87ddae' })
-const syntax = new Map([
-  ['string', green], ['inserted', green], ['keyword', purple], ['boolean', purple],
-  ['number', purple], ['function', blue], ['class-name', blue], ['property', blue],
-  ['comment', colors.muted], ['deleted', colors.red],
-])
-
-function paint(value: Prism.TokenStream, key = 0): ReactNode {
-  if (typeof value === 'string') return value
-  if (Array.isArray(value)) return value.map(paint)
-  return <Text key={key} style={{ color: syntax.get(value.type) }}>{paint(value.content)}</Text>
-}
-
-const Highlight = memo(function Highlight({ name, text }: { name: string, text: string }) {
-  const lang = ['sh', 'shell', 'zsh'].includes(name) ? 'bash' : name
-  const grammar = Object.hasOwn(Prism.languages, lang) && Prism.languages[lang]
-  if (grammar && typeof grammar === 'object' && text.length <= 12000) {
-    try { return paint(Prism.tokenize(text, grammar)) } catch { /* Plain text remains readable. */ }
-  }
-  return text
-})
-
 function Tool({ label, name, press }: { label: string, name: SymbolName, press(): void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} style={[s.tap, { minHeight: 36, minWidth: 36 }]} onPress={press}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} style={[s.tap, { minHeight: 44, minWidth: 44 }]} onPress={press}>
     <Icon name={name} size={15} color={colors.muted}/>
   </Pressable>
 }
@@ -62,7 +33,7 @@ function Expandable({ title, tools, body, note }: {
       {body(false)}
       {note}
     </View>
-    {full && <Modal presentationStyle="fullScreen" animationType="slide" onRequestClose={() => show(false)}>
+    {full && <Modal presentationStyle="fullScreen" animationType="none" onRequestClose={() => show(false)}>
       <SafeAreaView style={s.root}>
         <View style={[s.top, { gap: 8, paddingRight: 10 }]}>
           <Text numberOfLines={1} style={[s.title, { flex: 1 }]}>{title}</Text>{tools}
@@ -76,7 +47,7 @@ function Expandable({ title, tools, body, note }: {
 
 function Fold({ open, toggle, label }: { open: boolean, toggle(): void, label: string }) {
   return <Pressable onPress={toggle} accessibilityRole="button" style={[s.row, { justifyContent: 'center',
-    minHeight: 36, borderTopWidth: 0.5, borderColor: colors.line, gap: 6 }]}>
+    minHeight: 44, borderTopWidth: 0.5, borderColor: colors.line, gap: 6 }]}>
     <Text style={s.caption}>{open ? '收起' : label}</Text><Icon name={open ? 'chevron.up' : 'chevron.down'} size={11} color={colors.muted}/>
   </Pressable>
 }
@@ -93,7 +64,7 @@ function Code({ block }: { block: Tokens.Code }) {
   </>} note={long && <Fold open={open} toggle={toggle} label={'展开全部 ' + lines.length + ' 行'}/>}
     body={full => {
       const text = full || open || !long ? block.text : lines.slice(0, 10).join('\n')
-      const content = <Text selectable style={[s.mono, { padding: 12 }]}><Highlight name={name} text={text}/></Text>
+      const content = <CodeLines name={name} text={text} wrap={wrap}/>
       return wrap ? content : <ScrollView horizontal directionalLockEnabled>{content}</ScrollView>
     }}/>
 }
@@ -109,17 +80,18 @@ function inline(tokens: Token[], onLink?: Link, depth = 0): ReactNode {
       case 'del': return <Text key={i} style={{ textDecorationLine: 'line-through' }}>{nested()}</Text>
       case 'br': return '\n'
       case 'html': return /^<br\s*\/?>$/i.test(t.raw) ? '\n' : t.raw
-      case 'codespan': return <Text key={i} style={{ fontFamily: 'Menlo', fontSize: 12.75, backgroundColor: codeBackground, borderRadius: 4, paddingHorizontal: 3 }}> {t.text} </Text>
+      case 'codespan': return <Text key={i} style={{ fontFamily: 'Menlo', fontSize: 12.75, backgroundColor: codeBackground, borderRadius: 4, paddingHorizontal: 3 }}> <FileText href={t.text}>{t.text}</FileText> </Text>
       case 'link':
       case 'image': {
         const label = t.text ? nested() : t.type === 'image' ? '图片' : t.href
         const link = messageLink(t.href)
-        if (link?.file) {
-          const ext = /\.([a-z0-9]{1,6})$/i.exec(link.file)?.[1]
-          return <Text key={i} style={{ color: blue }}>
+        const target=fileTarget(t.href)
+        if (target) {
+          const ext = /\.([a-z0-9]{1,6})$/i.exec(target.path)?.[1]
+          return <FileText explicit key={i} href={t.href}>
             <Text style={{ fontSize: 10, fontWeight: '600', backgroundColor: colors.selection }}> {ext?.toUpperCase() || '▤'} </Text>
-            {' '}{t.text ? label : link.file}
-          </Text>
+            {' '}{t.text ? label : target.path.split('/').at(-1)}
+          </FileText>
         }
         if (link?.session && onLink) return <Text key={i} accessibilityRole="link" style={{ color: blue }}
           onPress={() => onLink(link.session, link.turn)}>{label}</Text>
@@ -129,7 +101,16 @@ function inline(tokens: Token[], onLink?: Link, depth = 0): ReactNode {
       }
       case 'paragraph': return nested()
       case 'escape': return t.text
-      case 'text': return t.tokens ? nested() : t.text
+      case 'text': {
+        if(t.tokens)return nested()
+        const parts:ReactNode[]=[]
+        let start=0
+        for(const hit of t.text.matchAll(inlinePath)){
+          parts.push(t.text.slice(start,hit.index),<FileText key={hit.index} href={hit[0]}>{hit[0]}</FileText>)
+          start=hit.index+hit[0].length
+        }
+        return [...parts,t.text.slice(start)]
+      }
       case 'checkbox': return t.checked ? '☑ ' : '☐ '
       default: return t.raw
     }
@@ -174,6 +155,23 @@ export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?:
         case 'heading': return <Text selectable accessibilityRole="header" key={i}
           style={[s.responseTitle, { marginTop: i ? 10 : 0, marginBottom: 2, fontWeight: t.depth < 3 ? '700' : '600',
             fontSize: t.depth === 1 ? 22 : t.depth === 2 ? 19 : 17, lineHeight: t.depth === 1 ? 30 : 26 }]}>{inline(t.tokens, onLink)}</Text>
+        case 'paragraph':
+        case 'text': {
+          const parts:ReactNode[]=[]
+          let line:Token[]=[]
+          const flush=()=>{
+            if(line.length)parts.push(<Text key={parts.length} selectable style={s.response}>{inline(line,onLink)}</Text>)
+            line=[]
+          }
+          for(const token of t.tokens??[t]){
+            const target=token.type==='image' && fileTarget(token.href)
+            if(!target){line.push(token);continue}
+            flush()
+            parts.push(<BodyImage key={parts.length} path={target.path}/>)
+          }
+          flush()
+          return <View key={i} style={{gap:6}}>{parts}</View>
+        }
         case 'code': return <Code key={i} block={t}/>
         case 'table': return <Table key={i} table={t} onLink={onLink}/>
         case 'blockquote': {
@@ -200,7 +198,10 @@ export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?:
   </View>
 }
 
-export const Response = memo(function Response({ text, onLink }: { text: string; onLink?: Link }) {
+const Part = memo(function Part({ text, onLink }: { text: string; onLink?: Link }) {
   const tokens = useMemo(() => parseMessage(text), [text])
-  return <Blocks tokens={tokens} onLink={onLink}/>
+  return <FileLinks text={text}><Blocks tokens={tokens} onLink={onLink}/></FileLinks>
+})
+export const Response = memo(function Response({text,onLink}:{text:string,onLink?:Link}){
+  return <View style={{gap:8}}>{messageParts(text).map((part,index)=><Part key={index} text={part} onLink={onLink}/>)}</View>
 })

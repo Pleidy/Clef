@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest'
 import type { Decision } from '@clef/contracts'
-import { approval, questions } from '../src/approval'
-import { chatGroups, command, empty, groups, heads, policy, replies, settle, type Message } from '../src/tasks'
+import { approval, directAnswer, questions } from '../src/approval'
+import { chatGroups, command, empty, groups, heads, selectFiles, policy, replies, settle, type Message } from '../src/tasks'
 
 const text = (tool: string, input: object) => JSON.stringify({ tool, input })
 it('presents command, directory and reason separately without exposing a JSON card', () => {
@@ -16,6 +16,14 @@ it('summarizes file changes and makes missing provider detail explicit', () => {
 it('shows the tool and named MCP arguments', () => {
   const card = approval(text('lookup', { path: 'src', options: { depth: 2 } }))
   expect(card.lines.map(l => l.value)).toEqual(['lookup', 'src', 'depth · 2'])
+})
+it('only sends a single choice immediately when no further answer is needed',()=>{
+  const prompt={kind:'question',text:'请选择',options:['甲','乙']}
+  expect(directAnswer({prompt,impact:''} as Decision)).toBe(true)
+  expect(directAnswer({prompt,impact:'[{"multiSelect":true}]'} as Decision)).toBe(false)
+  expect(directAnswer({prompt,impact:'[{"isOther":true}]'} as Decision)).toBe(false)
+  const field={fieldId:'one',type:'choice',label:'第一项',required:true,options:prompt.options}
+  expect(directAnswer({prompt:{kind:'form',text:'请选择',fields:[field,{...field,fieldId:'two'}]}} as Decision)).toBe(false)
 })
 it('keeps form field ids and restores the choices from recorded multi-question prompts', () => {
   const result = questions({ kind: 'form', text: JSON.stringify([{ id: 'a', options: [{ label: '蓝' }] }]),
@@ -39,29 +47,28 @@ it('dispatches the selected profile and resumes the original attempt for quick r
   expect(command(first).body).toMatchObject({ kind: 'dispatch', execution: draft.execution, projectId: 'project' })
   expect(command(next).body).toMatchObject({ kind: 'resume', sessionId: 's', attemptId: 'a', prompt: '继续' })
 })
-it('holds queued text while running and resends only after an unknown operation receipt', () => {
+it('retries the same operation while running after an unknown receipt', () => {
   const state = empty()
   state.messages = [{ ...next, sent: true }, { ...next, id: 'later' }, first]
-  const idle = { ...summary, sessions: [{ ...session, state: 'succeeded' }] }
-  expect(heads(state.messages, idle)).toEqual([first])
+  expect(heads(state.messages)).toEqual([first])
   settle(state, { type: 'receipt.error', code: 'unknown', operationId: next.id })
-  expect(heads(state.messages, summary)).toEqual([first])
-  expect(heads(state.messages, idle).map(m => m.id)).toEqual(['next', 'first'])
+  expect(heads(state.messages).map(m => m.id)).toEqual(['next', 'first'])
   const receipt = { type: 'receipt' as const, operationId: next.id, recordedAt: 1, digest: 'a',
     result: { status: 'accepted' as const, sessionId: 's', turnId: 'turn' } }
   settle(state, receipt)
   settle(state, receipt)
-  expect(heads(state.messages, idle).map(m => m.id)).toEqual(['later', 'first'])
+  expect(heads(state.messages).map(m => m.id)).toEqual(['later', 'first'])
   expect(state.prompts).toEqual({ turn: replies[0] })
 })
-it('keeps unconfirmed photos available without blocking the next text', () => {
+it('reuploads unconfirmed photos in order with the original operation', () => {
   const state = empty()
   const photo: Message = { ...first, sent: true, attachments: ['photo'] }
   const later = { ...first, id: 'later' }
   state.messages.push(photo, later)
   settle(state, { type: 'receipt.error', code: 'unknown', operationId: first.id })
-  expect(state.messages[0].failure).toBeTruthy()
-  expect(heads(state.messages, summary)).toEqual([later])
+  expect(photo.attachments).toBeUndefined()
+  expect(heads(state.messages)).toEqual([photo])
+  expect(command(photo).operationId).toBe(first.id)
 })
 it('filters sessions and explains the published project conflict policy', () => {
   expect(groups(summary, 'CODEX').进行中).toEqual([session])
@@ -90,4 +97,23 @@ it('groups chats by published project and falls back to status for legacy peers'
 it('shows the full Claude plan for approval', () => {
   const plan = '## 搜索\n' + '按名称排序。'.repeat(500)
   expect(approval(text('ExitPlanMode',{plan})).lines[0].value).toBe(plan)
+})
+
+it('keeps valid files and reports each rejected selection by name', () => {
+  const file = {name:'项目.yaml', file:'1', extension:'yaml', size:5}
+  const {photos,errors} = selectFiles(Array(11).fill(file), [
+    {...file,name:'空',size:0}, {...file,name:'大',size:33554433}, file, {...file,name:'多'},
+  ],()=>{})
+  expect(photos).toHaveLength(12)
+  expect(errors).toEqual(['空 · 文件为空','大 · 超过 32 MB','多 · 最多选择 12 个附件'])
+})
+
+it('queues the retry after the active turn no longer accepts steering', () => {
+  const state=empty()
+  const message:Message={...next,sent:true,mode:'steer'}
+  state.messages.push(message)
+  settle(state,{type:'receipt',operationId:message.id,digest:'r',recordedAt:1,result:{status:'rejected',reason:'steer-unavailable'}})
+  expect(message.failure).toContain('重新发送将排队')
+  expect(message.retryQueued).toBe(true)
+  expect(command(message).body).toMatchObject({mode:'queue'})
 })

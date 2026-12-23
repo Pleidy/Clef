@@ -61,7 +61,7 @@ function Expand({ title, details }: { title: string, details: string[] }) {
     {open && details.map((line, i) => <Text selectable style={[s.muted, { paddingLeft: 20 }]} key={i}>{line}</Text>)}
   </View>
 }
-function NativeChat({ task, parent, back, close, client }: { client: Client, task: Dispatch, parent: string, back(): void, close(): void }) {
+export function NativeChat({ task, parent, back, close, client }: { client: Client, task: Dispatch, parent: string, back(): void, close(): void }) {
   const now = useTime(current(task))
   const { info, lines: messages, activity } = task.native!
   const lines: NonNullable<typeof info.line>[] = []
@@ -105,7 +105,7 @@ function NativeChat({ task, parent, back, close, client }: { client: Client, tas
       {blocks.map(({ key, kind, values }) => kind === 'text' ? <Response key={key} text={values.join('')}/> :
         kind === 'prompt' ? <Prompt key={key} text={values.join('')}/> :
         <Expand key={key} title={kind === 'summary' ? '思考摘要' : values.length + ' 项操作'} details={values}/>)}
-      <Attachments client={client} activity={activity}/>
+      <Attachments client={client} activity={activity} body={blocks.filter(b=>b.kind==='text').flatMap(b=>b.values).join('\n')}/>
       {task.state === '已完成' && <ReplyFooter endedAt={task.endedAt}
         text={blocks.slice(blocks.findLastIndex(b => b.kind === 'prompt') + 1).filter(b => b.kind === 'text').map(b => b.values.join('')).join('\n\n')}/>}
       {current(task) && <Text style={s.muted}>正在执行…</Text>}

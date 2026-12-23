@@ -28,6 +28,29 @@ export function rememberActivity(local: Local, session: string, at: number | und
 }
 
 const periods = ['今天', '昨天', '近 7 天', '近 30 天', '更早', '时间未知']
+export const filters=['全部','需要你','进行中','已结束'] as const
+type Filter=typeof filters[number]
+export const stateLabel=(state:string)=>({
+  succeeded:'已完成',running:'进行中',failed:'失败',interrupted:'已中断',stopped:'已停止',
+  queued:'排队中',starting:'启动中',waiting:'需要你确认',responding:'正在送达',ended:'已结束',archived:'已归档',
+  completed:'已完成',pending:'待处理',cancelled:'已取消',skipped:'已跳过',
+} as Record<string,string>)[state]??'状态待确认'
+
+export function activityLabel({row,waiting,running}:ListChat){
+  if(row.state==='failed')return '执行失败'
+  if(row.checksFailed)return '检查失败'
+  if(waiting)return row.mergeState?'等待审阅':'需要你确认'
+  if(!running)return stateLabel(row.state)
+  if(!row.activity)return row.state==='queued' || row.state==='starting'?stateLabel(row.state):'处理中'
+  const step=row.activity.toLowerCase()
+  if(/^(commandexecution|bash|exec_command|run_command|shell|run_shell_command)$/.test(step))return '正在运行命令'
+  if(/^(filechange|edit|write|multiedit|apply_patch|write_file|replace_file_content)$/.test(step))return '正在修改文件'
+  if(/^(read|read_file|view_file|imageview)$/.test(step))return '正在查看文件'
+  if(/search|grep|glob/.test(step))return '正在搜索'
+  return ({reasoning:'思考中',agentmessage:'正在回复',waitingforagents:'等待子任务',imagegeneration:'正在生成图片',
+    plan:'正在制定计划',mcptoolcall:'正在调用工具',dynamictoolcall:'正在调用工具'} as Record<string,string>)[step]??'处理中'
+}
+
 const statuses = ['进行中', '待处理', '空闲']
 const environments = ['本机', '工作树', '临时工作区']
 const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
@@ -71,7 +94,8 @@ export function moveChat(order: string[], group: string[], id: string, target: s
 }
 
 export function sessionList(local: Local, summary: PhoneSummary, search: string, archived: boolean, now: Date,
-  folded: ReadonlySet<string> = new Set()) {
+  filter: Filter = '全部') {
+  const folded=new Set(local.folded)
   const { folders = {}, chats = {}, catalog } = local
   const view = archived ? defaultView : local.listView ?? defaultView
   const { mode } = view
@@ -94,7 +118,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
     }
     const project = prefs?.folder && known.has(prefs.folder) ? prefs.folder : row.projectId || 'other'
     const { phase } = attentionFor(row, local.noted)
-    const waiting = phase === 'waiting' || decisions.has(row.session)
+    const waiting = phase === 'waiting' || phase === 'failed' || decisions.has(row.session)
     all.set(row.session, {
       row, project: known.has(project) ? project : 'other', title: row.external && prefs?.name || row.title,
       at: Math.max(row.updatedAt ?? 0, row.endedAt ?? row.startedAt ?? 0, prefs?.activityAt ?? 0), waiting, running: !waiting && phase === 'running',
@@ -153,7 +177,10 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
   if (mode === 'status') statuses.forEach(title => add('status/' + title, title))
   if (mode === 'time') periods.forEach(title => add('time/' + title, title))
   if (mode === 'environment') environments.forEach(title => add('environment/' + title, title))
+  const matching=new Set<string>()
   for (const item of rows) {
+    if(filter!=='全部' && filter!==(item.waiting?'需要你':item.running?'进行中':'已结束'))continue
+    matching.add(item.row.session)
     const { row, project, title } = item
     if (query && !linked.has(row.session) && ![name(project), title, routeName(catalog, row.execution?.routeId ?? row.provider), row.execution?.model]
       .some(value => value?.toLowerCase().includes(query))) continue
@@ -175,10 +202,10 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
     }
   }
   const groups = [...sections.values()].filter(g => g.rows.length ||
-    (g.project && g.project !== 'other' && !query && !archived && !counts.get(g.project)))
+    (g.project && g.project !== 'other' && filter==='全部' && !query && !archived && !counts.get(g.project)))
   const hint = mode === 'repo' && rows.some(item => !item.row.repositoryKnown) ? '缺少仓库信息的会话暂按原项目显示。'
     : sort === 'updated' && mode !== 'time' && rows.some(item => !item.at) ? '更新时间未知的会话排在组内末尾。' : ''
-  return { view, sort, ids, name, hidden, counts, groups, order, hint }
+  return { view, sort, ids, name, matching, hidden, counts, groups, order, hint }
 }
 
 export function stamp(at: number, now: Date, byDate: boolean) {

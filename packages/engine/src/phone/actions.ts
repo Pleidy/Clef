@@ -1,5 +1,10 @@
+import { filePatch } from '../checkpoints/index.ts'
+import { clip } from '../projections/operation.ts'
+import { projectPath } from '../files/project.ts'
+import { readable, sourceWindow } from './preview.ts'
+import type { activity } from './activity.ts'
 import { temporary } from '../projects/index.ts'
-import { history, type TurnData } from '../session-features/state.ts'
+import { history, type SessionData, type TurnData } from '../session-features/state.ts'
 import { settings, owner } from '../provider-env/settings.ts'
 import { Driver, PhoneInsights } from '@clef/contracts'
 import { targets } from '../delete.ts'
@@ -22,7 +27,8 @@ type Input = Extract<PhoneFrame,{ type:'phone.action' }>
 // and dependency IDs from the current ledger and locally published catalog.
 export function mobileActions(ledger: Ledger, device: PairedDevice, online: () => boolean,
     sessions: Map<string, Row>, catalog: () => LocalCatalog, send: (value: PhoneFrame) => void, directory:string,
-    publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void) {
+    publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
+    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,images:Map<string,import('@clef/provider-admin').InlinePhoto|undefined>}|undefined}) {
   const by = actor('mobile',device.deviceId)
   const live = () => online() && device.status === 'active'
   const guard = () => {
@@ -90,6 +96,37 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
       return a.kind==='delete'?{deleted:[a.session,...ids]}:{}
     })
     const row = sessionId && sessions.get(sessionId)
+    if (a.kind==='paths' || a.kind==='preview') {
+      const external=preview?.root(a.session)
+      const state=ledger.desktopState()
+      const turn=row ? state.turns[state.attempts[row.attempt]?.currentTurnId] : undefined
+      const root=external?.cwd ?? turn?.workspaceId
+      if (a.kind==='preview' && a.uploaded) {
+        const inline=external?.images.get(a.path)
+        if(inline)return {asset:await preview!.media.embedded(a.path,inline)}
+      }
+      if (!root || root==='unresolved') throw Error('无法读取会话目录')
+      if (a.kind==='paths') {
+        const paths:string[]=[]
+        let bytes=0
+        for(const path of a.paths) if(await readable(root,path).catch(()=>false)){
+          bytes+=Buffer.byteLength(JSON.stringify(path))+1
+          if(bytes>32768)break
+          paths.push(path)
+        }
+        return {paths}
+      }
+      const uploaded=a.uploaded && external?.images.has(a.path)
+      const base=uploaded ? await projectPath(root,'.user_uploaded') : root
+      if(a.uploaded && !uploaded)throw Error('图片不可用')
+      const target=await readable(base,a.path)
+      if (/\.(png|jpe?g|gif|webp|heic|pdf|docx?|xlsx?|pptx?)$/i.test(target)) {
+        const asset=await preview!.media.preview(base,target)
+        if(!asset)throw Error('无法预览此文件')
+        return {asset}
+      }
+      return sourceWindow(target,a.line)
+    }
     if (sessionId && (!row || row.continuation)) throw Error('该会话不可用，请返回主会话')
     if (a.kind==='files') {
       guard()
@@ -129,7 +166,36 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     const task = attempt && state.tasks[attempt.taskId]
     if (!attempt || !task) throw Error('任务已更新，请重新打开')
     if ('turn' in a && (state.turns[a.turn]?.sessionId !== sessionId || (state.turns[a.turn] as TurnData).hidden)) throw Error('该轮次不属于本会话')
+    if (a.kind === 'subagents') {
+      const {result} = await ledger.admin.request({type:'provider.admin', requestId:request,
+        command:{kind:'subagents',sessionId,watch:a.agent?[{nativeId:a.agent,offset:a.offset??0,limit:32}]:[]}})
+      if (result.kind!=='subagents') return {agents:[]}
+      const detail = result.updates[0]?.detail
+      const agents = []
+      let bytes=0
+      for (const agent of result.agents) {
+        bytes+=Buffer.byteLength(JSON.stringify(agent))
+        if(bytes>128*1024)break
+        agents.push(agent)
+      }
+      return {rootId:result.rootId,agents,next:detail?.next,messages:detail?.messages.map(m=>({
+        role:m.role,text:clip(m.text,32768),tools:m.meta?.tools?.slice(-40).map(t=>({...t,summary:clip(t.summary,512)})),
+      }))}
+    }
+    if (a.kind === 'diff' && a.path) {
+      const patch = await filePatch(state,state.turns[a.turn] as TurnData,a.path,a.merge)
+      return {diff:patch && clip(patch,128*1024),more:!!patch && Buffer.byteLength(patch)>128*1024}
+    }
     if (a.kind === 'diff') return {diff: await ledger.item('diff/' + a.turn) || '暂无可显示的差异'}
+    if (a.kind === 'queueDraft') {
+      guard()
+      const turn = state.turns[attempt.currentTurnId]
+      const message = turn.status === 'queued' && turn.turnId === a.messageId ? {prompt:turn.input ?? ''} :
+        (state.sessions[sessionId] as SessionData).messages?.find(m => m.messageId === a.messageId)
+      if (!message) throw Error('消息已不在队列中')
+      return { text: message.prompt.replace(/^(?:照片附件|附件) · .*$/gm, '').trim(),
+        count: (await ledger.attachmentRefs(a.messageId)).length }
+    }
     if (a.kind === 'info') {
       const usage = (await ledger.admin.request({type:'provider.admin',requestId:request,
         command:{kind:'usage',attemptId:row.attempt}})).result

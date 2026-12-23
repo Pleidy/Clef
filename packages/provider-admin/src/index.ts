@@ -4,4 +4,4 @@ export { externalOwner, ownershipEvidence, nativeHistory, historyPage } from './
 export { subagentHistory } from './subagents.ts'
 export * from './install.ts'
 export * from './network.ts'
-export { dialogueCache } from './dialogue.ts'
+export { dialogueCache, photoSource, type InlinePhoto } from './dialogue.ts'

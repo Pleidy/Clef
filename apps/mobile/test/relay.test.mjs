@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
@@ -73,7 +73,7 @@ it('keeps the encrypted old relay usable until the phone confirms the replacemen
             computer.credential = value.credential
             if (value.address === next) updated.resolve()
           }
-          if (value.type === 'phone.progress') upload.resolve(value.status)
+          if (value.type === 'phone.progress' && value.status !== 'uploading') upload.resolve(value)
           if (route.kind === 'direct' && computer.credential) done.resolve()
           if (route.kind === 'relay' && value.type === 'phone.catalog') done.resolve(value.profiles)
         },
@@ -87,8 +87,13 @@ it('keeps the encrypted old relay usable until the phone confirms the replacemen
           await engine.relay.reload()
           await updated.promise
           expect(engine.relay.status().devices[0].awaitingConfirmation).toBe(true)
-          link.send({ type: 'phone.upload', id: 'photo', part: { kind: 'begin', extension: 'jpg', size: 1 } })
-          expect(await upload.promise).toBe('uploading')
+          const data = randomBytes(98304)
+          const send = part => link.send({ type:'phone.upload', id:'photo', part })
+          send({ kind:'begin', name:'日志.log', extension:'log', size:data.length })
+          for (const offset of [0,49152]) send({kind:'chunk',offset,data:data.subarray(offset,offset+49152).toString('base64')})
+          const digest = createHash('sha256').update(data).digest()
+          send({kind:'finish',sha256:digest.toString('base64')})
+          expect(await upload.promise).toMatchObject({status:'ready',name:'日志.log',revision:digest.toString('hex')})
           expect(lanes).toContain('bulk')
           link.send({ type: 'phone.relaySaved', ticket: computer.credential.ticket })
           await closed.promise

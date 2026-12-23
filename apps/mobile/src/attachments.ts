@@ -30,6 +30,13 @@ export function entry(device: string, turn: string, index: number, asset: Asset,
   return { id: small ? small.id : asset.id, size: small ? small.size : asset.size, directory: folder(device), name: key + '-' + name }
 }
 
+export function cacheUpload(device: string, file: File, asset: Asset) {
+  const item = entry(device, '', 0, asset)
+  item.directory.create({ idempotent: true })
+  file.moveSync(new File(item.directory, item.name), { overwrite: true })
+  trim(item.directory, item.name)
+}
+
 function fresh(file: File) {
   return file.exists && (file.modificationTime ?? 0) >= Date.now() - lifetime
 }
@@ -112,4 +119,27 @@ export async function fetchAttachment(client: Client, subscription: string, item
   }
   job.listeners.add(listener)
   try { return await job.result } finally { job.listeners.delete(listener) }
+}
+
+export type Picture = {name:string,path?:string,load(small?:boolean):Promise<string>,invalidate?(small:boolean):void}
+export function remotePicture(client:Client,session:string,path:string,uploaded=false,asset?:Asset):Picture {
+  let connection=client.device
+  const cachedEntry=(value:Asset,small:boolean)=>entry(client.current!.deviceId,session,0,value,small)
+  return {path,name:path.split('/').at(-1)!,
+    invalidate(small){
+      if(asset)discard(cachedEntry(asset,small))
+      asset=undefined
+    },
+    async load(small=false){
+      try {
+        if(!asset || connection!==client.device){
+          connection=client.device
+          asset=(await client.tool({kind:'preview',session,path,uploaded})).asset
+        }
+        return await fetchAttachment(client,'preview',cachedEntry(asset!,small),()=>{})
+      } catch(error){
+        asset=undefined
+        throw error
+      }
+    }}
 }

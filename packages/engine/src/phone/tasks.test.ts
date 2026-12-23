@@ -29,6 +29,7 @@ it('uses only computer-owned project settings and never forwards phone worktree 
   expect(task({ ...request, projectId: 'other' }, [], catalog, 'device', 'op')).toBeUndefined()
   const resume: Command['body'] = { kind: 'resume', sessionId: 'session', attemptId: 'current', prompt: 'go' }
   expect(task(resume, [], catalog, 'device', 'op')!.by.source).toBe('phone')
+  expect(task({...resume,prompt:undefined}, [], catalog, 'device', 'op')!.body.prompt).toBeUndefined()
 })
 
 it('uses the published conflict policy for two writes to the same project', async () => {
@@ -66,14 +67,14 @@ it('exports verified photos after handle release and removes cancelled or discon
   const data = Buffer.from('photo')
   const send = (id: string, part: Parameters<typeof files.receive>[0]['part']) =>
     files.receive({ type: 'phone.upload', id, part })
-  const begin = { kind: 'begin', extension: 'jpg', size: data.length } as const
-  expect(send('big',{...begin,size:33*1024*1024}).status).toBe('failed')
-  for (const id of ['save', 'cancel', 'partial', 'bad']) send(id, begin)
-  expect(send('cancel', { kind: 'cancel' }).status).toBe('cancelled')
-  expect(send('bad', { kind: 'chunk', offset: 1, data: data.toString('base64') }).status).toBe('failed')
-  expect(send('save', { kind: 'chunk', offset: 0, data: data.toString('base64') }).received).toBe(5)
+  const begin = { kind: 'begin', extension: 'jpg', name:'../目录\\...原\u0000图.jpg', size: data.length } as const
+  expect((await send('big',{...begin,size:33*1024*1024})).status).toBe('failed')
+  for (const id of ['save', 'cancel', 'partial', 'bad']) await send(id, begin)
+  expect((await send('cancel', { kind: 'cancel' })).status).toBe('cancelled')
+  expect((await send('bad', { kind: 'chunk', offset: 1, data: data.toString('base64') })).status).toBe('failed')
+  expect((await send('save', { kind: 'chunk', offset: 0, data: data.toString('base64') })).received).toBe(5)
   expect(files.paths(['save'])).toBeUndefined()
-  expect(send('save', { kind: 'finish', sha256: createHash('sha256').update(data).digest('base64') }).status).toBe('ready')
+  expect((await send('save', { kind: 'finish', sha256: createHash('sha256').update(data).digest('base64') })).status).toBe('ready')
   const [path] = files.paths(['save'])!
   const catalog = { projects: [], profiles: [] }
   const { body } = task({ kind: 'dispatch', taskId: 't', runId: 'r', execution: { routeId: 'codex' },
@@ -81,8 +82,9 @@ it('exports verified photos after handle release and removes cancelled or discon
   const resume = task({ kind: 'resume', sessionId: 's', attemptId: 'a', attachments: ['save'] },
     [path], catalog, 'phone', 'more')!
   expect(resume.body.attachments).toEqual(body.attachments)
+  expect(body.attachments?.[0]).toMatch(/^[a-f0-9-]{36}\/原图.jpg$/)
   files.retain(['save'])
-  files.close()
+  await files.close()
   expect(readdirSync(join(temp.path, 'attachments'))).toHaveLength(1)
   const exported = await exportSession({ sessionId: 's', title: 'Demo', turns: [
     { turnId: 't', prompt: 'photo', status: 'completed', exchanges: [], attachments: body.attachments },
@@ -176,7 +178,7 @@ it('preserves the Clef session across approved services without passing native t
   } finally { await store.close() }
 })
 
-it('resumes partial uploads only for the same device generation, preserving the digest and cancel semantics', () => {
+it('resumes partial uploads only for the same device generation, preserving the digest and cancel semantics', async () => {
   using temp = mkdtempDisposableSync(join(tmpdir(), 'clef-resume-'))
   const device = { deviceId: 'a', generation: 2 }
   const start = (id: string) => ({ type: 'phone.upload', id,
@@ -184,28 +186,37 @@ it('resumes partial uploads only for the same device generation, preserving the 
   const chunk = (id: string, offset: number, text: string) => ({ type: 'phone.upload', id,
     part: { kind: 'chunk', offset, data: Buffer.from(text).toString('base64') } } as const)
   const first = uploads(temp.path, device)
-  first.receive(start('first'))
-  first.receive(chunk('first', 0, 'abc'))
-  first.close(true)
+  await first.receive(start('first'))
+  await first.receive(chunk('first', 0, 'abc'))
+  await first.close(true)
   for (const other of [{ ...device, generation: 3 }, { ...device, deviceId: 'b' }]) {
     const denied = uploads(temp.path, other)
-    expect(denied.receive(start('other')).received).toBe(0)
-    denied.close()
+    expect((await denied.receive(start('other'))).received).toBe(0)
+    await denied.close()
   }
   const next = uploads(temp.path, device)
-  expect(next.receive(start('next')).received).toBe(3)
-  expect(next.receive(chunk('next', 3, 'def')).received).toBe(6)
-  expect(next.receive({ ...start('next'), part: { kind: 'finish', sha256: createHash('sha256').update('abcdef').digest('base64') } }).status).toBe('ready')
-  next.close(true)
+  expect((await next.receive(start('next'))).received).toBe(3)
+  expect((await next.receive(chunk('next', 3, 'def'))).received).toBe(6)
+  expect((await next.receive({ ...start('next'), part: { kind: 'finish', sha256: createHash('sha256').update('abcdef').digest('base64') } })).status).toBe('ready')
+  await next.close(true)
   const last = uploads(temp.path, device)
-  expect(last.receive(start('final')).status).toBe('ready')
+  expect((await last.receive(start('final'))).status).toBe('ready')
   expect(readFileSync(last.paths(['final'])![0], 'utf8')).toBe('abcdef')
-  last.receive({ ...start('final'), part: { kind: 'cancel' } })
-  last.close(true)
+  await last.receive({ ...start('final'), part: { kind: 'cancel' } })
+  await last.close(true)
   expect(readdirSync(join(temp.path, 'attachments'))).toEqual([])
 })
 
 it('preserves steer for quick replies without overriding the current execution', () => {
   const body = { kind: 'resume', sessionId: 's', attemptId: 'a', prompt: 'A', mode: 'steer' } as const
   expect(task(body, [], { projects: [], profiles: [] }, 'phone', 'op')?.body).toMatchObject(body)
+})
+
+it('allows two simultaneous seven-file messages on the same connection',async()=>{
+  using temp=mkdtempDisposableSync(join(tmpdir(),'clef-parallel-files-'))
+  const files=uploads(temp.path)
+  for(let i=0;i<7;i++)for(const session of ['a','b']){
+    expect((await files.receive({type:'phone.upload',id:session+i,part:{kind:'begin',extension:'png',size:1}})).status).toBe('uploading')
+  }
+  await files.close()
 })

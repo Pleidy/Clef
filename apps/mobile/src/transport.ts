@@ -85,7 +85,7 @@ export function connect(computer: Computer, route: Transport, events: Events, pa
     events.closed(reason)
   }
   function send(data: unknown, lane: 'control' | 'bulk' = 'control') {
-    const packet = frame(channel ? channel.seal(data, ready && JSON.stringify(data).length >= 4096) : data)
+    const packet = frame(channel ? channel.seal(data, ready && lane !== 'bulk' && JSON.stringify(data).length >= 4096) : data)
     for (let i = 0; i < packet.length; i += 1028) {
       const data = packet.slice(i, i + 1028)
       if (relay) relay.send(data, lane)

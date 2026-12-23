@@ -1,3 +1,4 @@
+import { operationDetails } from './operation.ts'
 import { ChildThreads } from './children.ts'
 import { createHash, type Hash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -14,6 +15,7 @@ import type { ProjectionStream } from './stream.ts'
 export type StoredItem = Extract<Projection['item'], { kind: 'artifact' | 'block' }>
 type QuickItem = Omit<QuickNotice, 'runId' | 'title' | 'project'> & { messageId: string }
 type Operation = {
+  details?: ReturnType<typeof operationDetails>
   questions?: QuickQuestion[]
   startedAtMs?: number; type: string; id: string; status?: string; tool?: string; exitCode?: number; command?: string
   changes?: { path: string }[]; summary?: string[]; text?: string; kind?: string; agentThreadId?: string
@@ -192,8 +194,11 @@ export class ProviderOutput {
         this.quick.set(turnId, items)
         for (const notify of this.quickListeners) notify()
       }
+      const now=Date.now()
+      const startedAtMs=item.startedAtMs ?? ops.get(key)?.item.startedAtMs ?? now
+      const details=type==='imageGeneration' ? undefined : operationDetails(item,final ? now-startedAtMs : undefined)
       const operation = { type, id: key, status, tool, exitCode, command, changes, summary, text: body, kind, agentThreadId,
-        startedAtMs: command ? item.startedAtMs ?? Date.now() : undefined,
+        details, startedAtMs,
         ...(questions.length > 0 && { questions }) }
       if (final && changes?.length) this.lastCommand.delete(turnId)
       else if (command) {

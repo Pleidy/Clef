@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readdir, readFile, stat, realpath } from 'node:fs/promises'
-import { claudeMessage, dialogueCache, dispatch } from './dialogue.ts'
+import { claudeMessage, dialogueCache, dispatch, photos, phoneOutputs } from './dialogue.ts'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
@@ -150,7 +150,7 @@ function edit(path: string, args: Record<string, unknown>, turnFiles: Changes, t
 }
 
 type Detail = Extract<AdminResult, { kind: 'detail' }>
-export async function* transcript(row: Row, result: Detail, recent: boolean, lines: AsyncIterable<any> | Iterable<any> = transcriptRows(row.file)) {
+export async function* transcript(row: Row, result: Detail, recent: boolean | 'content', lines: AsyncIterable<any> | Iterable<any> = transcriptRows(row.file)) {
   const total: Changes = new Map()
   const tasks = new Map<string, { tool?: ExternalTool; startedAt: number; turn: number }>()
   let turn = 0, completedTurn = -1
@@ -238,7 +238,7 @@ export async function* transcript(row: Row, result: Detail, recent: boolean, lin
           const tool: ExternalTool = { name, summary: recent ? summary.split('\n', 1)[0].slice(0, 180) : summary, status: 'running' }
           const tools = meta.tools ??= []
           tools.push(tool)
-          if (recent && tools.length > 12) tools.shift()
+          if (recent && tools.length > (recent==='content'?80:12)) tools.shift()
           const correct = path && editing ? edit(path, args, turnFiles, total, (recent ? 4 : 12) * 1024) : undefined
           pending.push({ tool, path, correct })
         }
@@ -264,7 +264,8 @@ export async function* transcript(row: Row, result: Detail, recent: boolean, lin
       if (running) tasks.set(id ?? String(r.step_index), { tool, turn, startedAt: at ?? start })
       if (tool) {
         tool.status = running ? 'running' : ['ERROR', 'FAILED'].includes(r.status) ? 'failed' : 'done'
-        if (text && !recent && (tool.status === 'failed' || dispatch(tool))) outputs.set(tool, text)
+        if (text && !recent && (tool.status === 'failed' || dispatch(tool))) outputs.set(tool,text)
+        if (text && recent==='content') outputs.set(tool,text.slice(-2048))
         const end = Date.parse(/Completed At:\s*([^\n]+)/.exec(text)?.[1] ?? '')
         if (end >= start) tool.durationMs = end - start
       }
@@ -295,7 +296,12 @@ export async function* transcript(row: Row, result: Detail, recent: boolean, lin
   if (outputs.size) for (const message of result.messages) {
     for (const [slot, tool] of (message.meta?.tools ?? []).entries()) {
       const output = outputs.get(tool)
-      if (output) (message.outputs ??= {})[slot] = output
+      if (!output) continue
+      if (recent==='content') {
+        const tails=phoneOutputs.get(message) ?? {}
+        tails[slot]=output
+        phoneOutputs.set(message,tails)
+      } else (message.outputs ??= {})[slot] = output
     }
   }
   if (active) result.session.writer = 'desktop'
@@ -303,7 +309,7 @@ export async function* transcript(row: Row, result: Detail, recent: boolean, lin
     for (const step of meta?.steps ?? []) if (step.status === 'in_progress') step.status = 'pending'
     for (const tool of meta?.tools ?? []) if (tool.status === 'running') tool.status = 'done'
   }
-  if (total.size) result.files = [...total.values()].slice(recent ? -8 : -20)
+  if (total.size) result.files = recent==='content' ? [...total.values()] : [...total.values()].slice(recent ? -8 : -20)
 }
 
 async function codexRows(root: string, extra: boolean, id?: string): Promise<Row[]> {
@@ -585,7 +591,7 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
         throw new AdminError('stale-session')
       return { ...session, rollout: row.root === root ? undefined : row.file }
     },
-    async detail(nativeId: string, offset = 0, limit = 100, recent = false, revision?: string) {
+    async detail(nativeId: string, offset = 0, limit = 100, recent: boolean | 'content' = false, revision?: string) {
       const ids = driver === 'claude' ? await segments(root, nativeId) : [nativeId]
       const rows = await Promise.all(ids.map(find))
       const row = rows.at(-1)!
@@ -634,7 +640,7 @@ async function segments(root: string, id: string) {
   return matches[0] ?? [id]
 }
 
-async function readDialogue(row: Row, result: Detail, recent: boolean) {
+async function readDialogue(row: Row, result: Detail, recent: boolean | 'content') {
   for await (const { message } of row.driver === 'agy' ? transcript(row, result, recent) : geminiMessages(row.file)) {
     const { content: text, meta } = message
     const role = message.role as Message['role']
@@ -643,7 +649,7 @@ async function readDialogue(row: Row, result: Detail, recent: boolean) {
   }
 }
 
-export function historyPage(result: Detail, offset = 0, limit = 100, recent = false) {
+export function historyPage(result: Detail, offset = 0, limit = 100, recent: boolean | 'content' = false) {
   if (!limit) return { ...result, messages: [], next: null }
   if (limit === Infinity) return result
   const messages: Message[] = []
@@ -658,15 +664,19 @@ export function historyPage(result: Detail, offset = 0, limit = 100, recent = fa
       messages.push(item)
       continue
     }
-    const { role, meta } = item
+    const { role } = item
+    const images = recent==='content' && photos.get(item)
+    const tails = recent==='content' ? phoneOutputs.get(item) : undefined
+    const meta = images ? {...item.meta,images} : item.meta
     if (role === 'tool' || (!item.text.trim() && !meta)) continue
     const text = role === 'user' && item.text.length > 8000 ? truncateNotification(item.text) : item.text
     let at = 0
     do {
-      let end = Math.min(at + 8000, text.length)
+      let end = Math.min(at + (recent==='content' ? 65536 : 8000), text.length)
       if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--
       index++
-      messages.push({ role, text: text.slice(at, end), ...(meta && end === text.length && { meta }) })
+      messages.push({ role, text: text.slice(at, end), ...(meta && end === text.length && { meta }),
+        ...(recent==='content' && (item.outputs || tails) && end===text.length && {outputs:{...item.outputs,...tails}}) })
       if (messages.length > limit) messages.shift()
       at = end
     } while (at < text.length && (!offset || index < offset))

@@ -1,3 +1,4 @@
+import { stateLabel } from './session-list'
 import type { ComponentProps } from 'react'
 import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native'
 import { SymbolView } from 'expo-symbols'
@@ -58,15 +59,11 @@ export function Button({ title, onPress, disabled, quiet, danger, icon }: {
     {icon && <Icon name={icon} color={color}/>}<Text style={[s.label, { color }]}>{title}</Text>
   </Pressable>
 }
-const labels: Record<string, string> = {
-  succeeded: '已完成', running: '进行中', failed: '失败', interrupted: '已中断', stopped: '已停止',
-  queued: '排队中', starting: '启动中', waiting: '等你决定', responding: '正在送达', ended: '已结束',
-}
 export function Status({ value }: { value: string }) {
   const waiting = value === 'waiting'
   const color = waiting ? orange : value === 'failed' ? c.red : value === 'succeeded' ? c.green : accent
   return <View style={[s.row, { backgroundColor: c.rail, borderRadius: 13, gap: 6, paddingHorizontal: 10, paddingVertical: 4 }]}>
     <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }}/>
-    <Text style={{ color, fontSize: 13, fontWeight: '600' }}>{labels[value] ?? value}</Text>
+    <Text style={{ color, fontSize: 13, fontWeight: '600' }}>{stateLabel(value)}</Text>
   </View>
 }

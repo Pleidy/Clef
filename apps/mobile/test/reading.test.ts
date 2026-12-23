@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { Tokens } from 'marked'
 import type { PhoneExternal } from '@clef/contracts'
 import { routeName } from '../src/tasks'
-import { promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
+import { messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
 
 it('collects each turn separately even with interleaved checks, duplicate files and paging', () => {
   const paths = groupFiles([
@@ -94,4 +94,21 @@ it('labels only a confirmed native Gemini route as Gemini CLI', () => {
   const name = (driver: string) => routeName({ ...catalog, routes: [{ id: 'gemini', name: 'Proxy', driver }] }, 'gemini')
   expect(name('codex')).toBe('Proxy')
   expect(name('gemini')).toBe('Gemini CLI')
+})
+
+it('keeps completed paragraphs stable and fenced code intact across 30k streamed characters',()=>{
+  const head='正文。'.repeat(500)+'\n\n'
+  const code='```go\n'+ 'func f() {}\n\n'.repeat(150)+'```\n\n'
+  const text=head+code+head.repeat(19)
+  const parts=messageParts(text)
+  expect(parts.join('')).toBe(text)
+  expect(parts.slice(0,2)).toEqual([head,code])
+  expect(messageParts(text+'新内容').slice(0,parts.length)).toEqual(parts)
+})
+it('resolves local line references, inline paths and image positions',()=>{
+  expect(fileTarget('file:///src/a%20b.ts#L42')).toEqual({path:'/src/a b.ts',line:42})
+  expect(fileTarget('src/main.rs:8:2')).toEqual({path:'src/main.rs',line:8})
+  expect(fileTarget('https://example.com/a.ts')).toBeUndefined()
+  expect('见 src/main.rs:8 。'.match(inlinePath)).toEqual(['src/main.rs:8'])
+  expect(picturePaths('![图](img/a.png) [源](a.ts) ![图](file:///b.jpg)')).toEqual(['img/a.png','/b.jpg'])
 })

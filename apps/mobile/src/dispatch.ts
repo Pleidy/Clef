@@ -56,3 +56,28 @@ export function filterTasks(tasks: Dispatch[], list: TaskList) {
   const query = list.query.trim().toLowerCase()
   return tasks.filter(t => (!query || [t.title, t.route, t.model, t.effort].join(' ').toLowerCase().includes(query)))
 }
+
+type Agent = import('@clef/contracts').ExternalAgent
+export type AgentTree = {rootId?:string,agents:Agent[]}
+export type TurnChild = {agent?:Agent,task?:Dispatch}
+export function turnChildren(tasks:Dispatch[],tree:AgentTree,turns:{id:string,startedAt?:number}[]) {
+  const groups=new Map<string,TurnChild[]>()
+  const pending=new Set(tasks)
+  function add(child:TurnChild){
+    const at=child.agent?.startedAt ?? child.task?.startedAt
+    const turn=child.task?.native?.info.turnId ??
+      (at!=null && turns.findLast(t=>t.startedAt!=null && t.startedAt<=at)?.id || turns.at(-1)?.id)
+    if(!turn)return
+    const group=groups.get(turn)??[]
+    group.push(child)
+    groups.set(turn,group)
+  }
+  for(const agent of tree.agents) {
+    const task=tasks.find(t=>t.native?.info.childId===agent.nativeId || t.native?.info.childId==='agy:'+agent.nativeId) ??
+      [...pending].find(t=>t.native && t.title===agent.name)
+    if(task)pending.delete(task)
+    if(agent.parentId===tree.rootId)add({agent,task})
+  }
+  for(const task of pending)add({task})
+  return groups
+}

@@ -74,7 +74,7 @@ export function openChannel(
       const send = session.send
       session.send = (message, gzip) => {
         const type = message && typeof message === 'object' && 'type' in message && message.type
-        lanes.push(type === 'phone.blocks' || type === 'phone.item' ? 'bulk' : 'control')
+        lanes.push(type === 'phone.chunk' || type === 'phone.blocks' || type === 'phone.item' ? 'bulk' : 'control')
         send(message, gzip)
       }
       listener.onSession(session)

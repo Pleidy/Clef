@@ -3,11 +3,16 @@ import { type GestureResponderEvent, ActivityIndicator, Image, Pressable, Text, 
 import { requireNativeModule } from 'expo'
 import type { PhoneActivity } from '@clef/contracts'
 import type { Client } from './client'
+import { image } from './storage'
+import type { Photo } from './tasks'
 import { cached, discard, entry, fetchAttachment, type Asset } from './attachments'
 import { colors } from './theme'
 import { DocumentViewer } from './DocumentViewer'
 import { canRead, distinctFiles, fileType, previewLimit, sizeLabel } from './documents'
-import { duration } from './reading'
+import { Gallery, type Picture } from './Pictures'
+import { action, Operations } from './Steps'
+import { describe } from '@clef/product/process'
+import { duration, picturePaths } from './reading'
 import { Copy } from './MessageTools'
 import { useDisclosure } from './Reader'
 import { Icon, s } from './ui'
@@ -25,25 +30,40 @@ export function ReplyFooter({ text, endedAt }: { text?: string, endedAt?: number
   </View>
 }
 
-export function Attachments({ client, activity, input = false }: { client: Client, activity?: PhoneActivity, input?: boolean }) {
+export function Attachments({ client, activity, body, photos, input = false }: { body?:string, client: Client, activity?: PhoneActivity, photos?: Photo[], input?: boolean }) {
   const [open, toggle] = useDisclosure()
   const { width } = useWindowDimensions()
-  if (!activity) return null
-  const assets = activity.assets.map((asset, index) => ({ asset, index })).filter(x => x.asset.input === input)
-  const images = assets.filter(x => isImage(x.asset))
-  const files = distinctFiles(assets.filter(x => !isImage(x.asset)))
-  if (!assets.length) return null
-  const side = images.length > 1 ? Math.min(126, Math.floor((width - 50) / (images.length === 2 ? 2 : 3))) : undefined
+  const [gallery,showGallery]=useState<number>()
+  const {assets,images,pictures}=useMemo(()=>{
+    const source=photos?.map((p):Asset=>({name:p.name ?? '照片.'+p.extension,id:p.file,size:p.size,input:true})) ?? activity?.assets ?? []
+    const assets=source.map((asset,index)=>({asset,index})).filter(x=>x.asset.input===input)
+    const inBody=picturePaths(body??'').map(path=>path.replace(/^\.\//,''))
+    const images=assets.filter(({asset})=>isImage(asset) && !inBody.some(path=>asset.path===path ||
+      asset.path?.endsWith('/'+path) || path.endsWith('/'+asset.path)))
+    const pictures:Picture[]=images.map(({asset,index})=>{
+      if(photos)return {name:asset.name,load:async()=>image(photos[index]).uri}
+      const full=entry(client.current!.deviceId,activity!.turnId,index,asset)
+      return {name:asset.name,load:()=>fetchAttachment(client,activity!.subscriptionId,full,()=>{}),invalidate:()=>discard(full)}
+    })
+    return {assets,images,pictures}
+  },[client,activity?.assets,activity?.subscriptionId,activity?.turnId,photos,input,body])
+  if(photos)activity={type:'phone.activity',turnId:'',subscriptionId:'',steps:[],assets:[]}
+  if(!activity)return null
+  const documents = assets.filter(x => !isImage(x.asset))
+  const files = input ? documents : distinctFiles(documents)
+  if (!images.length && !files.length) return null
+  const side = input && images.length === 1 ? 168 : images.length > 1 ? Math.min(126, Math.floor((width - 50) / (images.length === 2 ? 2 : 3))) : undefined
   const hidden = Math.max(0, images.length - 6) + Math.max(0, files.length - 3)
   return <View style={{ gap: 7 }}>
+    {gallery!=null && <Gallery pictures={pictures} start={gallery} close={()=>showGallery(undefined)}/>}
     {!!images.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: input ? 'flex-end' : 'flex-start' }}>
-      {(open ? images : images.slice(0, 6)).map(item =>
-        <Attachment key={item.asset.id} client={client} {...item} activity={activity} side={side}/>)}
+      {(open ? images : images.slice(0, 6)).map((item,i) =>
+        <Attachment key={item.asset.id} client={client} {...item} activity={activity!} photo={photos?.[item.index]} side={side} view={()=>showGallery(i)}/>)}
     </View>}
     {!!files.length && <View style={{ backgroundColor: colors.rail, borderRadius: 12, paddingHorizontal: 10 }}>
       {(open ? files : files.slice(0, 3)).map((item, i) => <View key={item.asset.id}>
         {i > 0 && <View style={[s.line, { marginLeft: 25 }]}/>}
-        <Attachment client={client} {...item} activity={activity}/>
+        <Attachment client={client} {...item} activity={activity!} photo={photos?.[item.index]}/>
       </View>)}
     </View>}
     {hidden > 0 && <Pressable style={s.activityRow} onPress={toggle}>
@@ -53,7 +73,9 @@ export function Attachments({ client, activity, input = false }: { client: Clien
   </View>
 }
 const isImage = (asset: Asset) => /\.(png|jpe?g|webp|heic|gif)$/i.test(asset.name)
-function Attachment({ client, asset, index, activity, side }: {
+function Attachment({ client, asset, index, activity, side, photo, view }: {
+  view?():void
+  photo?: Photo,
   client: Client, asset: Asset, index: number, activity: PhoneActivity, side?: number
 }) {
   const inline = isImage(asset)
@@ -61,7 +83,8 @@ function Attachment({ client, asset, index, activity, side }: {
   const device = client.current!.deviceId
   const [full, small] = useMemo(() => [entry(device, turnId, index, asset), entry(device, turnId, index, asset, true)],
     [device, turnId, index, asset])
-  const [uri, show] = useState(() => inline ? cached(small) ?? cached(full) : undefined)
+  const local = photo && image(photo).uri
+  const [uri, show] = useState(() => inline ? local ?? cached(small) ?? cached(full) : undefined)
   const [document, preview] = useState<string>()
   const [progress, update] = useState<number>()
   const [failed, fail] = useState(false)
@@ -78,8 +101,8 @@ function Attachment({ client, asset, index, activity, side }: {
     fail(false)
     const target = automatic ? small : full
     try {
-      if (!cached(target)) update(0)
-      const path = await fetchAttachment(client, subscriptionId, target, n => { if (alive.current) update(n) })
+      if (!local && !cached(target)) update(0)
+      const path = local ?? await fetchAttachment(client, subscriptionId, target, n => { if (alive.current) update(n) })
       if (!alive.current) return
       if (inline && (automatic || !uri)) show(path)
       if (!share && !automatic && canRead(asset.name) && asset.size <= previewLimit) preview(path)
@@ -98,9 +121,9 @@ function Attachment({ client, asset, index, activity, side }: {
   const pending = progress != null
   const label = pending ? (progress ? progress + '%' : '加载中…') : failed ? '轻触重试' : '轻触预览'
   const alignSelf = asset.input ? 'flex-end' : 'flex-start'
-  if (inline) return <Pressable accessibilityRole="button" accessibilityLabel={'查看全图，' + asset.name} accessibilityHint="长按保存或分享原图"
-    disabled={pending} onPress={() => void open(false)} onLongPress={() => void open(true)}
-    style={{ alignSelf, width: frameWidth, aspectRatio: side ? 1 : ratio, backgroundColor: colors.rail, overflow: 'hidden',
+  if (inline) return <View style={{alignSelf,width:frameWidth,gap:3}}><Pressable accessibilityRole="button" accessibilityLabel={'查看全图，' + asset.name}
+    onPress={failed?()=>void open(false,true):view}
+    style={{ alignSelf, width: frameWidth, minHeight:44, minWidth:44, aspectRatio: side ? 1 : ratio, backgroundColor: colors.rail, overflow: 'hidden',
       borderRadius: 11, justifyContent: 'center', alignItems: 'center' }}>
     {!!uri && <Image source={{ uri }} resizeMode={side ? 'cover' : 'contain'} style={{ width: '100%', height: '100%' }}
       onLoad={({ nativeEvent: { source } }) => { if (!asset.image && source.width && source.height) setRatio(source.width / source.height) }}
@@ -115,11 +138,13 @@ function Attachment({ client, asset, index, activity, side }: {
       {frameWidth >= 100 && <Text style={s.caption}>{!uri && !valid && !pending ? '等待连接' : label}</Text>}
     </View>}
   </Pressable>
+    {asset.input && <Text numberOfLines={1} ellipsizeMode="middle" style={s.caption}>{asset.name}</Text>}
+  </View>
   const ext = fileType(asset.name)
   const spreadsheet = ['xlsx', 'xls', 'csv'].includes(ext)
   return <View style={[s.row, { gap: 5 }]}>
     <Pressable disabled={pending} onPress={() => void open(false)} accessibilityLabel={'预览' + asset.name}
-      accessibilityRole="button" style={[s.row, { flex: 1, minHeight: 42, gap: 8 }]}>
+      accessibilityRole="button" style={[s.row, { flex: 1, minHeight: 44, gap: 8 }]}>
       <Icon name={spreadsheet ? 'tablecells' : 'doc.text'} size={16}
         color={spreadsheet ? colors.green : colors.muted}/>
       <Text style={[s.response, { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '500' }]}
@@ -127,7 +152,7 @@ function Attachment({ client, asset, index, activity, side }: {
       <Text style={[s.caption, { fontSize: 12 }, failed && { color: colors.red }]}>{pending || failed ? label : sizeLabel(asset.size)}</Text>
     </Pressable>
     <Pressable accessibilityLabel={'保存或分享' + asset.name} accessibilityRole="button" disabled={pending}
-      style={[s.tap, { minWidth: 35, minHeight: 42 }]} hitSlop={{ left: 3, right: 6 }} onPress={() => void open(true)}>
+      style={[s.tap, { minWidth: 44, minHeight: 44 }]} hitSlop={{ left: 3, right: 6 }} onPress={() => void open(true)}>
       <Icon name="square.and.arrow.up" color={colors.muted} size={15}/>
     </Pressable>
     {document && <DocumentViewer name={asset.name} uri={document} size={asset.size} close={() => preview(undefined)}/>}
@@ -153,11 +178,12 @@ export function Activity({ value, summary, passed, onMore }: { onMore?:(event:Ge
   }
   const count = steps.filter(step => step.title !== '思考摘要').length
   const latest = running && steps.findLast(step => step.state === 'running' && step.title !== '思考摘要')
+  const current = latest && describe([action(latest)])
   const details = !!(steps.length || summary || passed)
   if (!running && !details && !elapsed) return null
   return <View style={{ gap: 6 }}>
     <View style={s.row}>
-    <Pressable style={[s.activityRow, { minHeight: 32, flex:1 }]} accessibilityRole="button" accessibilityState={{ expanded: open }} disabled={!details} onPress={toggle}>
+    <Pressable style={[s.activityRow, { minHeight: 44, flex:1 }]} accessibilityRole="button" accessibilityState={{ expanded: open }} disabled={!details} onPress={toggle}>
       <Icon name={running ? 'waveform' : 'clock'} size={15} color={colors.muted}/>
       <Text style={[s.muted, { flexShrink: 1 }]}>{running ? value.startedAt ? '处理中' : '排队中' : '用时'}{elapsed != null ? ' ' + duration(elapsed) : ''}{count ? ' · ' + count + ' 项操作' : ''}</Text>
       {details && <Icon name={open ? 'chevron.down' : 'chevron.right'} size={11} color={colors.muted}/>}
@@ -165,14 +191,10 @@ export function Activity({ value, summary, passed, onMore }: { onMore?:(event:Ge
     {onMore && <Pressable style={s.drawerTap} onPress={onMore} accessibilityLabel="消息选项"><Icon name="ellipsis" size={16} color={colors.muted}/></Pressable>}
     </View>
     {!open && latest && <Text style={[s.caption, { paddingLeft: 22 }]} numberOfLines={1}>
-      {latest.title}{latest.detail ? ' · ' + latest.detail : ''}
+      {current && [current.label,current.examples].join(' ')}
     </Text>}
     {open && passed && <Text style={s.caption}>检查通过</Text>}
     {open && !!summary && !value.steps.some(step => step.detail === summary) && <Text selectable style={s.muted}>{summary}</Text>}
-    {open && steps.map(step => <View key={step.id} style={[s.row, { alignItems: 'flex-start', paddingLeft: 3 }]}>
-      <Icon name={step.state === 'failed' ? 'exclamationmark.circle' : step.state === 'running' && running ? 'ellipsis' : 'checkmark'} size={14}
-        color={step.state === 'failed' ? colors.red : colors.muted}/>
-      <Text selectable style={[s.muted, { flex: 1 }]}>{step.title}{step.detail ? ' · ' + step.detail : ''}</Text>
-    </View>)}
+    {open && <Operations items={steps.map(action)}/>}
   </View>
 }

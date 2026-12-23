@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdtempDisposableSync } from 'node:fs'
+import { mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -19,7 +19,7 @@ it('budgets the encrypted first window, reads by reference and batches only live
   const children = new ChildThreads()
   const state = {
     sessions: { s: { sessionId: 's', status: 'open', name:'test', execution:{routeId:'codex'}, attemptId:'a' } },
-    turns:{t:{turnId:'t',sessionId:'s',status:'running'}}, decisions:{},
+    turns:{t:{turnId:'t',sessionId:'s',status:'running',workspaceId:dir.path}}, decisions:{},
     attempts: { a: { attemptId:'a', sessionId:'s', taskId: 'task', currentTurnId: 't' } }, tasks: { task: { taskId:'task',runId:'r',dependsOn:[], worktree: {} } },
     deliveries: [{ kind: 'completion', deliveryId: 'result', sessionId: 's', turnId: 't', outcome: { summary } }],
   }
@@ -36,7 +36,7 @@ it('budgets the encrypted first window, reads by reference and batches only live
       send({ ...block, mode: 'replace', blockId: 'live', version: 1, text: summary })
       return () => {}
     } } },
-    item, command, lookup: () => undefined,
+    canSteer: () => true, attachmentRefs:async()=>[], item, command, lookup: () => undefined,
     query({ requestId, query }) {
       if (query.kind === 'sessions') return { sessions: [session] }
       const seq = query.cursor.seq + 1
@@ -81,6 +81,7 @@ it('budgets the encrypted first window, reads by reference and batches only live
   await receive(mac.open(request, MAX_BYTES)[1])
   console.info('phone window encrypted bytes', bytes)
   expect(bytes).toBeLessThanOrEqual(64 * 1024)
+  expect(frames.shift()).toMatchObject({type:'phone.queue',steer:true,messages:[]})
   expect(frames).toHaveLength(1)
   expect(item).not.toHaveBeenCalled()
   timeline.apply(PhoneFrame.parse(frames[0]))
@@ -102,12 +103,41 @@ it('budgets the encrypted first window, reads by reference and batches only live
   } while (frames.at(-1).more)
   timeline.item('result', text)
   expect(timeline.rows.get('result').text === summary).toBe(true)
+  state.sessions.s.messages = [{messageId:'queued',prompt:'下一条'}]
   await receive({ type: 'phone.more', subscriptionId })
+  expect(frames.at(-2)).toMatchObject({type:'phone.queue',messages:[{messageId:'queued',prompt:'下一条',steer:true}]})
   timeline.apply(PhoneFrame.parse(frames.at(-1)))
   expect(timeline.more).toBe(false)
   expect(checkLabel(timeline.rows.get('check/t').state)).toBe('检查失败')
   expect(['passed', 'not-run'].map(checkLabel)).toEqual(['检查通过', ''])
 
+  const withdraw = {type:'command',operationId:'withdraw',body:{kind:'queueRemove',sessionId:'s',messageId:'queued'}}
+  device.access = 'readOnly'
+  await receive(withdraw)
+  expect(frames.at(-1).result.reason).toBe('read-only')
+  device.access = 'control'
+  await receive(withdraw)
+  expect(command.mock.lastCall[0]).toEqual(withdraw)
+  using outside=mkdtempDisposableSync(join(tmpdir(),'phone-outside-'))
+  writeFileSync(join(outside.path,'a.ts'),'private')
+  symlinkSync(join(outside.path,'a.ts'),join(dir.path,'link.ts'))
+  writeFileSync(join(dir.path,'a.ts'),Array.from({length:450},(_,i)=>String(i+1)).join('\n'))
+  writeFileSync(join(dir.path,'a.png'),'image')
+  async function read(action) {
+    const request=String(frames.length)
+    await receive({type:'phone.action',request,action:{...action,session:'s'}})
+    await vi.waitFor(()=>expect(frames.at(-1).request).toBe(request))
+    return JSON.parse(PhoneFrame.parse(frames.at(-1)).data)
+  }
+  expect(await read({kind:'paths',paths:['link.ts','a.ts']})).toEqual({paths:['a.ts']})
+  expect(await read({kind:'preview',path:'link.ts'})).toHaveProperty('error')
+  const code=await read({kind:'preview',path:'a.ts',line:120})
+  expect(code.first).toBe(60)
+  expect(code.text.split('\n')[60]).toBe('120')
+  expect(code.more).toBe(true)
+  const {asset}=await read({kind:'preview',path:'a.png'})
+  await receive({type:'phone.download',subscriptionId:'preview',id:asset.id,offset:0})
+  await vi.waitFor(()=>expect(frames.at(-1)).toMatchObject({type:'phone.chunk',done:true,data:Buffer.from('image').toString('base64')}))
   vi.useFakeTimers()
   try {
     for (let version = 1; version <= 100; version++) {

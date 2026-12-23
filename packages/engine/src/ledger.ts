@@ -533,6 +533,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       const ref = await store.projection('attachments/' + turnId)
       return Array.isArray(ref?.state) ? ref.state.filter((v): v is string => typeof v === 'string') : []
     },
+    canSteer: (turnId: string) => !!executor.native.steer(turnId),
     watchSession: executor.idle.watch, terminals: executor.terminals, desktopState: () => state,
     async query(request: AgentQuery) {
       // A query can await Git outside the writer queue. The original receipt stays immutable.

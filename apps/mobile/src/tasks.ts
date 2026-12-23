@@ -3,15 +3,18 @@ import type { ListPatch, Catalog, PhoneSummary, Upload } from '@clef/contracts'
 import type { ListView } from './session-list'
 
 export type Session = PhoneSummary['sessions'][number]
-export type Photo = { name?: string;  file: string, size: number, extension: Extract<Upload['part'], { kind: 'begin' }>['extension'] }
+export type Photo = { name?: string; revision?: string; file: string, size: number, extension: Extract<Upload['part'], { kind: 'begin' }>['extension'] }
 export type Permission = Extract<Command['body'], { kind: 'resume' }>['requestedPermission']
 export type Draft = { selectedProfile?: string, requestedPermission?: Permission, override?: boolean, text: string, project?: string, execution?: Execution, photos?: Photo[] }
 export type Message = {
-  id: string, key: string, draft: Draft, attempt?: string, sent: boolean, failure?: string, attachments?: string[]
+  retryQueued?: boolean, mode?: 'queue' | 'steer', failedFile?: number, id: string, key: string, draft: Draft, attempt?: string, sent: boolean, failure?: string, attachments?: string[]
 }
 export type Local = {
   project?: string
   listView?: ListView
+  folded?: string[]
+  unconfirmed?: string[]
+  replies?: Record<string,{selected?:number[],sent?:boolean,error?:string}>
   seed21?: boolean
   listSeeded?: boolean
   noted?: string[]
@@ -19,6 +22,7 @@ export type Local = {
   listQueue?: { request: string; patch: ListPatch }[]
   folders?: Record<string, { removed?: boolean, collapsed?: boolean, pinned?: boolean, order?: number, name?: string }>
   chats?: Record<string, { name?: string, folder?: string, archived?: boolean, pinned?: boolean, activityAt?: number }>
+  retrieved?: Record<string, { session: string, draft: Draft }>
   drafts: Record<string, Draft>
   messages: Message[]
   promptOwners?: Record<string,string>
@@ -70,22 +74,22 @@ export function chatGroups(summary: PhoneSummary, projects: Catalog['projects'],
   return result
 }
 
-export function command({ id, key, attempt, draft, attachments }: Message): Command {
+export function command({ id, key, attempt, draft, attachments, mode }: Message): Command {
   const prompt = draft.text
   const body: Command['body'] = attempt
-    ? { kind: 'resume', mode: 'queue', sessionId: key, attemptId: attempt, prompt, attachments,
+    ? { kind: 'resume', mode: mode ?? 'queue', sessionId: key, attemptId: attempt, prompt, attachments,
       ...(draft.override ? { execution: draft.execution, requestedPermission: draft.requestedPermission } : {}) }
     : { kind: 'dispatch', runId: id, taskId: id, prompt, execution: draft.execution!, projectId: draft.project, attachments }
   return { type: 'command', operationId: id, body }
 }
 
 // Only the first entry in each conversation can be in flight.
-export function heads(messages: Message[], summary: PhoneSummary) {
+export function heads(messages: Message[], unconfirmed?:string[]) {
   const keys = new Set<string>()
   return messages.filter(m => {
-    if (m.failure || keys.has(m.key)) return false
+    if (m.failure || unconfirmed?.includes(m.id) || keys.has(m.key)) return false
     keys.add(m.key)
-    return !m.sent && !summary.sessions.some(s => s.session === m.key && active(s))
+    return !m.sent
   })
 }
 
@@ -94,15 +98,16 @@ export function settle(store: Local, receipt: Receipt | ReceiptError) {
   if (index === -1) return
   const message = store.messages[index]
   const { draft } = message
-  if (receipt.type === 'receipt.error' && receipt.code === 'unknown' && !message.attachments) {
+  if (receipt.type === 'receipt.error' && receipt.code === 'unknown') {
     message.sent = false
+    delete message.attachments
     return
   }
   if (receipt.type === 'receipt' && receipt.result.status === 'accepted') {
     store.messages.splice(index, 1)
     const { turnId, sessionId } = receipt.result
     if (turnId && sessionId) (store.promptOwners ??= {})[turnId] = sessionId
-    if (turnId) store.prompts[turnId] = draft.text || '附件'
+    if (turnId) store.prompts[turnId] = draft.text
     return { sessionId, message }
   }
   if (receipt.type==='receipt' && receipt.result.status==='rejected' && receipt.result.reason==='session-deleted') {
@@ -110,13 +115,43 @@ export function settle(store: Local, receipt: Receipt | ReceiptError) {
     return
   }
   const reason = receipt.type === 'receipt' && receipt.result.status === 'rejected' ? receipt.result.reason : '请核对电脑上的结果'
-  const conflict = reason === 'phone-worktree' || reason === 'workspace-busy'
   message.sent = false
-  message.failure = conflict ? '项目正在写入，请等待当前任务结束或在电脑上配置独立工作树。'
+  if (reason === 'steer-unavailable') { message.mode = 'queue'; message.retryQueued = true }
+  message.failure = rejection(reason)
+  return { error: '未送达 · ' + message.failure, message }
+}
+
+export function rejection(reason:string){
+  const conflict = reason === 'phone-worktree' || reason === 'workspace-busy'
+  if (reason==='expired' || reason==='stale-decision' || reason==='unknown-decision') return '请求已失效，请查看最新消息。'
+  if (reason==='session-deleted') return '会话已删除，请返回会话列表。'
+  if (reason==='has-dependents') return '仍有其他任务依赖此聊天，请先处理相关任务。'
+  if (reason==='stale-attempt' || reason==='not-running') return '任务状态已变化，请刷新后重试。'
+  return conflict ? '项目正在写入，请等待当前任务结束或在电脑上配置独立工作树。'
     : reason === 'model-switch-unavailable' ? '当前会话还不能切换模型，请等待任务结束或新建聊天。'
     : reason === 'permission-restricted' ? '当前任务或上级会话限制了权限，请重新选择。'
     : reason === 'different-provider' ? '切换执行端需要新建聊天。'
     : reason === 'provider-disabled' ? '执行端已停用，请在电脑上启用后重新发送。'
-    : reason === 'unknown-project-or-profile' ? '项目或模型配置已变更，请重新选择。' : reason
-  return { error: '未送达 · ' + message.failure, message }
+    : reason === 'unknown-project-or-profile' ? '项目或模型配置已变更，请重新选择。'
+    : reason === 'missing-photo' ? '电脑未收到完整附件，请重新发送。'
+    : reason === 'steer-unavailable' ? '插话未送达，重新发送将排队。'
+    : reason === 'read-only' ? '这台手机仅可查看。'
+    : reason === 'phone-operation' ? '当前会话无法继续发送。'
+    : reason === 'permission-unsupported' ? '当前执行端不支持所选权限。'
+    : reason === 'unknown-session' ? '找不到此会话。' : '电脑未接受操作，请刷新后核对会话状态。'
+}
+
+export function selectFiles(existing: Photo[], items: (Photo | {name:string, error:string})[], remove: (p:Photo)=>void) {
+  const photos = [...existing]
+  const errors: string[] = []
+  for (const item of items) {
+    const reason = 'error' in item ? item.error : !item.size ? '文件为空' : item.size > 32 * 1024 * 1024 ?
+      '超过 32 MB' : photos.length >= 12 ? '最多选择 12 个附件' : ''
+    if (reason) errors.push((item.name ?? '照片') + ' · ' + reason)
+    if ('file' in item) {
+      if (reason) remove(item)
+      else photos.push(item)
+    }
+  }
+  return { photos, errors }
 }

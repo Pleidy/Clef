@@ -1,5 +1,7 @@
 import ExpoModulesCore
 import QuickLook
+import Photos
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
@@ -23,38 +25,109 @@ private final class DocumentPreview: QLPreviewController, QLPreviewControllerDat
   func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { document }
 }
 
+private func importFile(_ url: URL, name: String, photo: Bool) throws -> [String:Any] {
+  let fm = FileManager.default
+  let attrs = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+  guard attrs.isRegularFile == true, attrs.isSymbolicLink != true, let size = attrs.fileSize else {
+    throw CocoaError(.fileReadUnsupportedScheme)
+  }
+  let destination = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+  var ext = url.pathExtension.lowercased()
+  if ext.range(of: "^[a-z0-9]{1,12}$", options:.regularExpression) == nil { ext = "bin" }
+  var filename = name
+  var jpeg: Data?
+  let heic = ["heic","heif"].contains(ext) || ["heic","heif"].contains((name as NSString).pathExtension.lowercased())
+  if size > 0 && (photo || heic),
+     let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+     let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString:Any] {
+    let side = max(properties[kCGImagePropertyPixelWidth] as? Int ?? 0, properties[kCGImagePropertyPixelHeight] as? Int ?? 0)
+    if CGImageSourceGetType(source) as String? == UTType.png.identifier {
+      ext = "png"
+    } else if heic || side > 2000 {
+      let options: [CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
+        kCGImageSourceCreateThumbnailWithTransform:true, kCGImageSourceThumbnailMaxPixelSize:2000]
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+            let data = UIImage(cgImage:image).jpegData(compressionQuality:0.85) else { throw CocoaError(.fileReadCorruptFile) }
+      jpeg = data
+      ext = "jpg"
+      filename = (name as NSString).deletingPathExtension + ".jpg"
+    }
+  }
+  let file = destination.appendingPathComponent(UUID().uuidString + "." + ext)
+  let length = jpeg?.count ?? size
+  if length > 0 && length <= 32 * 1024 * 1024 {
+    if let jpeg { try jpeg.write(to:file) } else { try fm.copyItem(at:url, to:file) }
+  }
+  return ["file":file.lastPathComponent, "size":length, "extension":ext, "name":filename]
+}
+
 private final class ImportFiles: NSObject, UIDocumentPickerDelegate {
   let response: Promise
   init(_ response: Promise) { self.response = response; super.init() }
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { response.resolve([] as [[String:String]]) }
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    let fm = FileManager.default
-    var copies = [URL]()
-    var items = [[String:Any]]()
-    do {
-      let destination = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-      for url in urls {
-        let attrs = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
-        guard attrs.isRegularFile == true, attrs.isSymbolicLink != true, let size = attrs.fileSize, size > 0 else { throw CocoaError(.fileReadUnsupportedScheme) }
-        var ext = url.pathExtension.lowercased()
-        if ext.range(of: "^[a-z0-9]{1,12}$", options:.regularExpression) == nil { ext = "bin" }
-        let copy = destination.appendingPathComponent(UUID().uuidString + "." + ext)
-        try fm.copyItem(at: url, to: copy)
-        copies.append(copy)
-        items.append(["file":copy.lastPathComponent, "size":size, "extension":ext, "name":url.lastPathComponent])
+    DispatchQueue.global(qos:.userInitiated).async { [response] in
+      let items: [[String:Any]] = urls.map { url in
+        autoreleasepool {
+          do { return try importFile(url, name:url.lastPathComponent, photo:false) }
+          catch { return ["name":url.lastPathComponent, "error":"无法读取"] }
+        }
       }
       response.resolve(items)
-    } catch {
-      for copy in copies { try? fm.removeItem(at:copy) }
-      response.reject("IMPORT_FAILED", "无法读取所选文件")
     }
   }
 }
 
 public class ClefPreviewModule: Module {
+  private var task = UIBackgroundTaskIdentifier.invalid
+  private var completion: Promise?
+  private func finish() {
+    if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
+    completion?.resolve(nil)
+    completion = nil
+  }
   private var importer: ImportFiles?
   public func definition() -> ModuleDefinition {
     Name("ClefPreview")
+    AsyncFunction("beginUpload") { (promise: Promise) in
+      self.completion = promise
+      self.task = UIApplication.shared.beginBackgroundTask { self.finish() }
+      if self.task == .invalid { self.finish() }
+    }.runOnQueue(.main)
+    AsyncFunction("endUpload") { self.finish() }.runOnQueue(.main)
+    Function("hasImage") { UIPasteboard.general.hasImages }
+    AsyncFunction("pasteImage") { (promise: Promise) in
+      let board = UIPasteboard.general
+      let raw = [UTType.heic, .heif, .jpeg, .png].lazy.compactMap {
+        board.data(forPasteboardType:$0.identifier)
+      }.first
+      let image = raw == nil ? board.image : nil
+      DispatchQueue.global(qos:.userInitiated).async {
+        do {
+          guard let data = raw ?? image?.jpegData(compressionQuality:0.85),
+                let source = CGImageSourceCreateWithData(data as CFData, nil),
+                let type = CGImageSourceGetType(source) as String?,
+                let ext = UTType(type)?.preferredFilenameExtension else { throw CocoaError(.fileReadCorruptFile) }
+          let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
+          try data.write(to:url)
+          defer { try? FileManager.default.removeItem(at:url) }
+          promise.resolve(try importFile(url, name:"粘贴图片." + ext, photo:true))
+        } catch { promise.reject("IMPORT_FAILED", "无法读取剪贴板图片") }
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("saveImage") { (uri:String, promise:Promise) in
+      guard let url = URL(string:uri), url.isFileURL else { promise.resolve(false); return }
+      PHPhotoLibrary.requestAuthorization(for:.addOnly) { status in
+        guard status == .authorized || status == .limited else { promise.resolve(false); return }
+        PHPhotoLibrary.shared().performChanges({
+          PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL:url)
+        }) { success, _ in promise.resolve(success) }
+      }
+    }
+    AsyncFunction("importPhoto") { (uri: String, name: String) throws -> [String:Any] in
+      guard let url = URL(string:uri), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+      return try importFile(url, name:name, photo:true)
+    }
     AsyncFunction("pickFiles") { (promise: Promise) in
       guard let presenter = self.appContext?.utilities?.currentViewController() else {
         promise.reject("IMPORT_FAILED", "无法打开文件选择器")
@@ -73,7 +146,10 @@ public class ClefPreviewModule: Module {
     AsyncFunction("open") { (uri: String, share: Bool) -> Bool in
       guard let url = URL(string: uri), url.isFileURL,
             let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
-            url.resolvingSymlinksInPath().path.hasPrefix(cache.resolvingSymlinksInPath().path + "/clef-"),
+            let documents = FileManager.default.urls(for:.documentDirectory, in:.userDomainMask).first,
+            url.resolvingSymlinksInPath().path.hasPrefix(cache.resolvingSymlinksInPath().path + "/clef-") ||
+              (url.resolvingSymlinksInPath().deletingLastPathComponent().path == documents.resolvingSymlinksInPath().path &&
+                UUID(uuidString:url.deletingPathExtension().lastPathComponent) != nil),
             FileManager.default.fileExists(atPath: url.path),
             let presenter = self.appContext?.utilities?.currentViewController() else { return false }
       if !share && QLPreviewController.canPreview(url as NSURL) {

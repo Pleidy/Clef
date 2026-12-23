@@ -16,6 +16,8 @@ export class Timeline {
   position: ReadingPosition = {}
   revision = 0
   failedItems = new Set<string>()
+  queue: Extract<PhoneFrame, { type:'phone.queue' }>['messages'] = []
+  steer = false
   activityVersion = 0
   private tick = 0
   private timer?: ReturnType<typeof setTimeout>
@@ -130,7 +132,7 @@ export class Timeline {
     }
     for (const block of blocks ?? []) this.append(block)
     if (!page.more) {
-      for (const id of this.activity.keys()) if (!this.rows.has(id)) this.activity.delete(id)
+      for (const id of this.activity.keys()) if (!this.rows.has(id) && !this.queue.some(m => m.messageId === id) && ![...this.steers.values()].some(ms => ms.some(m => m.messageId === id))) this.activity.delete(id)
     }
     if (this.cursor.seq !== cursor.seq) throw Error('水位不连续')
     this.cursor = cursor

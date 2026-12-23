@@ -67,12 +67,12 @@ it('retains pairing across a manual disconnect, app launch and unexpected encryp
     await vi.waitFor(() => expect(first.current?.remotePort).toBe(62831))
     const session = { session: 's', attempt: 'a', run: 'r', title: '任务', provider: 'codex', state: 'running' }
     first.summary.sessions.push(session)
-    first.quickReply(session, 'live', 0, 'A')
-    first.quickReply(session, 'live', 1, 'B')
+    first.quickReply(session, 'live', [0], 'A')
+    first.quickReply(session, 'live', [1], 'B')
     await vi.waitFor(() => expect(first.replyState('live').sent).toBe(true))
     session.state = 'succeeded'
-    first.quickReply(session, 'ended', 1, 'B')
-    await vi.waitFor(() => expect(first.replyState('ended').error).toContain('expired'))
+    first.quickReply(session, 'ended', [1], 'B')
+    await vi.waitFor(() => expect(first.replyState('ended').error).toContain('请求已失效'))
     expect(commands).toEqual([
       { kind: 'resume', mode: 'steer', sessionId: 's', attemptId: 'a', prompt: 'A' },
       { kind: 'resume', sessionId: 's', attemptId: 'a', prompt: 'B' },
@@ -82,7 +82,7 @@ it('retains pairing across a manual disconnect, app launch and unexpected encryp
     expect(first.canReply({ ...session, external: true })).toBe(false)
     first.device!.access = 'readOnly'
     expect(first.canReply(session)).toBe(false)
-    first.quickReply(session, 'readOnly', 0, 'forbidden')
+    first.quickReply(session, 'readOnly', [0], 'forbidden')
     expect(first.local.pending).toEqual({})
     first.disconnect()
     await second.load()

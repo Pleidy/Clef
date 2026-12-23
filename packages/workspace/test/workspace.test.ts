@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { applyDecision, beginTurn, checkpoint, commitFiles, commitTurn, openWorktree, preview, removeWorktree, turnDiff } from '../src/index.ts'
+import { mergeReview, applyDecision, beginTurn, checkpoint, commitFiles, commitTurn, openWorktree, preview, removeWorktree, turnDiff } from '../src/index.ts'
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -78,6 +78,9 @@ it('reuses the dirty worktree, refreshes a moved target and merges only the revi
   expect(await checkpoint(tree.path, turn, tree)).toEqual(changes)
   const old = await preview(tree, 'retry')
   expect(old.head).toBe(changes.commit)
+  const patch = await mergeReview(tree, old, false, old.files!.filter(f=>f.path==='new'))
+  expect(patch.patch).toContain('+change')
+  expect(patch.patch).not.toContain('incomplete')
   writeFileSync(join(tree.project, 'target-only'), 'not part of the merge')
   git(tree.project, 'add', 'target-only')
   git(tree.project, 'commit', '-qm', 'target moved')

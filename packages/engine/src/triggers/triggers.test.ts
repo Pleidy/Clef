@@ -127,7 +127,10 @@ it('rechecks policy on approval and only dispatches once with engine-owned IDs',
   const request = { ...notify('session1'), action: 'session.start', payload: { cwd: dir.path, provider: 'codex', prompt: 'inspect' } }
   test.deliver(request)
   test.deliver({ ...request, id: 'session2' })
-  await vi.waitFor(() => expect(test.read('session2').status).toBe('pending_approval'))
+  await vi.waitFor(() => {
+    for (const id of ['session1', 'session2']) expect(existsSync(join(test.root, 'outbox', id + '.result.json'))).toBe(true)
+  }, { timeout: 5000 })
+  expect(test.read('session2').status).toBe('pending_approval')
   test.command.mockResolvedValue({ type: 'receipt', operationId: 'trigger:session1', recordedAt: 1, digest: 'd', result: { status: 'accepted' } })
   const approve = (triggerId: string) => test.call('events.decide', { triggerId, revision: 1, decision: 'approve' })
   await Promise.all([approve('session1'), approve('session1')])

@@ -3,11 +3,10 @@ import { easeLayout, useDismissal } from './Motion'
 import { Alert, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { Execution } from '@clef/contracts'
 import type { Client } from './client'
-import { image, pick, storage } from './storage'
-import { active, launchKey, routeName, type Draft, type Message, type Session } from './tasks'
+import { preview, pick, storage } from './storage'
+import { active, launchKey, routeName, type Draft, selectFiles, type Session } from './tasks'
 import { Lookup, type ToolsPage } from './ChatTools'
-import { requireNativeModule } from 'expo'
-import type { Photo } from './tasks'
+import { DraftFile, Outgoing } from './Outgoing'
 import { ModelSheet } from './ModelSheet'
 import { ProjectPicker, projectLabels, temporary } from './ProjectPicker'
 import { currentModel, effortLevels } from './models'
@@ -15,46 +14,7 @@ import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './She
 import { PermissionChoices } from './PermissionChoices'
 import { composerExecution, permissionLabel } from './permissions'
 import { colors } from './theme'
-import { Button, Icon, s, type SymbolName } from './ui'
-
-function Chip({ title, icon, onPress, selected }: {
-  title: string, icon?: SymbolName, onPress(): void, selected?: boolean
-}) {
-  return <Pressable accessibilityLabel={title} accessibilityRole="button" onPress={onPress}
-    style={[s.chip, selected && { backgroundColor: colors.active }]}>
-    {icon && <Icon name={icon} size={15}/>}
-    <Text style={[selected ? s.kicker : s.text, { flexShrink: 1 }]}>{title}</Text>
-  </Pressable>
-}
-function Queued({ client, m, session }: { client: Client, m: Message, session?: Session }) {
-  const [editing, setEditing] = useState(false)
-  const [text, setText] = useState(m.draft.text)
-  if (m.failure) return <View style={s.inset}>
-    <Text style={[s.caption, { color: colors.amber }]}>{m.failure}</Text>
-    <Text selectable style={s.promptText}>{m.draft.text}</Text>
-    {!!m.draft.photos?.length && <Text style={s.caption}>已保留 {m.draft.photos.length} 个附件</Text>}
-    <View style={s.wrap} pointerEvents={client.transfer ? 'none' : 'auto'}>
-      <Chip title="重新发送" onPress={() => client.send(m.draft, session, m)}/>
-      <Chip title="放回输入框" onPress={() => client.restore(m)}/>
-    </View>
-  </View>
-  if (m.sent) return <View style={{alignItems:'flex-end',gap:3}}>
-    <View style={s.prompt}><Text numberOfLines={3} style={[s.promptText,{color:colors.promptInk}]}>{m.draft.text||'已发送附件'}</Text></View>
-    <Text style={s.caption}>等待电脑回执</Text>
-  </View>
-  return <View style={s.inset}>
-    <Text style={s.caption}>{(client.online?'已排队':'离线排队') + ' · 仅发送至' + client.current!.name}</Text>
-    {editing && !m.sent ? <TextInput style={s.input} multiline value={text} onChangeText={setText}/> :
-      <Text style={s.promptText}>{m.draft.text}</Text>}
-    {!m.sent && <View style={s.row}>
-      <Chip title={editing ? '保存' : '编辑'} onPress={() => {
-        if (editing && text.trim()) client.edit(m, text)
-        setEditing(!editing)
-      }}/>
-      <Chip title="撤回" onPress={() => client.edit(m)}/>
-    </View>}
-  </View>
-}
+import { Button, Icon, s } from './ui'
 
 export function Composer({ client, session, tools, focusRequest }: { focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
   const {modal,dismiss}=useDismissal()
@@ -118,28 +78,28 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
   const readOnly = client.device?.access === 'readOnly'
   const change = (fields: Partial<Draft>) => client.draft(key, { ...draft, project, execution, ...fields })
   const toggle = (name: string) => setMenu(menu === name ? '' : name)
-  const transfer = client.transfer
-  const percent = transfer ? 100 * transfer.received / transfer.total : 0
-  const block = !!transfer || readOnly
-  const sending = () => {
-    if (disabled || client.transfer) return
+  const block = readOnly
+  const sending = (mode: 'steer' | 'queue' = 'queue') => {
+    if (disabled) return
     easeLayout()
     Keyboard.dismiss()
     setMenu('')
-    client.send({ ...draft, project: project || undefined, execution }, session)
+    client.send({ ...draft, project: project || undefined, execution }, session, undefined, mode)
   }
-  async function attach(document=false) {
+  async function attach(source: Parameters<typeof pick>[0]) {
     const host = client.current
     try {
-      const added:Photo[] = document ? await requireNativeModule('ClefPreview').pickFiles() : await pick()
-      if(!added.length)return
+      const added = await pick(source)
+      if (!added.length) return
       if (client.current?.deviceId !== host?.deviceId) {
-        added.forEach(storage.remove)
+        for (const item of added) if ('file' in item) storage.remove(item)
         return
       }
       const current = client.local.drafts[key] ?? draft
-      client.draft(key, { ...current, project, execution, photos: [...current.photos ?? [], ...added] })
-    } catch { client.issue('附件读取失败，请重新选择。') }
+      const {photos, errors} = selectFiles(current.photos ?? [], added, storage.remove)
+      client.draft(key, { ...current, project, execution, photos })
+      if (errors.length) Alert.alert('已跳过以下附件', errors.join('\n'))
+    } catch (error) { client.issue(error instanceof Error && error.message.includes('相机') ? error.message : '附件读取失败，请重新选择。') }
   }
   function close() { setMenu('') }
   const choose = (preset: Execution) => {
@@ -172,10 +132,10 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
   const provider = routeName(client.local.catalog, execution?.routeId ?? session?.provider ?? '执行端')
   const strength = levels.length === 1 ? levels[0] : effort
   const permission = !execution?.permissionMode ? '选择权限' : execution.permissionMode === 'full-access' ? '完全访问' : permissionLabel(execution.permissionMode)
+  const stopping=session && client.stopping(session)
   const queued = !client.online || !!session && active(session)
-  const attachmentBlocked=!!photos.length&&(queued||client.local.messages.some(m=>!m.failure&&m.key===key))
-  const disabled = attachmentBlocked || block || !session && !execution?.permissionMode || !draft.text.trim() && !photos.length
-  const messages = client.local.messages.filter(m => m.key === key && m!==client.uploading)
+  const steer = client.online && queued && client.timeline?.steer && !draft.override
+  const disabled = block || !session && !execution?.permissionMode || !draft.text.trim() && !photos.length
   return <>
     {!session && <>
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
@@ -187,6 +147,7 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
           <Text numberOfLines={1} style={[s.muted,{flexShrink:1}]}>{project===temporary?'临时工作区':(project && labels.get(project)) ?? selected?.name ?? project ?? '选择项目'}</Text>
           <Icon name="chevron.down" color={colors.muted} size={10}/>
         </Pressable>
+        <Outgoing client={client} id={key}/>
       </ScrollView>
       {!expanded && !block && <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
         style={{flexGrow:0, height:48}} keyboardShouldPersistTaps="handled">
@@ -199,24 +160,15 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
       </ScrollView>}
     </>}
     <View style={{ paddingHorizontal: expanded ? 12 : 16, gap: 4, paddingTop: 6 }}>
-      {!!messages.length && <ScrollView style={{ maxHeight: 124 }} keyboardShouldPersistTaps="handled">
-        {messages.map(m => <Queued key={m.id} client={client} session={session} m={m}/>)}</ScrollView>}
       {client.online && !routes && <Text style={[s.caption, { paddingHorizontal: 6 }]}>连接新版电脑端可查看完整模型、执行过程和附件。</Text>}
       {readOnly ? <Text style={s.caption}>这台手机仅可查看</Text> : !client.online &&
-        <Text style={s.caption}>离线时仅排队文字，附件保留在草稿中。</Text>}
-      {attachmentBlocked&&client.online&&<Text style={s.caption}>当前任务结束后可发送附件。</Text>}
-      {client.uploading?.key===key&&<View style={s.prompt}><Text numberOfLines={3} style={[s.promptText,{color:colors.promptInk}]}>{client.uploading.draft.text||'发送附件'}</Text></View>}
-      {transfer && <Button title={'取消上传 · ' + Math.floor(percent) + '%'} quiet onPress={() => client.cancelUpload()}/>}
+        <Text style={s.caption}>连上电脑后发送</Text>}
       <View style={{ borderRadius: 27, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,
         boxShadow: '0 3px 15px rgba(0,0,0,.07)', paddingTop: expanded ? 10 : 3, paddingHorizontal: 4, paddingBottom: 3, minHeight: 52, justifyContent: 'center' }}>
-        {photos.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{ height:52,marginHorizontal:10 }}>
-          {photos.map(p => <Pressable key={p.file} disabled={block} accessibilityLabel="移除附件" onPress={() => {
+        {photos.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{flexGrow:0,marginHorizontal:10}} contentContainerStyle={{gap:8}}>
+          {photos.map(p => <DraftFile key={p.file} client={client} photos={photos} photo={p} remove={readOnly ? undefined : () => {
             change({ photos: photos.filter(f => f !== p) }); storage.remove(p)
-          }}>
-            {p.name?<View style={[s.inset,{width:128,height:44,paddingRight:24}]}><Text style={s.caption} numberOfLines={2}>{p.name}</Text></View>:
-            <Image source={{ uri: image(p).uri }} style={{ width: 46, height: 46, borderRadius: 9, marginRight: 8 }}/>}
-            <View style={{ position: 'absolute', right: 8, backgroundColor: colors.surface, borderRadius: 12 }}><Icon name="xmark.circle.fill"/></View>
-          </Pressable>)}
+          }}/>)}
         </ScrollView>}
         <View style={{flexDirection:expanded?'column':'row',alignItems:expanded?'stretch':'center'}}>
           <TextInput ref={input} accessibilityLabel="聊天内容" placeholder={session ? '继续对话…' : '给 Clef 发送消息…'}
@@ -237,7 +189,14 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
                 <Icon name="chevron.down" size={9} color={colors.soft}/>
               </View>
             </Pressable>}
-            <Pressable accessibilityLabel={queued ? '排队发送' : '发送消息'} style={s.tap} disabled={disabled} onPress={sending}>
+            <Pressable accessibilityLabel={queued ? '排队发送' : '发送消息'} style={s.tap} disabled={disabled} onPress={()=>sending()}
+              accessibilityRole="button" accessibilityHint={steer ? '轻点排队，长按可选择插话或排队' : undefined}
+              accessibilityActions={steer ? [{name:'steer',label:'插话'},{name:'queue',label:'排队'}] : undefined}
+              onAccessibilityAction={e=>sending(e.nativeEvent.actionName === 'steer' ? 'steer' : 'queue')}
+              onLongPress={client.online && queued ? ()=>Alert.alert('发送方式', undefined, [
+                ...(steer ? [{text:'插话',onPress:()=>sending('steer')}] : []),
+                {text:'排队',onPress:()=>sending()}, {text:'取消',style:'cancel'},
+              ]) : undefined}>
               <View style={[s.circle,{width:34,height:34,backgroundColor:disabled ? colors.selection : colors.send}]}>
                 <Icon name={queued?'clock':'arrow.up'} color={disabled?colors.muted:'#fff'} size={18}/>
               </View>
@@ -249,16 +208,18 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
         <ScrollView horizontal style={{flex:1}} contentContainerStyle={{flexGrow:1}}
           keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
           <Pressable accessibilityRole="button" accessibilityLabel={['选择模型',provider,model,strength].filter(Boolean).join('，')}
-            disabled={block} onPress={showModels} style={[s.row,{flexGrow:1,minHeight:24,gap:4,paddingLeft:expanded?19:15,paddingRight:8}]}>
+            disabled={block} onPress={showModels} style={[s.row,{flexGrow:1,minHeight:44,gap:4,paddingLeft:expanded?19:15,paddingRight:8}]}>
             <Icon name="cpu" size={12} color={colors.muted}/>
             <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:16,color:colors.muted}]}>{provider} · <Text style={{color:colors.ink,fontWeight:'500'}}>{model}</Text>{strength ? ' · '+strength : ''}</Text>
             {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
             {!block && <Icon name="chevron.down" size={9} color={colors.muted}/>}
           </Pressable>
         </ScrollView>
-        {session && active(session) && !readOnly && <Pressable style={[s.tap,{minHeight:32,paddingHorizontal:8}]} onPress={() =>
+        {session?.canContinue && !stopping && !readOnly && <Pressable style={s.tap} accessibilityRole="button"
+          onPress={()=>client.continueSession(session)}><Text style={s.kicker}>继续</Text></Pressable>}
+        {session && (active(session)||stopping) && !readOnly && <Pressable accessibilityRole="button" disabled={stopping} style={[s.tap,{minHeight:44,paddingHorizontal:8}]} onPress={() =>
           Alert.alert('停止当前任务？',session.title,[{text:'取消'},{text:'停止',style:'destructive',onPress:()=>client.stop(session)}])}>
-          <Text style={[s.caption,{color:colors.red}]}>停止任务</Text></Pressable>}
+          <Text style={[s.caption,{color:colors.red}]}>{stopping?'停止中…':'停止任务'}</Text></Pressable>}
       </View>
     </View>
     {menu === '选择模型' ? <ModelSheet client={client} initial={execution} close={close} apply={choose}/> :
@@ -266,8 +227,10 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
         back={menu==='引用文件'||menu==='引用会话'?()=>setMenu(anchor?'添加内容':'引用内容'):undefined}>
       {(menu==='添加内容'||menu==='引用内容')&&<>
         {menu==='添加内容'&&<>
-          <MenuItem icon="photo" title="选择照片" onPress={()=>dismiss(()=>{close();void attach()})}/>
-          {client.enhanced&&<MenuItem icon="paperclip" title="上传文件" onPress={()=>dismiss(()=>{close();void attach(true)})}/>}
+          <MenuItem icon="camera" title="拍照" onPress={()=>dismiss(()=>{close();void attach('camera')})}/>
+          {preview().hasImage() && <MenuItem icon="doc.on.clipboard" title="粘贴图片" onPress={()=>dismiss(()=>{close();void attach('paste')})}/>}
+          <MenuItem icon="photo" title="选择照片" onPress={()=>dismiss(()=>{close();void attach('library')})}/>
+          {client.enhanced&&<MenuItem icon="paperclip" title="上传文件" onPress={()=>dismiss(()=>{close();void attach('files')})}/>}
         </>}
         {client.enhanced&&<>
           {menu==='添加内容' && <MenuBreak/>}

@@ -24,7 +24,7 @@ it('advances photos on acknowledged bytes, checks the digest and cancels remaini
   const late = transfer.advance({ ...progress, id: second })
   transfer.cancel()
   await late
-  expect(close).toHaveBeenCalledTimes(2)
+  expect(close).toHaveBeenCalledTimes(1)
   expect(frames.slice(-2).map(f => f.part.kind)).toEqual(['cancel', 'cancel'])
 })
 
@@ -49,4 +49,24 @@ it('rebuilds a local digest after reconnect and sends only the unacknowledged su
   expect(frames.at(-1)?.part).toEqual({ kind: 'chunk', offset: 3, data: Buffer.from('defg').toString('base64') })
   await next.advance({ ...progress, received: 7 })
   expect(frames.at(-1)?.part).toEqual({ kind: 'finish', sha256: createHash('sha256').update('abcdefg').digest('base64') })
+})
+
+it('pipelines sequential blocks and retries just the failed file with a fresh handle', async () => {
+  await ready
+  const p = {file:'local',name:'源码.ts',extension:'ts',size:49152*10}
+  const frames: Upload[] = []
+  const t = new Transfer([p,p], {open:()=>({readBytes:async n=>new Uint8Array(n), close(){}}),remove(){}}, f=>frames.push(f),true,true)
+  t.begin()
+  expect(frames[0].part).toMatchObject({name:p.name})
+  const [first,second] = t.ids
+  const progress = {type:'phone.progress',id:second,received:0,status:'uploading'} as const
+  await t.advance({...progress,id:first,status:'ready'})
+  await t.advance(progress)
+  expect(frames.slice(2).map(f=>f.part.kind==='chunk' && f.part.offset)).toEqual(Array.from({length:8},(_,i)=>i*49152))
+  await expect(t.advance({...progress,status:'failed',reason:'电脑无法写入文件'})).rejects.toThrow('电脑无法写入文件')
+  t.retry(false)
+  expect(t.ids[0]).toBe(first)
+  expect(t.ids[1]).not.toBe(second)
+  expect(frames.at(-1)?.part.kind).toBe('begin')
+  t.cancel()
 })

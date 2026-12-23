@@ -62,7 +62,11 @@ export const PhoneAction = z.discriminatedUnion('kind', [
   z.strictObject({kind: z.literal('search'), session: id.optional(), text: id.max(512), offset: count.optional()}),
   z.strictObject({kind: z.literal('files'), session:id.optional(), project:id.optional(), text: z.string().max(512), offset: count.optional()}),
   z.strictObject({kind: z.literal('info'), ...sid}),
-  z.strictObject({kind: z.literal('diff'), ...tid}),
+  z.strictObject({kind: z.literal('queueDraft'), ...sid, messageId: id}),
+  z.strictObject({kind: z.literal('diff'), ...tid, path: id.optional(), merge: z.boolean().optional()}),
+  z.strictObject({kind: z.literal('paths'), ...sid, paths: z.array(id)}),
+  z.strictObject({kind: z.literal('preview'), ...sid, path:id, line:count.optional(), uploaded:z.boolean().optional()}),
+  z.strictObject({kind: z.literal('subagents'), ...sid, agent:id.optional(), offset:count.optional()}),
   z.strictObject({kind: z.literal('fork'), ...tid}),
   z.strictObject({kind: z.enum(['undo','rewind']), ...tid, previewRef: id.optional()}),
   z.strictObject({kind: z.literal('convertProject'), ...sid, name: id.max(80)}),
@@ -88,8 +92,8 @@ export type ListPatch = z.infer<typeof ListPatch>
 const preferences = z.strictObject({ type: z.literal('phone.preferences'), value: ListPatch, ack: id.optional() })
 const external = z.strictObject({
   type: z.literal('phone.external'), session: id, request: id, driver: z.enum(['agy','codex','claude','gemini']).optional(), state: z.enum(['available','busy','readonly','running','error']),
-  revision: id.optional(), unchanged: z.boolean().optional(), messages: z.array(z.strictObject({ role: z.enum(['user','assistant']), text: z.string(), meta: ExternalMessageMeta.optional() })),
-  live: ExternalLive.optional(), files: z.array(ExternalFileChange).optional(),
+  copyAt: count.optional(), revision: id.optional(), unchanged: z.boolean().optional(), messages: z.array(z.strictObject({ role: z.enum(['user','assistant']), text: z.string(), fileCount:count.optional(), outputs:z.record(z.string(),z.string()).optional(), meta: ExternalMessageMeta.optional() })),
+  live: ExternalLive.optional(), fileCount:count.optional(), files: z.array(ExternalFileChange).optional(),
   next: count.nullable(), ticket: id.optional(), sent: z.boolean().optional(), error: z.string().optional(),
 })
 export type PhoneExternal = z.infer<typeof external>
@@ -179,7 +183,7 @@ export type PhoneNotice = z.infer<typeof PhoneNotice>
 const upload = z.strictObject({
   type: z.literal('phone.upload'), id,
   part: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('begin'), resumeId: z.string().regex(/^[a-f0-9]{64}$/).optional(), size: count, extension: z.string().regex(/^[a-z0-9]{1,12}$/) }),
+    z.strictObject({ kind: z.literal('begin'), name: id.optional(), resumeId: z.string().regex(/^[a-f0-9]{64}$/).optional(), size: count, extension: z.string().regex(/^[a-z0-9]{1,12}$/) }),
     z.strictObject({ kind: z.literal('chunk'), offset: count, data: z.base64() }),
     z.strictObject({ kind: z.literal('finish'), sha256: z.base64() }),
     z.strictObject({ kind: z.literal('cancel') }),
@@ -199,10 +203,12 @@ export type PhoneChild = z.infer<typeof nativeChild>
 
 export const PhoneFrame = z.discriminatedUnion('type', [
   catalog.extend({ type: z.literal('phone.catalog') }),
+  z.strictObject({ type: z.literal('phone.queue'), subscriptionId: id, steer: z.boolean(), more: z.boolean(),
+    messages: z.array(z.strictObject({ messageId: id, prompt: z.string(), steer: z.boolean() })) }),
   upload, nativeChild, preferences, external,
   z.strictObject({type: z.literal('phone.action'), request: id, action: PhoneAction}),
   z.strictObject({type: z.literal('phone.result'), request: id, data: z.string(), more: z.boolean()}),
-  z.strictObject({ type: z.literal('phone.organize'), request: id, patch: ListPatch, seed: z.boolean() }),
+  z.strictObject({ type: z.literal('phone.organize'), refresh:z.boolean().optional(), request: id, patch: ListPatch, seed: z.boolean() }),
   z.strictObject({ type: z.literal('phone.history'), session: id, revision: id.optional(), recent: z.boolean().optional(), request: id, offset: count.optional(),
     submit: z.strictObject({ ticket: id, prompt: z.string().trim().min(1).max(32000) }).optional() }),
   z.strictObject({ type: z.literal('phone.models'), routeId: id }),
@@ -211,8 +217,11 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('phone.activity'), subscriptionId: id, turnId: id, childId: id.optional(),
     startedAt: count.optional(), endedAt: count.optional(),
     questions: z.array(z.strictObject({ id, items: z.array(quickQuestion).min(1) })).optional(),
-    steps: z.array(z.strictObject({ id, title: id, detail: z.string().optional(), state: id })),
-    assets: z.array(z.strictObject({ id, name: id, size: count, input: z.boolean(),
+    steps: z.array(z.strictObject({ id, title: id, detail: z.string().optional(), state: id,
+      tool:id.optional(), command:id.optional(), durationMs:count.optional(), error:id.optional(), output:id.optional(),
+      additions:count.optional(), deletions:count.optional() })),
+    fileCount:count.optional(), files: TurnChanges.shape.files.optional(),
+    assets: z.array(z.strictObject({ id, name: id, path:id.optional(), size: count, input: z.boolean(),
       // Cache identity is never accepted as a download capability.
       revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
       image: z.strictObject({ width: z.int().positive(), height: z.int().positive(),
@@ -226,7 +235,7 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('phone.read'), subscriptionId: id, ref: id, offset: count.optional() }),
   z.strictObject({ type: z.literal('phone.item'), subscriptionId: id, ref: id, text: z.string(), offset: count.optional(), more: z.boolean().optional(), failed: z.boolean().optional() }),
   z.strictObject({ type: z.literal('phone.blocks'), subscriptionId: id, blocks: z.array(MessageBlock) }),
-  z.strictObject({ type: z.literal('phone.progress'), id, received: count,
+  z.strictObject({ type: z.literal('phone.progress'), id, received: count, reason: id.optional(), revision: id.optional(), name: id.optional(),
     status: z.enum(['uploading', 'ready', 'failed', 'cancelled']) }),
   z.strictObject({ type: z.literal('phone.review'), decision: DecisionKey, state: id }),
   z.strictObject({ type: z.literal('phone.remote'), enabled: z.boolean(), port: count, relayPath: z.literal('/clef-remote'), candidates }),
@@ -236,7 +245,7 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('phone.summary'), sessions: z.array(AgentPage.shape.sessions.unwrap().element.extend({
     execution: Execution.optional(), projectId: id.optional(),
     temporary: z.boolean().optional(), taskId: id.optional(), dependencies: z.array(id).optional(),
-    currentTurn: id.optional(), external: z.boolean().optional(), continuation: z.boolean().optional(), attention: z.boolean().optional(),
+    activity:id.optional(), canContinue:z.boolean().optional(), currentTurn: id.optional(), external: z.boolean().optional(), continuation: z.boolean().optional(), attention: z.boolean().optional(),
     pendingKeys: z.array(id).optional(), checksFailed: z.boolean().optional(), mergeState: z.enum(['ready','conflict']).optional(),
     repoId: id.optional(), repoName: id.optional(), repositoryKnown: z.boolean().optional(),
     createdAt: count.optional(), updatedAt: count.optional(), tokens: count.optional(),

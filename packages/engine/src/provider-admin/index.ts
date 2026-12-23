@@ -299,8 +299,8 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       const { installed, version, authorized } = await cli.inspect(driver, refresh ?? false)
       return { type: 'provider.health' as const, requestId, driver, installed, version, loggedIn: authorized }
     },
-    recentHistory(session: NativeHistorySession, offset: number) {
-      return copies.detail(session.driver, session.nativeId, offset, 12, true)
+    recentHistory(session: NativeHistorySession, offset: number, content=false) {
+      return copies.detail(session.driver, session.nativeId, offset, 12, content?'content':true)
     },
     agyResult: cli.agyResult,
     // Desktop-only, bounded live sample. Never read history or run a provider here.

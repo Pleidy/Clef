@@ -12,8 +12,8 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v27 retains Gemini history, takeover and integration while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([27, 21, 21])
+test("v28 retains Gemini history, takeover and integration while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([28, 21, 21])
   for (const command of [{ kind: "history" }, { kind: "takeover", nativeId: "s", runId: "r", prompt: "continue" },
     { kind: "preview", enabled: true }]) {
     ProviderAdminRequest.parse({ type: "provider.admin", requestId: "1", command: { ...command, driver: "gemini" } })
@@ -40,7 +40,37 @@ test("phone history and all its nested display fields match the installed v25 sc
       return value
     }))
   }
-  for (const key of ["PhoneFrame", "ExternalLive", "ExternalMessageMeta", "ExternalTool", "ExternalFileChange", "ExternalStep", "ExternalImage"])
+  // Project out only additions negotiated at v28, keeping every installed frame under comparison.
+  const phone = expanded(current, "PhoneFrame")
+  phone.oneOf = phone.oneOf.filter(({properties}: {properties: typeof phone}) => {
+    if (properties.type.const === "phone.organize") delete properties.refresh
+    if (properties.type.const === "phone.summary") {
+      delete properties.sessions.items.properties.activity
+      delete properties.sessions.items.properties.canContinue
+    }
+    if (properties.type.const === "phone.external") {
+      delete properties.fileCount
+      delete properties.messages.items.properties.fileCount
+      delete properties.copyAt
+      delete properties.messages.items.properties.outputs
+    }
+    if (properties.type.const === "phone.activity") {
+      delete properties.fileCount
+      delete properties.files
+      delete properties.assets.items.properties.path
+      for (const key of ["tool","command","error","output","durationMs","additions","deletions"])
+        delete properties.steps.items.properties[key]
+    }
+    if (properties.type.const === "phone.upload") delete properties.part.oneOf[0].properties.name
+    if (properties.type.const === "phone.progress") {
+      delete properties.name
+      delete properties.reason
+      delete properties.revision
+    }
+    return properties.type.const !== "phone.queue"
+  })
+  expect(phone).toEqual(expanded(previous, "PhoneFrame"))
+  for (const key of ["ExternalLive", "ExternalMessageMeta", "ExternalTool", "ExternalFileChange", "ExternalStep", "ExternalImage"])
     expect(expanded(current, key)).toEqual(expanded(previous, key))
 })
 

@@ -1,9 +1,34 @@
-import { open, stat } from 'node:fs/promises'
-import { isHiddenUserEnvelope, type AdminResult, type ExternalFileChange, type ExternalMessageMeta, type ExternalTool } from '@clef/contracts'
+import { createHash } from 'node:crypto'
+import { constants, open, stat } from 'node:fs/promises'
+import { isHiddenUserEnvelope, type AdminResult, type ExternalFileChange, type ExternalImage, type ExternalMessageMeta, type ExternalTool } from '@clef/contracts'
 
 type Detail = Extract<AdminResult, { kind: 'detail' }>
 type RecordLine = Record<string, any>
 type Change = ExternalFileChange
+
+// Record byte ranges only. Large inline images must not stay in the dialogue cache.
+export type InlinePhoto = {size:number, read(offset:number,length:number):Promise<Buffer>}
+export const phoneOutputs = new WeakMap<Detail['messages'][number],Record<string,string>>()
+export const photos = new WeakMap<Detail['messages'][number],ExternalImage[]>()
+export const photoSource = new WeakMap<ExternalImage,InlinePhoto>()
+
+function source(file:string,ino:number,position:number,size:number):InlinePhoto {
+  return {size,async read(offset,length){
+    await using fd=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW)
+    if((await fd.stat()).ino!==ino)throw Error('图片不可用')
+    const start=Math.floor(offset/3)*4
+    const data=Buffer.alloc(Math.ceil((offset+length)/3)*4-start)
+    const {bytesRead}=await fd.read(data,0,data.length,position+start)
+    return Buffer.from(data.toString('ascii',0,bytesRead),'base64').subarray(offset%3,offset%3+length)
+  }}
+}
+function imageData(part:RecordLine){
+  if(part.type==='image' && part.source?.type==='base64')return {mime:part.source.media_type,data:part.source.data}
+  if(part.type==='input_image' && typeof part.image_url==='string' && part.image_url.startsWith('data:image/')){
+    const at=part.image_url.indexOf(';base64,')
+    if(at>0)return {mime:part.image_url.slice(5,at),data:part.image_url.slice(at+8)}
+  }
+}
 
 export function claudeMessage(row: RecordLine) {
   return row.type === 'user' || row.type === 'assistant'
@@ -111,9 +136,15 @@ export function appendDialogue(result: Detail) {
     if (!call) return
     changed = Math.min(changed, call.index)
     calls.delete(id)
-    if (output && (failed || dispatch(call.tool))) {
+    if (output) {
       const message = result.messages[call.index]
-      ;(message.outputs ??= {})[call.slot] = output
+      if (failed || dispatch(call.tool)) {
+        ;(message.outputs ??= {})[call.slot] = output
+      } else {
+        const tails = phoneOutputs.get(message) ?? {}
+        tails[call.slot] = output.slice(-2048)
+        phoneOutputs.set(message,tails)
+      }
     }
     call.tool.status = failed ? 'failed' : 'done'
     if (at >= call.at) call.tool.durationMs = at - call.at
@@ -176,7 +207,7 @@ export function appendDialogue(result: Detail) {
         }
       }
       const text = item.role === 'assistant' || item.role === 'user' ? textOf(item.content) : ''
-      if (item.role === 'user' && text && !isHiddenUserEnvelope(text)) {
+      if (item.role === 'user' && (text || Array.isArray(item.content) && item.content.some(imageData)) && !isHiddenUserEnvelope(text)) {
         if (claude && active) finish(at)
         if (claude) { result.tokens = undefined; usage.clear() }
         if (claude || last || !active || start === undefined) start = at >= 0 ? at : undefined
@@ -233,6 +264,7 @@ export function dialogueCache() {
         while (from < chunk.length) {
           const end = chunk.indexOf(10, from)
           if (end < 0 && position < info.size) break
+          const begin=from
           let r
           try { r = JSON.parse(chunk.toString('utf8', from, end < 0 ? chunk.length : end)) }
           catch { if (end < 0) break }
@@ -265,6 +297,23 @@ export function dialogueCache() {
           const before = detail.messages.length
           changed = Math.min(changed, state.append([r]))
           if (detail.messages.length > before) {
+            const message=detail.messages[before]
+            const content=claude?r.message?.content:r.payload?.content
+            if(message.role==='user' && Array.isArray(content)){
+              const images:ExternalImage[]=[]
+              for(const part of content){
+                const photo=imageData(part)
+                if(!photo || !/^image\/(png|jpe?g|webp|gif|heic)$/i.test(photo.mime))continue
+                const at=chunk.subarray(begin,from).indexOf(photo.data)
+                if(at<0)continue
+                const ext=photo.mime.split('/')[1]
+                const id=createHash('sha256').update(photo.data).digest('hex')
+                const image={name:'图片.'+ext,file:id+'.'+ext}
+                photoSource.set(image,source(file,info.ino,position-chunk.length+begin+at,Buffer.byteLength(photo.data,'base64')))
+                images.push(image)
+              }
+              if(images.length)photos.set(message,images)
+            }
             if (claude) state.links.at(-1)!.messageIndex = before
             else if (detail.messages[before].role === 'user') rollback.push(before)
           }

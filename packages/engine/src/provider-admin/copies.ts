@@ -82,7 +82,7 @@ export function masterCopies(directory: string, read: () => State, enabled: () =
       }
       for (const id of masters) schedule(id)
     },
-    async detail(driver: Driver, id: string, offset = 0, limit = 100, recent = false, revision?: string) {
+    async detail(driver: Driver, id: string, offset = 0, limit = 100, recent: boolean | 'content' = false, revision?: string) {
       try {
         const opening = limit && !offset && enabled() && source(id)
         const page = await history(driver).detail(id, offset, opening && !recent ? Infinity : limit, recent, revision)

@@ -73,7 +73,7 @@ export function stopReceipt(row: Pick<AgentViewEvent, 'id' | 'kind'> & { text?: 
 // Only retain the previous prefix if the overlap proves this was an append.
 export function mergeLatest(last:PhoneExternal|undefined,page:PhoneExternal):PhoneExternal {
   if (!last) return page
-  if (page.unchanged) return {...page,messages:last.messages,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
+  if (page.unchanged) return {...page,fileCount:page.fileCount??last.fileCount,copyAt:page.copyAt??last.copyAt,messages:last.messages,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
   if (!page.revision || !last.revision || !page.next) return page
   const start=page.next-(last.next??0)
   if(start<0 || start>=last.messages.length || start+page.messages.length<last.messages.length)return page
@@ -96,4 +96,38 @@ export function messageLink(href: string) {
 
 export function promptText(text: string) {
   return text.replace(/^([ \t]*)#{1,6} /gm, '$1').replace(/\*\*([^*\n]+)\*\*/g, '$1')
+}
+
+export function fileTarget(href:string) {
+  if (/^[a-z]+:/i.test(href) && !/^file:\/\//i.test(href) && !/:\d+$/.test(href)) return
+  const match=/(?:#L|:|\?line=)(\d+)(?:[:,-].*)?$/i.exec(href)
+  let path=href.replace(/^file:\/\//i,'').replace(/(?:#L|:|\?line=)\d+(?:[:,-].*)?$/i,'').split(/[?#]/)[0]
+  try { path=decodeURIComponent(path) } catch { return }
+  if (!path || !path.includes('/') && !/\.\w+$/.test(path)) return
+  return {path,line:match?Number(match[1]):undefined}
+}
+
+export const inlinePath = /(?:^|(?<=[\s（(“]))(?:\.{0,2}\/)?(?:[\w.-]+\/)*[\w.-]+\.[a-zA-Z][\w-]*(?:(?::|#L)\d+)?/g
+export function picturePaths(text:string) {
+  return [...text.matchAll(/!\[[^\]]*\]\(([^)\n]+)\)/g)].flatMap(m=>{
+    const target=fileTarget(m[1].split(/\s+["']/)[0])
+    return target?[target.path]:[]
+  })
+}
+
+export function messageParts(text:string) {
+  const parts:string[]=[]
+  let start=0, fence=''
+  for(const match of text.matchAll(/^ {0,3}(`{3,}|~{3,})[^\n]*|\n\n+/gm)){
+    if(match[1]){
+      if(!fence)fence=match[1]
+      else if(match[1].startsWith(fence))fence=''
+    }else if(!fence && match.index-start>=1200 && !/^(?:\s+|[-*+] |\d+\. )/.test(text.slice(match.index+match[0].length,match.index+match[0].length+12))){
+      const end=match.index+match[0].length
+      parts.push(text.slice(start,end))
+      start=end
+    }
+  }
+  if(start<text.length)parts.push(text.slice(start))
+  return parts
 }

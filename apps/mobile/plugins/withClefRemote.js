@@ -18,7 +18,6 @@ module.exports = (config) =>
       const info = mod.modResults
       info.CADisableMinimumFrameDurationOnPhone = true
       info.NSBonjourServices = [...new Set([...(info.NSBonjourServices || []), '_clef-remote._tcp'])]
-      info.NSPhotoLibraryAddUsageDescription = '将你选择的远控图片保存到相册。'
       info.NSMicrophoneUsageDescription = '在你使用远程听写时采集语音并加密发送到已授权的电脑。'
       return mod
     },

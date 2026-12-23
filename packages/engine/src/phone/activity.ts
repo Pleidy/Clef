@@ -1,3 +1,5 @@
+import { boundedStep, clip, operationDetails } from '../projections/operation.ts'
+import type { TurnData } from '../session-features/state.ts'
 import { toolUpdates } from '@clef/product'
 import { ChildThreads, type ChildListener } from '../projections/children.ts'
 import { createHash, randomUUID } from 'node:crypto'
@@ -6,11 +8,12 @@ import { open, realpath, stat } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { normalizeQuestions, type PhoneActivity, type PhoneFrame } from '@clef/contracts'
 import type { Turn } from '@clef/orchestrator'
+import { inputKey, inputRevision } from './uploads.ts'
 import { thumbnail } from './thumbnail.ts'
 import { frames } from '../files/tools.ts'
 
 const labels: Record<string, string> = {
-  commandExecution: '运行命令', fileChange: '修改文件', mcpToolCall: '调用工具', dynamicToolCall: '调用工具',
+  webSearchCall: '搜索', commandExecution: '运行命令', fileChange: '修改文件', mcpToolCall: '调用工具', dynamicToolCall: '调用工具',
   imageGeneration: '生成图片', imageView: '查看图片', webSearch: '搜索网页', subAgentActivity: '子任务',
   collabAgentToolCall: '协作任务', plan: '执行计划', reasoning: '思考摘要',
 }
@@ -18,12 +21,12 @@ const limit = 64 * 1024 * 1024
 type Step = PhoneActivity['steps'][number]
 type Read = (offset: number, length: number) => Promise<Buffer>
 type Source = { size: number, read: Read }
-type PublicItem = { questions?: unknown, type: string, id: string, exitCode?: number, status?: string, tool?: string, kind?: string, agentThreadId?: string,
-  summary?: string[], text?: string, result?: unknown, path?: string, changes?: { path: string }[] }
+type PublicItem = Parameters<typeof operationDetails>[0] & { details?: Partial<Step>, startedAtMs?:number, questions?: unknown, type: string, id: string, exitCode?: number, status?: string, tool?: string, kind?: string, agentThreadId?: string,
+  summary?: string[], text?: string, result?: unknown, path?: string }
 
 // Handles live only for one authenticated subscription. Neither a path nor a raw
 // provider frame ever travels back from the phone to select a local file.
-export function activity(directory: string, subscriptionId: string, send: (value: PhoneFrame) => void, dispatch = false, cacheable = false) {
+export function activity(directory: string, subscriptionId: string, send: (value: PhoneFrame) => void, dispatch = false, cacheable = false, modern = false) {
   const sources = new Map<string, Source>()
   const turns = new Map<string, PhoneActivity>()
   let retained = 0
@@ -35,11 +38,24 @@ export function activity(directory: string, subscriptionId: string, send: (value
     }
     value.startedAt = t.startedAt
     value.endedAt = t.endedAt
+    const files = (t as TurnData).changes?.files
+    if (modern && files && !value.files) {
+      value.files = []
+      let remaining = 32 * 1024
+      for (const file of files) {
+        remaining -= Buffer.byteLength(JSON.stringify(file)) + 1
+        if (remaining < 0) { value.fileCount = files.length; break }
+        value.files.push(file)
+      }
+    }
     return value
   }
   function step(value: PhoneActivity, entry: Step) {
     const old = value.steps.find(s => s.id === entry.id)
-    if (old) Object.assign(old, entry)
+    if (old) {
+      Object.assign(old, entry)
+      if (modern) boundedStep(old)
+    }
     else {
       value.steps.push(entry)
       if (value.steps.length > 80) value.steps.shift()
@@ -65,7 +81,22 @@ export function activity(directory: string, subscriptionId: string, send: (value
     if (item.type === 'reasoning' && !detail) return false
     const state = ['failed', 'declined'].includes(item.status ?? '') || item.kind === 'interrupted' ? 'failed'
       : !done || item.kind === 'started' ? 'running' : 'done'
-    step(value, { id: String(item.agentThreadId || item.id), title, state, detail: typeof detail === 'string' ? detail.slice(0, 800) : undefined })
+    const entry:Step = { id: String(item.agentThreadId || item.id), title, state, detail: typeof detail === 'string' ? detail.slice(0, 800) : undefined }
+    if (modern) {
+      if (item.type !== 'imageGeneration' && item.type !== 'reasoning' && item.type !== 'plan') {
+        delete entry.detail
+        Object.assign(entry, item.details ?? operationDetails(item))
+        if (item.changes?.length && value.files && entry.additions == null) {
+          const files = value.files.filter(f=>item.changes!.some(c=>c.path === f.path || c.path.endsWith('/'+f.path)))
+          if (files.length) {
+            entry.additions = files.reduce((n,f)=>n+(f.additions??0),0)
+            entry.deletions = files.reduce((n,f)=>n+(f.deletions??0),0)
+          }
+        }
+      }
+      boundedStep(entry)
+    }
+    step(value, entry)
     return true
   }
   async function add(value: PhoneActivity, name: string, input: boolean, size: number, version: string | Buffer, read: Read) {
@@ -74,7 +105,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
     sources.set(id, { size, read })
     const asset: PhoneActivity['assets'][number] = { id, name, input, size }
     if (cacheable) {
-      asset.revision = createHash('sha256').update(version).digest('hex')
+      asset.revision = input ? await inputRevision(String(version), size, read) : createHash('sha256').update(version).digest('hex')
       if (/\.(png|jpe?g|webp|heic|gif)$/i.test(name)) {
         const info = await thumbnail(asset.revision, () => Buffer.isBuffer(version) ? Promise.resolve(version) : read(0, size)).catch(() => undefined)
         if (info) {
@@ -90,17 +121,18 @@ export function activity(directory: string, subscriptionId: string, send: (value
       }
     }
     value.assets.push(asset)
+    return asset
   }
   async function file(value: PhoneActivity, root: string, path: string, input = false) {
-    if (!root || typeof path !== 'string' || !path || !/\.(png|jpe?g|heic|gif|webp|html?|svg|pdf|docx?|xlsx?|pptx?|csv|md|txt|json|zip|mp[34]|m4a|mov|wav|rtf)$/i.test(path)) return
+    if (!root || typeof path !== 'string' || !path || !input && !/\.(png|jpe?g|heic|gif|webp|html?|svg|pdf|docx?|xlsx?|pptx?|csv|md|txt|json|zip|mp[34]|m4a|mov|wav|rtf)$/i.test(path)) return
     const base = await realpath(root)
     const target = await realpath(resolve(base, path))
     if (base === '/' || relative(base, target).split('/').some(part => part.startsWith('.')) ||
         /^(?:credentials|secrets?|auth|tokens?|settings|service[-_]account)\.json$/i.test(basename(target))) return
     const meta = await stat(target)
     if (!meta.isFile() || meta.nlink !== 1) return
-    const version = JSON.stringify([target, meta.dev, meta.ino, meta.size, meta.mtimeMs, meta.ctimeMs])
-    await add(value, basename(target), input, meta.size, version, async (offset, length) => {
+    const version = inputKey(target, meta)
+    const asset = await add(value, basename(target), input, meta.size, version, async (offset, length) => {
       const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
       try {
         const now = await handle.stat()
@@ -110,6 +142,8 @@ export function activity(directory: string, subscriptionId: string, send: (value
         return buffer.subarray(0, bytesRead)
       } finally { await handle.close() }
     })
+    if (modern && asset && !input) asset.path = clip(path,1024)
+    return asset
   }
   async function generated(value: PhoneActivity, t: Turn, item: PublicItem, threadId?: string) {
     if (item.type === 'imageGeneration' && typeof item.result === 'string') {
@@ -135,7 +169,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
   const childrenById = new Map<string, ChildAssets>()
   function links(text: string, files: Set<string>) {
     for (const link of text.matchAll(/\]\(([^)\n]+)\)/g)) {
-      try { files.add(decodeURIComponent(link[1]!)) } catch { /* malformed URL */ }
+      try { files.add(decodeURIComponent(link[1]!.replace(/^file:\/\//,'').split(/[?#]/)[0])) } catch { /* malformed URL */ }
     }
   }
   function child(turnId: string): ChildListener {
@@ -193,16 +227,30 @@ export function activity(directory: string, subscriptionId: string, send: (value
       } while (state.again && alive())
     } finally { state.loading = false }
   }
-  async function history(t: Turn, artifacts: string[], alive: () => boolean, inputs: string[] = []) {
-    const value = current(t)
-    // Desktop uploads are UUID/name pairs. Mobile photos are UUID.ext.
+  const loaded = new Map<string, Promise<void>>()
+  function inputs(turnId: string, refs: string[], alive: () => boolean) {
+    let pending = loaded.get(turnId)
+    if (!pending) {
+      pending = loadInputs(turnId, refs, alive)
+      loaded.set(turnId, pending)
+    }
+    return pending
+  }
+  async function loadInputs(turnId: string, refs: string[], alive: () => boolean) {
+    const value = turns.get(turnId) ?? { type: 'phone.activity', turnId, subscriptionId, assets: [], steps: [] }
+    turns.set(turnId, value)
     // Consult the durable association, never infer access from text in a prompt.
-    for (const ref of inputs) {
+    for (const ref of refs) {
       if (!alive()) return
       if (/^[a-f0-9-]{36}(?:\/[^/]+|\.[a-z0-9]+)$/i.test(ref)) {
         await file(value, join(directory, 'attachments'), ref, true).catch(() => {})
       }
     }
+    if (value.assets.length && alive()) send(value)
+  }
+  async function history(t: Turn, artifacts: string[], alive: () => boolean, refs: string[] = []) {
+    const value = current(t)
+    await inputs(t.turnId, refs, alive)
     const tools = toolUpdates()
     const files = new Set(artifacts)
     const children = dispatch ? new ChildThreads(t.startedAt) : undefined
@@ -240,7 +288,16 @@ export function activity(directory: string, subscriptionId: string, send: (value
     }
   }
   return {
-    history, child, childAssets,
+    history, inputs, child, childAssets,
+    async embedded(key:string,source:Source) {
+      const asset=await add({type:'phone.activity',turnId:'preview',subscriptionId,steps:[],assets:[]},
+        '图片.'+key.split('.').at(-1),false,source.size,key,source.read)
+      if(!asset)throw Error('无法预览此图片')
+      return asset
+    },
+    async preview(root:string, path:string) {
+      return file({type:'phone.activity',turnId:'preview',subscriptionId,steps:[],assets:[]},root,path)
+    },
     start(t: Turn) { send(current(t)) },
     live(t: Turn, item: PublicItem, done: boolean, silent = false) {
       const value = current(t)

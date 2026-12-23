@@ -11,12 +11,12 @@ import { colors } from './theme'
 import { Button, Icon, s } from './ui'
 import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './Sheet'
 import { ViewOptions } from './DrawerMenu'
-import { labels, stamp, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
+import { activityLabel, filters, labels, stamp, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
 
 type GroupEntry = { group: Section, chat?: ListChat }
 type Entry = GroupEntry | { heading: string } | { hit: SearchHit, title: string }
 const headingStyle = { fontSize: 13, fontWeight: '600' as const, color: colors.muted, lineHeight: 19 }
-const rowHeight = 42
+const rowHeight = 58
 
 export function Projects({ client, search, go, displayRequest }: { displayRequest:number, client: Client, search: string, go(id?: string, turn?: string): void }) {
   const [menu, setMenu] = useState('')
@@ -24,8 +24,7 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
   const [archived, archive] = useState<boolean>(false)
   const readOnly = client.device?.access === 'readOnly'
   const [editing, edit] = useState(false)
-  // Fold only for the lifetime of this open drawer, including live summary updates.
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  const [filter,selectFilter]=useState<typeof filters[number]>('全部')
   const [drag, setDrag] = useState<{ id: string, to: string, after: boolean }>()
   const start = useRef(0)
   const [, tick] = useState(0)
@@ -38,9 +37,9 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
   const query=useDeferredValue(search)
   const now = new Date()
   const minute=Math.floor(now.getTime()/60000)
-  const { ids, name, counts, groups, view, sort, order, hidden, hint } = useMemo(
-    ()=>sessionList(local, summary, query, archived, now, folded),
-    [local,summary,local.listView,client.listRevision,projects,query,archived,minute,folded])
+  const { ids, name, counts, groups, matching, view, sort, order, hidden, hint } = useMemo(
+    ()=>sessionList(local, summary, query, archived, now, filter),
+    [local,summary,local.listView,client.listRevision,projects,query,archived,minute,filter,local.folded])
   const { mode } = view
   const [anchor, setAnchor] = useState<Anchor>()
   const [choice, choose] = useState(view)
@@ -103,14 +102,14 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
         root = parent
       }
       const prefs = chats[root.session]
-      if ((!!prefs?.archived) !== archived) continue
+      if (!matching.has(root.session) || (!!prefs?.archived) !== archived) continue
       if (firstHit) list.push({ heading: '会话内容' })
       firstHit = false
       list.push({ hit, title: getTitle(root) })
     }
   }
   return list
-  },[groups, searching, flat, mode, pins, fullText, hits, summary, archived,client.listRevision])
+  },[groups, matching, searching, flat, mode, pins, fullText, hits, summary, archived,client.listRevision])
   function setView(change: Partial<ListView>) {
     if (readOnly && change.order) return
     local.listView = { ...view, ...change }
@@ -119,12 +118,11 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
     client.persist()
   }
   function fold(group: Section) {
-    setFolded(current => {
-      const next = new Set(current)
-      if (next.has(group.key)) next.delete(group.key)
-      else next.add(group.key)
-      return next
-    })
+    const next=new Set(local.folded)
+    if(next.has(group.key))next.delete(group.key)
+    else next.add(group.key)
+    local.folded=[...next]
+    client.persist()
   }
   function move(group: Section, id: string, to: string) {
     const next = moveChat(order, group.rows.map(c => c.row.session), id, to)
@@ -196,7 +194,7 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
     const {group, chat} = entry
     const id = group.project
     if (!chat) return <View style={s.row}>
-      <Pressable style={[s.row, { flex: 1, gap: 6, minHeight: 38 }]} accessibilityRole="button"
+      <Pressable style={[s.row, { flex: 1, gap: 6, minHeight: 44 }]} accessibilityRole="button"
         accessibilityState={{ expanded: !group.collapsed }} onPress={() => fold(group)}>
         <View style={[s.row, { flexShrink: 1, gap: id ? 0 : 6 }]}>
           {!flat && <Icon name={id ? 'folder' : mode === 'repo' ? 'externaldrive' : 'desktopcomputer'} color={colors.soft} size={15}/>}
@@ -210,15 +208,20 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
           <Icon name="square.and.pencil" size={16}/></Pressable>}
     </View>
     const { session, external } = chat.row
+    const subtitle=[projects.find(p=>p.id===chat.row.projectId)?.name ?? (chat.row.temporary?'临时工作区':'未关联项目'),
+      getProvider(chat.row),activityLabel(chat)].join(' · ')
     const topLevel = searching || flat || group.pinned
     const options = (event?:GestureResponderEvent) => { setAnchor(event ? anchorAt(event) : undefined); select(session); setMenu('聊天选项') }
     return <View style={[s.row, { paddingLeft: topLevel ? 0 : 18, gap: 3, borderRadius: 10 },
       selected === session && { backgroundColor: colors.selection }, drag?.id === session && { backgroundColor: colors.active }]}>
       {external && <View style={{ position: 'absolute', left: topLevel ? 0 : 5, width: 2.5, height: 13, borderRadius: 2, backgroundColor: '#668ad8' }}/>}
-      <Pressable accessibilityLabel={chat.title + (external ? '，外部主会话' : '') + (chat.waiting ? '，待处理' : chat.running ? '，进行中' : '')}
+      <Pressable accessibilityLabel={chat.title + '，'+subtitle + (external ? '，外部主会话' : '') + (chat.waiting ? '，待处理' : chat.running ? '，进行中' : '')}
         style={[s.row, { flex: 1, minHeight: rowHeight, gap: 6, paddingLeft: topLevel ? 5 : 0, paddingRight: group.pinned && !searching ? 5 : 0 }]} onPress={editing ? options : () => go(session)} onLongPress={options} accessibilityHint={group.pinned ? '长按查看聊天选项' : undefined}
         accessibilityActions={[{ name: 'showMenu', label: '聊天选项' }]} onAccessibilityAction={()=>options()}>
-        <Text style={[s.drawerLabel, { flex: 1, fontSize: 15 }, selected===session && {color:colors.blue}]} numberOfLines={1}>{chat.title}</Text>
+        <View style={{flex:1,gap:2,paddingVertical:5}}>
+          <Text style={[s.drawerLabel,{fontSize:15},selected===session && {color:colors.blue}]} numberOfLines={1}>{chat.title}</Text>
+          <Text style={s.caption} numberOfLines={2}>{subtitle}</Text>
+        </View>
         {chat.running && !chat.waiting ? <ActivityIndicator color={colors.muted} size="small"/> :
         <Text numberOfLines={1} style={[s.caption, chat.waiting && { fontWeight: '400', color: colors.amber }]}>
           {chat.waiting ? '待处理' : stamp(chat.at, now, mode === 'time' && !group.pinned)}
@@ -238,7 +241,11 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
         <Text style={s.kicker}>{archived ? '返回' : '完成'}</Text>
       </Pressable>
     </View>}
-    <FlashList key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
+    {!editing && <View style={s.row}>{filters.map(value=><Pressable key={value} accessibilityRole="button"
+      accessibilityState={{selected:value===filter}} style={[s.tap,{flex:1}]} onPress={()=>selectFilter(value)}>
+      <Text style={[s.caption,value===filter && {color:colors.blue,fontWeight:'600'}]}>{value}</Text>
+    </Pressable>)}</View>}
+    <FlashList refreshing={client.refreshing} onRefresh={()=>client.refreshList()} key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag" scrollEnabled={!drag} maintainVisibleContentPosition={{ disabled: true }}
       getItemType={entry => 'heading' in entry ? 'heading' : 'hit' in entry ? 'hit' : entry.chat ? 'chat' : 'header'}
       keyExtractor={(entry, index) => 'heading' in entry ? 'label/' + entry.heading : 'hit' in entry ?
@@ -268,7 +275,7 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
         edit={readOnly || searching || !!archived ? undefined : () => { applyDisplay(); edit(true) }}
         manage={() => { applyDisplay(); setMenu('管理项目') }}/>}
       {menu === '管理项目' && <>
-        <Text style={s.muted}>{readOnly?'此设备仅可查看。分组和排序调整仅在本机临时生效。':'名称、置顶、归档、删除和分组与电脑同步。每次打开会话列表时，所有分组都会展开。'}</Text>
+        <Text style={s.muted}>{readOnly?'此设备仅可查看。分组和排序调整仅在本机临时生效。':'名称、置顶、归档、删除和分组与电脑同步。收起的分组会保留在这台手机上。'}</Text>
         {!readOnly && ids.map(id => <Option next key={id} icon="folder" title={name(id)} detail={(counts.get(id) ?? 0) + ' 个聊天'} onPress={() => { select(id); setMenu('项目选项') }}/>)}
         {!readOnly && <Button quiet title="＋ 添加项目分组" onPress={() => rename('添加项目分组', '', value => folder('local/' + randomId(), { name: value }))}/>}
         <Option title="已归档聊天" detail={String(hidden)} onPress={() => { archive(true); close() }}/>
@@ -299,7 +306,7 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
         <MenuItem icon="folder" title="移动到项目" onPress={() => setMenu('移动到项目')}/>
         {selectedGroup && index > 0 && <MenuItem icon="arrow.up" title="上移" onPress={() => { move(selectedGroup, target, selectedGroup.rows[index - 1].row.session); close() }}/>}
         {selectedGroup && index < selectedGroup.rows.length - 1 && <MenuItem icon="arrow.down" title="下移" onPress={() => { move(selectedGroup, target, selectedGroup.rows[index + 1].row.session); close() }}/>}
-        <MenuBreak/><MenuItem icon="archivebox" title={archived ? '取消归档' : '归档聊天'} onPress={() => chat({ archived: !archived })}/>
+        <MenuBreak/><MenuItem icon="archivebox" title={archived ? '取消归档' : '归档聊天'} onPress={() => {client.archive(target,!archived);close()}}/>
         <MenuItem danger icon="trash" title="永久删除" onPress={()=>confirmDelete(client,row,close)}/>
         </>}
       </>}

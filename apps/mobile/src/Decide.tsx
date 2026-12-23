@@ -1,8 +1,9 @@
+import { FileChanges } from './FileChanges'
 import { useState } from 'react'
 import { Alert, Pressable, Text, TextInput, View } from 'react-native'
 import type { Decision } from '@clef/contracts'
 import { decisionKey, type Client } from './client'
-import { approval, questions } from './approval'
+import { approval, directAnswer, questions } from './approval'
 import { useDisclosure } from './Reader'
 import { checkLabel } from './timeline'
 import { colors } from './theme'
@@ -11,10 +12,11 @@ import { Button, Icon, orange, s } from './ui'
 export function Decide({ client, request }: { client: Client, request: Decision }) {
   const { prompt, risk } = request
   const [details, showDetails] = useDisclosure()
+  const direct=directAnswer(request)
   const card = prompt.kind === 'approval' && approval(prompt.text)
   const form = prompt.kind === 'form' && questions(prompt)
   const raw = request.impact || prompt.text
-  const { checks } = client.summary.decisions.find(r => JSON.stringify(decisionKey(r.decision)) === JSON.stringify(decisionKey(request))) ?? {}
+  const { checks, sessionId } = client.summary.decisions.find(r => JSON.stringify(decisionKey(r.decision)) === JSON.stringify(decisionKey(request))) ?? {}
   const [text, setText] = useState('')
   const [values, setValues] = useState<Record<string, string | boolean>>({})
   const disabled = !client.canDecide || client.busy(request)
@@ -40,7 +42,7 @@ export function Decide({ client, request }: { client: Client, request: Decision 
     {prompt.kind === 'question' && <Text style={s.text}>{prompt.text}</Text>}
     {form && <Text style={s.text}>{form.title}</Text>}
     {prompt.kind !== 'worktree' && <>
-      <Pressable accessibilityRole="button" accessibilityLabel="详情" style={s.row} onPress={showDetails}>
+      <Pressable accessibilityRole="button" accessibilityLabel="详情" style={[s.row,{minHeight:44}]} onPress={showDetails}>
         <Text style={s.kicker}>查看原始请求</Text><Icon name={details ? 'chevron.up' : 'chevron.down'} size={12}/>
       </Pressable>
       {details && <Text selectable style={[s.mono, s.inset]}>{raw}</Text>}
@@ -60,13 +62,7 @@ export function Decide({ client, request }: { client: Client, request: Decision 
       </View>
       {!prompt.preview.files ? <Text style={s.caption}>无法取得完整分支清单，请在电脑上重新预览。</Text> : <>
         <Text style={s.kicker}>{prompt.preview.files.length} 个文件变更</Text>
-        {prompt.preview.files.map(f => <View style={s.row} key={f.path}>
-          <Icon name="doc" size={16}/><Text selectable style={[s.mono, { flex: 1 }]}>{f.from && f.from + ' → '}{f.path}</Text>
-          {f.additions === null ? <Text style={s.caption}>二进制</Text> : <>
-            <Text style={[s.mono, { color: colors.green }]}>+{f.additions}</Text>
-            <Text style={[s.mono, { color: colors.red }]}>−{f.deletions}</Text>
-          </>}
-        </View>)}
+        <FileChanges merge files={prompt.preview.files} client={client} session={sessionId} turn={request.turnId}/>
       </>}
       <Text style={s.caption}>合并会更新目标分支，放弃会保留工作树及其变更。由电脑核对版本后执行。</Text>
       <Button title={'合并到 ' + prompt.preview.targetBranch} onPress={() => worktree('merge')} disabled={disabled || !prompt.preview.files}/>
@@ -86,26 +82,32 @@ export function Decide({ client, request }: { client: Client, request: Decision 
         ])}/>}
     </>}
     {prompt.kind === 'question' && <>
-      {prompt.options?.map(option => <Button key={option} title={option} quiet={text !== option} onPress={() => setText(option)}/>)}
+      {direct && <Text style={s.caption}>点选即发送</Text>}
+      {prompt.options?.map(option => <Button key={option} title={option} quiet={text !== option} disabled={disabled}
+        onPress={() => {setText(option);if(direct)client.decide(request,{kind:'reply',text:option})}}/>)}
       <TextInput value={text} onChangeText={setText} style={s.input} placeholder="写下回答" multiline/>
       <Button title="发送回答" disabled={disabled || !text.trim()} onPress={() => client.decide(request, { kind: 'reply', text })}/>
     </>}
     {form && <>
+      <Text style={s.caption}>{direct?'点选即发送':'选好后提交回答'}</Text>
       {form.fields.map(({ fieldId, type, label, required, options }) => {
         const set = (value: string | boolean) => setValues({ ...values, [fieldId]: value })
         return <View key={fieldId} style={{ gap: 8 }}>
           <Text style={s.text}>{label}{required ? ' *' : ''}</Text>
           {(type === 'boolean' ? [true, false] : options ?? []).map((o: string | boolean) =>
               <Button key={String(o)} title={typeof o === 'boolean' ? o ? '是' : '否' : o}
-                quiet={values[fieldId] !== o} onPress={() => set(o)}/>)}
+                disabled={disabled} quiet={values[fieldId] !== o} onPress={() => {
+                  set(o)
+                  if(direct)client.decide(request,{kind:'form',values:{[fieldId]:o}})
+                }}/>)}
           {type === 'text' && <TextInput style={s.input} value={String(values[fieldId] ?? '')} onChangeText={set}/>}
         </View>
       })}
-      <Button title="提交回答" disabled={disabled || form.fields.some(f => f.required && !String(values[f.fieldId] ?? '').trim())}
-        onPress={() => client.decide(request, { kind: 'form', values })}/>
+      {!direct && <Button title="提交回答" disabled={disabled || form.fields.some(f => f.required && !String(values[f.fieldId] ?? '').trim())}
+        onPress={() => client.decide(request, { kind: 'form', values })}/>}
     </>}
     {(prompt.kind === 'approval' || prompt.kind === 'form') && <Button title="拒绝" danger disabled={disabled}
       onPress={() => client.decide(request, { kind: 'reject' })}/>}
-    {disabled && <Text style={s.caption}>{client.busy(request) ? '正在核对回执' : client.online ? '此设备为只读' : '离线 · 决定未送达'}</Text>}
+    {disabled && <Text style={s.caption}>{client.busy(request) ? '等待电脑确认' : client.online ? '此设备为只读' : '离线 · 决定未送达'}</Text>}
   </View>
 }

@@ -206,11 +206,11 @@ export async function preview({ path, project }: Worktree, artifactId: string): 
 }
 
 // The merge covers the whole branch, even when the latest turn touched no files.
-export async function mergeReview({ project }: Worktree, { targetHead, head }: MergePreview, conflict: boolean) {
+export async function mergeReview({ project }: Worktree, { targetHead, head }: MergePreview, conflict: boolean, selected?: NonNullable<MergePreview['files']>) {
   const diff = ['diff', '--no-color', '--no-ext-diff', '--no-textconv']
   if (!conflict) {
     const base = (await git(project, ['merge-base', targetHead, head])).trim()
-    return { patch: await git(project, [...diff, base, head]), fastForward: base === targetHead }
+    return { patch: await git(project, [...diff, base, head, ...(selected ? ['--', ...pathsOf(selected)] : [])]), fastForward: base === targetHead }
   }
   // A changed source checkout also stops a merge, without starting a merge on the target.
   if (await existingCommit(project, 'MERGE_HEAD') !== head) return { conflicts: [] }
@@ -226,6 +226,7 @@ export async function mergeReview({ project }: Worktree, { targetHead, head }: M
   }
   const conflicts = []
   for (const [path, [, , ours, theirs]] of files) {
+    if (selected && !selected.some(f=>f.path===path)) continue
     const patch = ours && theirs ? await git(project, [...diff, '-U1', ours, theirs]) : ''
     conflicts.push({ path, patch })
   }

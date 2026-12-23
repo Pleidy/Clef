@@ -141,6 +141,9 @@ importers:
       '@clef/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
+      '@clef/product':
+        specifier: workspace:*
+        version: link:../../packages/product
       '@noble/ciphers':
         specifier: 2.5.0
         version: 2.5.0

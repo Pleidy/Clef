@@ -1,3 +1,6 @@
+import { stateLabel } from './session-list'
+import { checkLabel } from './timeline'
+import { FileChanges } from './FileChanges'
 import { confirmDelete } from './delete'
 import { useDismissal } from './Motion'
 import { useLookup } from './useLookup'
@@ -144,8 +147,8 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
   const sheetTitle=merge?'合并预览':diff?'文件差异':preview?preview.action.kind==='undo'?'撤销文件改动':'回退会话':convert?'转为项目':section||names[page.kind]
   const menu=!!focus&&!section&&!diff&&!preview
   const retry=can && row?.state==='failed' && !row.closed && (!focus||focus===row.currentTurn)
-  async function copy(){
-    try{ await requireNativeModule('ClefPreview').copyText(text);close();notify('已复制') }
+  async function copy(value:string){
+    try{ await requireNativeModule('ClefPreview').copyText(value);close();notify('已复制') }
     catch{report('复制失败，请选择文本后重试')}
   }
   return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文本'||section==='对话记录'}
@@ -157,8 +160,8 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
       row && (merge?<View style={{gap:12}}>
         {pending.map(d=>d.decision.prompt.kind==='worktree'&&<View key={d.sessionId} style={s.inset}>
           <Text style={s.text}>{peers.find(r=>r.session===d.sessionId)?.title} → {d.decision.prompt.preview.targetBranch}</Text>
-          <Text style={s.caption}>{d.decision.prompt.preview.files?.length??d.changes?.files.length??'—'} 个文件 · {d.checks??'未检查'}</Text>
-          <Text selectable style={s.mono}>{(d.decision.prompt.preview.files??d.changes?.files)?.map(f=>f.path).join('\n')}</Text>
+          <Text style={s.caption}>{d.decision.prompt.preview.files?.length??d.changes?.files.length??'—'} 个文件 · {checkLabel(d.checks)||'未检查'}</Text>
+          <FileChanges merge files={d.decision.prompt.preview.files??d.changes?.files??[]} client={client} session={d.sessionId} turn={d.decision.turnId}/>
         </View>)}
         <Button disabled={!pending.length} title="确认合并以上变更" onPress={()=>{
           const items=pending.flatMap(d=>d.decision.prompt.kind==='worktree'?[{decision:decisionKey(d.decision),preview:d.decision.prompt.preview}]:[])
@@ -180,7 +183,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
         <Text style={s.muted}>{undo||rewind?'先预览受影响的文件和消息，确认后才会执行。':'会话状态已变化，请返回后重新查看。'}</Text>
       </>:focus?<>
         {!!text&&<>
-          <MenuItem title="复制" icon="doc.on.doc" onPress={copy}/>
+          <MenuItem title="复制" icon="doc.on.doc" onPress={()=>copy(text)}/>
           <MenuItem title="选择文本" icon="text.cursor" onPress={()=>visit('选择文本')}/>
           {client.device?.access==='control'&&!row.closed&&!row.external&&!row.continuation&&
             !client.summary.decisions.some(d=>d.sessionId===id&&d.decision.prompt.kind==='worktree')&&
@@ -208,7 +211,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
         </View>)}
       </>:section==='任务管理'||page.kind==='run'?<View style={{gap:12}}>
           {peers.map(r=><View key={r.session}>
-            <Option title={client.local.chats?.[r.session]?.name||r.title} detail={r.state} onPress={()=>go(r.session)}/>
+            <Option title={client.local.chats?.[r.session]?.name||r.title} detail={stateLabel(r.state)} onPress={()=>go(r.session)}/>
             {!!r.dependencies?.length&&<Text style={s.caption}>前置任务 · {r.dependencies.map(k=>peers.find(p=>p.taskId===k)?.title||k).join('、')}</Text>}
             <Text style={s.caption}>{show(r.tokens)} tokens</Text>
           </View>)}
@@ -223,6 +226,9 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
             <View key={label} style={s.col}><Text style={s.caption}>{label}</Text><Text style={s.text}>{value}</Text></View>)}</View>
           <Text style={s.caption}>上下文　{show(info.context?.contextUsed)} / {show(info.context?.contextLimit)}</Text>
         </View>}
+        <Option icon="link" title="复制会话链接" onPress={()=>copy('clef://session/'+id)}/>
+        {client.device?.access!=='readOnly' && <Option icon="archivebox" title={client.local.chats?.[id]?.archived?'取消归档':'归档'}
+          onPress={()=>{client.archive(id,!client.local.chats?.[id]?.archived);close()}}/>}
         {row.external&&<Text style={s.muted}>外部主会话 · 在原客户端占用期间仅可查看。</Text>}
         {!connected&&!row.external&&<Text style={s.caption}>连接新版电脑端后可查看用量和对话记录。</Text>}
         {connected&&<Option next icon="magnifyingglass" title="搜索当前会话" onPress={()=>visit('搜索当前会话')}/>}

@@ -1,13 +1,16 @@
+import { FileChanges } from './FileChanges'
 import { parseSystemNotification } from '@clef/contracts'
 import { Component, type ReactNode, useEffect, useRef, useState, useSyncExternalStore, useMemo } from 'react'
 import { ActivityIndicator, Keyboard, Pressable, FlatList, Text, TextInput, View } from 'react-native'
 import { duration, mergeLatest } from './reading'
-import type { ExternalLive, ExternalMessageMeta, ExternalStep, ExternalFileChange, PhoneExternal } from '@clef/contracts'
+import type { ExternalLive, ExternalMessageMeta, ExternalStep, ExternalImage, PhoneExternal } from '@clef/contracts'
 import type { Client } from './client'
 import { active, type Session } from './tasks'
 import { Decisions } from './Session'
 import { Sheet } from './Sheet'
 import { colors } from './theme'
+import { Operations, recorded } from './Steps'
+import { PictureView, remotePicture } from './Pictures'
 import { Prompt } from './MessageTools'
 import { Response } from './Markdown'
 import { Button, Icon, s } from './ui'
@@ -30,9 +33,11 @@ function ExternalBody({ client, session, onLink }: Props) {
   const [failed, failure] = useState('')
   const [sending, send] = useState(false)
   const [problem, report] = useState('')
+  const list=useRef<FlatList<PhoneExternal['messages'][number]>>(null)
+  const [away,setAway]=useState(false)
   const [older,loading] = useState(false)
   const running = useRef(history?.live?.active)
-  const version = useRef(history?.driver === 'agy' ? undefined : history?.revision)
+  const version = useRef<string|undefined>(undefined)
   useEffect(()=>{
     if(!history?.revision || !client.summary.sessions.some(r=>r.session===id))return
     // Recheck the writer and live activity on entry.
@@ -43,11 +48,12 @@ function ExternalBody({ client, session, onLink }: Props) {
     if(client.recentExternal.size>4)client.recentExternal.delete(client.recentExternal.keys().next().value!)
   },[client,id,history])
   const draft = useSyncExternalStore(client.subscribeDraft,()=>client.local.drafts[key]?.text || '')
-  const own = client.summary.sessions.find(row => row.continuation && row.parentSessionId === id && active(row))
+  const own = client.summary.sessions.find(row => row.continuation && row.parentSessionId === id && (active(row)||client.stopping(row)))
   const agy = history?.driver === 'agy'
   const blocked = agy || !client.canDecide || sending || !!own || !!problem || history?.state !== 'available' || !history.ticket
   useEffect(() => {
     if (!client.online || sending) return
+    if(client.contentEnabled)version.current=undefined
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
     async function load() {
@@ -107,22 +113,26 @@ function ExternalBody({ client, session, onLink }: Props) {
     busy ? driverName + ' 占用中，释放后可继续' : blocked ? '仅可查看' : '继续外部会话…'
   const rows=useMemo(()=>history?.messages?.filter(m=>typeof m?.text==='string').reverse() ?? [],[history?.messages])
   return <View style={{ flex: 1 }}>
-    <FlatList inverted data={rows} maintainVisibleContentPosition={{minIndexForVisible:0,autoscrollToTopThreshold:32}} initialNumToRender={5}
+    {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
+    <FlatList ref={list} inverted data={rows} onScroll={e=>setAway(e.nativeEvent.contentOffset.y>44)} maintainVisibleContentPosition={{minIndexForVisible:0,autoscrollToTopThreshold:32}} initialNumToRender={5}
       maxToRenderPerBatch={4} windowSize={5} contentContainerStyle={{ padding: 12, gap: 8 }} keyboardDismissMode="on-drag"
       keyExtractor={(item,i)=>id+'/'+String(rows.length+(history?.next??0)-i)+'/'+item.role}
       ListFooterComponent={history?.next!=null ? <Button quiet title={older?'加载中…':'加载更多记录'} disabled={older} onPress={earlier}/> : undefined}
       ListEmptyComponent={<Text style={s.muted}>{problem || (history ? '暂无可显示的对话' : '正在读取原会话…')}</Text>}
       ListHeaderComponent={<>
+        {!!history?.files?.length && <FileChanges files={history.files} total={history.fileCount}/>}
         {live?.active && <Progress live={live}/>}
         {own && <Decisions client={client} sessionId={own.session}/>}
       </>}
       renderItem={({item:m})=><MessageBoundary text={m.text}>{m.role==='user' ?
-        <ExternalPrompt text={m.text} images={m.meta?.images?.length}/> :
+        <ExternalPrompt text={m.text} images={m.meta?.images} client={client} session={id}/> :
         <View style={{gap:6}}>
-          {m.meta && <Execution meta={m.meta}/>}
-          {m.text.length>16000 ? <Text selectable style={s.response}>{m.text}</Text> : <Response text={m.text} onLink={onLink}/>}
-          {!!m.meta?.files?.length && <Changes files={m.meta.files}/>}
+          {m.meta && <Execution meta={m.meta} outputs={m.outputs}/>}
+          <Response text={m.text} onLink={onLink}/>
+          {!!m.meta?.files?.length && <FileChanges files={m.meta.files} total={m.fileCount}/>}
         </View>}</MessageBoundary>}/>
+    {away && own && client.summary.decisions.some(d=>d.sessionId===own.session) &&
+      <Button quiet title="需要你确认" onPress={()=>list.current?.scrollToOffset({offset:0,animated:false})}/>}
     <View style={{ paddingHorizontal: 16, paddingBottom: 10, gap: 4 }}>
       <View style={s.row}>
         <Text numberOfLines={1} style={[s.caption, { flex: 1 }]}>{problem || label}</Text>
@@ -132,7 +142,7 @@ function ExternalBody({ client, session, onLink }: Props) {
       <View style={[s.row,{paddingHorizontal:10,backgroundColor:colors.rail,borderRadius:26}]}>
         <TextInput style={[s.input, { flex: 1, maxHeight: 112 }, blocked && { fontSize: 14, paddingHorizontal: 4 }]} multiline
           placeholder={placeholder} placeholderTextColor={colors.soft} value={draft} editable={!blocked} maxLength={32000} onChangeText={change}/>
-        {own && client.canDecide ? <Button title="停止" quiet onPress={() => client.stop(own)}/> :
+        {own && client.canDecide ? <Button title={client.stopping(own)?'停止中…':'停止'} disabled={client.stopping(own)} quiet onPress={() => client.stop(own)}/> :
           <Pressable style={[s.circle,{width:34,height:34,backgroundColor:blocked||!draft.trim()?colors.active:colors.blue}]}
             hitSlop={5} accessibilityLabel="发送" disabled={blocked || !draft.trim()} onPress={confirm}>
             <Icon name="arrow.up" color={blocked||!draft.trim()?colors.muted:colors.surface} size={19}/></Pressable>}
@@ -155,15 +165,18 @@ function ExternalBody({ client, session, onLink }: Props) {
 }
 
 const card = { borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface }
-function ExternalPrompt({ text, images }: { text: string; images?: number }) {
+function ExternalPrompt({ text, images, client, session }: { text:string,images?:ExternalImage[],client:Client,session:string }) {
+  const pictures=useMemo(()=>images?.map(i=>({...remotePicture(client,session,i.file,true),name:i.name}))??[],[images,client,session])
   const [open, toggle] = useState(false)
   const note = parseSystemNotification(text)
   if (!note) return <View style={{ marginTop: 12, marginBottom: 4 }}>
-    <Prompt text={images ? ['[' + images + ' 张图片]', text].filter(Boolean).join('\n') : text}/>
+    {!!text && <Prompt text={text}/>}
+    {client.contentEnabled ? pictures.map((_,index)=><PictureView key={index} pictures={pictures} index={index}/>) :
+      !!pictures.length && <Text style={s.caption}>{pictures.length} 张图片</Text>}
   </View>
   const { status, kind, outputFile, raw } = note
   const label = status === 'completed' ? '已完成' : status === 'failed' ? '失败' :
-    status ?? (kind === 'task' ? '任务通知' : '代理通知')
+    status==='stopped'?'已停止':kind === 'task' ? '任务通知' : '代理通知'
   return <View>
     <Pressable style={s.activityRow} accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => toggle(!open)}>
       <Icon name={status === 'completed' ? 'checkmark.circle' : status === 'failed' ? 'exclamationmark.circle' : 'info.circle'} size={14} color={colors.muted}/>
@@ -205,6 +218,7 @@ function Progress({ live }: { live: ExternalLive }) {
         <Text style={summary}>{live.steps.filter(s => s.status === 'done').length}/{live.steps.length} 步骤</Text>}
       <Steps steps={live.steps} live/>
     </>}
+    {!!live.tools?.length && <Operations items={recorded(live.tools)}/>}
     {!!focus && <Text style={s.response}>{focus}</Text>}
     <View style={s.row}><ActivityIndicator size="small" color={colors.blue}/>
       <Text style={[s.caption, { flex: 1 }]}>{live.phase === 'thinking' ? '思考中' : '处理中'}
@@ -215,55 +229,25 @@ function Progress({ live }: { live: ExternalLive }) {
   </View>
 }
 
-function Execution({ meta }: { meta: ExternalMessageMeta }) {
+function Execution({ meta,outputs }: { meta: ExternalMessageMeta, outputs?:Record<string,string> }) {
   const { thinking, tools, durationMs, steps } = meta
   const [open, toggle] = useState(false)
   const parts: string[] = []
   if (durationMs != null) {
-    const elapsed = durationMs >= 60000 ? Math.floor(durationMs / 60000) + 'm' : Math.floor(durationMs / 1000) + 's'
-    parts.push('已处理 ' + elapsed)
+    parts.push('已处理 ' + duration(Math.floor(durationMs / 1000)))
   }
-  if (tools && tools.length >= 2) parts.push(tools.length + ' 项操作')
+  if (tools?.length) parts.push(tools.length + ' 项操作')
   if (steps?.some(s => s.status === 'done' || s.status === 'failed')) parts.push(steps.filter(s => s.status === 'done').length + '/' + steps.length + ' 步骤')
   if (!thinking && !tools?.length && !steps?.length)
     return parts.length ? <Text style={summary}>{parts[0]}</Text> : null
   return <View style={{ gap: 6 }}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} hitSlop={4} onPress={() => toggle(!open)}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={{minHeight:44,justifyContent:'center'}} onPress={() => toggle(!open)}>
       <Text style={summary} numberOfLines={1}>{parts.join(' · ') || '思考过程'} {open ? '⌄' : '›'}</Text>
     </Pressable>
     {open && <View style={[card, { padding: 12, gap: 8 }]}>
       {!!thinking && <Text selectable style={s.caption}>{thinking}</Text>}
-      {tools?.map((tool, i) => <Text key={i} style={[s.caption, tool.status === 'failed' && { color: colors.red }]}>
-        {{ running: '– ', done: '✓ ', failed: '× ' }[tool.status]}{tool.summary}
-        {tool.durationMs != null && ' · ' + duration(Math.floor(tool.durationMs / 1000))}
-      </Text>)}
+      {tools && <Operations items={recorded(tools,outputs,meta.files)}/>}
       {!!steps?.length && <Steps steps={steps}/>}
-    </View>}
-  </View>
-}
-
-function Changes({ files }: { files: ExternalFileChange[] }) {
-  const [open, toggle] = useState(false)
-  const counts = (list: ExternalFileChange[]) => <>
-    <Text style={{ color: colors.green }}> +{list.reduce((n, f) => n + f.additions, 0)}</Text>
-    <Text style={{ color: colors.red }}> −{list.reduce((n, f) => n + f.deletions, 0)}</Text>
-  </>
-  return <View style={card}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => toggle(!open)}
-      style={[s.row, { minHeight: 34, paddingHorizontal: 12 }]}>
-      <Text style={[s.caption, { flex: 1, fontWeight: '500' }]}>{files.length} 个文件变更 {counts(files)}</Text>
-      <Icon name={open ? 'chevron.up' : 'chevron.down'} color={colors.muted} size={12}/>
-    </Pressable>
-    {open && <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
-      {files.map(file => <View key={file.path} style={{ gap: 4 }}>
-        <Text selectable style={s.caption}>{file.path.split('/').at(-1)} {counts([file])}</Text>
-        {file.patch && <Text selectable style={[s.mono, { fontSize: 12 }]}>
-          {file.patch.trimEnd().split('\n').slice(2).map((line, i) =>
-            <Text key={i} style={{ backgroundColor: line.startsWith('+') ? colors.add : line.startsWith('-') ? colors.remove : undefined }}>
-              {line + '\n'}
-            </Text>)}
-        </Text>}
-      </View>)}
     </View>}
   </View>
 }

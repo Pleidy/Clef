@@ -1,4 +1,8 @@
+import { TurnTasks, useAgents } from './TurnTasks'
+import { turnChildren, type Dispatch } from './dispatch'
+import { FileChanges } from './FileChanges'
 import { attentionFor, reminderId, failureId } from '@clef/contracts'
+import { Outgoing } from './Outgoing'
 import { Acknowledgement } from './Acknowledgement'
 import { anchorAt } from './Sheet'
 import type { GestureResponderEvent } from 'react-native'
@@ -68,29 +72,50 @@ function Failure({ text }: { text?: string }) {
   </View>
 }
 
-function QuickReplies({ client, session, turn, groups, body }: {
-  client: Client; session: Session; turn: string; groups: NonNullable<PhoneActivity['questions']>; body: string
-}) {
-  return <View style={{ gap: 10 }}>{groups.flatMap(group => group.items.map(({ title, options }, index) => {
-    const key = JSON.stringify([session.session, turn, group.id, index])
-    const { selected, sent, pending, error } = client.replyState(key)
-    const disabled = sent || pending || !client.canReply(session)
-    return <View key={key} style={{ gap: 6 }}>
-      <Text style={s.caption}>{title && title.length <= 36 && !body.includes(title) ? title : '快捷回复'}
-        {pending ? ' · 发送中…' : sent ? ' · 已发送' : ''}</Text>
-      <View style={s.wrap}>{options.map((option, i) => <Pressable key={i} accessibilityRole="button"
-        accessibilityState={{ selected: selected === i, disabled }} disabled={disabled}
-        onPress={() => client.quickReply(session, key, i, option)}
-        style={({ pressed }) => ({ maxWidth: '100%', paddingHorizontal: 13, paddingVertical: 9,
-          borderRadius: 17, backgroundColor: selected === i || pressed ? colors.selection : colors.rail })}>
-        <Text style={{ color: disabled && selected !== i ? colors.muted : colors.blue }}>{option}</Text>
+type QuickProps={client:Client,session:Session,turn:string,body:string}
+type Group=NonNullable<PhoneActivity['questions']>[number]
+function QuickGroup({client,session,turn,body,group}:QuickProps & {group:Group}){
+  const key=JSON.stringify([session.session,turn,group.id])
+  const {selected,sent,pending,error}=client.replyState(key)
+  const [picks,choose]=useState<number[]>([])
+  const answers=selected??picks
+  const disabled=sent||pending||!client.canReply(session)
+  const single=group.items.length===1
+  const complete=group.items.every((_,i)=>answers[i]!=null)
+  function send(indices:number[]){
+    const prompt=group.items.map(({title,options},i)=>{
+      const value=options[indices[i]]
+      return single?value:(title||'问题 '+(i+1))+' '+value
+    }).join('\n')
+    client.quickReply(session,key,indices,prompt)
+  }
+  return <View style={{gap:8}}>
+    {group.items.map(({title,options},index)=><View key={index} style={{gap:6}}>
+      <Text style={s.caption}>{title && title.length<=36 && !body.includes(title)?title:single?'快捷回复':'问题 '+(index+1)}</Text>
+      <View style={s.wrap}>{options.map((option,i)=><Pressable key={i} accessibilityRole="button"
+        accessibilityState={{selected:answers[index]===i,disabled}} disabled={disabled}
+        onPress={()=>{
+          if(single)return send([i])
+          const next=answers.slice()
+          next[index]=i
+          choose(next)
+        }}
+        style={({pressed})=>({maxWidth:'100%',minHeight:44,minWidth:44,justifyContent:'center',paddingHorizontal:13,
+          paddingVertical:9,borderRadius:17,backgroundColor:answers[index]===i||pressed?colors.selection:colors.rail})}>
+        <Text style={{color:answers[index]===i?colors.blue:disabled?colors.muted:colors.ink}}>{option}</Text>
       </Pressable>)}</View>
-      {!!error && <Text accessibilityRole="alert" style={[s.caption, { color: colors.red }]}>{error}</Text>}
-    </View>
-  }))}</View>
+    </View>)}
+    {sent?<Text style={s.caption}>已发送 · {group.items.map((q,i)=>q.options[answers[i]]).join('、')}</Text>:
+      pending?<Text style={s.caption}>发送中…</Text>:!single &&
+        <Button title="提交回答" disabled={disabled||!complete} onPress={()=>send(answers)}/>}
+    {!!error && <Text accessibilityRole="alert" style={[s.caption,{color:colors.red}]}>{error}</Text>}
+  </View>
+}
+function QuickReplies({groups,...props}:QuickProps & {groups:Group[]}){
+  return <View style={{gap:10}}>{groups.map(group=><QuickGroup key={group.id} group={group} {...props}/>)}</View>
 }
 
-export function Task({ client, session, tools, onLink }: { client: Client, session: Session, tools(page:ToolsPage):void, onLink(id:string,turn?:string):void }) {
+export function Task({ client, session, tools, onLink, tasks }: { tasks:Dispatch[], client: Client, session: Session, tools(page:ToolsPage):void, onLink(id:string,turn?:string):void }) {
   const [review, setReview] = useState(false)
   const history = client.timeline!
   const stream=useSyncExternalStore(history.subscribe,history.streamVersion)
@@ -105,11 +130,14 @@ export function Task({ client, session, tools, onLink }: { client: Client, sessi
   const publicSummary = blocks.filter(b => b.kind === 'reasoningSummary').map(b => b.text).join('\n')
   const requests = client.summary.decisions.filter(row => row.sessionId === session.session)
   const branch = requests.find(r => r.decision.prompt.kind === 'worktree')
+  const tree=useAgents(client,session.session,active(session),tasks.length)
   const cells=useMemo(()=>{
+    const children=turnChildren(tasks,tree,rows.filter(r=>r.kind==='state').map(r=>({id:r.id,startedAt:history.activity.get(r.id)?.startedAt})))
     let turnId=''
     return rows.map((row, index) => {
         if (row.kind === 'state') {
           turnId = row.id
+          if (history.queue.some(m=>m.messageId===row.id)) return null
           const activity = history.activity.get(row.id)
           const changes = files.get(row.id)
           const prompt = (client.local.prompts[row.id] ?? row.text ?? '').replace(/^(?:照片附件|附件) · .*$/gm, '').trim()
@@ -120,17 +148,20 @@ export function Task({ client, session, tools, onLink }: { client: Client, sessi
             {session.parentSessionId && !client.local.prompts[row.id] && <Text style={[s.caption, { alignSelf: 'flex-end' }]}>主会话派发</Text>}
             {!prompt && row.text === undefined && <MissingBody client={client} id={row.id}/>}
             {!!prompt && <Prompt text={prompt} onMenu={menu}/>}
-            <Attachments client={client} activity={activity} input/>
+            <Attachments client={client} activity={client.inputs(row.id)} input/>
             {history.steers.get(row.id)?.map(message => <View key={message.messageId} style={{gap:4}}>
               <Text style={[s.caption,{alignSelf:'flex-end'}]}>插话</Text>
-              <Prompt text={message.prompt}/>
+              {!!message.prompt.replace(/^(?:照片附件|附件) · .*$/gm, '').trim() &&
+                <Prompt text={message.prompt.replace(/^(?:照片附件|附件) · .*$/gm, '').trim()}/>}
+              <Attachments client={client} activity={client.inputs(message.messageId)} input/>
             </View>)}
             {!prompt && !activity && <Pressable onPress={menu} accessibilityLabel="消息选项" style={[s.drawerTap,{alignSelf:'flex-end'}]}><Icon name="ellipsis" size={16}/></Pressable>}
             {(activity || changes) && <View>
               {activity && <Activity onMore={menu} key={activity.endedAt == null ? 'live' : 'done'} value={activity}
                 passed={passed.has(row.id)} summary={latest === row.id ? publicSummary : undefined}/>}
-              {changes && <Changes paths={changes}/>}
+              {activity?.files && (activity.files.length || activity.fileCount) ? <FileChanges files={activity.files} total={activity.fileCount} client={client} session={session.session} turn={row.id}/> : changes && <Changes paths={changes}/>}
             </View>}
+            {children.has(row.id) && <TurnTasks client={client} session={session.session} items={children.get(row.id)!}/>}
           </View>
         }
         if (row.kind === 'check' && (!checkLabel(row.state) ||
@@ -148,7 +179,7 @@ export function Task({ client, session, tools, onLink }: { client: Client, sessi
         }
         if (row.ref && row.text === undefined) return <View key={row.id} style={{ gap: 10 }}>
           <MissingBody client={client} id={row.ref}/>
-          {(row.state === 'completion' || row.kind === 'error') && <Attachments client={client} activity={history.activity.get(turnId)}/>}
+          {(row.state === 'completion' || row.kind === 'error') && <Attachments client={client} body={row.text} activity={history.activity.get(turnId)}/>}
           {row.state === 'completion' && <ReplyFooter endedAt={history.activity.get(turnId)?.endedAt}/>}
         </View>
         if (row.state === 'question') {
@@ -167,11 +198,11 @@ export function Task({ client, session, tools, onLink }: { client: Client, sessi
         if (row.kind === 'file') return null
         return <View key={row.id} style={{ gap: 10 }}>
           {row.kind === 'error' ? <><Failure text={row.text}/><Acknowledgement client={client} id={failureId(turnId)}/></> : <Response onLink={onLink} text={row.text ?? ''}/>}
-          {(row.state === 'completion' || row.kind === 'error') && <Attachments client={client} activity={history.activity.get(turnId)}/>}
+          {(row.state === 'completion' || row.kind === 'error') && <Attachments client={client} body={row.text} activity={history.activity.get(turnId)}/>}
           {row.state === 'completion' && <ReplyFooter text={row.text} endedAt={history.activity.get(turnId)?.endedAt}/>}
         </View>
     })
-  },[rows,client.listRevision,history.activityVersion,session,client.jump,client.online,client.enhanced,publicSummary,tools,client,history,latest,files,passed,onLink])
+  },[rows,tasks,tree,history.queue,client.listRevision,history.activityVersion,session,client.jump,client.online,client.enhanced,publicSummary,tools,client,history,latest,files,passed,onLink])
   // Archived turns have a combined response. Live blocks retain individual message IDs.
   const streaming = active(session) ? session.currentTurn ?? latest : undefined
   const content = []
@@ -208,12 +239,11 @@ export function Task({ client, session, tools, onLink }: { client: Client, sessi
     <Decide client={client} key={branch.decision.revision} request={branch.decision}/>
     <Acknowledgement client={client} id={reminderId(branch.decision)}/>
   </ScrollView>
-  return <Reader key={client.jump} jump={client.jump} position={history.position} latest={[rows.at(-1)?.id, rows.at(-1)?.text?.length, liveText.length, history.activityVersion, requests.length].join('/')}>
+  return <Reader needsDecision={!!requests.length} key={client.jump} jump={client.jump} position={history.position} latest={[rows.at(-1)?.id, rows.at(-1)?.text?.length, liveText.length, history.activityVersion, requests.length, history.queue.at(-1)?.messageId, client.local.messages.findLast(m=>m.key===session.session)?.id].join('/')}>
       {files.has('') && <Changes paths={files.get('')!}/>}
       {content}
       {history.more && <Text style={s.caption}>{client.online ? '正在加载记录…' : '等待重新连接…'}</Text>}
-      {active(session) && !liveGroups && !!liveText && (partial.length>4000 ?
-        <Text key="stream" selectable style={s.response}>{partial}</Text>:<Response onLink={onLink} key="stream" text={partial}/>)}
+      {active(session) && !liveGroups && !!liveText && <Response onLink={onLink} key="stream" text={partial}/>}
       {active(session) && !liveText && !history.activity.has(latest ?? '') && <Text style={s.muted}>{
         session.state === 'queued' ? '排队中…' : session.state === 'waiting' ? '需要你确认' : '正在处理…'}</Text>}
     {branch ? <View style={s.panel}>
@@ -227,5 +257,6 @@ export function Task({ client, session, tools, onLink }: { client: Client, sessi
       !(session.state === 'failed' && rows.at(-1)?.kind === 'error') && <View style={{ alignSelf: 'flex-start' }}><Status value={session.state}/>{session.state === 'failed' && <Acknowledgement client={client} id={attentionFor(session, client.local.noted).key}/>}</View>}
     {!requests.length && session.state === 'waiting' && <Acknowledgement client={client} id={attentionFor(session, client.local.noted).key}/>}
     {branch && <Text style={[s.caption, { color: colors.soft }]}>手机只提交决定，合并或放弃由电脑执行。</Text>}
+    <Outgoing key="outgoing" client={client} session={session} id={session.session}/>
   </Reader>
 }

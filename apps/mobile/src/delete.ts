@@ -15,7 +15,7 @@ export function confirmDelete(client:Client,row:Session,close:()=>void) {
     {text:'取消',style:'cancel'},
     {text:'永久删除',style:'destructive',onPress:()=>{
       void client.tool({kind:'delete',session:row.session,external:row.external}).then(close,
-        e=>Alert.alert('删除失败',e.message==='has-dependents'?'仍有其他任务依赖此聊天。':e.message))
+        e=>Alert.alert('删除失败',e.message))
     }},
   ])
 }

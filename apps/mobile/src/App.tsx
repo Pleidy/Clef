@@ -13,12 +13,14 @@ import Constants from 'expo-constants'
 import { modelName } from 'expo-device'
 import { addNetworkStateListener, NetworkStateType } from 'expo-network'
 import { DirectAddress } from '@clef/contracts'
-import { Client } from './client'
-import { Option } from './Sheet'
+import { Client, pendingTitle } from './client'
+import { Option, Sheet } from './Sheet'
 import { routeName } from './tasks'
 import { colors } from './theme'
-import { storage } from './storage'
+import { storage, preview } from './storage'
 import { ExternalChat } from './ExternalChat'
+import { PictureConnection } from './Pictures'
+import { ContentClient } from './FileLinks'
 import { Composer } from './Composer'
 import { DispatchButton, DispatchPanel } from './DispatchPanel'
 import { dispatches, openList, type TaskList } from './dispatch'
@@ -143,7 +145,7 @@ function Screens() {
   useEffect(() => {
     const open = ({ url }: { url: string }) => { setPage('配对'); client.pair(url) }
     const app = AppState.addEventListener('change', state => {
-      if (state === 'background') client.pause()
+      if (state === 'background') client.pause(preview())
       else if (state === 'active') client.resume()
     })
     const network = addNetworkStateListener(state => {
@@ -179,6 +181,20 @@ function Screens() {
     const timer=setTimeout(()=>notify(''),1800)
     return ()=>clearTimeout(timer)
   },[notice])
+  const [connection,showConnection]=useState(false)
+  const unconfirmed=client.local.unconfirmed?.filter(id=>client.local.pending[id]) ?? []
+  const [receipts,showReceipts]=useState(false)
+  useEffect(()=>{if(!unconfirmed.length)showReceipts(false)},[unconfirmed.length])
+  const receiptRow=(id:string)=><Pressable key={id} accessibilityRole="button" style={s.tap}
+    disabled={!client.online || client.checking(id)} onPress={()=>client.checkReceipt(id)}>
+    <Text style={s.kicker}>{pendingTitle(client.local.pending[id])}{client.checking(id)?'正在核对…':'未确认，点按核对'}</Text>
+  </Pressable>
+  const alert=client.alerts[0]
+  useEffect(()=>{
+    if(!alert)return
+    const timeout=setTimeout(()=>client.dismissAlert(),4500)
+    return ()=>clearTimeout(timeout)
+  },[alert,client])
   const [remote,control]=useState<string>()
   const [drawer, show] = useState(false)
   const edge=useMemo(()=>PanResponder.create({
@@ -204,7 +220,7 @@ function Screens() {
   const onLink = useCallback((id: string, turn?: string) => navigate('首页', id, turn), [navigate])
   const home = !pairing && !selected && page === '首页' && !!client.current
   const review = selected && client.summary.decisions.some(r => r.sessionId === selected.session && r.decision.prompt.kind === 'worktree')
-  return <View style={{flex:1}}>
+  return <PictureConnection.Provider value={client.online?client.device:undefined}><ContentClient.Provider value={client}><View style={{flex:1}}>
   <SafeAreaView {...(!pairing&&!drawer?edge.panHandlers:{})} accessibilityElementsHidden={drawer} style={s.root}>
     <StatusBar barStyle={useColorScheme() === 'dark' ? 'light-content' : 'dark-content'}/>
     {remote && <RemoteControl computer={client.computers.find(c=>c.deviceId===remote)} close={()=>control(undefined)}
@@ -219,7 +235,7 @@ function Screens() {
         <View style={{gap:5}}>{[18,12].map(width => <View key={width} style={{width,height:2,borderRadius:1,backgroundColor:ink}}/>)}</View>
         {pending > 0 && <View style={{ position: 'absolute', top: 7, right: 4, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.amber }}/>}
       </Pressable>}
-      <Pressable disabled={!selected} accessibilityLabel="会话详情" onPress={()=>openTools({kind:'details',session:selected})} style={{ flex: 1, alignItems:'center' }}>
+      <Pressable disabled={!selected} accessibilityLabel="会话详情" onPress={()=>openTools({kind:'details',session:selected})} style={{ flex: 1, alignItems:'center',minHeight:44,justifyContent:'center' }}>
         <Text numberOfLines={1} style={s.title}>{(selected && (client.local.chats?.[selected.session]?.name || selected.title)) ?? (home ? '' : page === '等你决定' ? '待办' : page)}</Text>
         {parent ? <Text style={s.caption} numberOfLines={1}>{client.local.chats?.[parent.session]?.name || parent.title} · 子会话</Text> : selected?.external ? <Text style={s.caption}>外部主会话 · {selected.provider}</Text> : selected && <Text style={s.caption} numberOfLines={1}>{routeName(client.local.catalog, selected.execution?.routeId ?? selected.provider)} · {client.local.catalog.projects.find(p => p.id === selected.projectId)?.name ?? client.current?.name}</Text>}
       </Pressable>
@@ -227,11 +243,28 @@ function Screens() {
       {parent ? <Pressable accessibilityLabel="回到主会话" style={s.tap} onPress={() => navigate('首页', parent.session)}><Icon name="bubble.left" size={20}/></Pressable> :
       <Pressable accessibilityLabel="新聊天" style={s.navButton} onPress={() => navigate('首页')}><Icon name="square.and.pencil" size={22}/></Pressable>}
     </View>}
+    {connection && <Sheet title="连接状态" close={()=>showConnection(false)}>
+      <View style={{gap:12,paddingBottom:12}}>
+        <Text style={s.text}>{client.current?.name} · {path}</Text>
+        <Text style={s.text}>{client.online?'已连接':client.connectionInfo[0]}</Text>
+        {!client.online && <>
+          {!!client.connectionInfo[1] && <Text style={s.muted}>{client.connectionInfo[1]}</Text>}
+          <Button title="重试" onPress={()=>client.retryNow()}/>
+        </>}
+      </View>
+    </Sheet>}
+    {unconfirmed.length===1 ? receiptRow(unconfirmed[0]) : unconfirmed.length>1 &&
+      <Pressable accessibilityRole="button" style={s.tap} onPress={()=>showReceipts(true)}>
+        <Text style={s.kicker}>{unconfirmed.length} 项操作未确认，点按核对</Text>
+      </Pressable>}
+    {receipts && !!unconfirmed.length && <Sheet title="核对操作" close={()=>showReceipts(false)}>
+      {unconfirmed.map(receiptRow)}
+    </Sheet>}
     {!!notice && <Text accessibilityLiveRegion="polite" style={[s.caption,{alignSelf:'center',padding:9,borderRadius:12,overflow:'hidden',backgroundColor:colors.rail}]}>{notice}</Text>}
     {!!client.error && <Pressable style={s.notice} onPress={() => client.issue('')}><Text style={s.caption}>{client.error}</Text></Pressable>}
     {!pairing && page !== '设置' && !client.online && client.current &&
       <View style={[s.row, { marginHorizontal: 16, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.rail }]}>
-        <Pressable accessibilityRole="button" accessibilityHint="打开设备与连接" onPress={() => navigate('设置')}
+        <Pressable accessibilityRole="button" accessibilityHint="查看连接状态" onPress={() => showConnection(true)}
           style={[s.row, { flex: 1, minHeight: 44, gap: 6 }]}>
           <Icon name={client.cause === 'offline' ? 'wifi.slash' : 'laptopcomputer'} size={15} color={colors.muted}/>
           <Text style={[s.caption, { flexShrink: 1 }]}>{client.connectionInfo[0]}{client.cause && client.reconnecting ? ' · 自动重连中' : ''}</Text>
@@ -242,7 +275,7 @@ function Screens() {
       </View>}
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       {!home && (selected?.external && !pairing ? <ExternalChat onLink={onLink} key={selected.session} client={client} session={selected}/> :
-        selected && !pairing && client.timeline ? <Task onLink={onLink} key={selected.session} client={client} session={selected} tools={openTools}/> :
+        selected && !pairing && client.timeline ? <Task tasks={tasks} onLink={onLink} key={selected.session} client={client} session={selected} tools={openTools}/> :
         <ScrollView key={page} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
           {pairing ? <Pair client={client}/> : page === '设置' ? <>
             <Text style={s.heading}>设备与连接</Text>
@@ -252,8 +285,14 @@ function Screens() {
             <Text style={s.muted}>手机进入后台后会暂停连接，回到前台时自动同步最新进展。</Text>
           </> : <Decisions client={client}/>}
         </ScrollView>)}
-      {selected?.closed && parent && !pairing ? <Button title="回到主会话" quiet onPress={() => navigate('首页', parent.session)}/> :
+      {selected?.closed && parent && !selected.canContinue && !client.stopping(selected) && !pairing ? <Button title="回到主会话" quiet onPress={() => navigate('首页', parent.session)}/> :
         (home || selected && !selected.external && !pairing && !review) && <Composer focusRequest={focusRequest} tools={openTools} key={selected?.session ?? client.current?.deviceId} client={client} session={selected}/>}
+    {alert && <Pressable style={[s.row,{position:'absolute',top:0,left:12,right:12,minHeight:48,padding:10,borderRadius:12,backgroundColor:colors.selection}]}
+      accessibilityRole="button" accessibilityLiveRegion="polite" onPress={()=>navigate('首页',alert.session)}>
+      <Text style={[s.text,{flex:1}]} numberOfLines={1}>{client.local.chats?.[alert.session]?.name ||
+        client.summary.sessions.find(r=>r.session===alert.session)?.title}</Text>
+      <Text style={s.kicker}>{alert.text}</Text><Icon name="chevron.right" size={12}/>
+    </Pressable>}
     </KeyboardAvoidingView>
     {tools && !pairing && <ChatTools key={tools.kind+(tools.session?.session||'')} client={client} page={tools} notify={notify} onInsert={focusComposer}
       childrenList={selected && tasks.length ? ()=>{
@@ -302,6 +341,6 @@ function Screens() {
           <DrawerFooter client={client} path={path} settings={() => navigate('设置')}/>
         </SafeAreaView>
     </Drawer>
-  </View>
+  </View></ContentClient.Provider></PictureConnection.Provider>
 }
 export function App() { return <SafeAreaProvider><Screens/></SafeAreaProvider> }
