@@ -29,6 +29,9 @@ it('scopes children to a parent, separates pending and history, filters by route
 it('anchors root agents to the dispatch turn and leaves grandchildren for their parent',()=>{
   const child={nativeId:'a',name:'查看',status:'completed' as const,operations:1,parentId:'root',startedAt:10}
   const tree={rootId:'root',agents:[child,{...child,nativeId:'b',parentId:'a'}]}
-  const grouped=turnChildren([],tree,[{id:'one',startedAt:1},{id:'two',startedAt:20}])
-  expect([...grouped]).toEqual([['one',[{agent:child}]]])
+  const running={...child,nativeId:'c',status:'running' as const}
+  const failed={...child,nativeId:'d',status:'failed' as const}
+  const pending={key:'pending',title:'待确认',state:'待处理' as const,route:'',model:'',startedAt:10}
+  const grouped=turnChildren([pending],{...tree,agents:[...tree.agents,failed,running]},[{id:'one',startedAt:1},{id:'two',startedAt:20}])
+  expect([...grouped]).toEqual([['one',[{agent:running},{task:pending},{agent:failed},{agent:child}]]])
 })

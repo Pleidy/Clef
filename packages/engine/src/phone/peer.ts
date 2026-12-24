@@ -20,6 +20,7 @@ import { PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, ty
 import type { openLedger } from '../ledger.ts'
 import { actor, decisionItem, isPending } from '../decisions/wire.ts'
 import { relaySaved } from '../relay-client/index.ts'
+import { steers } from './steers.ts'
 import { activity } from './activity.ts'
 import { uploads } from './uploads.ts'
 import { boundModels } from './models.ts'
@@ -27,10 +28,6 @@ import { launcher, task } from './tasks.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
 type Detail = { queue?: string, inputs?: Set<string>, reading?: { ref: string, text: string, next: number }, attach?: () => void, activity?: ReturnType<typeof activity>, scanned: Set<string>, pending: Promise<void>, leave: () => void, sessionId: string, requestId: string, cursor: Cursor, turnId?: string, more?: boolean, questions: Map<string, string>, stop?: () => void }
-
-function steers(turn: TurnData) {
-  return JSON.stringify(turn.steers?.map(({ messageId, prompt }) => ({ messageId, prompt })) ?? [])
-}
 
 const windowBytes = 64 * 1024
 const compress = (value: Json) => Buffer.byteLength(JSON.stringify(value)) >= 4096
@@ -88,7 +85,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   const prefs = preferences(ledger, directory)
   const announceList = (value: ListPatch) => send({ type: 'phone.preferences', value })
   const external = new Map<string, string>()
-  const media = activity(directory,'preview',send,false,true,true)
+  const media = activity(directory,'preview',send,false,true,28)
   const roots = new Map<string,{cwd:string,images:Map<string,InlinePhoto|undefined>}>()
   const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles,
     {media, root:id=>external.has(id) ? roots.get(id) : undefined})
@@ -298,7 +295,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       view.scanned.clear()
       view.inputs = undefined
       view.queue = undefined
-      view.activity = activity(directory,requestId,value=>{ if(detail===view) send(value) },true,true,version >= 28)
+      view.activity = activity(directory,requestId,value=>{ if(detail===view) send(value) },true,true,version)
     }
     if (version >= 28) {
       const turn = session && state.turns[state.attempts[session.attempt].currentTurnId]
@@ -370,7 +367,9 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     if (!request && !view.attach && !snapshot.length && !page.events.length && !page.snapshot && !Object.keys(results).length) return
     const deferred: string[] = []
     for (const id of steering) {
-      const text = steers(state.turns[id])
+      // v29 positions require archive I/O. Resolve them outside the ledger writer.
+      if (version >= 29) { deferred.push('steers/' + id); continue }
+      const text = await steers(directory, state.turns[id], version)
       if (text.length <= remaining) {
         results['steers/' + id] = text
         remaining -= text.length
@@ -605,19 +604,22 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         const state = ledger.desktopState()
         const source = state.deliveries.find(d => d.sessionId === view.sessionId && d.deliveryId === ref)
         const turn = state.turns[source?.turnId ?? ref.replace(/^(outcome|steers)\//, '')] as TurnData | undefined
-        let text: string | undefined
-        if (turn && turn.sessionId === view.sessionId && !turn.hidden) {
-          if (!offset) text = source ? await ledger.item(ref) : ref.startsWith('steers/') ? steers(turn)
-            : ref.startsWith('outcome/') ? turn.outcome?.summary : turn.input
-          else if (view.reading?.ref === ref && view.reading.next === offset) text = view.reading.text
+        function deliver(text?: string) {
+          if (detail !== view) return
+          if (text == null) return send({ type: 'phone.item', subscriptionId, ref, text: '', failed: true })
+          const chunk = text.slice(offset, offset + 6000)
+          const next = offset + chunk.length
+          const more = next < text.length
+          view.reading = more ? { ref, text, next } : undefined
+          return send({ type: 'phone.item', subscriptionId, ref, text: chunk, offset, more })
         }
-        if (detail !== view) return
-        if (text == null) return send({ type: 'phone.item', subscriptionId, ref, text: '', failed: true })
-        const chunk = text.slice(offset, offset + 6000)
-        const next = offset + chunk.length
-        const more = next < text.length
-        view.reading = more ? { ref, text, next } : undefined
-        return send({ type: 'phone.item', subscriptionId, ref, text: chunk, offset, more })
+        if (!turn || turn.sessionId !== view.sessionId || turn.hidden) return deliver()
+        if (offset) return deliver(view.reading?.ref === ref && view.reading.next === offset ? view.reading.text : undefined)
+        if (ref.startsWith('steers/')) {
+          void steers(directory, turn, version).then(deliver, () => deliver())
+          return
+        }
+        return deliver(source ? await ledger.item(ref) : ref.startsWith('outcome/') ? turn.outcome?.summary : turn.input)
       }
       if (message.type === 'phone.revoke') return revoke()
       if (message.type === 'phone.upload') {
@@ -665,7 +667,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       const sessionId = cursor.stream.slice(8)
       if (!ledger.desktopState().sessions[sessionId]) { previous = ''; return overview() }
       detail = { sessionId, scanned: new Set(), pending: Promise.resolve(),
-        activity: activity(directory, requestId, value => { if (detail?.requestId === requestId) send(value) }, true, true, version >= 28), leave: ledger.watchSession(sessionId), requestId, cursor, questions: new Map() }
+        activity: activity(directory, requestId, value => { if (detail?.requestId === requestId) send(value) }, true, true, version), leave: ledger.watchSession(sessionId), requestId, cursor, questions: new Map() }
       return publish(detail, frame)
     }
     if (body.kind === 'unsubscribe') {

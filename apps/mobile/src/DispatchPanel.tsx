@@ -1,3 +1,5 @@
+import { Process } from './Process'
+import { timeDivider } from './conversation'
 import { Acknowledgement } from './Acknowledgement'
 import { useDismissal, easeLayout } from './Motion'
 import { useEffect, useRef, useState } from 'react'
@@ -5,9 +7,9 @@ import { useWindowDimensions, FlatList, KeyboardAvoidingView, Modal, Pressable, 
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Client } from './client'
 import { Response } from './Markdown'
-import { Prompt } from './MessageTools'
-import { Reader, useDisclosure } from './Reader'
-import { Attachments, ReplyFooter } from './Activity'
+import { Prompt, ReplyFooter } from './MessageTools'
+import { Reader } from './Reader'
+import { Attachments } from './Activity'
 import { current, elapsed, filters, filterTasks, compactTokens, type Dispatch, type TaskList } from './dispatch'
 import { colors } from './theme'
 import { Button, Icon, s } from './ui'
@@ -27,15 +29,6 @@ function Clock({task}:{task:Dispatch}){
   const now=useTime(current(task))
   return <Text style={[s.caption,{fontVariant:['tabular-nums']}]}>{elapsed(task,now)}</Text>
 }
-function State({ task }: { task: Dispatch }) {
-  const state = task.state
-  const color = state === '待处理' ? colors.amber : state === '进行中' ? blue : state === '已完成' ? colors.green : colors.red
-  return <View style={[s.row, { gap: 4 }]}>
-    <Icon name={state === '进行中' ? 'circle.dotted' : state === '已完成' ? 'checkmark.circle' : 'exclamationmark.circle'} color={color} size={14}/>
-    <Text style={[s.caption, { color, fontWeight: '500' }]}>{state}</Text>
-  </View>
-}
-
 export function DispatchButton({ tasks, open }: { tasks: Dispatch[], open(): void }) {
   const running = tasks.filter(t => t.state === '进行中').length
   const waiting = tasks.filter(t => t.state === '待处理').length
@@ -50,19 +43,8 @@ export function DispatchButton({ tasks, open }: { tasks: Dispatch[], open(): voi
   </Pressable>
 }
 
-function Expand({ title, details }: { title: string, details: string[] }) {
-  const [open, toggle] = useDisclosure()
-  return <View style={{ gap: 6 }}>
-    <Pressable style={s.activityRow} hitSlop={{ top: 7, bottom: 7 }} onPress={toggle}>
-      <Icon name="list.bullet" color={colors.muted} size={15}/>
-      <Text style={s.muted}>{title}</Text>
-      <Icon name={open ? 'chevron.down' : 'chevron.right'} size={11} color={colors.muted}/>
-    </Pressable>
-    {open && details.map((line, i) => <Text selectable style={[s.muted, { paddingLeft: 20 }]} key={i}>{line}</Text>)}
-  </View>
-}
 export function NativeChat({ task, parent, back, close, client }: { client: Client, task: Dispatch, parent: string, back(): void, close(): void }) {
-  const now = useTime(current(task))
+  const running = current(task)
   const { info, lines: messages, activity } = task.native!
   const lines: NonNullable<typeof info.line>[] = []
   const grouped = new Map<string, NonNullable<typeof info.line>>()
@@ -83,12 +65,10 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
     return () => cancelAnimationFrame(id)
   }, [client, info.subscriptionId, info.turnId, info.childId, info.state, latest?.id, latest?.text])
   const prompt = lines[0]?.kind === 'prompt' ? lines.shift()?.text : task.title
-  const blocks: { key: string, kind: typeof lines[number]['kind'], values: string[] }[] = []
-  for (const line of lines) {
-    const last = blocks.at(-1)
-    if (last && last.kind === line.kind && (line.kind === 'summary' || line.kind === 'step')) last.values.push(line.text)
-    else blocks.push({ key: line.id, kind: line.kind, values: [line.text] })
-  }
+  const body=lines.filter(line=>line.kind==='text').map(line=>line.text).join('\n\n')
+  const lastReply=lines.findLast(line=>line.kind==='text' && line.text.trim())
+  const process=<Process client={client} native={lines} activity={activity} startedAt={task.startedAt} endedAt={task.endedAt}
+    running={running?'正在处理':undefined} status={info.state==='stopped'?'已停止':task.state==='失败'?'失败':undefined}/>
   return <SafeAreaView style={s.root}>
     <View style={[s.top, { paddingHorizontal: 9 }]}>
       <Pressable accessibilityLabel="返回子会话" onPress={back} style={s.tap}><Icon name="chevron.left" size={21}/></Pressable>
@@ -99,19 +79,24 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
       <Pressable accessibilityLabel="关闭子会话" onPress={close} style={s.tap}><Icon name="xmark" size={17}/></Pressable>
     </View>
     <Reader position={task.native!.position} latest={[latest?.id, latest?.text.length].join('/')}>
-      <View style={{ gap: 5 }}><Text style={[s.caption, { alignSelf: 'flex-end' }]}>主会话派发</Text>
-        {!!prompt && <Prompt text={prompt}/>}</View>
-      <View style={[s.row, { gap: 7 }]}>{task.state !== '已完成' && <State task={task}/>}<Text style={[s.caption, { flexShrink: 1 }]}>{elapsed(task, now)} · {[task.route, task.model, task.effort, compactTokens(task.tokens)].filter(Boolean).join(' · ')}</Text></View>
-      {blocks.map(({ key, kind, values }) => kind === 'text' ? <Response key={key} text={values.join('')}/> :
-        kind === 'prompt' ? <Prompt key={key} text={values.join('')}/> :
-        <Expand key={key} title={kind === 'summary' ? '思考摘要' : values.length + ' 项操作'} details={values}/>)}
-      <Attachments client={client} activity={activity} body={blocks.filter(b=>b.kind==='text').flatMap(b=>b.values).join('\n')}/>
-      {task.state === '已完成' && <ReplyFooter endedAt={task.endedAt}
-        text={blocks.slice(blocks.findLastIndex(b => b.kind === 'prompt') + 1).filter(b => b.kind === 'text').map(b => b.values.join('')).join('\n\n')}/>}
-      {current(task) && <Text style={s.muted}>正在执行…</Text>}
+      <View key="prompt" style={{gap:8}}>
+        {task.startedAt!=null && <Text style={[s.caption,{alignSelf:'center'}]}>{timeDivider(task.startedAt)}</Text>}
+        <Text style={[s.caption,{alignSelf:'flex-end'}]}>主会话派发</Text>
+        {!!prompt && <Prompt text={prompt}/>}
+        <Attachments input client={client} activity={activity}/>
+        {!running && process}
+      </View>
+      {lines.map(line=>line.kind==='text' ? <Response key={line.id} activity={activity} text={line.text}/> :
+        line.kind==='prompt' ? <Prompt key={line.id} text={line.text}/> : null)}
+      <View key="results" style={{gap:8}}>
+        <Attachments client={client} activity={activity} body={body}/>
+        {!running && lastReply && <ReplyFooter text={lastReply.text}/>}
+      </View>
     </Reader>
-    <View style={{ paddingHorizontal: 20, paddingBottom: 9, gap: 10 }}>
-      <Text style={[s.caption, { textAlign: 'center' }]}>{current(task) ? '原生子会话由主会话控制' : '原生子会话已结束，可回看记录'}</Text>
+    <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
+      {running && <View style={s.row}>{process}</View>}
+      <Text style={[s.caption,{textAlign:'center'}]}>{[task.route,task.model,task.effort,compactTokens(task.tokens)].filter(Boolean).join(' · ')}</Text>
+      <Text style={[s.caption, { textAlign: 'center' }]}>{running ? '原生子会话由主会话控制' : '原生子会话已结束，可回看记录'}</Text>
       <Acknowledgement client={client} id={task.noteId}/>
       <Button title="回到主会话" icon="bubble.left" quiet onPress={close}/>
     </View>
@@ -123,7 +108,7 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
   client: Client, tasks: Dispatch[], title: string, initial: TaskList, close(): void, enter(id: string, list: TaskList): void, more: boolean, load(): void
 }) {
   const {modal,dismiss}=useDismissal()
-  const {height} = useWindowDimensions()
+  const {height,fontScale} = useWindowDimensions()
   const [detail, showDetail] = useState('')
   const [list, update] = useState(initial)
   const [key, select] = useState('')
@@ -153,7 +138,7 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
         <Pressable accessibilityLabel="收起子会话" onPress={close} style={{ position: 'absolute', inset: 0, backgroundColor: '#0b112041' }}/>
         <View style={{ backgroundColor: colors.surface, height: list.searching ? '86%' : panelHeight, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingBottom: Math.max(bottom, 18) }}>
           <View style={{ alignSelf: 'center', backgroundColor: colors.line, width: 37, height: 5, borderRadius: 6, marginTop: 9 }}/>
-          <View style={[s.row, { height: 56, paddingLeft: 20, paddingRight: 11, gap: 2 }]}>
+          <View style={[s.row, { minHeight: 56, paddingLeft: 20, paddingRight: 11, gap: 4 }]}>
             {list.searching ? <>
               <TextInput autoFocus autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" style={[s.input, { flex: 1, paddingVertical: 9 }]}
                 placeholder="搜索任务、执行端或模型" value={list.query} onChangeText={query => reset({ query })}/>
@@ -168,29 +153,29 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
             keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" keyExtractor={row => row.key}
             contentOffset={{ x: 0, y: offset.current }}
             onScroll={e => { offset.current = Math.max(0, e.nativeEvent.contentOffset.y) }} scrollEventThrottle={60}
-            ListEmptyComponent={<Text style={[s.muted, { textAlign: 'center', marginTop: 60 }]}>{list.query ? '没有匹配的子会话' : '暂无子会话'}</Text>}
+            ListEmptyComponent={<Text style={[s.caption, { textAlign: 'center', marginTop: 60 }]}>{list.query ? '没有匹配的子会话' : '暂无子会话'}</Text>}
             ListFooterComponent={more ? <Button quiet title="加载更多记录" onPress={load}/> : undefined}
             renderItem={({ item }) => 'heading' in item ?
-              <Pressable disabled={item.heading !== '已完成' || !!list.query.trim()} style={[s.row, { height: 38, gap: 6 }]}
+              <Pressable disabled={item.heading !== '已完成' || !!list.query.trim()} style={[s.row, { minHeight: 44, gap: 8 }]}
                 accessibilityState={item.heading === '已完成' ? { expanded } : {}}
                 onPress={() => {easeLayout();update({ ...list, expanded: !expanded })}}>
                 <Text style={[s.caption, { color: item.heading === '待处理' ? colors.amber : item.heading === '进行中' ? blue : item.heading === '失败' ? colors.red : colors.muted }]}>{item.heading}</Text>
                 <Text style={s.caption}>{item.count}</Text>
                 {item.heading === '已完成' && <Icon name={expanded ? 'chevron.down' : 'chevron.right'} size={11}/>}
               </Pressable> :
-              <View><Pressable style={[s.row, { minHeight: 52, paddingVertical: 5, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line }]}
+              <View><Pressable style={[s.row, { minHeight: 52, paddingVertical: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line }]}
                 onLongPress={()=>showDetail(old=>old===item.key?'':item.key)}
                 accessibilityHint="点按打开，长按切换详细用量"
                 accessibilityLabel={[item.title, item.issue, item.route, item.model, item.effort, elapsed(item, now), item.tokens == null ? '未提供用量' : item.tokens + ' tokens'].filter(Boolean).join('，')}
                 onPress={() => item.session ? enter(item.session.session, { ...list, offset: offset.current }) : select(item.key)}>
-                <View style={[s.col, { gap: 2, flex: 1 }]}>
-                  <Text numberOfLines={detail===item.key?undefined:1} style={[s.text, { fontSize: 15, fontWeight: '400' }]}>{item.title}{item.issue && ' · ' + item.issue}</Text>
-                  <Text numberOfLines={detail===item.key?undefined:1} style={[s.caption, { fontSize: 12 }]}>{[item.route, item.model, item.effort].filter(Boolean).join(' · ')}</Text>
+                <View style={[s.col, { gap: 4, flex: 1 }]}>
+                  <Text numberOfLines={detail===item.key||fontScale>1?undefined:1} style={s.text}>{item.title}{item.issue && ' · ' + item.issue}</Text>
+                  <Text numberOfLines={detail===item.key||fontScale>1?undefined:1} style={s.caption}>{[item.route, item.model, item.effort].filter(Boolean).join(' · ')}</Text>
                   {detail===item.key&&<Text selectable style={s.caption}>{item.tokens==null?'未提供用量':item.tokens.toLocaleString()+' tokens'}</Text>}
                 </View>
-                <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
                   <Clock task={item}/>
-                  <Text style={[s.caption, { fontSize: 12, fontVariant: ['tabular-nums'] }]}>{compactTokens(item.tokens)}</Text>
+                  <Text style={[s.caption, { fontVariant: ['tabular-nums'] }]}>{compactTokens(item.tokens)}</Text>
                 </View>
               </Pressable>
               {(item.state === '失败' || item.state === '待处理') && <Acknowledgement client={client} id={item.noteId}/>}</View>}/>

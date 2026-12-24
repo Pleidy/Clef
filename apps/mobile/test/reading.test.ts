@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { Tokens } from 'marked'
 import type { PhoneExternal } from '@clef/contracts'
 import { routeName } from '../src/tasks'
-import { messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
+import { turnAssets, messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
 
 it('collects each turn separately even with interleaved checks, duplicate files and paging', () => {
   const paths = groupFiles([
@@ -111,4 +111,16 @@ it('resolves local line references, inline paths and image positions',()=>{
   expect(fileTarget('https://example.com/a.ts')).toBeUndefined()
   expect('见 src/main.rs:8 。'.match(inlinePath)).toEqual(['src/main.rs:8'])
   expect(picturePaths('![图](img/a.png) [源](a.ts) ![图](file:///b.jpg)')).toEqual(['img/a.png','/b.jpg'])
+})
+
+it('separates inputs and process assets and only repeats unmentioned results, retaining original download indices',()=>{
+  const file = {name:'notes.pdf',id:'file',input:false,size:10,path:'/work/notes.pdf'}
+  const image = {name:'shot.png',id:'image',input:true,size:5}
+  const assets = [image,{...image,input:false,purpose:'process' as const},{...file,purpose:'result' as const},
+    {...image,name:'生成图片.png',input:false,purpose:'result' as const}]
+  expect(turnAssets(assets,'','input').map(x=>x.index)).toEqual([0])
+  expect(turnAssets(assets,'','process').map(x=>x.index)).toEqual([1])
+  expect(turnAssets(assets,'请看 notes.pdf。','result').map(x=>x.index)).toEqual([3])
+  expect(turnAssets([image,{...image,input:false},file],'notes.pdf','result').map(x=>x.index)).toEqual([2])
+  expect(turnAssets([file],'[下载](./notes.pdf)','result')).toEqual([])
 })

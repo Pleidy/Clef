@@ -2,7 +2,7 @@
 
 **Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-`v1.0.0` · `Build 10068` · `Wire v28` · [简体中文](README.zh-CN.md)
+`v1.0.0` · `Build 10069` · `Wire v29` · [简体中文](README.zh-CN.md)
 
 ---
 
@@ -17,7 +17,7 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 
 - **Multi-Provider Agent Orchestration**: Coordinate Codex, Claude Code, Antigravity, OpenCode, Pi, and DSH from a unified conversation ledger. Closing the desktop window does not interrupt active runs; `clefd` keeps tasks running in the background.
 - **Worktree Isolation & Review Gates**: Execute edits in isolated Git worktrees, review per-turn file diffs and check outcomes before merging, fork/rewind turns, and answer inline quick-reply prompts or blocking approvals.
-- **iPhone conversations** keep attachment names and let you queue messages with files offline or while a task runs. Inspect each step, zoom in on images, and see the conversation as soon as you reconnect.
+- **iPhone conversations** keep the transcript focused on messages and results. Progress, queued messages, questions, and approvals appear above the input. Tap the progress row to see steps and changes.
 - **Encrypted iPhone Companion & Sync**: Pair an iPhone over LAN or Tailscale using short-lived 6-digit verified invitations. Real-time message streams, approvals, inline quick replies, titles, folders, pins, archives, manual ordering, and acknowledgements sync across control devices. Supports optional trusted-HTTPS LAN browser access and self-hosted WSS relay.
 - **Native iPhone-to-Mac Remote Control**: Built directly in Swift (`ScreenCaptureKit`, `VideoToolbox`, `CGEvent`, `AVSampleBufferDisplayLayer`) with end-to-end encryption over direct LAN/Tailscale or `/clef-remote` relay:
   - Hardware-accelerated HEVC/H.264 Retina streaming (up to 60 FPS on 60 Hz displays, zero-copy full-screen passthrough, GPU local zoom/pan)
@@ -31,7 +31,7 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 ```text
 ┌───────────────────────────── macOS (Apple silicon) ─────────────────────────────┐
 │                                                                                 │
-│  Clef.app (Electron Shell)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v28)    │
+│  Clef.app (Electron Shell)  ◄── Unix IPC ──►  clefd (LaunchAgent · Wire v29)    │
 │       │                                          ├── Providers (Codex/Claude/…) │
 │       │ stdio JSON-RPC                           ├── SQLite Ledger & Outputs    │
 │       ▼                                          ├── CLI & MCP Server           │
@@ -50,7 +50,7 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 | --- | --- |
 | `apps/desktop` | macOS Electron desktop shell, renderer UI, settings, remote-control bridge |
 | `apps/mobile` | iPhone client (`Expo` / React Native) + native `clef-remote` Expo module |
-| `packages/contracts` | Shared Zod schemas, wire protocol (`PROTOCOL_VERSION = 28`), snapshots |
+| `packages/contracts` | Shared Zod schemas, wire protocol (`PROTOCOL_VERSION = 29`), snapshots |
 | `packages/engine` | Background daemon (`clefd`), ledger, projections, mobile peer, file tools |
 | `packages/providers` | Provider adapters and stream parsers (Codex, Claude Code, Antigravity, etc.) |
 | `packages/mcp` | Bundled stdio MCP server and orchestration skill definitions |
@@ -71,7 +71,7 @@ codesign --verify --deep --strict "$PWD/Clef.app"
 "$res/node-runtime/bin/node" "$res/clefd/install.mjs"
 ```
 
-The installer deploys `/Applications/Clef.app`, registers the per-user LaunchAgent `com.clef.clefd.v28`, and launches Clef. Node `24.23.0`, `clefd`, `clef-remote-host`, the `clef` CLI, and the MCP server are bundled inside the app.
+The installer deploys `/Applications/Clef.app`, registers the per-user LaunchAgent `com.clef.clefd.v29`, and launches Clef. Node `24.23.0`, `clefd`, `clef-remote-host`, the `clef` CLI, and the MCP server are bundled inside the app.
 
 Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongside the extracted app when selecting a local update). The updater verifies the update signature, drains active work, and retains a rollback snapshot until activation succeeds.
 
@@ -85,7 +85,7 @@ Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongs
 
 ### 2. Pair an iPhone, Browser, or Private Relay
 
-1. Install the companion [iPhone client](apps/mobile/README.md). The desktop engine accepts **Wire v21–v28** clients (ModelDial summaries require **v24+** on both ends).
+1. Install the companion [iPhone client](apps/mobile/README.md). The desktop engine accepts **Wire v21–v29** clients (ModelDial summaries require **v24+** on both ends).
 2. On the same LAN or Tailscale network, open **Settings → Phone & relay** on the Mac, scan the QR invitation within two minutes, verify the 6-digit code, and confirm on both devices.
 3. For LAN browser access, configure trusted HTTPS via `phone-https.json` (see [apps/mobile/README.md](apps/mobile/README.md)).
 4. For remote access outside the LAN after direct pairing, deploy the [private relay](deploy/relay/README.md) and configure its WSS URL and deployment secret on the Mac.

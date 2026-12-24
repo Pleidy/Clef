@@ -10,6 +10,7 @@ import { normalizeQuestions, type PhoneActivity, type PhoneFrame } from '@clef/c
 import type { Turn } from '@clef/orchestrator'
 import { inputKey, inputRevision } from './uploads.ts'
 import { thumbnail } from './thumbnail.ts'
+import { answerMessages } from './steers.ts'
 import { frames } from '../files/tools.ts'
 
 const labels: Record<string, string> = {
@@ -18,6 +19,7 @@ const labels: Record<string, string> = {
   collabAgentToolCall: '协作任务', plan: '执行计划', reasoning: '思考摘要',
 }
 const limit = 64 * 1024 * 1024
+type Purpose = NonNullable<PhoneActivity['assets'][number]['purpose']>
 type Step = PhoneActivity['steps'][number]
 type Read = (offset: number, length: number) => Promise<Buffer>
 type Source = { size: number, read: Read }
@@ -26,7 +28,8 @@ type PublicItem = Parameters<typeof operationDetails>[0] & { details?: Partial<S
 
 // Handles live only for one authenticated subscription. Neither a path nor a raw
 // provider frame ever travels back from the phone to select a local file.
-export function activity(directory: string, subscriptionId: string, send: (value: PhoneFrame) => void, dispatch = false, cacheable = false, modern = false) {
+export function activity(directory: string, subscriptionId: string, send: (value: PhoneFrame) => void, dispatch = false, cacheable = false, protocol = 27) {
+  const modern = protocol >= 28
   const sources = new Map<string, Source>()
   const turns = new Map<string, PhoneActivity>()
   let retained = 0
@@ -99,11 +102,20 @@ export function activity(directory: string, subscriptionId: string, send: (value
     step(value, entry)
     return true
   }
-  async function add(value: PhoneActivity, name: string, input: boolean, size: number, version: string | Buffer, read: Read) {
-    if (size > limit || !size || value.assets.length >= 24) return
+  async function add(value: PhoneActivity, name: string, input: boolean, size: number, version: string | Buffer, read: Read, purpose: Purpose = 'process') {
+    if (size > limit || !size) return
+    if (value.assets.length >= 24) {
+      const index = value.assets.findLastIndex(a => !a.input && a.purpose === 'process')
+      if (purpose !== 'result' || index < 0) return
+      const [removed] = value.assets.splice(index, 1)
+      sources.delete(removed.id)
+      const preview = removed.image?.preview
+      if (preview) { sources.delete(preview.id); retained -= preview.size }
+    }
     const id = randomUUID()
     sources.set(id, { size, read })
     const asset: PhoneActivity['assets'][number] = { id, name, input, size }
+    if (protocol >= 29) asset.purpose = purpose
     if (cacheable) {
       asset.revision = input ? await inputRevision(String(version), size, read) : createHash('sha256').update(version).digest('hex')
       if (/\.(png|jpe?g|webp|heic|gif)$/i.test(name)) {
@@ -123,7 +135,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
     value.assets.push(asset)
     return asset
   }
-  async function file(value: PhoneActivity, root: string, path: string, input = false) {
+  async function file(value: PhoneActivity, root: string, path: string, input = false, purpose: Purpose = 'process') {
     if (!root || typeof path !== 'string' || !path || !input && !/\.(png|jpe?g|heic|gif|webp|html?|svg|pdf|docx?|xlsx?|pptx?|csv|md|txt|json|zip|mp[34]|m4a|mov|wav|rtf)$/i.test(path)) return
     const base = await realpath(root)
     const target = await realpath(resolve(base, path))
@@ -141,7 +153,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
         const { bytesRead } = await handle.read(buffer, 0, length, offset)
         return buffer.subarray(0, bytesRead)
       } finally { await handle.close() }
-    })
+    }, purpose)
     if (modern && asset && !input) asset.path = clip(path,1024)
     return asset
   }
@@ -150,7 +162,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
       const data = Buffer.from(item.result, 'base64')
       if (retained + data.length <= limit) {
         retained += data.length
-        await add(value, '生成图片.png', false, data.length, data, async (o, n) => data.subarray(o, o + n))
+        await add(value, '生成图片.png', false, data.length, data, async (o, n) => data.subarray(o, o + n), 'result')
       } else if (data.length <= limit) {
         const itemId = item.id
         await add(value, '生成图片.png', false, data.length, data, async (offset, length) => {
@@ -161,15 +173,42 @@ export function activity(directory: string, subscriptionId: string, send: (value
             }
           }
           throw Error('missing-image')
-        })
+        }, 'result')
       }
     }
   }
-  type ChildAssets = { value: PhoneActivity, files: Set<string>, seen: Set<string>, loading: boolean, again: boolean }
+  type ChildAssets = { value: PhoneActivity, files: Set<string>, answer: string, seen: Set<string>, loading: boolean, again: boolean }
   const childrenById = new Map<string, ChildAssets>()
   function links(text: string, files: Set<string>) {
     for (const link of text.matchAll(/\]\(([^)\n]+)\)/g)) {
       try { files.add(decodeURIComponent(link[1]!.replace(/^file:\/\//,'').split(/[?#]/)[0])) } catch { /* malformed URL */ }
+    }
+  }
+  async function collect(value: PhoneActivity, root: string, files: Set<string>, answer: string, alive: () => boolean, seen = new Set<string>()) {
+    const results = new Set<string>()
+    links(answer, results)
+    if (protocol >= 29) {
+      for (const match of answer.matchAll(/`([^`\n]+)`|(?:^|[\s（(“「，：、])([\p{L}\d_./-]+\.[a-z0-9]+)(?=$|[\s，。、；：）)”」!?！？,.])/giu)) {
+        results.add(match[1] ?? match[2])
+      }
+      for (const path of files) {
+        if (typeof path === 'string' && path && results.has(basename(path))) results.add(path)
+      }
+    }
+    for (const path of protocol >= 29 ? [...results, ...files] : [...files, ...results]) {
+      if (!alive()) return
+      if (!root || typeof path !== 'string' || !path) continue
+      const target = await realpath(resolve(root, path)).catch(() => undefined)
+      if (!target) continue
+      const purpose = results.has(path) ? 'result' : 'process'
+      if (seen.has(target)) {
+        if (protocol >= 29 && purpose === 'result') {
+          const existing = value.assets.find(a => a.path === target)
+          if (existing) existing.purpose = purpose
+        }
+        continue
+      }
+      if (await file(value, root, target, false, purpose).catch(() => {})) seen.add(target)
     }
   }
   function child(turnId: string): ChildListener {
@@ -178,10 +217,13 @@ export function activity(directory: string, subscriptionId: string, send: (value
       let child = childrenById.get(key)
       if (!child) {
         child = { value: { type: 'phone.activity', subscriptionId, turnId, childId: row.childId, steps: [], assets: [] },
-          files: new Set(), seen: new Set(), loading: false, again: false }
+          files: new Set(), answer: '', seen: new Set(), loading: false, again: false }
         childrenById.set(key, child)
       }
-      if (line?.kind === 'text') links(line.text, child.files)
+      if (line?.kind === 'text') {
+        links(line.text, child.files)
+        child.answer = line.text
+      }
       send({ type: 'phone.child', subscriptionId, turnId, ...row, line })
     }
   }
@@ -216,13 +258,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
             }
           }
         }
-        for (const path of files) {
-          if (!alive()) return
-          if (seen.has('file/' + path)) continue
-          const before = value.assets.length
-          await file(value, t.workspaceId, path).catch(() => {})
-          if (value.assets.length > before) seen.add('file/' + path)
-        }
+        await collect(value, t.workspaceId, files, state.answer, alive, seen)
         if (alive()) send(value)
       } while (state.again && alive())
     } finally { state.loading = false }
@@ -253,10 +289,12 @@ export function activity(directory: string, subscriptionId: string, send: (value
     await inputs(t.turnId, refs, alive)
     const tools = toolUpdates()
     const files = new Set(artifacts)
+    const messages = protocol >= 29 ? answerMessages(t) : undefined
     const children = dispatch ? new ChildThreads(t.startedAt) : undefined
     for await (const frame of frames(directory, t.turnId)) {
       if (!alive()) return
       if (children?.observe(frame)) continue
+      messages?.observe(frame)
       for (const update of tools(frame)) {
         accept(value, update, update.status !== 'running')
         if (update.status === 'completed') for (const change of update.changes ?? []) files.add(change.path)
@@ -269,16 +307,8 @@ export function activity(directory: string, subscriptionId: string, send: (value
         if (item.type === 'fileChange' && Array.isArray(item.changes)) for (const c of item.changes) files.add(c.path)
       }
     }
-    links(t.outcome?.summary ?? '', files)
-    const seen = new Set<string>()
-    for (const path of files) {
-      if (!alive()) return
-      if (!t.workspaceId || typeof path !== 'string' || !path) continue
-      const target = await realpath(resolve(t.workspaceId, path)).catch(() => undefined)
-      if (!target || seen.has(target)) continue
-      seen.add(target)
-      await file(value, t.workspaceId, target).catch(() => {})
-    }
+    if (messages?.breaks) value.messageBreaks = messages.breaks
+    await collect(value, t.workspaceId, files, t.outcome?.summary ?? '', alive)
     if (alive()) {
       if (children) {
         children.finish(t.endedAt)

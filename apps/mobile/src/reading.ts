@@ -107,7 +107,7 @@ export function fileTarget(href:string) {
   return {path,line:match?Number(match[1]):undefined}
 }
 
-export const inlinePath = /(?:^|(?<=[\s（(“]))(?:\.{0,2}\/)?(?:[\w.-]+\/)*[\w.-]+\.[a-zA-Z][\w-]*(?:(?::|#L)\d+)?/g
+export const inlinePath = /(?:^|(?<=[\s（(“「，：、]))(?:\.{0,2}\/)?(?:[\p{L}\d_.-]+\/)*[\p{L}\d_.-]+\.[a-zA-Z][\w-]*(?:(?::|#L)\d+)?/gu
 export function picturePaths(text:string) {
   return [...text.matchAll(/!\[[^\]]*\]\(([^)\n]+)\)/g)].flatMap(m=>{
     const target=fileTarget(m[1].split(/\s+["']/)[0])
@@ -130,4 +130,27 @@ export function messageParts(text:string) {
   }
   if(start<text.length)parts.push(text.slice(start))
   return parts
+}
+
+type Asset = import('@clef/contracts').PhoneActivity['assets'][number]
+export const isImage = (asset: Asset) => /\.(png|jpe?g|webp|heic|gif)$/i.test(asset.name)
+
+export function matchesPath(asset:Asset,path:string) {
+  const relative = path.replace(/^\.\//,'')
+  return asset.path ? asset.path===relative || asset.path.endsWith('/'+relative) || relative.endsWith('/'+asset.path)
+    : relative.split('/').at(-1)===asset.name
+}
+
+export function turnAssets(source:Asset[],body:string,role:'input'|'result'|'process') {
+  const links = role==='result' && source.length ? [...body.matchAll(/\]\(([^)\n]+)\)/g)].map(m=>fileTarget(m[1].split(/\s+["']/)[0])?.path) : []
+  const mentions = role==='result' && source.some(a=>a.purpose==='result') ? [
+    ...body.match(inlinePath)??[],...Array.from(body.matchAll(/`([^`\n]+)`/g),m=>m[1])
+  ].map(path=>fileTarget(path)?.path) : []
+  return source.map((asset,index)=>({asset,index})).filter(({asset})=>{
+    if(asset.input || role==='input')return asset.input && role==='input'
+    if(role==='process')return asset.purpose==='process'
+    if(asset.purpose==='process'||links.some(path=>path && matchesPath(asset,path)))return false
+    if(asset.purpose==='result')return !mentions.some(path=>path && matchesPath(asset,path))
+    return !isImage(asset) || !source.some(a=>a.input && a.name===asset.name)
+  })
 }

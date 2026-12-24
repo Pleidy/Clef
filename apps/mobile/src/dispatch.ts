@@ -79,5 +79,8 @@ export function turnChildren(tasks:Dispatch[],tree:AgentTree,turns:{id:string,st
     if(agent.parentId===tree.rootId)add({agent,task})
   }
   for(const task of pending)add({task})
+  const priority=({agent,task}:TurnChild)=>agent ? (agent.status==='running'?0:agent.status==='failed'?2:3) :
+    ({'进行中':0,'待处理':1,'失败':2,'已完成':3})[task!.state]
+  for(const group of groups.values())group.sort((a,b)=>priority(a)-priority(b))
   return groups
 }

@@ -1,17 +1,19 @@
 import { useState } from 'react'
 import { Gallery, type Picture } from './Pictures'
-import { Image, Pressable, Text, View } from 'react-native'
-import type { Client } from './client'
+import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { pendingTitle, type Client } from './client'
 import { Attachments } from './Activity'
 import { Prompt } from './MessageTools'
 import { image, preview } from './storage'
 import { sizeLabel } from './documents'
-import type { Photo, Session } from './tasks'
+import type { Message, Photo, Session } from './tasks'
 import { colors } from './theme'
+import { anchorAt, MenuItem, Sheet, type Anchor } from './Sheet'
 import { Icon, s } from './ui'
 
 export function DraftFile({ photo, photos, remove, client }: { photo: Photo, photos: Photo[], remove?():void, client:Client }) {
   const [gallery,show]=useState<{pictures:Picture[],start:number}>()
+  const {fontScale}=useWindowDimensions()
   const name = photo.name ?? '照片.' + photo.extension
   const uri = image(photo).uri
   return <View style={[s.row, { backgroundColor:colors.rail, borderRadius:12, paddingLeft:6, gap:0 }]}>
@@ -24,7 +26,7 @@ export function DraftFile({ photo, photos, remove, client }: { photo: Photo, pho
       {/^(png|jpe?g|heic|webp|gif)$/i.test(photo.extension) ?
         <Image source={{uri}} style={{width:44,height:44,borderRadius:8}}/> : <Icon name="doc.text" size={24}/>}
       <View style={{flex:1}}>
-        <Text numberOfLines={1} ellipsizeMode="middle" style={s.text}>{name}</Text>
+        <Text numberOfLines={fontScale>1?2:1} ellipsizeMode="middle" style={s.text}>{name}</Text>
         <Text style={s.caption}>{sizeLabel(photo.size)}</Text>
       </View>
     </Pressable>
@@ -35,10 +37,45 @@ export function DraftFile({ photo, photos, remove, client }: { photo: Photo, pho
   </View>
 }
 
-function Action({title, press}: {title:string, press():void}) {
-  return <Pressable accessibilityLabel={title} accessibilityRole="button" onPress={press} style={[s.chip,{minWidth:44}]}>
-    <Text style={s.text}>{title}</Text>
+export function Receipt({client,id}:{client:Client,id:string}) {
+  return <Pressable accessibilityRole="button" style={s.tap} disabled={!client.online || client.checking(id)}
+    onPress={()=>client.checkReceipt(id)}>
+    <Text style={s.kicker}>{pendingTitle(client.local.pending[id])}{client.checking(id)?'正在核对…':'未确认，点按核对'}</Text>
   </Pressable>
+}
+
+export function waiting(client:Client, m:Message) {
+  return !m.failure && !m.sent && !client.transfers.has(m) && !client.local.unconfirmed?.includes(m.id)
+}
+
+function Delivery({ client, m, session }: { client: Client, m: Message, session?: Session }) {
+  const [menu, open] = useState<Anchor>()
+  const transfer = client.transfers.get(m)
+  const percent = transfer ? Math.floor(100 * transfer.received / transfer.total) : 0
+  const unconfirmed = client.local.unconfirmed?.includes(m.id)
+  const label = m.failure ? '未送达' : transfer ? '上传中 ' + percent + '% · 取消' :
+    unconfirmed ? client.checking(m.id) ? '正在核对…' : '未确认，点按核对' : !client.online || client.checking(m.id) ? '等待电脑确认' : '发送中'
+  const control = client.device?.access !== 'readOnly'
+  const clickable = m.failure || transfer ? control : unconfirmed && client.online && !client.checking(m.id)
+  function choose(fn:()=>void) { open(undefined); fn() }
+  return <View style={{gap:4,marginTop:12}}>
+    {!!m.draft.text && <Prompt text={m.draft.text}/>}
+    <Attachments input client={client} photos={m.draft.photos ?? []}/>
+    <Pressable accessibilityRole={clickable?'button':'text'} accessibilityLabel={transfer && !m.failure ?
+      '上传中 '+percent+'%，'+(transfer.current?.name ?? '附件')+'，取消上传' : label}
+      disabled={!clickable} hitSlop={12} style={{alignSelf:'flex-end',minWidth:44,minHeight:20,alignItems:'flex-end'}}
+      onPress={e=>m.failure ? open(anchorAt(e)) : transfer ? client.cancelUpload(m) : client.checkReceipt(m.id)}>
+      <Text style={[s.caption,{color:m.failure?colors.amber:clickable?colors.blue:colors.muted}]}>{label}</Text>
+    </Pressable>
+    {menu && <Sheet anchor={menu} title="未送达" close={()=>open(undefined)}>
+      <Text style={[s.caption,{padding:12}]}>{m.failure}</Text>
+      <MenuItem title={m.retryQueued?'重新排队发送':'重试'} icon="arrow.clockwise" onPress={()=>choose(()=>
+        m.failedFile != null ? client.retryFile(m,false) : client.send(m.draft,session,m,m.mode))}/>
+      <MenuItem title={m.failedFile != null?'移除失败附件':'移除'} icon="trash" danger onPress={()=>choose(()=>
+        m.failedFile != null ? client.retryFile(m,true) : client.edit(m))}/>
+      <MenuItem title="放回输入框" icon="pencil" onPress={()=>choose(()=>client.cancelUpload(m))}/>
+    </Sheet>}
+  </View>
 }
 
 export function Outgoing({client, session, id}: {client:Client, session?:Session, id:string}) {
@@ -47,57 +84,12 @@ export function Outgoing({client, session, id}: {client:Client, session?:Session
   const seen = new Set(queued.map(m => m.messageId))
   for (const messages of history?.steers.values() ?? []) for (const m of messages) seen.add(m.messageId)
   return <>
-    {queued.map(row => <View key={row.messageId} style={{gap:6}}>
-      {!!row.prompt && <Prompt text={row.prompt}/>}
-      <Attachments input client={client} activity={client.inputs(row.messageId)}/>
-      <Text style={[s.caption,{alignSelf:'flex-end'}]}>已排队</Text>
-      {client.canDecide && <View style={[s.wrap,{justifyContent:'flex-end'}]}>
-        {row.steer && <Action title="立即发送" press={()=>void client.queueAction(session!, row, '立即发送')}/>}
-        <Action title="取回修改" press={()=>void client.queueAction(session!, row, '取回修改')}/>
-        <Action title="撤回" press={()=>void client.queueAction(session!, row, '撤回')}/>
-      </View>}
-    </View>)}
     {history && [...client.confirmed].map(([turn, item]) => !history.rows.has(turn) && !seen.has(turn) &&
-      <View key={turn} style={{gap:9}}>
+      <View key={turn} style={{gap:8}}>
         {!!item.text && <Prompt text={item.text}/>}
         <Attachments input client={client} activity={item.activity}/>
       </View>)}
-    {client.local.messages.filter(m => m.key === id).map(m => {
-      const transfer = client.transfers.get(m)
-      const photos = m.draft.photos ?? []
-      const percent = transfer ? Math.floor(100 * transfer.received / transfer.total) : 0
-      return <View key={m.id} style={{gap:9,marginTop:12}}>
-        {!!m.draft.text && <Prompt text={m.draft.text}/>}
-        <Attachments input client={client} photos={photos}/>
-        <View style={{alignItems:'flex-end',gap:4}}>
-          {m.failure ? <>
-            <Text style={[s.caption,{color:colors.amber}]}>{m.failure}</Text>
-            {client.device?.access !== 'readOnly' && <View style={s.wrap}>
-              {m.failedFile != null ? <>
-                <Action title="重试" press={()=>client.retryFile(m,false)}/>
-                <Action title="移除" press={()=>client.retryFile(m,true)}/>
-              </> : <Action title={m.retryQueued ? '重新排队发送' : '重新发送'} press={()=>client.send(m.draft,session,m,m.mode)}/>}
-              <Action title="放回输入框" press={()=>client.cancelUpload(m)}/>
-            </View>}
-          </> : transfer ? <>
-            <Text style={s.caption}>正在上传 {transfer.index+1}/{photos.length} · {transfer.current?.name ?? '照片'} · {percent}%</Text>
-            <View accessibilityRole="progressbar" accessibilityLabel="上传进度" accessibilityValue={{now:percent,min:0,max:100}}
-              style={{width:'80%',height:4,borderRadius:2,backgroundColor:colors.line}}>
-              <View style={{width:`${percent}%`,height:4,borderRadius:2,backgroundColor:colors.blue}}/>
-            </View>
-            <Action title="取消上传" press={()=>client.cancelUpload(m)}/>
-          </> : client.local.unconfirmed?.includes(m.id) ?
-            <Pressable style={s.tap} accessibilityRole="button" disabled={client.checking(m.id)||!client.online} onPress={()=>client.checkReceipt(m.id)}>
-              <Text style={s.kicker}>{client.checking(m.id)?'正在核对…':'未确认，点按核对'}</Text>
-            </Pressable> : m.sent ? <Text style={s.caption}>等待电脑确认</Text> : <>
-            <Text style={s.caption}>{client.online?'等待发送':'连上电脑后发送'}</Text>
-            <View style={s.wrap}>
-              <Action title="取回修改" press={()=>client.restore(m)}/>
-              <Action title="撤回" press={()=>client.edit(m)}/>
-            </View>
-          </>}
-        </View>
-      </View>
-    })}
+    {client.local.messages.filter(m => m.key === id && !waiting(client,m)).map(m =>
+      <Delivery key={m.id} client={client} session={session} m={m}/>)}
   </>
 }

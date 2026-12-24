@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
+import { Sheet, anchorAt, MenuItem, type Anchor } from './Sheet'
 import { colors } from './theme'
 import { Icon, s } from './ui'
 import { fileLabels, promptText } from './reading'
@@ -23,20 +24,62 @@ export function useCopy() {
 export function Copy({ text, label }: { text: string, label: string }) {
   const { notice, copy } = useCopy()
   return <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6}
-    style={[s.row, { minWidth: 26, minHeight: 30, gap: 4 }]} onPress={() => copy(text)}>
+    style={[s.row, { minWidth: 32, minHeight: 32, gap: 4 }]} onPress={() => copy(text)}>
     <Icon name={notice === '已复制' ? 'checkmark' : 'doc.on.doc'} size={15} color={colors.muted}/>
     {!!notice && <Text accessibilityLiveRegion="polite" style={s.caption}>{notice}</Text>}
   </Pressable>
 }
 
-export function Prompt({ text, onMenu }: { text: string, onMenu?:(e?:GestureResponderEvent)=>void }) {
+export type MessageMenu = (text:string,event?:GestureResponderEvent)=>void
+
+export function useMessageMenu(text:string,onMenu?:MessageMenu) {
+  const [anchor,open]=useState<Anchor>()
+  const [select,show]=useState(false)
+  const {copy,notice}=useCopy()
+  const current=useRef({text,onMenu})
+  current.current={text,onMenu}
+  const menu=useCallback((e?:GestureResponderEvent)=>{
+    const {text,onMenu}=current.current
+    if(onMenu)onMenu(text,e)
+    else open(e?anchorAt(e):{x:24,y:120})
+  },[])
+  const panel=<>
+    {anchor && <Sheet title="消息选项" anchor={select?undefined:anchor} full={select} close={()=>{open(undefined);show(false)}}>
+      {select ? <Text selectable style={s.text}>{text}</Text> : <>
+        <MenuItem icon="doc.on.doc" title="复制" onPress={()=>{open(undefined);void copy(text)}}/>
+        <MenuItem icon="text.cursor" title="选择文字" onPress={()=>show(true)}/>
+      </>}
+    </Sheet>}
+    {!!notice && <Text style={s.caption} accessibilityLiveRegion="polite">{notice}</Text>}
+  </>
+  return {menu,panel}
+}
+
+export function messageActions(menu?:(e?:GestureResponderEvent)=>void) {
+  return menu ? {onLongPress:menu,accessibilityActions:[{name:'showMenu',label:'消息选项，复制或选择文字'}],
+    onAccessibilityAction:()=>menu()} : {selectable:true}
+}
+
+export function ReplyFooter({text,onMenu}:{text:string,onMenu?:MessageMenu}) {
+  const {menu,panel}=useMessageMenu(text,onMenu)
+  return <View style={[s.row,{gap:12}]}>
+    <Copy text={text} label="复制回复"/>
+    <Pressable hitSlop={6} accessibilityLabel="更多消息选项" accessibilityRole="button" style={[s.circle,{width:32,height:32,backgroundColor:'transparent'}]} onPress={menu}>
+      <Icon name="ellipsis" color={colors.muted} size={16}/>
+    </Pressable>
+    {panel}
+  </View>
+}
+
+export function Prompt({ text, onMenu }: { text: string, onMenu?:MessageMenu }) {
+  const {menu,panel}=useMessageMenu(text,onMenu)
   const [open, toggle] = useDisclosure()
   const [long, setLong] = useState(false)
   return <View style={s.prompt}>
-    <Text selectable={!onMenu} onLongPress={onMenu} accessibilityActions={onMenu ? [{name:'showMenu',label:'消息选项'}] : undefined}
-      onAccessibilityAction={onMenu ? ()=>onMenu() : undefined} style={[s.promptText, { color: colors.promptInk }]} numberOfLines={long && !open ? 5 : undefined}
+    {panel}
+    <Text {...messageActions(menu)} style={[s.promptText, { color: colors.promptInk }]} numberOfLines={long && !open ? 5 : undefined}
       onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 5) setLong(true) }}>{promptText(text)}</Text>
-    {long && <Pressable accessibilityRole="button" style={[s.row, { gap: 4, paddingTop: 6, opacity: 0.8 }]} onPress={toggle}>
+    {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4, opacity: 0.8 }]} onPress={toggle}>
       <Text style={[s.caption, { color: colors.promptInk }]}>{open ? '收起' : '展开全文'}</Text>
       <Icon name={open ? 'chevron.up' : 'chevron.down'} size={11} color={colors.promptInk}/>
     </Pressable>}
@@ -44,29 +87,22 @@ export function Prompt({ text, onMenu }: { text: string, onMenu?:(e?:GestureResp
 }
 
 function FileRow({ path, name, directory }: ReturnType<typeof fileLabels>[number]) {
-  const [open, toggle] = useDisclosure()
+  const [open, show] = useState(false)
   const { notice, copy } = useCopy()
   return <Pressable accessibilityRole="button" accessibilityHint="点按查看路径，长按复制完整路径"
-    onPress={toggle} onLongPress={() => copy(path)} style={{ paddingVertical: 7, gap: 4 }}>
+    onPress={()=>show(!open)} onLongPress={() => copy(path)} style={{ paddingVertical: 8, minHeight:44, gap: 4 }}>
     <View style={[s.row, { gap: 7 }]}>
       <Icon name="doc" size={14} color={colors.muted}/>
       <Text numberOfLines={1} ellipsizeMode="middle" style={[s.mono, { maxWidth: '65%' }]}>{name}</Text>
       <Text numberOfLines={1} ellipsizeMode="head" style={[s.caption, { flex: 1, textAlign: 'right' }]}>{notice || directory}</Text>
     </View>
-    {open && <Text selectable style={[s.mono, { fontSize: 12, color: colors.muted }]}>{path}</Text>}
+    {open && <Text selectable style={[s.mono, { fontSize: 13, color: colors.muted }]}>{path}</Text>}
   </Pressable>
 }
 
 export function Changes({ paths }: { paths: Set<string> }) {
-  const [open, toggle] = useDisclosure()
-  return <View>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={[s.activityRow, { minHeight: 34 }]} onPress={toggle}>
-      <Icon name="doc.on.doc" size={14} color={colors.muted}/>
-      <Text style={s.muted}>变更了 {paths.size} 个文件</Text>
-      <Icon name={open ? 'chevron.down' : 'chevron.right'} size={11} color={colors.muted}/>
-    </Pressable>
-    {open && <View style={{ marginTop: 4, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: colors.rail }}>
-      {fileLabels(paths).map(file => <FileRow key={file.path} {...file}/>)}
-    </View>}
-  </View>
+  return <>
+    <Text style={s.caption}>共 {paths.size} 个文件</Text>
+    {fileLabels(paths).map(file => <FileRow key={file.path} {...file}/>)}
+  </>
 }

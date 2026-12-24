@@ -227,9 +227,9 @@ it('publishes live source files and old flat uploads using content revisions', a
   const refs = [folder+'/code.ts',folder+'/a.yaml',folder+'.log']
   for (const ref of refs) writeFileSync(join(dir.path,'attachments',ref),'abc')
   const sent:PhoneFrame[]=[]
-  const view = activity(dir.path,'sub',v=>sent.push(v),true,true)
+  const view = activity(dir.path,'sub',v=>sent.push(v),true,true,29)
   await view.inputs('t',refs,()=>true)
-  expect(sent[0]).toMatchObject({assets:['code.ts','a.yaml',folder+'.log'].map(name=>({name,input:true,
+  expect(sent[0]).toMatchObject({assets:['code.ts','a.yaml',folder+'.log'].map(name=>({name,input:true,purpose:'process',
     revision:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'}))})
 })
 
@@ -237,7 +237,7 @@ it('sends the current operation, a bounded failure tail and per-edit counts only
   const turn={turnId:'t'} as Turn
   const frames:PhoneFrame[]=[]
   const push=(value:PhoneFrame)=>frames.push(PhoneFrame.parse(value))
-  const live=activity('','s',push,true,true,true)
+  const live=activity('','s',push,true,true,28)
   const command={id:'1',type:'commandExecution',command:'pnpm test'}
   live.live(turn,command,false)
   expect(frames.at(-1)).toMatchObject({steps:[{command:'pnpm test',state:'running'}]})
@@ -266,7 +266,7 @@ it('keeps the duration captured at completion when subscribing mid-turn',async()
     await output.command(effect,{method:'item/completed',params:{item}})
     clock.mockReturnValue(50000)
     const frames:PhoneFrame[]=[]
-    const view=activity(dir.path,'watch',f=>frames.push(f),true,true,true)
+    const view=activity(dir.path,'watch',f=>frames.push(f),true,true,28)
     output.follow('s','t',()=>{},(op,done)=>view.live({turnId:'t'} as Turn,op,done))()
     expect(frames.at(-1)).toMatchObject({steps:[{durationMs:450}]})
   }finally{clock.mockRestore();await db.close()}
@@ -274,4 +274,57 @@ it('keeps the duration captured at completion when subscribing mid-turn',async()
 it('ignores malformed operation fields and normalizes elapsed milliseconds',()=>{
   const bad={arguments:{old_string:1,new_string:['x'],query:{},path:false},durationMs:-1.5}
   expect(operationDetails(bad as never)).toEqual({durationMs:0})
+})
+
+it('prioritizes generated, linked and mentioned results over process files in the 24 slots', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'phone-results-'))
+  const files = Array.from({ length: 25 }, (_, i) => i + '.txt')
+  for (const path of [...files, '报告.pdf', '图.png']) writeFileSync(join(dir.path, path), 'output')
+  const store = new OutputStore(join(dir.path, 'outputs'), 0)
+  await store.open('t')
+  for (const item of [
+    { type: 'imageView', id: 'view', path: '图.png' },
+    { type: 'imageGeneration', id: 'gen', result: Buffer.from('image').toString('base64') },
+  ]) await store.append('t', Buffer.from(JSON.stringify({ method: 'item/completed', params: { item } }) + '\n'))
+  await store.close('t')
+  const t = { turnId: 't', workspaceId: dir.path, endedAt: 10,
+    outcome: { summary: '见 [结果](24.txt)、报告.pdf 和 23.txt' } } as Turn
+  const sent: PhoneFrame[] = []
+  for (const version of [28, 29]) {
+    const view = activity(dir.path, 'sub', frame => sent.push(PhoneFrame.parse(frame)), true, false, version)
+    await view.history(t, ['图.png', ...files], () => true)
+    const frame = sent.at(-1)!
+    if (frame.type !== 'phone.activity') throw Error()
+    expect(frame.assets).toHaveLength(24)
+    if (version === 28) expect(frame.assets.every(a => a.purpose === undefined)).toBe(true)
+    else {
+      expect(frame.assets.filter(a => a.purpose === 'result').map(a => a.name))
+        .toEqual(['生成图片.png', '24.txt', '报告.pdf', '23.txt'])
+      expect(frame.assets.find(a => a.name === '图.png')?.purpose).toBe('process')
+      expect(new Set(frame.assets.map(a => a.name)).size).toBe(24)
+    }
+  }
+})
+
+it('keeps uploaded inputs at capacity and projects only retained message boundaries for v29', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'phone-inputs-'))
+  const folder = 'eca04fa4-f82f-4813-80ee-823730eadaa2'
+  mkdirSync(join(dir.path, 'attachments', folder), { recursive: true })
+  const refs = Array.from({length:24}, (_, i) => folder + '/' + i + '.txt')
+  for (const ref of refs) writeFileSync(join(dir.path, 'attachments', ref), 'input')
+  writeFileSync(join(dir.path, 'result.txt'), 'result')
+  const store = new OutputStore(join(dir.path, 'outputs'), 0)
+  await store.open('t')
+  for (const text of ['内容', ' result.txt']) {
+    const item = { type: 'agentMessage', id: text, text }
+    await store.append('t', Buffer.from(JSON.stringify({ method: 'item/completed', params: { item } }) + '\n'))
+  }
+  await store.close('t')
+  const t = { turnId: 't', workspaceId: dir.path, endedAt: 10, outcome: { summary: '内容 result.txt' } } as Turn
+  const sent: PhoneFrame[] = []
+  await activity(dir.path, 'sub', f => sent.push(PhoneFrame.parse(f)), true, false, 29).history(t, [], () => true, refs)
+  const frame = sent.at(-1)!
+  if (frame.type !== 'phone.activity') throw Error()
+  expect(frame.messageBreaks).toEqual([2])
+  expect(frame.assets.map(a => a.name)).toEqual(refs.map(r => r.split('/')[1]))
 })

@@ -1,17 +1,17 @@
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, memo, useMemo, useState, type ReactNode } from 'react'
 import { DynamicColorIOS, Linking, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { MarkedToken, Token, Tokens } from 'marked'
 import { CodeLines } from './Syntax'
-import { BodyImage, FileLinks, FileText } from './FileLinks'
+import { AnswerAssets, BodyImage, FileLinks, FileText, MessageLink } from './FileLinks'
 import { fileTarget, inlinePath, messageParts, messageLink, parseMessage, tableWidths } from './reading'
-import { Copy } from './MessageTools'
+import { Copy, useMessageMenu, messageActions, type MessageMenu } from './MessageTools'
 import { useDisclosure } from './Reader'
 import { colors } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 
 const codeBackground = DynamicColorIOS({ light: 'rgba(0,0,0,0.048)', dark: 'rgba(255,255,255,0.08)' })
-const blue = DynamicColorIOS({ light: '#245eaa', dark: '#90bfff' })
+const blue = colors.blue
 const purple = DynamicColorIOS({ light: '#8048a6', dark: '#ce9bff' })
 const green = DynamicColorIOS({ light: '#147056', dark: '#87ddae' })
 function Tool({ label, name, press }: { label: string, name: SymbolName, press(): void }) {
@@ -80,24 +80,17 @@ function inline(tokens: Token[], onLink?: Link, depth = 0): ReactNode {
       case 'del': return <Text key={i} style={{ textDecorationLine: 'line-through' }}>{nested()}</Text>
       case 'br': return '\n'
       case 'html': return /^<br\s*\/?>$/i.test(t.raw) ? '\n' : t.raw
-      case 'codespan': return <Text key={i} style={{ fontFamily: 'Menlo', fontSize: 12.75, backgroundColor: codeBackground, borderRadius: 4, paddingHorizontal: 3 }}> <FileText href={t.text}>{t.text}</FileText> </Text>
+      case 'codespan': return <Text key={i} style={{ fontFamily: 'Menlo', fontSize: 13, backgroundColor: codeBackground, borderRadius: 4, paddingHorizontal: 3 }}> <FileText href={t.text}>{t.text}</FileText> </Text>
       case 'link':
       case 'image': {
-        const label = t.text ? nested() : t.type === 'image' ? '图片' : t.href
+        const label = t.text ? nested() : t.href.split(/[?#]/)[0].split('/').at(-1) || t.href
         const link = messageLink(t.href)
         const target=fileTarget(t.href)
-        if (target) {
-          const ext = /\.([a-z0-9]{1,6})$/i.exec(target.path)?.[1]
-          return <FileText explicit key={i} href={t.href}>
-            <Text style={{ fontSize: 10, fontWeight: '600', backgroundColor: colors.selection }}> {ext?.toUpperCase() || '▤'} </Text>
-            {' '}{t.text ? label : target.path.split('/').at(-1)}
-          </FileText>
-        }
-        if (link?.session && onLink) return <Text key={i} accessibilityRole="link" style={{ color: blue }}
-          onPress={() => onLink(link.session, link.turn)}>{label}</Text>
+        if (target) return <FileText explicit key={i} href={t.href}>{t.text ? label : target.path.split('/').at(-1)}</FileText>
+        if (link?.session && onLink) return <MessageLink key={i} path={t.href}
+          press={() => onLink(link.session,link.turn)}>{label}</MessageLink>
         if (!/^https?:\/\//i.test(t.href)) return <Text key={i}>{label}</Text>
-        return <Text key={i} accessibilityRole="link" style={{ color: blue, textDecorationLine: 'underline' }}
-          onPress={() => void Linking.openURL(t.href).catch(() => {})}>{label}</Text>
+        return <MessageLink key={i} path={t.href} press={()=>void Linking.openURL(t.href).catch(()=>{})}>{label}</MessageLink>
       }
       case 'paragraph': return nested()
       case 'escape': return t.text
@@ -145,22 +138,24 @@ function Table({ table, onLink }: { table: Tokens.Table; onLink?: Link }) {
   </View>
 }
 
+const MessageActions = createContext<ReturnType<typeof useMessageMenu>['menu'] | undefined>(undefined)
 export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?: number, onLink?: Link }) {
-  if (depth > 10) return <Text selectable style={s.response}>{tokens.map(t => t.raw).join('')}</Text>
-  return <View style={{ gap: depth ? 3 : 8 }}>
+  const actions=messageActions(useContext(MessageActions))
+  if (depth > 10) return <Text {...actions} style={s.response}>{tokens.map(t => t.raw).join('')}</Text>
+  return <View style={{ gap: depth ? 4 : 8 }}>
     {(tokens as MarkedToken[]).map((t, i) => {
       switch (t.type) {
         case 'space': case 'def': case 'checkbox': return null
-        case 'hr': return <View key={i} style={[s.line, { marginVertical: 3 }]}/>
-        case 'heading': return <Text selectable accessibilityRole="header" key={i}
-          style={[s.responseTitle, { marginTop: i ? 10 : 0, marginBottom: 2, fontWeight: t.depth < 3 ? '700' : '600',
+        case 'hr': return <View key={i} style={[s.line, { marginVertical: 4 }]}/>
+        case 'heading': return <Text {...actions} accessibilityRole="header" key={i}
+          style={[s.responseTitle, { marginTop: i ? 4 : 0, fontWeight: t.depth < 3 ? '700' : '600',
             fontSize: t.depth === 1 ? 22 : t.depth === 2 ? 19 : 17, lineHeight: t.depth === 1 ? 30 : 26 }]}>{inline(t.tokens, onLink)}</Text>
         case 'paragraph':
         case 'text': {
           const parts:ReactNode[]=[]
           let line:Token[]=[]
           const flush=()=>{
-            if(line.length)parts.push(<Text key={parts.length} selectable style={s.response}>{inline(line,onLink)}</Text>)
+            if(line.length)parts.push(<Text key={parts.length} {...actions} style={s.response}>{inline(line,onLink)}</Text>)
             line=[]
           }
           for(const token of t.tokens??[t]){
@@ -170,7 +165,7 @@ export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?:
             parts.push(<BodyImage key={parts.length} path={target.path}/>)
           }
           flush()
-          return <View key={i} style={{gap:6}}>{parts}</View>
+          return <View key={i} style={{gap:8}}>{parts}</View>
         }
         case 'code': return <Code key={i} block={t}/>
         case 'table': return <Table key={i} table={t} onLink={onLink}/>
@@ -178,21 +173,21 @@ export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?:
           const alert = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i.exec(t.text)
           const name = alert?.[1].toUpperCase()
           const tint = name ? ({ NOTE: blue, TIP: green, IMPORTANT: purple, WARNING: colors.amber, CAUTION: colors.red })[name] : colors.muted
-          return <View key={i} style={{ borderLeftWidth: 3, borderColor: tint, padding: 12, gap: 5,
+          return <View key={i} style={{ borderLeftWidth: 3, borderColor: tint, padding: 12, gap: 4,
             borderRadius: 9, backgroundColor: colors.rail }}>
             {name && <Text style={[s.kicker, { color: tint }]}>{name}</Text>}
             <Blocks tokens={alert ? parseMessage(t.text.slice(alert[0].length)) : t.tokens} depth={depth + 1} onLink={onLink}/>
           </View>
         }
         case 'list': return <View key={i} style={{ gap: 4 }}>
-          {t.items.map((item, j) => <View key={j} style={{ flexDirection: 'row', gap: 6 }}>
+          {t.items.map((item, j) => <View key={j} style={{ flexDirection: 'row', gap: 8 }}>
             <Text style={[s.response, { color: colors.muted, minWidth: 14, textAlign: 'center' }]}>
               {item.task ? item.checked ? '☑' : '☐' : t.ordered ? Number(t.start) + j + '.' : depth ? '◦' : '•'}
             </Text>
             <View style={{ flex: 1 }}><Blocks tokens={item.tokens} depth={depth + 1} onLink={onLink}/></View>
           </View>)}
         </View>
-        default: return <Text key={i} selectable style={s.response}>{inline([t], onLink)}</Text>
+        default: return <Text key={i} {...actions} style={s.response}>{inline([t], onLink)}</Text>
       }
     })}
   </View>
@@ -202,6 +197,14 @@ const Part = memo(function Part({ text, onLink }: { text: string; onLink?: Link 
   const tokens = useMemo(() => parseMessage(text), [text])
   return <FileLinks text={text}><Blocks tokens={tokens} onLink={onLink}/></FileLinks>
 })
-export const Response = memo(function Response({text,onLink}:{text:string,onLink?:Link}){
-  return <View style={{gap:8}}>{messageParts(text).map((part,index)=><Part key={index} text={part} onLink={onLink}/>)}</View>
+export const Response = memo(function Response({text,onLink,onMenu,activity}:{
+  text:string,onLink?:Link,onMenu?:MessageMenu,activity?:import('@clef/contracts').PhoneActivity
+}){
+  const {menu,panel}=useMessageMenu(text,onMenu)
+  return <MessageActions.Provider value={menu}>
+    <AnswerAssets.Provider value={activity}>
+      <View style={{gap:8}}>{messageParts(text).map((part,index)=><Part key={index} text={part} onLink={onLink}/>)}</View>
+      {panel}
+    </AnswerAssets.Provider>
+  </MessageActions.Provider>
 })

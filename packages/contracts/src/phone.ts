@@ -8,6 +8,13 @@ import { Execution } from './provider.ts'
 import { Decision, DecisionKey, MergePreview } from './decision.ts'
 import { Device, PairingInvite } from './device.ts'
 
+// JSON entries carried by the steers/<turnId> view result. Offsets use JS string indices.
+export const PhoneSteer = z.strictObject({
+  messageId: id, prompt: z.string(), afterMessageId: id.optional(), offset: count.optional(),
+  afterQuestionId: id.optional(),
+})
+export type PhoneSteer = z.infer<typeof PhoneSteer>
+
 const quickQuestion = z.strictObject({ title: z.string().optional(), options: z.array(id).min(1) })
 export type QuickQuestion = z.infer<typeof quickQuestion>
 
@@ -216,12 +223,14 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('phone.childAssets'), subscriptionId: id, turnId: id, childId: id }),
   z.strictObject({ type: z.literal('phone.activity'), subscriptionId: id, turnId: id, childId: id.optional(),
     startedAt: count.optional(), endedAt: count.optional(),
+    messageBreaks: z.array(count).optional(),
     questions: z.array(z.strictObject({ id, items: z.array(quickQuestion).min(1) })).optional(),
     steps: z.array(z.strictObject({ id, title: id, detail: z.string().optional(), state: id,
       tool:id.optional(), command:id.optional(), durationMs:count.optional(), error:id.optional(), output:id.optional(),
       additions:count.optional(), deletions:count.optional() })),
     fileCount:count.optional(), files: TurnChanges.shape.files.optional(),
     assets: z.array(z.strictObject({ id, name: id, path:id.optional(), size: count, input: z.boolean(),
+      purpose: z.enum(['result', 'process']).optional(),
       // Cache identity is never accepted as a download capability.
       revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
       image: z.strictObject({ width: z.int().positive(), height: z.int().positive(),

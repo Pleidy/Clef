@@ -1,6 +1,6 @@
 import { easeLayout } from './Motion'
 import { useRef, type ReactNode } from 'react'
-import { Animated, PanResponder, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native'
+import { AccessibilityInfo, Animated, PanResponder, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors } from './theme'
 import { Icon, s, type SymbolName } from './ui'
@@ -10,12 +10,14 @@ export function anchorAt(e: GestureResponderEvent): Anchor {
   return { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }
 }
 
-export function Sheet({ title, close, children, back, done, anchor, full, disabled, modal, scrollable = true }: {
+export function Sheet({ title, detail, close, children, back, done, anchor, full, disabled, modal, scrollable = true }: {
   modal?:{visible:boolean,onDismiss:()=>void}
   scrollable?: boolean
+  detail?: ReactNode
   title: string, close(): void, children: ReactNode, back?: () => void, done?: () => void,
   anchor?: Anchor, full?: boolean, disabled?: boolean
 }) {
+  const heading = useRef<React.ComponentRef<typeof Text>>(null)
   const { width, height } = useWindowDimensions()
   const safe = useSafeAreaInsets()
   const menuWidth = Math.min(236, width - safe.left - safe.right - 24)
@@ -41,7 +43,7 @@ export function Sheet({ title, close, children, back, done, anchor, full, disabl
     onMoveShouldSetPanResponderCapture:(_,g)=>!!actions.current.back&&(g.moveX-g.dx)<30&&g.dx>12&&g.dx>Math.abs(g.dy)*1.5,
     onPanResponderRelease:(_,g)=>{if(g.dx>55||g.vx>.5){easeLayout();actions.current.back?.()}}
   })).current
-  return <Modal {...modal} transparent animationType={anchor ? 'fade' : 'slide'} onRequestClose={back ?? close}>
+  return <Modal {...modal} onShow={()=>{if(heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current,'focus')}} transparent animationType={anchor ? 'fade' : 'slide'} onRequestClose={back ?? close}>
     {anchor ? <View style={{ flex: 1, backgroundColor: 'rgba(12,20,32,.12)' }} onAccessibilityEscape={close}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="收起菜单"/>
       <View style={[{ position: 'absolute', left: x, width: menuWidth, backgroundColor: colors.surface, borderRadius: 20,
@@ -54,14 +56,15 @@ export function Sheet({ title, close, children, back, done, anchor, full, disabl
     <KeyboardAvoidingView {...edge.panHandlers} behavior="padding" style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(12,20,32,.20)' }}
       onAccessibilityEscape={back ?? close}>
       <Pressable style={{ flex: 1 }} accessibilityLabel="取消" onPress={close}/>
-      <Animated.View style={{ transform:[{translateY:shift}],backgroundColor: colors.surface, borderTopLeftRadius: full ? 0 : 28, borderTopRightRadius: full ? 0 : 28,
-        height: full ? '100%' : undefined, maxHeight: full ? '100%' : '92%', paddingHorizontal: 20,
+      <Animated.View accessibilityViewIsModal style={{ transform:[{translateY:shift}],backgroundColor: colors.surface, borderTopLeftRadius: full ? 0 : 28, borderTopRightRadius: full ? 0 : 28,
+        height: full ? '100%' : detail ? '70%' : undefined, maxHeight: full ? '100%' : '92%', paddingHorizontal: 20,
         paddingTop: full ? safe.top : 9, paddingBottom: Math.max(20, safe.bottom) }}>
         <View {...header.panHandlers}>
         {!full && <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: colors.dim, alignSelf: 'center', marginBottom: 4 }}/>}
         <View style={[s.row, { minHeight: 58, gap: 4 }]}>
           {back && <Pressable style={s.tap} onPress={()=>{easeLayout();back()}} accessibilityLabel="返回"><Icon name="chevron.left" size={16}/></Pressable>}
-          <Text numberOfLines={2} style={[s.title, { flex: 1, fontSize: 20 }]}>{title}</Text>
+          <Text ref={heading} numberOfLines={2} accessibilityRole="header" style={[s.title, { flex: 1, fontSize: 20 }]}>{title}</Text>
+          {detail}
           {done ? <Pressable disabled={disabled} onPress={done} hitSlop={5} style={{ backgroundColor: colors.blue, borderRadius: 18, paddingVertical: 7, paddingHorizontal: 16, opacity: disabled ? .4 : 1 }}>
             <Text style={{ color: colors.surface, fontSize: 15, fontWeight: '600' }}>完成</Text></Pressable> :
           <Pressable style={[s.circle,{width:32,height:32}]} hitSlop={6} accessibilityLabel="关闭" onPress={close}><Icon name="xmark" size={14} color={colors.soft}/></Pressable>}

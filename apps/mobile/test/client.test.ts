@@ -29,6 +29,7 @@ it('retains pairing across a manual disconnect, app launch and unexpected encryp
       if (msg.type === 'phone.probe') return link.send(msg)
       if (msg.type === 'phone.organize' && 'request' in msg && typeof msg.request === 'string') return link.send({type:'phone.preferences',value:{},ack:msg.request})
       if (msg.type === 'command' && 'operationId' in msg && 'body' in msg) {
+        if ((msg.body as {kind:string}).kind === 'subscribe') return
         commands.push(msg.body)
         return link.send({ type: 'receipt', operationId: msg.operationId, digest: 'ok', recordedAt: 1,
           result: commands.length === 1 ? { status: 'accepted' } : { status: 'rejected', reason: 'expired' } })
@@ -67,12 +68,23 @@ it('retains pairing across a manual disconnect, app launch and unexpected encryp
     await vi.waitFor(() => expect(first.current?.remotePort).toBe(62831))
     const session = { session: 's', attempt: 'a', run: 'r', title: '任务', provider: 'codex', state: 'running' }
     first.summary.sessions.push(session)
-    first.quickReply(session, 'live', [0], 'A')
-    first.quickReply(session, 'live', [1], 'B')
-    await vi.waitFor(() => expect(first.replyState('live').sent).toBe(true))
+    first.view('s')
+    const history = first.timeline!
+    history.rows.set('t', { id: 't', kind: 'state', cursor: history.cursor, revision: 1 })
+    function ask(id: string) {
+      history.activity.set('t', { type: 'phone.activity', turnId: 't', subscriptionId: 'sub', assets: [], steps: [],
+        questions: [{ id, items: [{ options: ['A', 'B'] }] }] })
+      return JSON.stringify(['s', 't', id])
+    }
+    history.steer = true
+    const live = ask('live')
+    first.quickReply(session, live, [0], 'A')
+    first.quickReply(session, live, [1], 'B')
+    await vi.waitFor(() => expect(first.replyState(live).sent).toBe(true))
     session.state = 'succeeded'
-    first.quickReply(session, 'ended', [1], 'B')
-    await vi.waitFor(() => expect(first.replyState('ended').error).toContain('请求已失效'))
+    const ended = ask('ended')
+    first.quickReply(session, ended, [1], 'B')
+    await vi.waitFor(() => expect(first.replyState(ended).error).toContain('请求已失效'))
     expect(commands).toEqual([
       { kind: 'resume', mode: 'steer', sessionId: 's', attemptId: 'a', prompt: 'A' },
       { kind: 'resume', sessionId: 's', attemptId: 'a', prompt: 'B' },
@@ -82,7 +94,7 @@ it('retains pairing across a manual disconnect, app launch and unexpected encryp
     expect(first.canReply({ ...session, external: true })).toBe(false)
     first.device!.access = 'readOnly'
     expect(first.canReply(session)).toBe(false)
-    first.quickReply(session, 'readOnly', [0], 'forbidden')
+    first.quickReply(session, ended, [0], 'forbidden')
     expect(first.local.pending).toEqual({})
     first.disconnect()
     await second.load()

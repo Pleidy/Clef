@@ -4,6 +4,8 @@ import { PhoneInsights, type Execution } from '@clef/contracts'
 import type { Client } from './client'
 import { useDismissal, easeLayout } from './Motion'
 import { effortLevels, modelProviders, modelSelection, providerDefault, selectModel } from './models'
+import { PermissionChoices } from './PermissionChoices'
+import { permissionLabel, type ApprovalMode } from './permissions'
 import { routeName } from './tasks'
 import { colors } from './theme'
 import { Icon, s } from './ui'
@@ -33,8 +35,8 @@ function EffortSlider({levels,value,change}:{levels:string[],value?:string,chang
   </View>
 }
 
-export function ModelSheet({ client, initial, close, apply }: {
-  client: Client, initial?: Execution, close(): void, apply(value: Execution): void
+export function ModelSheet({ client, initial, close, apply, session }: {
+  client: Client, session:boolean, initial?: Execution, close(): void, apply(value: Execution, permission?:ApprovalMode): void
 }) {
   const {modal,dismiss}=useDismissal()
   const { catalog } = client.local
@@ -51,7 +53,8 @@ export function ModelSheet({ client, initial, close, apply }: {
     const timer=setInterval(load,15*60000)
     return ()=>{active=false;clearInterval(timer)}
   },[client,client.online,client.supportsInsights])
-  const [page, open] = useState<'执行端'|'模型'>()
+  const [page, open] = useState<'执行端'|'模型'|'执行权限'>()
+  const [permission, setPermission] = useState<ApprovalMode>()
   const [query, search] = useState('')
   const pending = draft ?? providerDefault(catalog, providers[0])
   const { route, model, execution } = modelSelection(catalog, pending ?? { routeId: '' })
@@ -81,9 +84,11 @@ export function ModelSheet({ client, initial, close, apply }: {
   const modelTitle = model?.serviceName ? model.serviceName + ' · ' + model.id :
     model?.label || execution.model || route?.defaultModel || (loading ? '正在读取…' : '选择模型')
   return <Sheet modal={modal} title={page ?? '选择模型'} close={close} back={page ? back : undefined}
-    disabled={!id} done={page ? undefined : () => dismiss(()=>apply(execution))}>
-    {page === '执行端' ? providers.map(key => <Option key={key} selected={key === id} title={routeName(catalog,key)}
-      onPress={() => { if(key !== id) setDraft(key === initial?.routeId ? initial : providerDefault(catalog,key)); back() }}/>) :
+    disabled={!id} done={page ? undefined : () => dismiss(()=>apply(execution,permission))}>
+    {page === '执行权限' ? <PermissionChoices execution={execution} session={session} close={back}
+      change={mode=>{setPermission(mode);setDraft({...execution,permissionMode:mode});back()}}/> :
+    page === '执行端' ? providers.map(key => <Option key={key} selected={key === id} title={routeName(catalog,key)}
+      onPress={() => { if(key !== id) {setPermission(undefined);setDraft(key === initial?.routeId ? initial : providerDefault(catalog,key))} back() }}/>) :
     page === '模型' ? <>
       <TextInput style={s.input} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing"
         placeholder="搜索模型或服务" value={query} onChangeText={search}/>
@@ -119,12 +124,15 @@ export function ModelSheet({ client, initial, close, apply }: {
           </View>
         </>}
       </>}
+      {!!id && (!session || catalog.routes) && <><View style={s.line}/>
+        <Option next icon="checkmark.shield" title="执行权限" detail={permissionLabel(execution.permissionMode)} onPress={()=>open('执行权限')}/>
+      </>}
       {model?.fast && <><View style={s.line}/>
         <View style={[s.option,{paddingHorizontal:7}]}><Icon name="bolt" size={17}/><Text style={[s.text,{flex:1}]}>快速模式</Text>
           <Switch accessibilityLabel="快速模式" value={!!execution.fast} onValueChange={fast => setDraft({...execution,fast})}/>
         </View></>}
       {!!id && <><View style={s.line}/><View style={[s.row,{justifyContent:'space-between'}]}>
-        <View style={{flex:1}}><Option compact title="恢复默认" icon="arrow.counterclockwise" onPress={()=>setDraft(providerDefault(catalog,id))}/></View>
+        <View style={{flex:1}}><Option compact title="恢复默认" icon="arrow.counterclockwise" onPress={()=>{setPermission(undefined);setDraft(providerDefault(catalog,id))}}/></View>
         {client.online && <View style={{width:110}}><Option compact title="刷新模型" icon="arrow.clockwise" onPress={retry}/></View>}
       </View></>}
     </>}

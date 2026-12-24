@@ -12,8 +12,8 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v28 retains Gemini history, takeover and integration while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([28, 21, 21])
+test("v29 retains Gemini history, takeover and integration while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([29, 21, 21])
   for (const command of [{ kind: "history" }, { kind: "takeover", nativeId: "s", runId: "r", prompt: "continue" },
     { kind: "preview", enabled: true }]) {
     ProviderAdminRequest.parse({ type: "provider.admin", requestId: "1", command: { ...command, driver: "gemini" } })
@@ -40,7 +40,7 @@ test("phone history and all its nested display fields match the installed v25 sc
       return value
     }))
   }
-  // Project out only additions negotiated at v28, keeping every installed frame under comparison.
+  // Project out only additions negotiated at v28 and v29, keeping every installed frame under comparison.
   const phone = expanded(current, "PhoneFrame")
   phone.oneOf = phone.oneOf.filter(({properties}: {properties: typeof phone}) => {
     if (properties.type.const === "phone.organize") delete properties.refresh
@@ -57,7 +57,9 @@ test("phone history and all its nested display fields match the installed v25 sc
     if (properties.type.const === "phone.activity") {
       delete properties.fileCount
       delete properties.files
+      delete properties.messageBreaks
       delete properties.assets.items.properties.path
+      delete properties.assets.items.properties.purpose
       for (const key of ["tool","command","error","output","durationMs","additions","deletions"])
         delete properties.steps.items.properties[key]
     }

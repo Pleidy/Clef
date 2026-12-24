@@ -9,6 +9,7 @@ import { active, command, empty, heads, rejection, launchKey, settle, type Draft
 import type { storage as deviceStorage } from './storage'
 import { connectionHint, failureCause, needsAction, type Cause } from './connection'
 import { Downloads } from './downloads'
+import { numberedAnswer, replyContext, sendMode } from './conversation'
 import { Timeline } from './timeline'
 import { defaultView, rememberActivity } from './session-list'
 
@@ -20,7 +21,7 @@ export function decisionKey({ requestId, attemptId, revision }: Decision) {
   return { requestId, attemptId, revision }
 }
 export function pendingTitle(action:string) {
-  if(action.startsWith('queue/'))return action.slice(6)
+  if(action.startsWith('queue/'))return action.split('/')[1]
   const kind=action.split('/',1)[0]
   return ({stop:'停止任务',resume:'继续任务',quick:'快捷回复',approve:'批准',reject:'拒绝',reply:'回答',
     form:'回答',merge:'合并',discard:'放弃合并'} as Record<string,string>)[kind] ?? '审批'
@@ -30,7 +31,7 @@ export function choice(result: DecisionResult, deviceId?: string) {
   const action = { approve: '批准', reject: '拒绝', reply: '回答', form: '回答', merge: '合并', discard: '放弃' }
   const answer=result.choice.kind==='reply'?result.choice.text:result.choice.kind==='form'
     ?Object.values(result.choice.values).map(v=>typeof v==='boolean'?v?'是':'否':v).join('、'):''
-  return name + ' 已于 ' + new Date(result.decidedAt).toLocaleTimeString() + (answer?' 回答了「'+answer+'」':' 选择'+action[result.choice.kind])
+  return name + (answer?'已回答「'+answer+'」':'已选择'+action[result.choice.kind])
 }
 
 type MobileLink = ReturnType<typeof connect> & {
@@ -56,6 +57,7 @@ export class Client {
   updated?: number
   summary: PhoneSummary = { type: 'phone.summary', sessions: [], decisions: [], more: false }
   selected?: string
+  lastSend = 0
   jump?: string
   private pendingOpen?: string
   private seenAlerts=new Set<string>()
@@ -432,6 +434,14 @@ export class Client {
   issue(text: string) { this.error = text; this.changed() }
   send(draft: Draft, session?: Session, retry?: Message, mode?: 'steer' | 'queue') {
     if (this.device?.access === 'readOnly') return
+    if (session && !retry) {
+      const history = this.histories.get(session.session)
+      if (history) {
+        const { pending, recent } = replyContext(history)
+        draft = { ...draft, text: numberedAnswer(draft.text, pending?.group ?? (active(session) ? recent : undefined)) }
+      }
+    }
+    this.lastSend = Date.now()
     const key = session?.session ?? launchKey(draft.project)
     const m: Message = { draft, key, sent: false, id: randomId(), attempt: session?.attempt, mode }
     if (retry) this.local.messages.splice(this.local.messages.indexOf(retry), 1, m)
@@ -442,6 +452,7 @@ export class Client {
     this.error = ''
     this.persist()
     this.flush()
+    return m.id
   }
   retryFile(m: Message, remove: boolean) {
     const transfer = this.transfers.get(m)
@@ -478,6 +489,14 @@ export class Client {
       }
       return
     }
+  }
+  receiptsFor(session: Session) {
+    return this.local.unconfirmed?.filter(id => {
+      const action = this.local.pending[id]
+      return action && (action.endsWith('/' + session.attempt) ||
+        action.startsWith('quick/[' + JSON.stringify(session.session) + ',') ||
+        action.includes('"attemptId":' + JSON.stringify(session.attempt)))
+    }) ?? []
   }
   checking(id:string){return this.waiting.has(id)}
   checkReceipt(id:string){
@@ -556,20 +575,26 @@ export class Client {
         const operationId = randomId()
         local.retrieved ??= {}
         local.retrieved[operationId] = {session:sessionId, draft:{text,photos}}
-        this.action({ kind:'queueRemove', sessionId, messageId }, 'queue/' + action, operationId)
+        this.action({ kind:'queueRemove', sessionId, messageId }, 'queue/' + action + '/' + session.attempt, operationId)
       } catch {
         for (const photo of photos) this.files!.remove(photo)
         this.issue('未能取回消息，请核对电脑队列。')
       }
       return
     }
-    this.action({ kind: action === '立即发送' ? 'queueSendNow' : 'queueRemove', sessionId, messageId }, 'queue/' + action)
+    this.action({ kind: action === '立即发送' ? 'queueSendNow' : 'queueRemove', sessionId, messageId }, 'queue/' + action + '/' + session.attempt)
   }
   get timeline() { return this.selected ? this.histories.get(this.selected) : undefined }
   get canDecide() { return this.online && this.device?.access === 'control' }
-  canReply(session: Session) {
-    return this.canDecide && !session.external && !session.continuation &&
+  showQuestions(session: Session) {
+    return this.device?.access !== 'readOnly' && !session.external && !session.continuation &&
       !(session.closed && session.parentSessionId) && session.state !== 'archived'
+  }
+  canReply(session: Session, key?: string) {
+    const history = this.histories.get(session.session)
+    const pending = history && replyContext(history).pending
+    return this.canDecide && this.showQuestions(session) &&
+      !!pending && (!key || key === JSON.stringify([session.session, pending.turnId, pending.group.id]))
   }
   replyState(key: string) {
     return { ...this.local.replies?.[key], pending: Object.values(this.local.pending).includes('quick/' + key) }
@@ -577,15 +602,16 @@ export class Client {
   quickReply(session: Session, key: string, selected: number[], prompt: string) {
     const current = this.summary.sessions.find(s => s.session === session.session)
     const prior = this.replyState(key)
-    if (!current || current.attempt !== session.attempt || !this.canReply(current) || prior.pending || prior.sent) return
+    if (!current || current.attempt !== session.attempt || !this.canReply(current, key) || prior.pending || prior.sent) return
     const operationId = randomId()
     // A live steer must bypass the draft queue. Track only the receipt, never a decision.
+    this.lastSend = Date.now()
     this.local.pending[operationId] = 'quick/' + key
     const replies=this.local.replies??={}
     replies[key]={selected}
     if (!this.link?.send({ type: 'command', operationId, body: {
       kind: 'resume', sessionId: current.session, attemptId: current.attempt, prompt,
-      ...(active(current) && { mode: 'steer' as const }),
+      ...(active(current) && { mode: sendMode(true, !!this.timeline?.steer) }),
     } })) {
       delete this.local.pending[operationId]
       replies[key]={ error: '未送达，请重新连接后重试' }
@@ -1155,7 +1181,7 @@ export class Client {
           } else this.error = data.type === 'receipt.error' ? '未送达，请核对电脑上的结果。'
             : data.result.status === 'alreadyDecided' ? choice(data.result.result, computer.deviceId)
             : data.result.status === 'rejected' ? '未送达 · ' + rejection(data.result.reason)
-            : action.startsWith('stop/') ? '电脑已确认停止' : action==='resume'?'正在继续':'决定已由电脑接收'
+            : action.startsWith('stop/') ? '电脑已确认停止' : action.startsWith('resume')?'正在继续':'决定已由电脑接收'
         } else {
           const result = settle(this.local, data)
           if(timedOut && data.type==='receipt.error' && data.code==='unknown'){
@@ -1265,7 +1291,7 @@ export class Client {
     this.action({ kind: 'stop', target: { attemptId: session.attempt } }, 'stop/'+session.attempt)
   }
   continueSession(session:Session){
-    this.action({kind:'resume',sessionId:session.session,attemptId:session.attempt},'resume')
+    this.action({kind:'resume',sessionId:session.session,attemptId:session.attempt},'resume/'+session.attempt)
   }
   private action(body: Command['body'], label: string, operationId = randomId()) {
     if (!this.canDecide) return this.issue('未送达，请重新连接后操作。')

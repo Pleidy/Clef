@@ -149,9 +149,9 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
   const retry=can && row?.state==='failed' && !row.closed && (!focus||focus===row.currentTurn)
   async function copy(value:string){
     try{ await requireNativeModule('ClefPreview').copyText(value);close();notify('已复制') }
-    catch{report('复制失败，请选择文本后重试')}
+    catch{report('复制失败，请选择文字后重试')}
   }
-  return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文本'||section==='对话记录'}
+  return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文字'||section==='对话记录'}
     anchor={menu?page.anchor:undefined} back={section||diff||preview||merge||convert?back:undefined}>
     {!!error&&<Text style={[s.muted,{padding:12}]}>{error}</Text>}
     {busy&&<Text style={s.muted}>正在处理…</Text>}
@@ -176,7 +176,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
       </View>:convert?<View style={{gap:8}}><TextInput autoFocus maxLength={80} placeholder="项目名称" value={name} onChangeText={rename} style={s.input}/>
         <Button title="确认转为项目" disabled={!name.trim()} onPress={()=>action({kind:'convertProject',session:id,name:name.trim()})}/></View>:
       page.kind==='delegate'||section==='派发子会话'?<Assign client={client} session={row} initial={page.text} send={jobs=>action({kind:'delegate',session:id,attempt:row.attempt,jobs})}/>:
-      section==='选择文本'?<View style={{gap:14}}><Copy text={text} label="复制全文"/><Text selectable style={s.text}>{text}</Text></View>:
+      section==='选择文字'?<View style={{gap:14}}><Copy text={text} label="复制全文"/><Text selectable style={s.text}>{text}</Text></View>:
       section==='撤销与回退'?<>
         {undo&&focus&&<Option next icon="arrow.uturn.backward" title="撤销文件改动" detail="保留对话" onPress={()=>action({kind:'undo',session:id,turn:focus})}/>}
         {rewind&&focus&&<Option next icon="clock.arrow.circlepath" title="回退到这条消息之前" onPress={()=>action({kind:'rewind',session:id,turn:focus})}/>}
@@ -184,7 +184,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
       </>:focus?<>
         {!!text&&<>
           <MenuItem title="复制" icon="doc.on.doc" onPress={()=>copy(text)}/>
-          <MenuItem title="选择文本" icon="text.cursor" onPress={()=>visit('选择文本')}/>
+          <MenuItem title="选择文字" icon="text.cursor" onPress={()=>visit('选择文字')}/>
           {client.device?.access==='control'&&!row.closed&&!row.external&&!row.continuation&&
             !client.summary.decisions.some(d=>d.sessionId===id&&d.decision.prompt.kind==='worktree')&&
             <MenuItem icon="pencil" title="放入输入框" onPress={()=>{
@@ -193,6 +193,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
               dismiss(()=>{close();onInsert()})
             }}/>}
         </>}
+        <MenuItem title="定位到这轮" icon="scope" onPress={()=>go(id,focus)}/>
         {connected&&!info&&!error&&<Text style={[s.caption,{padding:14}]}>正在读取可用操作…</Text>}
         {(!!availableDiff||editable&&native||retry||undo||rewind)&&<MenuBreak/>}
         {t?.restored&&<Text style={[s.caption,{padding:14}]}>本轮文件改动已撤销</Text>}

@@ -1,6 +1,6 @@
 import { Children, isValidElement, useEffect, useMemo, createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import type { ReadingPosition } from './reading'
 import { colors } from './theme'
 import { Icon, s } from './ui'
@@ -18,10 +18,10 @@ type Cell = {id:string, node:ReactNode}
 const cellKey = (cell:Cell)=>cell.id
 function cellBody({item}:{item:Cell}) {
   // Recycled cells must not carry local disclosure, media or selection state across messages.
-  return <View key={item.id} style={{paddingVertical:6}}>{item.node}</View>
+  return <View key={item.id} style={{paddingBottom:12}}>{item.node}</View>
 }
-export function Reader({ children, position, latest, jump, needsDecision }: {
-  needsDecision?: boolean
+export function Reader({ children, position, latest, jump, stream }: {
+  stream?:import('./timeline').Timeline
   children: ReactNode, position: ReadingPosition, latest: string, jump?:string
 }) {
   const data = useMemo(()=>{
@@ -73,6 +73,14 @@ export function Reader({ children, position, latest, jump, needsDecision }: {
     setAway(false)
     if(animated!=null)scroll.current?.scrollToEnd({animated})
   }
+  function resize(){
+    if(following.current) return layout()
+    // Keep the same top cell and inset as the keyboard or composer resizes.
+    if(restoring.current || !position.anchor) return
+    const index=data.findIndex(cell=>cell.id===position.anchor)
+    const top=index>=0 ? scroll.current?.getLayout(index)?.y : undefined
+    if(top!=null)scroll.current?.scrollToOffset({offset:top+(position.inset??0),animated:false})
+  }
   function layout(){
     if(!data.length||!ready.current||!following.current||frame.current!=null)return
     frame.current=requestAnimationFrame(()=>{
@@ -97,11 +105,14 @@ export function Reader({ children, position, latest, jump, needsDecision }: {
       layout()
     }
   },[loaded,latest,target,jump,position,data.length])
+  useEffect(()=>stream?.subscribe(()=>{
+    if(!following.current)setSeen('')
+  }),[stream])
   const unread=seen!==latest
   return <Hold.Provider value={hold}>
     <View style={{ flex: 1 }}>
       <FlashList ref={scroll} data={data} keyExtractor={cellKey} renderItem={cellBody}
-        contentContainerStyle={{paddingHorizontal:18,paddingBottom:12}} keyboardDismissMode="interactive"
+        contentContainerStyle={{paddingHorizontal:16,paddingTop:8}} keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled" scrollEventThrottle={48} drawDistance={320}
         initialScrollIndex={target>=0?target:undefined}
         maintainVisibleContentPosition={{animateAutoScrollToBottom:false}}
@@ -118,13 +129,18 @@ export function Reader({ children, position, latest, jump, needsDecision }: {
         onMomentumScrollEnd={({nativeEvent:e})=>{
           if(e.contentSize.height-e.layoutMeasurement.height-e.contentOffset.y<28)follow()
         }}
-        onLayout={layout} onContentSizeChange={layout}/>
-      {away && <Pressable accessibilityRole="button" accessibilityLabel={needsDecision?'需要你确认':'回到最新消息'} hitSlop={6} onPress={() => follow(true)}
-        style={[s.row, { alignSelf: 'center', position: 'absolute', bottom: 10, borderRadius: 24, gap: 4,
-          paddingHorizontal: unread || needsDecision ? 13 : 10, minHeight:44,minWidth:44, backgroundColor: colors.surface, borderColor: colors.line,
-          borderWidth: 1, boxShadow: '0 2px 10px rgba(0,0,0,0.09)' }]}>
-        {(needsDecision || unread) && <Text style={s.caption}>{needsDecision?'需要你确认':'新消息'}</Text>}<Icon name="arrow.down" size={17}/>
-      </Pressable>}
+        onLayout={resize} onContentSizeChange={layout}/>
+      {away && <BottomArrow unread={unread} onPress={()=>follow(true)}/>}
     </View>
   </Hold.Provider>
+}
+
+export function BottomArrow({unread,onPress}:{unread:boolean,onPress():void}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={unread?'有新消息，回到底部':'回到底部'}
+        hitSlop={4} onPress={onPress}
+        style={[s.circle,{position:'absolute',right:12,bottom:12,width:36,height:36,backgroundColor:colors.surface,
+          borderWidth:1,borderColor:colors.line,boxShadow:'0 2px 10px rgba(0,0,0,0.09)'}]}>
+        <Icon name="arrow.down" size={17}/>
+        {unread && <View style={{position:'absolute',right:0,top:0,width:8,height:8,borderRadius:4,backgroundColor:colors.blue}}/>}
+      </Pressable>
 }

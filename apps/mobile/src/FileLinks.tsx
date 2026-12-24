@@ -1,8 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { Client } from './client'
-import { fileTarget, inlinePath, picturePaths } from './reading'
+import { fileTarget, inlinePath, picturePaths, matchesPath } from './reading'
+import { File, Paths } from 'expo-file-system'
+import { randomId } from './crypto'
+import { type Anchor, anchorAt, MenuItem, Sheet } from './Sheet'
+import { useDismissal } from './Motion'
 import { preview } from './storage'
 import { entry, fetchAttachment, type Asset } from './attachments'
 import { Gallery, PictureView, remotePicture, type Picture } from './Pictures'
@@ -11,7 +15,8 @@ import { colors } from './theme'
 import { Icon, s } from './ui'
 
 export const ContentClient=createContext<Client|undefined>(undefined)
-const Links=createContext<{paths:Set<string>,open(path:string,line?:number):void,pictures:Picture[],names:string[]}|undefined>(undefined)
+export const AnswerAssets=createContext<import('@clef/contracts').PhoneActivity|undefined>(undefined)
+const Links=createContext<{paths:Set<string>,open(path:string,line?:number):void,menu(path:string,anchor?:Anchor):void,pictures:Picture[],names:string[]}|undefined>(undefined)
 type Source={text:string,first:number,more:boolean,path:string,line?:number}
 function SourceView({source,close}:{source:Source,close():void}){
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null)
@@ -31,11 +36,21 @@ function SourceView({source,close}:{source:Source,close():void}){
     </SafeAreaView>
   </Modal>
 }
+export function MessageLink({path,children,press}:{path:string,children:ReactNode,press():void}){
+  const links=useContext(Links)
+  return <Text accessibilityRole="link" style={{color:colors.blue}} onPress={press}
+    onLongPress={e=>links?.menu(path,anchorAt(e))} accessibilityActions={[{name:'menu',label:'分享或复制路径'}]}
+    onAccessibilityAction={()=>links?.menu(path)}>{children}</Text>
+}
 export function FileText({href,children,explicit}:{href:string,children:ReactNode,explicit?:boolean}){
   const links=useContext(Links)
   const target=fileTarget(href)
-  if(!links || !target || !explicit && !links.paths.has(target.path))return <>{children}</>
-  return <Text accessibilityRole="link" style={{color:colors.blue}} onPress={()=>links.open(target.path,target.line)}>{children}</Text>
+  const activity=useContext(AnswerAssets)
+  if(!links || !target)return <>{children}</>
+  const path=explicit || links.paths.has(target.path) ? target.path :
+    activity?.assets.find(a=>a.purpose==='result' && matchesPath(a,target.path))?.path
+  if(!path)return <>{children}</>
+  return <MessageLink path={path} press={()=>links.open(path,target.line)}>{children}</MessageLink>
 }
 export function BodyImage({path}:{path:string}){
   const links=useContext(Links)
@@ -45,12 +60,21 @@ export function BodyImage({path}:{path:string}){
 export function FileLinks({text,children}:{text:string,children:ReactNode}){
   const client=useContext(ContentClient)
   const session=client?.selected
+  const activity=useContext(AnswerAssets)
+  const [menu,setMenu]=useState<{path:string,anchor:Anchor}>()
+  const {modal,dismiss}=useDismissal()
   const [paths,set]=useState(new Set<string>())
   const [source,show]=useState<Source>()
   const [gallery,select]=useState<Picture[]>()
   const keys=JSON.stringify(picturePaths(text))
   const names=useMemo<string[]>(()=>JSON.parse(keys),[keys])
-  const pictures=useMemo(()=>names.map(path=>remotePicture(client!,session!,path)),[names,client,session])
+  const pictures=useMemo(()=>names.map(path=>{
+    const index=activity?.assets.findIndex(a=>!a.input && matchesPath(a,path)) ?? -1
+    if(!activity || index<0)return remotePicture(client!,session!,path)
+    const asset=activity.assets[index]
+    return {path,name:asset.name,load:(small=false)=>fetchAttachment(client!,activity.subscriptionId,
+      entry(client!.current!.deviceId,activity.turnId,index,asset,small),()=>{})}
+  }),[names,client,session,activity])
   const candidates=JSON.stringify([...new Set([...(text.match(inlinePath)??[]),...Array.from(text.matchAll(/`([^`\n]+)`/g),m=>m[1])].flatMap(v=>{
     const t=fileTarget(v)
     return t?[t.path]:[]
@@ -62,22 +86,47 @@ export function FileLinks({text,children}:{text:string,children:ReactNode}){
       .then(r=>{if(active)set(new Set(r.paths))}).catch(()=>{}),150)
     return ()=>{active=false;clearTimeout(timer)}
   },[client,client?.online,session,candidates])
-  if(!client?.contentEnabled || !session)return <>{children}</>
-  async function open(path:string,line?:number){
+  if(!client || !session)return <>{children}</>
+  async function open(path:string,line?:number,share=false){
     try {
+      if(share && /^(https?|clef):/i.test(path)){
+        await Share.share({url:path})
+        return
+      }
+      if(activity && (share || !client!.contentEnabled)){
+        const index=activity.assets.findIndex(a=>!a.input && matchesPath(a,path))
+        if(index>=0){
+          const file=entry(client!.current!.deviceId,activity.turnId,index,activity.assets[index])
+          const uri=await fetchAttachment(client!,activity.subscriptionId,file,()=>{})
+          if(!await preview().open(uri,share))throw Error()
+          return
+        }
+      }
+      if(!client!.contentEnabled)throw Error()
       const value=await client!.tool({kind:'preview',session:session!,path,line})
       if(client!.selected!==session)return
-      if(!value.asset)return show({...value,path,line})
+      if(!value.asset){
+        if(!share)return show({...value,path,line})
+        if(value.more)throw Error()
+        const file=new File(Paths.cache,'clef-'+randomId()+'-'+path.split('/').at(-1))
+        file.writeSync(value.text)
+        if(!await preview().open(file.uri,true))throw Error()
+        return
+      }
       const asset:Asset=value.asset
       const load=()=>fetchAttachment(client!,'preview',entry(client!.current!.deviceId,session!,0,asset),()=>{})
-      if(/\.(png|jpe?g|gif|webp|heic)$/i.test(path))return select([remotePicture(client!,session!,path,false,asset)])
-      if(!await preview().open(await load(),false))throw Error()
+      if(!share && /\.(png|jpe?g|gif|webp|heic)$/i.test(path))return select([remotePicture(client!,session!,path,false,asset)])
+      if(!await preview().open(await load(),share))throw Error()
     } catch {
       Alert.alert('无法读取文件',path,[{text:'复制路径',onPress:()=>void preview().copyText(path)},{text:'关闭'}])
     }
   }
-  return <Links.Provider value={{paths,open,pictures,names}}>
+  return <Links.Provider value={{paths,open,pictures,names,menu:(path,anchor={x:24,y:120})=>setMenu({path,anchor})}}>
     {children}
+    {menu && <Sheet modal={modal} title="文件操作" anchor={menu.anchor} close={()=>setMenu(undefined)}>
+      <MenuItem title="分享" icon="square.and.arrow.up" onPress={()=>dismiss(()=>{setMenu(undefined);void open(menu.path,undefined,true)})}/>
+      <MenuItem title="复制路径" icon="doc.on.doc" onPress={()=>{setMenu(undefined);void preview().copyText(menu.path)}}/>
+    </Sheet>}
     {source && <SourceView source={source} close={()=>show(undefined)}/>}
     {gallery && <Gallery pictures={gallery} start={0} close={()=>select(undefined)}/>}
   </Links.Provider>

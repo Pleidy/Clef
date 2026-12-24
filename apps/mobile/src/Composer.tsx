@@ -11,12 +11,13 @@ import { ModelSheet } from './ModelSheet'
 import { ProjectPicker, projectLabels, temporary } from './ProjectPicker'
 import { currentModel, effortLevels } from './models'
 import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './Sheet'
-import { PermissionChoices } from './PermissionChoices'
-import { composerExecution, permissionLabel } from './permissions'
+import { ComposerCard } from './ComposerCard'
+import { numberedOption, replyContext } from './conversation'
+import { composerExecution, permissionLabel, type ApprovalMode } from './permissions'
 import { colors } from './theme'
 import { Button, Icon, s } from './ui'
 
-export function Composer({ client, session, tools, focusRequest }: { focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
+export function Composer({ client, session, tools, focusRequest, connection }: { connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
   const {modal,dismiss}=useDismissal()
   const [menu, setMenu] = useState('')
   const [search, setSearch] = useState('')
@@ -25,6 +26,7 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
   const project = session?.temporary ? temporary : session?.projectId ??
     (projects.some(p=>p.id===client.local.project) ? client.local.project : client.enhanced ? temporary : projects[0]?.id ?? client.local.project)
   const [target,destination]=useState<Execution>()
+  const [targetPermission,setTargetPermission]=useState<ApprovalMode>()
   const [summary,edit]=useState('')
   const [loading,wait]=useState(false)
   const source=session
@@ -49,7 +51,7 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
     if(project)client.project(project)
     const fresh=launchKey(project)
     const existing=client.local.drafts[fresh]
-    client.draft(fresh,{...existing,project,execution:target,selectedProfile:target.profile,requestedPermission:undefined,
+    client.draft(fresh,{...existing,project,execution:target,selectedProfile:target.profile,requestedPermission:targetPermission,
       text:[existing?.text,include&&summary.trim(),draft.text].filter(Boolean).join('\n\n')})
     close()
     client.view()
@@ -79,12 +81,14 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
   const change = (fields: Partial<Draft>) => client.draft(key, { ...draft, project, execution, ...fields })
   const toggle = (name: string) => setMenu(menu === name ? '' : name)
   const block = readOnly
-  const sending = (mode: 'steer' | 'queue' = 'queue') => {
+  const [answer, setAnswer] = useState<{key:string,id:string}>()
+  const sending = (mode: 'steer' | 'queue') => {
     if (disabled) return
     easeLayout()
     Keyboard.dismiss()
     setMenu('')
-    client.send({ ...draft, project: project || undefined, execution }, session, undefined, mode)
+    const id = client.send({ ...draft, project: project || undefined, execution }, session, undefined, mode)
+    if (quick && id) setAnswer({key:quick.key,id})
   }
   async function attach(source: Parameters<typeof pick>[0]) {
     const host = client.current
@@ -102,16 +106,17 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
     } catch (error) { client.issue(error instanceof Error && error.message.includes('相机') ? error.message : '附件读取失败，请重新选择。') }
   }
   function close() { setMenu('') }
-  const choose = (preset: Execution) => {
+  const choose = (preset: Execution, permission?: ApprovalMode) => {
     if (session && (!session.execution || session.execution.routeId !== preset.routeId || session.execution.serviceId!==preset.serviceId)) {
       destination(preset)
+      setTargetPermission(permission)
       edit('')
       setMenu('切换执行端或模型服务')
       if(client.enhanced)void brief(session)
       return
     }
     change({ execution: preset, selectedProfile: preset.profile, override: !!session,
-      requestedPermission: execution?.routeId === preset.routeId ? draft.requestedPermission : undefined })
+      requestedPermission: permission ?? (execution?.routeId === preset.routeId ? draft.requestedPermission : undefined) })
     close()
   }
   const sourceLabel = (value?:Execution) => {
@@ -127,13 +132,19 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
     setMenu('选择模型')
   }
   const effort = execution?.effort && (!capability || levels.includes(execution.effort)) ? execution.effort : undefined
-  const { width:screenWidth } = useWindowDimensions()
-  const expanded = focused || !!draft.text || !!photos.length || menu === '执行权限'
+  const { width:screenWidth, fontScale } = useWindowDimensions()
+  const suggestions = !focused && !draft.text && !photos.length
   const provider = routeName(client.local.catalog, execution?.routeId ?? session?.provider ?? '执行端')
   const strength = levels.length === 1 ? levels[0] : effort
   const permission = !execution?.permissionMode ? '选择权限' : execution.permissionMode === 'full-access' ? '完全访问' : permissionLabel(execution.permissionMode)
-  const stopping=session && client.stopping(session)
-  const queued = !client.online || !!session && active(session)
+  const history = session && client.timeline
+  const pending = useMemo(()=>history && replyContext(history).pending,[history,history?.revision,history?.activityVersion])
+  const replyKey = pending && JSON.stringify([key,pending.turnId,pending.group.id])
+  const reply = replyKey && client.replyState(replyKey)
+  const answering = answer && answer.key===replyKey && client.local.messages.some(m=>m.id===answer.id && !m.failure)
+  const quick = session && client.showQuestions(session) && pending && replyKey && reply && !reply.sent && !reply.pending && !answering ? {...pending,key:replyKey} : undefined
+  const option = numberedOption(draft.text,quick?.group)
+  const queued = !!session && active(session)
   const steer = client.online && queued && client.timeline?.steer && !draft.override
   const disabled = block || !session && !execution?.permissionMode || !draft.text.trim() && !photos.length
   return <>
@@ -149,7 +160,7 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
         </Pressable>
         <Outgoing client={client} id={key}/>
       </ScrollView>
-      {!expanded && !block && <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
+      {suggestions && !block && <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
         style={{flexGrow:0, height:48}} keyboardShouldPersistTaps="handled">
         {['检查最近的代码变更','帮我熟悉这个项目','运行测试并修复失败项'].map((t,i)=>
           <Pressable key={t} style={[s.row,{width:screenWidth,paddingHorizontal:30}]} onPress={()=>{change({text:t});input.current?.focus()}}>
@@ -159,70 +170,34 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
           </Pressable>)}
       </ScrollView>}
     </>}
-    <View style={{ paddingHorizontal: expanded ? 12 : 16, gap: 4, paddingTop: 6 }}>
-      {client.online && !routes && <Text style={[s.caption, { paddingHorizontal: 6 }]}>连接新版电脑端可查看完整模型、执行过程和附件。</Text>}
-      {readOnly ? <Text style={s.caption}>这台手机仅可查看</Text> : !client.online &&
-        <Text style={s.caption}>连上电脑后发送</Text>}
-      <View style={{ borderRadius: 27, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,
-        boxShadow: '0 3px 15px rgba(0,0,0,.07)', paddingTop: expanded ? 10 : 3, paddingHorizontal: 4, paddingBottom: 3, minHeight: 52, justifyContent: 'center' }}>
-        {photos.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{flexGrow:0,marginHorizontal:10}} contentContainerStyle={{gap:8}}>
-          {photos.map(p => <DraftFile key={p.file} client={client} photos={photos} photo={p} remove={readOnly ? undefined : () => {
-            change({ photos: photos.filter(f => f !== p) }); storage.remove(p)
-          }}/>)}
-        </ScrollView>}
-        <View style={{flexDirection:expanded?'column':'row',alignItems:expanded?'stretch':'center'}}>
-          <TextInput ref={input} accessibilityLabel="聊天内容" placeholder={session ? '继续对话…' : '给 Clef 发送消息…'}
-            editable={!readOnly} value={draft.text} onFocus={()=>{if(!expanded)easeLayout();focus(true)}} onBlur={()=>{if(!draft.text&&!photos.length)easeLayout();focus(false)}} onChangeText={text => {
-              if(!block && client.enhanced && text===draft.text+'@'){setAnchor(undefined);setSearch('');toggle('引用内容');return}
-              change({ text })
-            }} multiline style={[s.text,{paddingTop:4,paddingBottom:4,maxHeight:112}, expanded ?
-              {paddingHorizontal:12,minHeight:35} : {flex:1,marginLeft:44,marginRight:44,minHeight:44,paddingVertical:12}]}/>
-          <View pointerEvents="box-none" style={[s.row,{justifyContent:'space-between',gap:2},
-            !expanded && {position:'absolute',left:0,right:0,top:0,bottom:0}]}>
-            <Pressable accessibilityLabel="添加内容" style={s.tap} disabled={block} onPress={e=>{
-              setAnchor(anchorAt(e)); Keyboard.dismiss();toggle('添加内容')
-            }}><Icon name="plus" size={20}/></Pressable>
-            <View pointerEvents="none" style={{flex:1}}/>
-            {expanded && !readOnly && <Pressable style={s.tap} onPress={()=>toggle('执行权限')} accessibilityLabel={'执行权限，'+permission}>
-              <View style={[s.row,{gap:5,paddingHorizontal:11,height:30,borderRadius:15,backgroundColor:colors.rail}]}>
-                <Icon name="checkmark.shield" size={13} color={colors.soft}/><Text style={[s.caption,{fontWeight:'500'}]}>{permission}</Text>
-                <Icon name="chevron.down" size={9} color={colors.soft}/>
-              </View>
-            </Pressable>}
-            <Pressable accessibilityLabel={queued ? '排队发送' : '发送消息'} style={s.tap} disabled={disabled} onPress={()=>sending()}
-              accessibilityRole="button" accessibilityHint={steer ? '轻点排队，长按可选择插话或排队' : undefined}
-              accessibilityActions={steer ? [{name:'steer',label:'插话'},{name:'queue',label:'排队'}] : undefined}
-              onAccessibilityAction={e=>sending(e.nativeEvent.actionName === 'steer' ? 'steer' : 'queue')}
-              onLongPress={client.online && queued ? ()=>Alert.alert('发送方式', undefined, [
-                ...(steer ? [{text:'插话',onPress:()=>sending('steer')}] : []),
-                {text:'排队',onPress:()=>sending()}, {text:'取消',style:'cancel'},
-              ]) : undefined}>
-              <View style={[s.circle,{width:34,height:34,backgroundColor:disabled ? colors.selection : colors.send}]}>
-                <Icon name={queued?'clock':'arrow.up'} color={disabled?colors.muted:'#fff'} size={18}/>
-              </View>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-      <View style={[s.row,{marginTop:-4,gap:4}]}>
-        <ScrollView horizontal style={{flex:1}} contentContainerStyle={{flexGrow:1}}
-          keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
-          <Pressable accessibilityRole="button" accessibilityLabel={['选择模型',provider,model,strength].filter(Boolean).join('，')}
-            disabled={block} onPress={showModels} style={[s.row,{flexGrow:1,minHeight:44,gap:4,paddingLeft:expanded?19:15,paddingRight:8}]}>
-            <Icon name="cpu" size={12} color={colors.muted}/>
-            <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:16,color:colors.muted}]}>{provider} · <Text style={{color:colors.ink,fontWeight:'500'}}>{model}</Text>{strength ? ' · '+strength : ''}</Text>
-            {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
-            {!block && <Icon name="chevron.down" size={9} color={colors.muted}/>}
-          </Pressable>
-        </ScrollView>
-        {session?.canContinue && !stopping && !readOnly && <Pressable style={s.tap} accessibilityRole="button"
-          onPress={()=>client.continueSession(session)}><Text style={s.kicker}>继续</Text></Pressable>}
-        {session && (active(session)||stopping) && !readOnly && <Pressable accessibilityRole="button" disabled={stopping} style={[s.tap,{minHeight:44,paddingHorizontal:8}]} onPress={() =>
-          Alert.alert('停止当前任务？',session.title,[{text:'取消'},{text:'停止',style:'destructive',onPress:()=>client.stop(session)}])}>
-          <Text style={[s.caption,{color:colors.red}]}>{stopping?'停止中…':'停止任务'}</Text></Pressable>}
-      </View>
-    </View>
-    {menu === '选择模型' ? <ModelSheet client={client} initial={execution} close={close} apply={choose}/> :
+    <ComposerCard client={client} id={key} session={session} input={input} disabled={disabled} connection={connection}
+      quick={quick} send={()=>sending('queue')} steer={steer ? ()=>sending('steer') : undefined}
+      hint={option ? '回答：'+option : undefined}
+      attachments={photos.length>0 && <ScrollView horizontal keyboardShouldPersistTaps="handled"
+        style={{flexGrow:0,marginHorizontal:8,marginTop:8}} contentContainerStyle={{gap:8}}>
+        {photos.map(p=><DraftFile key={p.file} client={client} photos={photos} photo={p} remove={readOnly ? undefined : ()=>{
+          change({photos:photos.filter(f=>f!==p)}); storage.remove(p)
+        }}/>)}
+      </ScrollView>}
+      field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':'给 Clef 发送消息…',
+        editable:!readOnly,value:draft.text,onFocus:()=>focus(true),onBlur:()=>focus(false),onChangeText:text=>{
+          if(client.enhanced && text===draft.text+'@'){setAnchor(undefined);setSearch('');toggle('引用内容');return}
+          change({text})
+        }}}>
+      <Pressable accessibilityLabel="添加内容" accessibilityRole="button" style={s.tap} disabled={block} onPress={e=>{
+        setAnchor(anchorAt(e)); Keyboard.dismiss();toggle('添加内容')
+      }}><Icon name="plus" size={20}/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={['选择模型',provider,model,strength,permission].filter(Boolean).join('，')}
+        disabled={block} onPress={showModels} style={[s.row,{flex:1,minHeight:44,gap:4}]}>
+        <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{flexShrink:1,color:colors.ink,fontWeight:'500'}]}>{model}
+          {strength && <Text style={[s.caption,{color:colors.muted}]}> · {strength}</Text>}
+        </Text>
+        {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
+        {execution?.permissionMode==='full-access' && <Icon name="checkmark.shield" size={14} color={colors.muted}/>}
+        {!block && <Icon name="chevron.down" size={12} color={colors.muted}/>}
+      </Pressable>
+    </ComposerCard>
+    {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}/> :
       !!menu && <Sheet modal={modal} title={menu} close={close} scrollable={menu !== '选择项目'} anchor={menu==='添加内容'?anchor:undefined}
         back={menu==='引用文件'||menu==='引用会话'?()=>setMenu(anchor?'添加内容':'引用内容'):undefined}>
       {(menu==='添加内容'||menu==='引用内容')&&<>
@@ -261,13 +236,6 @@ export function Composer({ client, session, tools, focusRequest }: { focusReques
         <Button quiet title="不带摘要" onPress={()=>handoff(false)}/>
       </>}
       {menu === '选择项目' && <ProjectPicker client={client} project={project} labels={labels} close={close}/>}
-      {menu === '执行权限' && (readOnly || !execution || session && !routes ? <Text style={s.text}>{
-        readOnly ? '当前手机仅有只读权限。' : session ? '请连接新版电脑端以修改当前会话权限。' : '请先选择执行端。'
-      }</Text> : <PermissionChoices execution={execution} session={!!session} close={close}
-        change={mode => {
-          change({ execution: { ...execution, permissionMode: mode }, override: !!session, requestedPermission: mode })
-          close()
-        }}/>)}
     </Sheet>}
   </>
 }

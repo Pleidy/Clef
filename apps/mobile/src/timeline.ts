@@ -1,6 +1,6 @@
 import type { ReadingPosition } from './reading'
 import type { AgentViewEvent, Cursor, Decision, MessageBlock } from '@clef/contracts'
-import type { PhoneActivity, PhoneChild, PhoneFrame } from '@clef/contracts'
+import type { PhoneActivity, PhoneChild, PhoneFrame, PhoneSteer } from '@clef/contracts'
 
 export function checkLabel(state?: string) {
   return state === 'passed' ? '检查通过' : state === 'failed' ? '检查失败' : ''
@@ -56,7 +56,8 @@ export class Timeline {
   more = false
   cursor: Cursor
   rows = new Map<string, AgentViewEvent & { text?: string }>()
-  steers = new Map<string, { messageId: string; prompt: string }[]>()
+  steers = new Map<string, PhoneSteer[]>()
+  private pendingSteers = new Set<string>()
   private turnId?: string
   reviews = new Map<string, string>()
   blocks = new Map<string, MessageBlock>()
@@ -73,7 +74,7 @@ export class Timeline {
     let seq=this.cursor.seq
     for (const row of this.rows.values()) {
       if ((row.kind === 'state' || row.ref) && row.text === undefined) seq = Math.min(seq, row.cursor.seq - 1)
-      if (row.kind==='state' && !this.activity.get(row.id)?.endedAt) seq=Math.min(seq,row.cursor.seq-1)
+      if (row.kind==='state' && (this.pendingSteers.has(row.id) || !this.activity.get(row.id)?.endedAt)) seq=Math.min(seq,row.cursor.seq-1)
       if (row.state==='question') {
         try {
           const { state }: Decision = JSON.parse(row.text || '{}')
@@ -101,6 +102,7 @@ export class Timeline {
       this.failedItems.clear()
       this.rows.clear()
       this.steers.clear()
+      this.pendingSteers.clear()
       this.turnId = undefined
       this.reviews.clear()
       this.blocks.clear()
@@ -121,6 +123,7 @@ export class Timeline {
       this.cursor = event.cursor
     }
     for (const id of deferred ?? []) {
+      if (id.startsWith('steers/')) this.pendingSteers.add(id.slice(7))
       const row = this.rows.get(id)
       if (row) this.rows.set(id, { ...row, text: undefined })
     }
@@ -131,7 +134,7 @@ export class Timeline {
       if (id.startsWith('changes/')) this.reviews.set(id.slice(8), JSON.parse(text).merge)
     }
     for (const block of blocks ?? []) this.append(block)
-    if (!page.more) {
+    if (!page.more && !this.pendingSteers.size) {
       for (const id of this.activity.keys()) if (!this.rows.has(id) && !this.queue.some(m => m.messageId === id) && ![...this.steers.values()].some(ms => ms.some(m => m.messageId === id))) this.activity.delete(id)
     }
     if (this.cursor.seq !== cursor.seq) throw Error('水位不连续')
@@ -139,7 +142,8 @@ export class Timeline {
   }
   item(ref: string, text: string) {
     if (ref.startsWith('steers/')) {
-      const messages: { messageId: string; prompt: string }[] = JSON.parse(text)
+      this.pendingSteers.delete(ref.slice(7))
+      const messages: PhoneSteer[] = JSON.parse(text)
       this.steers.set(ref.slice(7), [...new Map(messages.map(m => [m.messageId, m])).values()])
       this.failedItems.delete(ref)
       this.revision++

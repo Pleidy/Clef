@@ -232,6 +232,8 @@ it('rechecks timed-out messages and named actions once per reconnect without res
   await welcome()
   await vi.advanceTimersByTimeAsync(12000)
   expect(client.local.unconfirmed).toEqual(ids)
+  expect(client.receiptsFor(session)).toEqual(ids.slice(0,2))
+  expect(client.receiptsFor({...session,session:'other',attempt:'b'})).toEqual([])
   client.pause()
   client.resume()
   const next=await welcome()
@@ -259,7 +261,14 @@ it('alerts once for a new question and failure outside the current chat',async()
 })
 it('stores all selected replies across a reload and tracks stop through confirmation',async()=>{
   const {client,send,events}=await connected()
-  client.quickReply(session,'group',[0,1],'选择')
+  client.view('s')
+  const h = client.timeline!
+  h.rows.set('t', { id: 't', kind: 'state', cursor: h.cursor, revision: 1 })
+  const items = [{ options: ['A', 'B'] }, { options: ['C', 'D'] }]
+  h.activity.set('t', { type: 'phone.activity', turnId: 't', subscriptionId: 'sub', assets: [], steps: [],
+    questions: [{ id: 'group', items }] })
+  const key = JSON.stringify(['s', 't', 'group'])
+  client.quickReply(session,key,[0,1],'选择')
   const confirm=()=>events.message({type:'receipt',recordedAt:1,digest:'r',operationId:send.mock.lastCall![0].operationId,result:{status:'accepted'}})
   confirm()
   client.stop(session)
@@ -270,7 +279,7 @@ it('stores all selected replies across a reload and tracks stop through confirma
   await welcome('two')
   client.select(computer('one'))
   await welcome()
-  expect(client.replyState('group')).toEqual({selected:[0,1],sent:true,pending:false})
+  expect(client.replyState(key)).toEqual({selected:[0,1],sent:true,pending:false})
   client.disconnect()
 })
 it('asks only v28 hosts for a fresh session summary',async()=>{
@@ -532,5 +541,23 @@ it('keeps a busy v27 conversation visible locally until idle before starting its
   expect(send.mock.calls.some(([m])=>m.type==='phone.upload')).toBe(false)
   events.message(summary)
   expect(send.mock.lastCall![0]).toMatchObject({type:'phone.upload',part:{kind:'begin'}})
+  client.disconnect()
+})
+
+it('expands a numbered draft at send time and rejects a quick reply answered elsewhere', async () => {
+  const { client, send } = await connected()
+  client.view('s')
+  const h = client.timeline!
+  h.rows.set('t', { id: 't', kind: 'state', cursor: h.cursor, revision: 1 })
+  h.activity.set('t', { type: 'phone.activity', turnId: 't', subscriptionId: 'sub', assets: [], steps: [],
+    questions: [{ id: 'q', items: [{ options: ['蓝色', '绿色'] }] }] })
+  expect(client.canReply(session)).toBe(true)
+  expect(client.showQuestions({...session,state:'archived'})).toBe(false)
+  expect(client.showQuestions({...session,closed:true,parentSessionId:'parent'})).toBe(false)
+  expect(client.showQuestions({...session,continuation:true})).toBe(false)
+  h.steers.set('t', [{ messageId: 'other', prompt: '蓝色', afterMessageId: 'q' }])
+  expect(client.canReply(session)).toBe(false)
+  client.send({ text: '２' }, { ...session, state: 'running' }, undefined, 'steer')
+  expect(send.mock.lastCall![0]).toMatchObject({ body: { prompt: '绿色', mode: 'steer' } })
   client.disconnect()
 })
