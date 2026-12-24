@@ -1,4 +1,3 @@
-import { easeLayout } from './Motion'
 import type { ReactNode } from 'react'
 import { FileChanges } from './FileChanges'
 import { Questions } from './Questions'
@@ -9,7 +8,7 @@ import { approval, directAnswer, questions } from './approval'
 import { useDisclosure } from './Reader'
 import { checkLabel } from './timeline'
 import { colors } from './theme'
-import { Button, Icon, orange, s } from './ui'
+import { Button, Icon, orange, s, Tap } from './ui'
 
 export function Decide({ client, request, children }: { client: Client, request: Decision, children?: ReactNode }) {
   const { prompt, risk } = request
@@ -31,7 +30,7 @@ export function Decide({ client, request, children }: { client: Client, request:
   }
   const riskLabel = risk === 'high' ? '高风险' : '普通风险'
   const detailsButton = <Pressable accessibilityRole="button" accessibilityState={{expanded:details}} hitSlop={4}
-    style={[s.row,{minHeight:44,gap:8}]} onPress={()=>{easeLayout();showDetails()}}>
+    style={[s.row,{minHeight:44,gap:8}]} onPress={showDetails}>
     <Text style={s.caption}>查看原始请求</Text><Icon name={details ? 'chevron.up' : 'chevron.right'} size={12}/>
   </Pressable>
   const original = details && <View style={s.inset}>
@@ -85,10 +84,10 @@ export function Decide({ client, request, children }: { client: Client, request:
         <View style={s.row}>{reject}</View>
       </> : <View style={[s.row,{gap:8,flexWrap:'wrap'}]}>
         {reject}
-        <Pressable accessibilityRole="button" disabled={disabled} style={[s.tap,s.decision,{backgroundColor:colors.send}]}
+        <Tap disabled={disabled} style={[s.tap,s.decision,s.primary,{backgroundColor:colors.send}]}
           onPress={()=>client.decide(request,{kind:'approve',scope:'once'})}>
           <Text style={[s.text,{color:colors.onPrimary}]}>批准一次</Text>
-        </Pressable>
+        </Tap>
       </View>}
       {prompt.sessionApproval && <Pressable accessibilityRole="button" style={s.tap} disabled={disabled}
         onPress={()=>Alert.alert('允许本次会话？','授权将持续到本次会话结束。',[

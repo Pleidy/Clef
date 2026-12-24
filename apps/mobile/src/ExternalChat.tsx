@@ -100,15 +100,19 @@ function ExternalBody({ top, client, session, onLink, own, parentButton, connect
   const retry=()=>{version.current=undefined; refresh(r=>r+1)}
   const action = status.action==='connect' ? connection : status.action==='retry' ? retry :
     status.action==='stop' && own && client.canDecide ? () => confirmStop(client,own) : undefined
-  const bar = <View key="external" style={[s.row,{paddingVertical:3,minHeight:52,gap:8}]}>
-    <Icon name={status.icon} size={17} color={problem ? colors.red : colors.muted}/>
-    <View style={[s.row,{flex:1,flexWrap:'wrap',gap:6}]}>
-      <Text style={[s.caption,{fontWeight:'500',color:colors.ink}]}>{status.label}</Text>
-      {!!status.reason && <Text style={[s.caption,{borderLeftWidth:1,borderColor:colors.line,paddingLeft:8,flexShrink:1}]}>{status.reason}</Text>}
+  const bar = <View key="external">
+    {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
+    {!!failed && <Text style={[s.caption,{color:colors.red}]}>{failed}</Text>}
+    <View style={[s.row,{paddingVertical:3,minHeight:52,gap:8}]}>
+      <Icon name={status.icon} size={17} color={problem ? colors.red : colors.muted}/>
+      <View style={[s.row,{flex:1,flexWrap:'wrap',gap:6}]}>
+        <Text style={[s.caption,{fontWeight:'500',color:colors.ink}]}>{status.label}</Text>
+        {!!status.reason && <Text style={[s.caption,{borderLeftWidth:1,borderColor:colors.line,paddingLeft:8,flexShrink:1}]}>{status.reason}</Text>}
+      </View>
+      {action && <Pressable accessibilityRole="button" style={s.tap} onPress={action}>
+        <Text style={[s.caption,{fontWeight:'600',color:status.action==='stop'?colors.red:colors.blue}]}>{status.title}</Text>
+      </Pressable>}
     </View>
-    {action && <Pressable accessibilityRole="button" style={s.tap} onPress={action}>
-      <Text style={[s.caption,{fontWeight:'600',color:status.action==='stop'?colors.red:colors.blue}]}>{status.title}</Text>
-    </Pressable>}
   </View>
   return <View style={{ flex: 1 }}>
     <Recorded bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
@@ -118,17 +122,16 @@ function ExternalBody({ top, client, session, onLink, own, parentButton, connect
       replace={turn=>setHistory(last=>last && last.revision===history?.revision ?
         {...last,turns:last.turns?.map(t=>t.number===turn.number?turn:t)}:last)}/>
     <Dock top={top} measure={measure} readOnly={blocked}>
-    {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
-    {!!failed && <Text style={[s.caption,{color:colors.red}]}>{failed}</Text>}
     {blocked ? <>
       <ComposerStatus client={client} id={key} session={own} connection={connection} standalone external={bar}/>
+      {parentButton}
     </> :
       <ComposerCard client={client} id={key} disabled={!draft.trim()} send={confirm} connection={connection}
         field={{placeholder:'继续外部会话…',value:draft,maxLength:32000,onChangeText:change}}
         external={bar}>
         <Text style={[s.caption,{paddingLeft:20,lineHeight:44}]}>{driverName} · 外部会话</Text>
+        {parentButton}
       </ComposerCard>}
-    {parentButton}
     </Dock>
     {confirmation&&<Sheet title="在 Clef 中继续对话？" close={()=>ask(undefined)}>
       <View style={{gap:12}}>

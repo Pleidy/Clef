@@ -1,60 +1,67 @@
 import { stateLabel } from './session-list'
 import { useRef, type ComponentProps, type ReactNode } from 'react'
-import { Animated, useColorScheme, type StyleProp, type ViewStyle, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native'
+import { Animated, useColorScheme, type StyleProp, type TextStyle, type ViewStyle, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native'
+import { BlurView } from 'expo-blur'
 import { SymbolView } from 'expo-symbols'
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect'
 import { useEffects } from './Motion'
 import { colors as c, sizes, shadow, light, dark } from './theme'
 
 export const { ink, accent, amber: orange, muted } = c
+const edge={outlineWidth:0.5,outlineColor:c.line}
+const surface={...edge,backgroundColor:c.surface,borderRadius:sizes.card,boxShadow:shadow.surface}
+const digits={fontVariant:['tabular-nums']} satisfies TextStyle
 export const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.page },
   content: { paddingHorizontal: 18, paddingBottom: 28, gap: 16 },
   chatContent: { paddingHorizontal: sizes.margin, paddingBottom: 16, gap: 12 },
   dock: { position:'absolute', bottom:0, left:0, right:0, zIndex:2, paddingHorizontal:sizes.margin },
   capsule: { flexDirection:'row', alignItems:'flex-end', gap:6, paddingVertical:5, paddingHorizontal:6, minHeight:sizes.capsule },
-  field: { position:'absolute',bottom:10,left:0,right:0,padding:0, fontSize:16, lineHeight:24, color:ink },
+  modelBar: { marginHorizontal:-sizes.margin,paddingHorizontal:sizes.margin,backgroundColor:c.page },
+  field: { position:'absolute',bottom:10,left:0,right:0,padding:0, textAlign:'left', fontSize:16, lineHeight:24, color:ink },
   model: { alignSelf:'flex-start', flexDirection:'row', alignItems:'center', paddingLeft:sizes.modelInset, maxWidth:'100%', minHeight:sizes.model },
   send: {width:36,height:36,borderRadius:18,alignItems:'center',justifyContent:'center'},
-  hero: { boxShadow:shadow.hero,width:60, height:60, borderRadius:16, marginBottom:20 },
+  hero: { boxShadow:shadow.surface,width:60, height:60, borderRadius:16, marginBottom:20 },
   greeting: {fontSize:26,lineHeight:36,letterSpacing:-.65,marginLeft:12},
   modelName: { fontSize:13, lineHeight:19, color:c.soft, fontWeight:'500', flexShrink:1 },
   statusBar: { minHeight:52, justifyContent:'center', paddingHorizontal:14 },
-  prompt: { alignSelf: 'flex-end', borderRadius: 20, backgroundColor: c.promptBackground,
+  prompt: { ...edge, alignSelf: 'flex-end', borderRadius:sizes.card, backgroundColor: c.promptBackground,
     maxWidth:sizes.bubble, flexShrink:1, paddingVertical: 10, paddingHorizontal: 15 },
   promptText: { fontSize: 16, lineHeight: 25, color: c.promptInk },
   response: { fontSize: 17, lineHeight: 27, color: ink },
   responseTitle: { fontSize: 17, lineHeight: 27, fontWeight: '600', color: ink },
   h1:{fontSize:sizes.h1,lineHeight:30,fontWeight:'700'},
   h2:{fontSize:sizes.h2,lineHeight:27,fontWeight:'600'},
-  block:{borderRadius:sizes.block, borderWidth:StyleSheet.hairlineWidth,borderColor:c.line,overflow:'hidden',backgroundColor:c.surface},
-  file:{minHeight:52,borderWidth:StyleSheet.hairlineWidth,borderColor:c.line,backgroundColor:c.surface,borderRadius:sizes.file,paddingHorizontal:12,paddingVertical:6},
+  block:{borderRadius:sizes.block, borderWidth:0.5,borderColor:c.line,overflow:'hidden',backgroundColor:c.surface},
+  file:{minHeight:52,borderWidth:0.5,borderColor:c.line,backgroundColor:c.surface,borderRadius:sizes.file,paddingHorizontal:12,paddingVertical:6},
   fileName:{fontSize:14,lineHeight:20,fontWeight:'500',color:ink},
   table:{fontSize:14,lineHeight:21,color:ink},
-  group:{backgroundColor:c.surface,borderRadius:20,paddingHorizontal:10,marginBottom:14},
+  group:{...surface,paddingHorizontal:10,marginBottom:14},
   picture:{borderRadius:sizes.picture,alignItems:'center',justifyContent:'center',overflow:'hidden',backgroundColor:c.rail},
   draft:{height:sizes.draft,borderRadius:sizes.picture,backgroundColor:c.surface,justifyContent:'center',alignItems:'center'},
   draftRemove:{position:'absolute',top:-12,right:-10,width:44,height:44,alignItems:'center',justifyContent:'center'},
   morePictures:{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,.56)',alignItems:'center',justifyContent:'center'},
   activityRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 },
-  time:{fontSize:12,lineHeight:18,color:c.muted,textAlign:'center'},
+  time:{...digits,fontSize:12,lineHeight:18,color:c.muted,textAlign:'center'},
   drawerSubtitle: { fontSize:12,lineHeight:17,color:c.soft },
   drawerFilter: { flex:1,borderRadius:22 },
-  drawer: {flex:1,backgroundColor:c.page,borderTopRightRadius:sizes.drawer,borderBottomRightRadius:sizes.drawer,paddingHorizontal:16,boxShadow:shadow.drawer},
+  drawer: {...edge,flex:1,backgroundColor:c.page,borderTopRightRadius:sizes.drawer,borderBottomRightRadius:sizes.drawer,paddingHorizontal:16,boxShadow:shadow.drawer},
   chatRow: {gap:3,borderRadius:16},
   drawerTitle: {fontSize:15.5,lineHeight:22,fontWeight:'500',color:ink},
   processTabs: {gap:4,padding:3,borderRadius:16,backgroundColor:c.rail,marginBottom:12},
   tab: {flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:13},
-  tabPicked: {boxShadow:shadow.tab,backgroundColor:c.surface},
+  tabPicked: {boxShadow:shadow.control,backgroundColor:c.surface},
   step: { minHeight:56,gap:10,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:c.line },
   decision: { flex:1,paddingHorizontal:8,backgroundColor:c.rail,borderRadius:14 },
   drawerLabel: { fontSize: 15, lineHeight: 21, color: ink },
   drawerAction: { minHeight: 44, gap: 9 },
   drawerTap: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   navButton: { width:sizes.tap, height:sizes.tap, alignItems:'center', justifyContent:'center' },
-  floatingTop:{position:'absolute',top:0,left:0,right:0,zIndex:3,backgroundColor:c.page},
+  sheet:{...edge,backgroundColor:c.page,borderTopLeftRadius:sizes.sheet,borderTopRightRadius:sizes.sheet,boxShadow:shadow.menu},
+  menu:{...edge,backgroundColor:c.surface,borderRadius:sizes.card,boxShadow:shadow.menu},
+  floatingTop:{position:'absolute',top:0,left:0,right:0,zIndex:3},
   navTitle:{fontSize:16,lineHeight:21,fontWeight:'600',color:ink,textAlign:'center'},
-  project:{fontSize:12,lineHeight:17,color:c.muted,textAlign:'center'},
+  project:{fontSize:12,lineHeight:17,color:c.soft,textAlign:'center'},
   top: { paddingHorizontal:sizes.margin, minHeight:sizes.nav, paddingVertical:4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   col: { flex: 1, gap: 5 },
@@ -62,11 +69,12 @@ export const s = StyleSheet.create({
   title: { fontSize: sizes.h2, lineHeight: 26, fontWeight: '600', color: ink },
   text: { fontSize: sizes.body, lineHeight: 25, color: ink },
   mono: { fontFamily: 'Menlo', fontSize: 13, lineHeight: 20, color: ink },
-  caption: { fontSize: sizes.small, lineHeight: 19, color: muted },
-  kicker: { fontSize: sizes.small, lineHeight: 18, color: accent, fontWeight: '600', letterSpacing: 0 },
-  panel: { backgroundColor: c.surface, borderRadius: 20, gap: 14, padding: 17 },
+  caption: { ...digits, fontSize: sizes.small, lineHeight: 19, color: muted },
+  kicker: { ...digits, fontSize: sizes.small, lineHeight: 18, color: accent, fontWeight: '600', letterSpacing: 0 },
+  panel: { ...surface, gap: 14, padding: 17 },
   inset: { padding: 13, backgroundColor: c.rail, gap: 6, borderRadius: 16 },
   circle: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.active, alignItems: 'center', justifyContent: 'center' },
+  primary:{boxShadow:shadow.control},
   action: { backgroundColor: c.send, paddingHorizontal: 16, minHeight: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   label: { fontSize: 16, fontWeight: '600', color: c.surface },
   input: { paddingHorizontal: 14, paddingVertical: 13, backgroundColor: c.rail, fontSize: 16, borderRadius: 14, color: ink },
@@ -74,7 +82,7 @@ export const s = StyleSheet.create({
   tap: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   option: { minHeight: 58, gap: 11, flexDirection: 'row', alignItems: 'center' },
   muted: { color: muted, fontSize: 14, lineHeight: 21 },
-  card: { padding: 16, gap: 14, borderRadius: 18, backgroundColor: c.rail },
+  card: { ...surface, padding: 16, gap: 14 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.rail, borderRadius: 10,
     paddingHorizontal: 11, minHeight: 44 },
   wrap: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
@@ -91,16 +99,32 @@ export function Glass({children,radius=sizes.status,style}:{children:ReactNode,r
   const fill=[StyleSheet.absoluteFill,{borderRadius:radius}]
   return <View style={[{borderRadius:radius,boxShadow:shadow[scheme]},style]}>
     {glass && nativeGlass ? <GlassView pointerEvents="none" glassEffectStyle="regular" style={fill}/> :
-      <View pointerEvents="none" style={[fill,{backgroundColor:c.glass}]}/>}
+      <View pointerEvents="none" style={[fill,{overflow:'hidden'}]}>
+        {glass && <BlurView tint="systemUltraThinMaterial" intensity={70} style={StyleSheet.absoluteFill}/>}
+        <View style={[fill,{backgroundColor:glass?c.frost:c.glass,borderWidth:0.5,borderColor:c.edge}]}/>
+        <View style={[fill,{top:0.5,borderTopWidth:0.5,borderColor:c.shine}]}/>
+      </View>}
     {children}
   </View>
 }
 
-export function Fade({top=false}:{top?:boolean}) {
+export function Fade({top=false,capsule=false,paddingBottom=0}:{top?:boolean,capsule?:boolean,paddingBottom?:number}) {
   const bg=(useColorScheme()==='dark'?dark:light).page
-  const stops=top ? bg+', '+bg+'00' : bg+'00, '+bg+'b3 26%, '+bg+'f7 68%, '+bg
-  return <View pointerEvents="none" style={[{position:'absolute',left:0,right:0,backgroundImage:'linear-gradient(to bottom, '+stops+')'},
-    top ? {bottom:-sizes.fade,height:sizes.fade} : {top:-sizes.dockFade,bottom:0}]}/>
+  const {glass}=useEffects()
+  // The capsule's own height bounds this ramp. 93% over the Dock's 55% gives 97%.
+  if(capsule) return glass ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,{
+    left:-sizes.margin,right:-sizes.margin,backgroundImage:'linear-gradient(to bottom, '+bg+'00, '+bg+'ee)'
+  }]}/> : null
+  const tint=glass ? bg+(top?'dc':'8c') : bg
+  return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    {top && glass && <BlurView tint="systemThinMaterial" intensity={55} style={StyleSheet.absoluteFill}/>}
+    <View style={[StyleSheet.absoluteFill,glass ? {backgroundImage:top ?
+      `linear-gradient(to bottom, ${bg}f5, ${tint})` :
+      `linear-gradient(to top, ${bg}, ${bg} ${paddingBottom}px, ${tint} ${paddingBottom+sizes.fade}px, ${tint})`
+    } : {backgroundColor:c.page}]}/>
+    <View style={[{position:'absolute',left:0,right:0,backgroundImage:'linear-gradient(to '+(top?'bottom':'top')+', '+tint+', '+bg+'00)'},
+      top ? {bottom:-sizes.fade,height:sizes.fade} : {top:-sizes.dockFade,height:sizes.dockFade}]}/>
+  </View>
 }
 
 const AnimatedPressable=Animated.createAnimatedComponent(Pressable)
@@ -119,7 +143,7 @@ export function Button({ title, onPress, disabled, quiet, danger, icon }: {
 }) {
   const color = disabled ? c.soft : danger ? c.red : quiet ? ink : c.onPrimary
   return <Tap accessibilityLabel={title} disabled={disabled} onPress={onPress}
-    style={[s.row,s.action,(quiet || danger || disabled) && {backgroundColor:c.rail}]}>
+    style={[s.row,s.action,quiet || danger || disabled ? {backgroundColor:c.rail} : s.primary]}>
     {icon && <Icon name={icon} color={color}/>}<Text style={[s.label, { color,flexShrink:1 }]}>{title}</Text>
   </Tap>
 }

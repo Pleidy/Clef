@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Linking, Switch, Text, TextInput, View } from 'react-native'
 import { PhoneInsights, type Execution } from '@clef/contracts'
 import type { Client } from './client'
-import { useDismissal, easeLayout } from './Motion'
+import { useDismissal } from './Motion'
 import { effortLevels, modelProviders, modelSelection, providerDefault, selectModel } from './models'
 import { PermissionChoices } from './PermissionChoices'
 import { permissionLabel, type ApprovalMode } from './permissions'
@@ -30,7 +30,7 @@ function EffortSlider({levels,value,change}:{levels:string[],value?:string,chang
     <View pointerEvents="none" style={{height:5,borderRadius:4,marginHorizontal:14,backgroundColor:colors.line,justifyContent:'center'}}>
       <View style={{height:5,width:track*index/(levels.length-1),backgroundColor:colors.send,borderRadius:4}}/>
       {levels.map((l,i)=><View key={i} style={{position:'absolute',left:track*i/(levels.length-1)-4.5,height:9,width:9,borderRadius:4.5,backgroundColor:i<=index?colors.send:colors.dim}}/>)}
-      <View style={{position:'absolute',left:track*index/(levels.length-1)-14,height:28,width:28,borderRadius:14,backgroundColor:colors.onPrimary,boxShadow:shadow.thumb}}/>
+      <View style={{position:'absolute',left:track*index/(levels.length-1)-14,height:28,width:28,borderRadius:14,backgroundColor:colors.onPrimary,boxShadow:shadow.control}}/>
     </View>
   </View>
 }
@@ -72,7 +72,7 @@ export function ModelSheet({ client, initial, close, apply, session }: {
     [m.label, m.id, m.serviceName].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const loading = client.online && route && route.failed == null
   const retry = () => client.requestModels(id, true)
-  const back = () => { easeLayout();open(undefined); search('') }
+  const back = () => { open(undefined); search('') }
   const level = execution.effort ?? levels[0]
   const scores=insights?.board?.entries.filter(r=>r.model===model?.id&&r.effort===(level||'default'))
   const score=scores?.length===1?scores[0].score:undefined

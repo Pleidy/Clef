@@ -1,10 +1,10 @@
 import { Children, isValidElement, useLayoutEffect, useEffect, useMemo, createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
-import { Keyboard, useWindowDimensions, View } from 'react-native'
+import { Animated, useWindowDimensions, View } from 'react-native'
 import type { ReadingPosition } from './reading'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { anchorOffset, readingSpace } from './layout'
-import { useEffects } from './Motion'
+import { useEffects, useKeyboardInset } from './Motion'
 import { colors, sizes } from './theme'
 import { Fade, Glass, Icon, s, Tap } from './ui'
 
@@ -15,22 +15,19 @@ export function Dock({children,top,measure,readOnly=false}:{
 }) {
   const safe=useSafeAreaInsets()
   const {height}=useWindowDimensions()
-  const [keyboard,setKeyboard]=useState(Keyboard.metrics()?.height ?? 0)
+  const {keyboard,inset}=useKeyboardInset()
+  const paddingBottom=Math.max(8,safe.bottom-4)+(readOnly?12:0)
+  const lift=Math.max(0,keyboard-paddingBottom)
+  const bottom=inset.interpolate({
+    inputRange:[paddingBottom,height],outputRange:[0,height-paddingBottom],extrapolateLeft:'clamp'
+  })
   const [content,setContent]=useState(0)
-  useEffect(()=>{
-    const subscription=Keyboard.addListener('keyboardWillChangeFrame',event=>{
-      Keyboard.scheduleLayoutAnimation(event)
-      setKeyboard(Math.max(0,height-event.endCoordinates.screenY))
-    })
-    return ()=>subscription.remove()
-  },[height])
-  useLayoutEffect(()=>measure(content+keyboard),[content,keyboard,measure])
-  return <View pointerEvents="box-none" onLayout={e=>setContent(e.nativeEvent.layout.height)}
-    style={[s.dock,{bottom:keyboard,maxHeight:height-top-keyboard,
-      paddingBottom:keyboard?0:Math.max(8,safe.bottom-4)+(readOnly?12:0)}]}>
-    <Fade/>
+  useLayoutEffect(()=>measure(content+lift),[content,lift,measure])
+  return <Animated.View pointerEvents="box-none" onLayout={e=>setContent(e.nativeEvent.layout.height)}
+    style={[s.dock,{bottom,maxHeight:height-top-lift,paddingBottom}]}>
+    <Fade paddingBottom={paddingBottom}/>
     {children}
-  </View>
+  </Animated.View>
 }
 
 const Hold = createContext(() => {})
@@ -55,9 +52,14 @@ export function Reader({ children, position, latest, jump, stream, bars }: {
 }) {
   const {motion}=useEffects()
   const {top,bottom}=bars ?? {top:0,bottom:0}
-  // Shrinking the footer below the current viewport would force iOS to clamp the scroll offset.
-  const retained=useRef(0)
-  const space=readingSpace(top,bottom,retained.current)
+  // Keep the scroll measurement for the next bar resize without rendering on every scroll.
+  const required=useRef(0)
+  const [retained,retain]=useState(0)
+  const normalEnd=readingSpace(top,bottom).end
+  const space=readingSpace(top,bottom,retained-top)
+  function updateRetention(){
+    retain(required.current>top+normalEnd ? required.current : 0)
+  }
   const data = useMemo(()=>{
     const rows:Cell[]=[]
     Children.forEach(children,(node,index)=>{
@@ -89,7 +91,8 @@ export function Reader({ children, position, latest, jump, stream, bars }: {
     offset.current=y
     if(!data.length||following.current||restoring.current)return
     position.offset=y
-    retained.current=Math.max(0,space.end-Math.max(0,end.current-y))
+    required.current=y>0 ? Math.max(0,top+space.end-Math.max(0,end.current-y)) : 0
+    updateRetention()
     const list=scroll.current
     let i=list?.getFirstVisibleIndex()??-1
     let layout=i>=0?list?.getLayout(i):undefined
@@ -101,7 +104,8 @@ export function Reader({ children, position, latest, jump, stream, bars }: {
     setAway(end.current-y>48)
   }
   function follow(animated?:boolean){
-    retained.current=0
+    required.current=0
+    retain(0)
     following.current=true
     restoring.current=false
     position.offset=position.inset=position.anchor=undefined
@@ -118,7 +122,7 @@ export function Reader({ children, position, latest, jump, stream, bars }: {
     const top=index>=0 ? scroll.current?.getLayout(index)?.y : undefined
     if(top!=null)scroll.current?.scrollToOffset({offset:top+(position.inset??0),animated:false})
   }
-  useLayoutEffect(layout,[bottom,top])
+  useLayoutEffect(()=>{updateRetention();layout()},[bottom,top])
   function layout(){
     if(!data.length||!ready.current||!following.current||frame.current!=null)return
     frame.current=requestAnimationFrame(()=>{

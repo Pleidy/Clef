@@ -7,7 +7,6 @@ import {
   StatusBar,
   useWindowDimensions,
   type ViewProps,
-  KeyboardAvoidingView,
   Modal,
   Pressable,
   StyleSheet,
@@ -28,7 +27,7 @@ import {
 } from '../modules/clef-remote'
 import type { Computer } from './transport'
 import { connectRemote } from './remote'
-import { useDismissal, useEffects } from './Motion'
+import { useDismissal, useEffects, KeyboardPadding } from './Motion'
 import { RemoteTransferSheet } from './RemoteTransferSheet'
 import { RemoteKeyboardBar } from './RemoteKeyboardBar'
 
@@ -327,7 +326,7 @@ export function RemoteControl({
   return (
     <Modal {...modal} animationType={motion?'slide':'fade'} supportedOrientations={['portrait', 'landscape']} onRequestClose={close}>
       <StatusBar hidden />
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: viewing ? '#090a0c' : c.rail }}>
+      <KeyboardPadding style={{ flex: 1, backgroundColor: viewing ? '#090a0c' : c.rail }}>
         <View style={{ flex: 1 }}>
           {connected && Pad ? (
             <>
@@ -489,7 +488,7 @@ export function RemoteControl({
         {connected && sheet && (
           <RemoteTransferSheet items={items} notice={activity.notice} close={() => show(false)} />
         )}
-      </KeyboardAvoidingView>
+      </KeyboardPadding>
     </Modal>
   )
 }

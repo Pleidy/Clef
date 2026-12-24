@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { easeLayout, useDismissal } from './Motion'
+import { useDismissal } from './Motion'
 import { Alert, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { Execution } from '@clef/contracts'
 import type { Client } from './client'
@@ -86,7 +86,6 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const [answer, setAnswer] = useState<{key:string,id:string}>()
   const sending = (mode: 'steer' | 'queue') => {
     if (disabled) return
-    easeLayout()
     Keyboard.dismiss()
     setMenu('')
     const id = client.send({ ...draft, project: project || undefined, execution }, session, undefined, mode)

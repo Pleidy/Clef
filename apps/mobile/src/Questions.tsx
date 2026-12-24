@@ -1,4 +1,3 @@
-import { easeLayout } from './Motion'
 import { useState, type ReactNode } from 'react'
 import { Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { colors } from './theme'
@@ -28,7 +27,7 @@ export function Questions({ fields, disabled, direct, submit, children }: {
   return <View style={{gap:4,paddingBottom:collapsed ? 0 : 8}}>
     <Pressable accessibilityRole="button" accessibilityState={{expanded:!collapsed}} hitSlop={4}
       accessibilityLabel={(collapsed ? '展开提问，' : '收起提问，') + title}
-      style={[s.row,{minHeight:44,gap:8,paddingHorizontal:8}]} onPress={()=>{easeLayout();collapse(!collapsed)}}>
+      style={[s.row,{minHeight:44,gap:8,paddingHorizontal:8}]} onPress={()=>collapse(!collapsed)}>
       {collapsed && <Icon name="hand.raised" color={orange} size={16}/>}
       <Text numberOfLines={collapsed && fontScale<=1 ? 1 : undefined} style={[collapsed ? s.caption : s.text,{flex:1,fontWeight:collapsed?'400':'600'}]}>
         {collapsed ? '等你回答 · ' + title : multi ? (page+1)+' / '+fields.length : title}

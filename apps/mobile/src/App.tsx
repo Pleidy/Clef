@@ -1,10 +1,10 @@
 import { attentionFor, reminderId } from '@clef/contracts'
 import { pairingLabel } from '@clef/client-runtime'
 import { useCallback, useEffect, useReducer, useState, useMemo } from 'react'
-import { Alert, AppState, Image, KeyboardAvoidingView, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { Alert, AppState, Image, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RemoteControl } from './RemoteControl'
-import { Drawer, VisualEffects } from './Motion'
+import { Drawer, VisualEffects, KeyboardPadding } from './Motion'
 import { Dock } from './Reader'
 import { titleWidth } from './layout'
 import { ChatTools, type ToolsPage } from './ChatTools'
@@ -229,6 +229,7 @@ function Screens() {
   const safe=useSafeAreaInsets()
   const {width}=useWindowDimensions()
   const floating=!!selected && !pairing
+  const PageView=floating ? View : KeyboardPadding
   const [top,measureTop]=useState(safe.top+sizes.nav)
   const [bottom,measureBottom]=useState(0)
   const grouped=!!selected && tasks.length>0
@@ -301,7 +302,7 @@ function Screens() {
           <Text style={s.kicker}>重试</Text></Pressable>}
       </View>}
     </View>
-    <KeyboardAvoidingView enabled={!floating} style={{ flex: 1 }} behavior="padding">
+    <PageView {...(!floating && {bottom:safe.bottom})} style={{ flex: 1 }}>
       <View style={{flex:1}}>
       {!home && (selected?.external && !pairing ? <ExternalChat top={top} own={own} parentButton={parentButton} connection={()=>showConnection(true)} onLink={onLink} key={selected.session} client={client} session={selected}/> :
         selected && !pairing && client.timeline ? <Task bars={{top,bottom}} tasks={tasks} onLink={onLink} key={selected.session} client={client} session={selected} tools={openTools}/> :
@@ -323,7 +324,7 @@ function Screens() {
         client.summary.sessions.find(r=>r.session===alert.session)?.title}</Text>
       <Text style={s.kicker}>{alert.text}</Text><Icon name="chevron.right" size={12}/>
     </Pressable>}
-    </KeyboardAvoidingView>
+    </PageView>
     {tools && !pairing && <ChatTools key={tools.kind+(tools.session?.session||'')} client={client} page={tools} notify={notify} onInsert={focusComposer}
       childrenList={selected && tasks.length ? ()=>{
         openTools(undefined)
@@ -350,7 +351,7 @@ function Screens() {
             <Pressable accessibilityLabel="分组、排序与管理" style={s.tap} onPress={displayOptions}><Icon name="slider.horizontal.3" size={19}/></Pressable>
             <Glass radius={22}><Tap accessibilityLabel="收起抽屉" onPress={() => show(false)} style={s.navButton}><Icon name="xmark" size={17}/></Tap></Glass>
           </View>
-          <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          <KeyboardPadding bottom={safe.bottom} style={{ flex: 1 }}>
             <View style={[s.row, { gap: 10, minHeight:44, paddingHorizontal: 12, backgroundColor: colors.rail, borderRadius: 16, marginBottom: 6 }]}>
               <Icon name="magnifyingglass" size={15} color={colors.muted}/>
               <TextInput placeholderTextColor={colors.muted} style={[s.drawerLabel,{flex:1,paddingVertical:8}]} placeholder="搜索会话、消息、项目或执行端"
@@ -367,7 +368,7 @@ function Screens() {
               </Pressable>
             </View>}
             <Projects displayRequest={displayRequest} key={client.current?.deviceId} client={client} search={search.trim()} go={(id, turn) => navigate('首页', id, turn)}/>
-          </KeyboardAvoidingView>
+          </KeyboardPadding>
           <DrawerFooter client={client} path={path} settings={() => navigate('设置')}/>
         </SafeAreaView>
     </Drawer>

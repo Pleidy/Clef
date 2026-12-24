@@ -1,9 +1,9 @@
 import { Process } from './Process'
 import { timeDivider } from './conversation'
 import { Acknowledgement } from './Acknowledgement'
-import { useDismissal, easeLayout, useEffects } from './Motion'
+import { useDismissal, useEffects, KeyboardPadding } from './Motion'
 import { useEffect, useRef, useState } from 'react'
-import { useWindowDimensions, FlatList, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useWindowDimensions, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Client } from './client'
 import { Response } from './Markdown'
@@ -27,7 +27,7 @@ function useTime(running: boolean) {
 }
 function Clock({task}:{task:Dispatch}){
   const now=useTime(current(task))
-  return <Text style={[s.caption,{fontVariant:['tabular-nums']}]}>{elapsed(task,now)}</Text>
+  return <Text style={s.caption}>{elapsed(task,now)}</Text>
 }
 export function DispatchButton({ tasks, open }: { tasks: Dispatch[], open(): void }) {
   const running = tasks.filter(t => t.state === '进行中').length
@@ -143,9 +143,9 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
   const {motion}=useEffects()
   return <Modal {...modal} transparent animationType={motion?'slide':'none'} onRequestClose={task ? back : close}>
     {task ? <NativeChat client={client} task={task} parent={title} close={close} back={back}/> :
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <KeyboardPadding style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable accessibilityLabel="收起子会话" onPress={close} style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }}/>
-        <View style={{ backgroundColor: colors.page, height: list.searching ? '86%' : panelHeight, borderTopLeftRadius: sizes.sheet, borderTopRightRadius: sizes.sheet, paddingBottom: Math.max(bottom, 18) }}>
+        <View style={[s.sheet,{ height: list.searching ? '86%' : panelHeight, paddingBottom: Math.max(bottom, 18) }]}>
           <View style={{ alignSelf: 'center', backgroundColor: colors.line, width: 37, height: 5, borderRadius: 6, marginTop: 9 }}/>
           <View style={[s.row, { minHeight: 56, paddingLeft: 20, paddingRight: 11, gap: 4 }]}>
             {list.searching ? <>
@@ -167,7 +167,7 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
             renderItem={({ item }) => 'heading' in item ?
               <Pressable disabled={item.heading !== '已完成' || !!list.query.trim()} style={[s.row, { minHeight: 44, gap: 8 }]}
                 accessibilityState={item.heading === '已完成' ? { expanded } : {}}
-                onPress={() => {easeLayout();update({ ...list, expanded: !expanded })}}>
+                onPress={() => update({ ...list, expanded: !expanded })}>
                 <Text style={[s.caption, { color: item.heading === '待处理' ? colors.amber : item.heading === '进行中' ? blue : item.heading === '失败' ? colors.red : colors.muted }]}>{item.heading}</Text>
                 <Text style={s.caption}>{item.count}</Text>
                 {item.heading === '已完成' && <Icon name={expanded ? 'chevron.down' : 'chevron.right'} size={11}/>}
@@ -184,12 +184,12 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
                   <Clock task={item}/>
-                  <Text style={[s.caption, { fontVariant: ['tabular-nums'] }]}>{compactTokens(item.tokens)}</Text>
+                  <Text style={s.caption}>{compactTokens(item.tokens)}</Text>
                 </View>
               </Pressable>
               {(item.state === '失败' || item.state === '待处理') && <Acknowledgement client={client} id={item.noteId}/>}</View>}/>
           {delegate&&!list.searching&&<View style={{marginHorizontal:18,paddingTop:8}}><Button quiet title="派发子会话" icon="plus" onPress={()=>dismiss(delegate)}/></View>}
         </View>
-      </KeyboardAvoidingView>}
+      </KeyboardPadding>}
   </Modal>
 }
