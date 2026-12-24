@@ -15,11 +15,6 @@ export type Action = ProcessAction & { card?: (single: boolean) => ReactNode; ti
   error?: string; exitCode?: number }
 export const describe = (items: Action[]) => describeProcess(items, t)
 
-export function operationLabel(action: Action) {
-  const { label, examples } = describe([action])
-  return [label, examples].filter(Boolean).join(' ')
-}
-
 export function elapsed(ms: number) {
   const s = Math.floor(ms / 1000)
   return (s >= 60 ? Math.floor(s / 60) + t(' 分 ', 'm ') : '') + s % 60 + t(' 秒', 's')

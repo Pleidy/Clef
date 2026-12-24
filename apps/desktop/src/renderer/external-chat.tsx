@@ -3,12 +3,12 @@ import { FinalOption } from './reading'
 import { FileViewer, useFileViewer } from './file-viewer'
 import { PanelResizer } from './layout'
 import { Changes, recordedAction, recordedItems } from './recorded'
-import { Running, operationLabel } from './process'
+import { Running } from './process'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUp, Button, Ellipsis, GitBranch, LockKeyhole, RefreshCw, Tabs, X } from '@clef/desktop-ui'
 import type { DesktopNotice, NativeHistorySession } from '@clef/contracts'
-import { type Route, type SessionRow } from '../ports'
+import { operationLabel, type Route, type SessionRow } from '../ports'
 import { childrenOf, chatRun, continuation } from './child-model'
 import { ChildrenButton, RunChildren } from './children'
 import { DecisionCard, Requests } from './decision'
@@ -267,7 +267,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
         {(failure || own?.failure) && <small role="alert" title={own?.failure}>{failure || (own?.failure && explanation(own.failure))}</small>}
         {!missing && <div className="external-status flex" title={status}>
           <Running active={live?.active} waiting={waiting} tokens={history?.tokens} start={live?.startedAt}
-            operation={current && operationLabel(recordedAction(current))} label={live?.focus}/>
+            operation={current && operationLabel(recordedAction(current),t)} label={live?.focus}/>
           <span className="stretch"/>
           {upgrade && <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers' })}>
             {t('升级 Gemini CLI', 'Upgrade Gemini CLI')}</button>}

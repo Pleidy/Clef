@@ -17,7 +17,7 @@ it('indexes one completed archive once for simultaneous readers and reads zero b
     const message = { type: 'agentMessage', id: 'msg', delivery: 'async' }
     const start = JSON.stringify({ method: 'item/started', params: { item: { ...message, startedAtMs: 42 } } })
     const end = JSON.stringify({ method: 'item/completed', params: { item: {
-      ...message, questions: [{ options: ['yes', 'no'], private: 'secret' }] } } })
+      ...message, text: 'A：成立。' + '核对记录'.repeat(100), questions: [{ options: ['yes', 'no'], private: 'secret' }] } } })
     const commands = Array.from({ length: 152 }, (_, i) => JSON.stringify({ method: 'item/completed', params: {
       item: { type: 'commandExecution', id: String(i), status: 'completed', command: 'test ' + i, aggregatedOutput: 'a'.repeat(1024) }
     } })).join('\n') + '\n'
@@ -42,6 +42,7 @@ it('indexes one completed archive once for simultaneous readers and reads zero b
     const image = join(home.path, 'shell.png')
     writeFileSync(image, 'shell')
     const refreshed = await new Promise<TurnActivity>(resolve => activity(home.path, 'test-turn', false, resolve, [image]))
+    expect(refreshed.progress).toHaveLength(301)
     expect(refreshed.images.map(i => i.localPath)).toEqual(['shell.png'])
   } finally { vi.unstubAllEnvs() }
 })

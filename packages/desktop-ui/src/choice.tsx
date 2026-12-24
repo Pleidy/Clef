@@ -1,3 +1,4 @@
+import { displayModel } from './blocks.ts'
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Zap, RotateCcw, RefreshCw, Check, ChevronDown, Hand, ShieldAlert, SquareTerminal, Box, Search } from 'lucide-react'
 import { labels } from './ui.tsx'
@@ -125,10 +126,6 @@ export function AccessChoice({ values, value, change, locked }: { locked?: boole
   </Choice>
 }
 
-
-export function displayModel(id: string) {
-  return id.replace(/^gpt-([0-9.]+)-([a-z])/, (_, version, letter) => 'GPT-' + version + ' ' + letter.toUpperCase())
-}
 
 export function ModelPanel({ evidence, catalog, options, models, efforts, model, effort, fast, toggle, change, reset }: {
   evidence?: { score(model:string,effort?:string):ReactNode; card(model?:string,effort?:string):ReactNode }

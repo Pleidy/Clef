@@ -2,7 +2,7 @@ import { missingHistory, missingStart } from '@clef/provider-admin/turns'
 import { memo, Suspense, type ReactNode } from 'react'
 import { type ExternalTurn, type ExternalFileChange, type ExternalTool } from '@clef/contracts'
 import { MessageBlocks, DiffViewer, ExternalLink, type Preview } from '@clef/desktop-ui'
-import type { Route, SessionRow } from '../ports'
+import { commandTool, type Route, type SessionRow } from '../ports'
 import { PromptActions, UserPrompt } from './prompt'
 import { RecordedQuestion } from './quick-reply'
 import { Dispatch, dispatched, Operations, Process, Thinking, type Action } from './process'
@@ -11,7 +11,7 @@ import { fileUrl, turnFile } from './turn-files'
 
 export function recordedAction(tool: Pick<ExternalTool, 'name' | 'summary' | 'durationMs'> & { status: string }): Action {
   return { name: tool.name, value: tool.summary, status: tool.status, ms: tool.durationMs,
-    command: /^(Bash|exec_command|shell|shell_command|run_command)$/i.test(tool.name) ? tool.summary : undefined }
+    command: commandTool.test(tool.name) ? tool.summary : undefined }
 }
 
 type Props = {

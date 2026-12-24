@@ -151,7 +151,7 @@
   .row>*:first-child{margin-right:auto}
   .title{font-size:14px;font-weight:640;color:var(--ink)}
   .phase{gap:5px;color:var(--tint);font-weight:630}
-  .short{max-width:38%}.phase{flex:none}.meta{gap:20px}
+  .clip.short{flex:1 1 33%;min-width:33%;text-align:right}.phase{flex:none}.meta{gap:20px}
   #details:not(.detailed) .meta::after,.detailed .brief,#details:not(.detailed) .body,#details:not(.detailed) footer{display:none}
   .body{flex:auto;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;white-space:pre-wrap;
     display:flex;flex-direction:column;gap:15px;padding:15px;font-size:14px;line-height:1.58;overflow-anchor:none}
@@ -162,7 +162,9 @@
   .step svg{width:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linejoin:round}
   .step b{margin-left:auto;color:var(--green)}.step .error{color:light-dark(#bd3544,#ff9898)}
   .note{margin-top:auto;background:color-mix(in srgb,var(--tint) 7%,transparent);border-radius:9px;padding:10px 11px}
-  .note b{display:block;color:var(--tint);font-size:12px}.note div{font-size:13px;margin-top:4px}
+  .note b,.note div{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2}
+  .note b{color:var(--tint);font-size:12px;-webkit-line-clamp:1}.note div{font-size:13px;margin-top:4px}
+  .note b:has(+div:empty){-webkit-line-clamp:3}
   footer{justify-content:space-between;flex:none;border-top:1px solid var(--rule);padding:0 14px;height:41px}
   footer strong{color:var(--ink);font-weight:600}
   @media(max-width:1150px){
@@ -185,14 +187,13 @@
   .body::-webkit-scrollbar,#sessions::-webkit-scrollbar{width:5px}
   .body::-webkit-scrollbar-thumb,#sessions::-webkit-scrollbar-thumb{background:var(--edge);border-radius:6px}
   .body{font-weight:400}
-  .short{flex-shrink:2}.brief.clip{min-width:0}
   @media(max-width:380px){
     .trend{min-width:45px}.trend #chart{display:none}
     .options{max-width:80%}.stats{flex-wrap:wrap;justify-content:space-around}
     #details:has(#network:not([hidden])) .stats>div{flex-basis:19%}
     .stats b{font-size:13px}.stats small{font-size:10px}
   }
-  .step span{min-width:0}.step b{flex:none}
+  .step span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.step b{flex:none}
   #details:not(.detailed) header{max-height:100%}
   #details:not(.detailed):has(article) header{max-height:70%}
   @media(max-height:290px){

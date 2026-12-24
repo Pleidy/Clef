@@ -1,5 +1,14 @@
 import type { MessageBlock } from '@clef/contracts'
 
+export function displayModel(id: string) {
+  const claude = /^claude-(?:(opus|sonnet|haiku|fable)-(\d{1,2}(?:-\d{1,2})?)|(\d{1,2}(?:-\d{1,2})?)-(opus|sonnet|haiku|fable))(?:-\d{8})?(\[1m\])?$/.exec(id)
+  if (claude) {
+    const family = claude[1] || claude[4]
+    return family[0].toUpperCase() + family.slice(1) + ' ' + (claude[2] || claude[3]).replace('-', '.') + (claude[5] ? ' · 1M' : '')
+  }
+  return id.replace(/^gpt-([0-9.]+)-([a-z])/, (_, version, letter) => 'GPT-' + version + ' ' + letter.toUpperCase())
+}
+
 export function blockKey(block: MessageBlock) {
   return JSON.stringify([block.sessionId, block.turnId, block.messageId, block.blockId])
 }

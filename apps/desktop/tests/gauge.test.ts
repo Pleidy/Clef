@@ -6,7 +6,7 @@ import { readInfo } from '../src/main/task-ipc'
 import { panelContains, panelLayout, gaugeBounds, gaugeModel, gaugeSize } from '../src/main/gauge-model'
 import { defaults, mergeSettings } from '../src/main/source-defaults'
 import { quotaKey } from '../src/metric-sources'
-import { coordination, type MetricSnapshot, type SessionRow } from '../src/ports'
+import { displayModel, coordination, type MetricSnapshot, type SessionRow } from '../src/ports'
 import type { AdminResult, DesktopNotice, ProviderAdminCommand } from '@clef/contracts'
 
 vi.mock('../src/main/task-activity',()=>({activity:vi.fn(()=>vi.fn())}))
@@ -19,7 +19,7 @@ function sample() {
   return {
     settings, quotas:[quota], cpu:37, memory:81, running:1, trend:Array(44).fill(37),
     today:{input:1327000,output:12300}, peak:145, rate:0,
-    agents:[{title:'private topic',provider:'codex',phase:'tool',model:'GPT',rate:0},
+    agents:[{title:'private topic',provider:'codex',phase:'tool',model:'gpt-6.3-astra',rate:0},
       {title:'other session',provider:'',phase:'waiting',rate:0}],
   } as MetricSnapshot
 }
@@ -309,4 +309,49 @@ it('retries unseen histories, throttles incremental reads by cost and refreshes 
     await tick(1,true)
     expect(query).toHaveBeenCalledTimes(6)
   } finally {feed.close();vi.useRealTimers()}
+})
+
+it('formats model IDs for display without guessing unknown variants',()=>{
+  expect(['gpt-6.3-astra','claude-opus-5-6','claude-haiku-5-5','claude-3-5-sonnet-20241022',
+    'claude-sonnet-4-20250514','claude-fable-5-2','claude-opus-5-6[1m]','claude-private-5-6'].map(displayModel)).toEqual(
+    ['GPT-6.3 Astra','Opus 5.6','Haiku 5.5','Sonnet 3.5','Sonnet 4','Fable 5.2','Opus 5.6 · 1M','claude-private-5-6'])
+})
+
+it('uses external master names and renders tool context and long reports separately from progress',async()=>{
+  const session={nativeId:'external',driver:'claude',title:'',cwd:'/tmp',updatedAt:0,origin:'desktop',writer:null} as const
+  const title='排查启动失败时的配置读取和工作目录，检查命令行与桌面端两种入口的模型配置、权限和运行环境是否保持一致'
+  const report='# 回归报告\n\n已核对所有主题色。未发现异常。\n\n| 项目 | 结果 |\n| --- | --- |\n'+
+    Array.from({length:70},(_,i)=>'| 对话状态 '+i+' | 检查通过 |').join('\n')
+  let answer='A：成立。继续排查。'
+  const query=async(c:ProviderAdminCommand):Promise<AdminResult>=>c.kind==='history' ?
+    {kind:'history',sessions:[session],next:null} :
+    {kind:'detail',session,next:null,messages:[{role:'user',text:'检查主题\n具体要求'},{role:'assistant',text:answer,
+      meta:{tools:[{name:'mcp__desktop__inspect',summary:'com.clef.app',status:'done'}]}}]}
+  const feed=new GaugeFeed(new Map(),query,vi.fn(),()=>undefined,vi.fn())
+  const s=sample(),sid=hash('external')
+  s.agents=[{sid,provider:'',title:'Claude Desktop · 33627',model:'claude-opus-5-6',at:2,rate:0}]
+  const card=()=>feed.cards(false,100)[0]
+  feed.masterTitles.set('external',title)
+  feed.update(s,false,100)
+  feed.select(0,1,false)
+  await Promise.resolve()
+  feed.select(0,1,false)
+  await vi.waitFor(()=>expect(card()).toMatchObject({title,model:'Opus 5.6',progress:'正在输出回答'}))
+  feed.chats={external:{name:'用户修改的名称'}}
+  expect(card().title).toBe('用户修改的名称')
+  feed.chats={}
+  feed.masterTitles.clear()
+  expect(card().title).toBe('检查主题')
+  feed.select(0,1,true)
+  expect(card().steps[0].title).toBe('使用了 desktop · inspect com.clef.app')
+  expect(card().progress).toBe('正在输出回答')
+  answer=report
+  s.agents=[]
+  s.data={...s.data,finished:[{sid,state:'completed'}]}
+  feed.update(s,false,100)
+  feed.select(0,1,true)
+  await vi.waitFor(()=>expect(card().note).toBe('已核对所有主题色。'))
+  expect(card().answer).toContain('对话状态 69 · 检查通过')
+  expect(card().answer).not.toMatch(/\||---/)
+  feed.close()
 })

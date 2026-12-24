@@ -1,4 +1,4 @@
-import { Operations, Process, Thinking, operationLabel, type Action } from './process'
+import { Operations, Process, Thinking, type Action } from './process'
 export { actionKind } from './process'
 import { FindText } from './reading'
 import { useContext, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -14,9 +14,9 @@ import { fileResolver, turnFile } from './turn-files'
 import { admin, perform, useTask } from './actions'
 import type { TurnAction } from './diff'
 import { act, type OpenTask } from './task'
-import { t, summary } from './language'
+import { t } from './language'
 import { blockKey } from '@clef/desktop-ui/blocks'
-import { displayedRequest, currentProgress, stepTitle, failureAction, type Route, type CommandOutput, type SessionRow, type TaskInfo, type TurnActivity } from '../ports'
+import { displayedRequest, operationLabel, currentProgress, stepTitle, failureAction, type Route, type CommandOutput, type SessionRow, type TaskInfo, type TurnActivity } from '../ports'
 
 const locale = () => document.documentElement.lang === 'en' ? 'en' : 'zh-CN'
 
@@ -150,7 +150,7 @@ export const TurnContent = memo(function TurnContent({ records, onProgress, targ
     blocks.push(block)
   }
   const current = [...commands.values()].findLast(c => c.status === 'running')
-  const operation = current && operationLabel(current)
+  const operation = current && operationLabel(current,t)
   useEffect(() => {
     if (!onOperation || !operation) return
     onOperation(operation)
@@ -167,7 +167,7 @@ export const TurnContent = memo(function TurnContent({ records, onProgress, targ
   const count = commands.size
   const changed = turn.changes?.files.length ?? (new Set(steps.flatMap(s => s.status === 'success' ? s.changes?.map(f => f.path) ?? [] : [])).size || undefined)
   const latest = messages.findLast(m => m.kind === 'text' && m.text.trim())
-  const text = onProgress ? currentProgress(activity, latest && summary(latest.text), row.activity, locale() === 'en') : ''
+  const text = onProgress ? currentProgress(activity, latest?.text, row.activity, locale() === 'en') : ''
   useEffect(() => {
     onProgress?.({turnId, text, count, files: changed, plan:plan?.title})
   }, [onProgress, turnId, text, count, changed, plan?.title])

@@ -22,7 +22,7 @@ import { act as taskAction, Reply, type OpenTask } from './task'
 import { perform } from './actions'
 import { Handoff, tokens } from './turn-cards'
 import { TurnContent, FailureActions } from './turn-content'
-import { draftFor, Ellipsis, StatusDot } from '@clef/desktop-ui'
+import { displayModel, draftFor, Ellipsis, StatusDot } from '@clef/desktop-ui'
 import { childrenOf } from './child-model'
 import { ChildrenButton, useSessionAgents } from './children'
 import { useInfo } from './master-run'
@@ -225,7 +225,7 @@ function Workspace({ row, view, detail, inspect, children, onLink }: {
     <section><h3>{t('会话信息', 'Session info')}</h3>
       <dl>
         <dt>{t('执行端', 'Provider')}</dt><dd><Provider id={row.provider}/></dd>
-        <dt>{t('模型', 'Model')}</dt><dd>{row.model ?? '—'}</dd>
+        <dt>{t('模型', 'Model')}</dt><dd>{row.model ? displayModel(row.model) : '—'}</dd>
         {detail?.usage?.totals?.input != null && detail.usage.totals.output != null && <><dt>{t('累计用量','Total usage')}</dt><dd>{tokens(detail.usage.totals.input + detail.usage.totals.output)}</dd></>}
         <dt>{t('最新一轮用时', 'Latest turn')}</dt><dd><Elapsed row={{ ...row, providerEndedAt: info?.providerEndedAt ?? row.providerEndedAt }}/></dd>
         <dt>{t('运行', 'Run')}</dt><dd>{row.run}</dd>

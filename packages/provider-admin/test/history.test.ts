@@ -303,3 +303,27 @@ it('uses the human command for the session title after bash output',async()=>{
   write(join(dir.path,'projects/p/s.jsonl'),row('<bash-input>pwd</bash-input>'),row('<bash-stdout>out</bash-stdout>'))
   expect((await nativeHistory(dir.path,'claude',owner).list()).sessions[0].title).toBe('! pwd')
 })
+
+it('keeps Claude titles stable across tool calls and prefers the latest rename, Desktop, then the first human line', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-titles-')
+  const root = join(home.path, '.claude')
+  const file = (id:string) => join(root, 'projects/p', id + '.jsonl')
+  const title = (customTitle:string) => ({type:'custom-title',customTitle})
+  const ask = {type:'user',cwd:'/repo',message:user('排查桌面端启动失败\n核对日志')}
+  const last = {type:'assistant',cwd:'/repo',message:message('assistant',[tool('t','Read',{file_path:'src/index.ts'})])}
+  write(file('before'),ask,title('旧标题'),title('新标题'),{type:'progress',text:'x'.repeat(70000)},last)
+  write(file('after'),ask,last,title('初稿'),title('修订稿'))
+  write(file('desktop'),ask,last)
+  const desktop = join(home.path,'Library/Application Support/Claude/claude-code-sessions/a')
+  write(join(desktop,'local_1.json'),{sessionId:'local_1',cliSessionId:'desktop',title:'桌面会话标题'})
+  writeFileSync(join(desktop,'local_broken.json'),'{"cliSessionId":')
+  write(file('first'),{...ask,isMeta:true,message:user('环境')},ask,{...ask,message:user('继续')},last)
+  write(file('empty'),last)
+  const history=nativeHistory(root,'claude',owner)
+  const {sessions}=await history.list()
+  expect(Object.fromEntries(sessions.map(s=>[s.nativeId,s.title]))).toEqual({
+    before:'新标题',after:'修订稿',desktop:'桌面会话标题',first:'排查桌面端启动失败',empty:'',
+  })
+  expect((await history.detail('desktop',0,0)).session.title).toBe('桌面会话标题')
+  expect((await history.detail('local_1')).messages[0].text).toBe(ask.message.content)
+})

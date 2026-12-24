@@ -70,7 +70,6 @@ function clone(id:string) {
 function renderCard(row:HTMLElement, a:Card, detail:boolean) {
   const find=(selector:string)=>row.querySelector<HTMLElement>(selector)!
   const body=find('.body')
-  const follow=body.scrollHeight-body.clientHeight-body.scrollTop<4
   row.dataset.phase=a.phase
   row.dataset.key=String(a.key)
   if (a.open) {
@@ -106,6 +105,7 @@ function renderCard(row:HTMLElement, a:Card, detail:boolean) {
     if (!steps.children[i]) steps.append(clone('step'))
     const step=steps.children[i]
     text(step.querySelector('span')!,s.title)
+    step.setAttribute('title',s.title)
     const mark=step.querySelector('b')!
     text(mark,s.approved ? document.documentElement.lang==='en'?'Approved':'已批准' : s.status==='failed'?'×':s.status==='running'?'…':s.status==='stopped'?'–':'✓')
     mark.classList.toggle('error',s.status==='failed')
@@ -117,7 +117,7 @@ function renderCard(row:HTMLElement, a:Card, detail:boolean) {
   const heading=['waiting','completed','failed','stopped'].includes(a.phase)?a.status:a.progress
   text(find('.note b'),heading)
   text(find('.note div'),a.note===heading?'':a.note)
-  if (follow) body.scrollTop=body.scrollHeight
+  if (!body.hasAttribute('data-paused')) body.scrollTop=body.scrollHeight
 }
 
 function bindPanel() {
@@ -142,6 +142,9 @@ function bindPanel() {
   }
   list.onscroll=briefRows
   new ResizeObserver(briefRows).observe(list)
+  const resize = new ResizeObserver(entries => {
+    for (const {target} of entries) if (!target.hasAttribute('data-paused')) target.scrollTop=target.scrollHeight
+  })
   const rendered=new WeakMap<Element,string>()
   let trend=''
   ipcRenderer.on('panel',(_,view:PanelModel)=>{
@@ -184,7 +187,10 @@ function bindPanel() {
     text(el('output'),s.output)
     text(el('peak'),s.peak)
     const keys=new Set(view.cards.map(a=>String(a.key)))
-    for (const node of list.querySelectorAll('article')) if (!keys.has(node.dataset.key!)) node.remove()
+    for (const node of list.querySelectorAll('article')) if (!keys.has(node.dataset.key!)) {
+      resize.unobserve(node.querySelector('.body')!)
+      node.remove()
+    }
     for (const [i,a] of view.cards.entries()) {
       const existing=list.querySelector<HTMLElement>('[data-key="'+a.key+'"]')
       const row=existing ?? clone('session')
@@ -195,9 +201,15 @@ function bindPanel() {
       const key=columns+JSON.stringify(content)
       if (rendered.get(row)===key) continue
       renderCard(row,a,!!columns)
-      if (!existing && columns) {
+      if (!existing) {
         const body=row.querySelector<HTMLElement>('.body')!
-        body.scrollTop=body.scrollHeight
+        let previous=body.scrollTop
+        body.onscroll=()=>{
+          if (body.scrollHeight-body.clientHeight-body.scrollTop<4) body.removeAttribute('data-paused')
+          else if (body.scrollTop<previous) body.setAttribute('data-paused','')
+          previous=body.scrollTop
+        }
+        resize.observe(body)
       }
       rendered.set(row,key)
     }

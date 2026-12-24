@@ -78,7 +78,15 @@ export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remot
   | 'report'
   | 'appearance' | 'general' | 'usage' | 'modeldial' | 'integrations'
 export type WorkerDraft = {routeId:string;model:string;effort:string}
-export { actionKind, category, groups, describe as describeProcess, type ProcessAction } from '@clef/product/process'
+export { displayModel } from '@clef/desktop-ui/blocks'
+import { describe as describeProcess, type ProcessAction } from '@clef/product/process'
+export { actionKind, category, groups } from '@clef/product/process'
+export { describeProcess, type ProcessAction }
+
+export function operationLabel(action: ProcessAction, t: (zh:string,en:string)=>string) {
+  const { label, examples } = describeProcess([action], t)
+  return [label, examples].filter(Boolean).join(' ')
+}
 export { checkLabel, handoffStatus, checkReason } from '@clef/product/checks'
 type Query = (command: ProviderAdminCommand) => Promise<AdminResult>
 type History = Extract<AdminResult, { kind: 'detail' }>
@@ -159,7 +167,7 @@ export function displayedRequest(input: string, title: string) {
 }
 
 export function plainText(raw:string) {
-  return raw.replace(/^```.*$|^\s*\|?[:| -]+\|\s*$/gm, '')
+  return raw.replace(/^```.*$|^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/gm, '')
     .replace(/^[ \t]*#{1,6}[ \t]*/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/\*\*|`/g, '').trim()
 }
@@ -408,6 +416,7 @@ export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' |
   'queueSendNow' | 'isolate' | 'retryCheckpoint' | 'stop' | 'finishRun' | 'continue' | 'retry' | 'skipDependency' | 'sessionCommand' | 'compact' | 'attachment.save' }>
 export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' | 'undo' | 'convertProject' | 'cleanupWorktree' }>
 export interface TurnActivity {
+  progress?: string
   verification?: import('@clef/product').Verification
   steps: { id: string; current?: string; kind: 'tool' | 'plan' | 'agent'; title: string; status: 'success' | 'failed' | 'running'
     startedAt?: number; endedAt?: number; durationMs?: number; launched?: boolean; error?: string; exitCode?: number; command?: string; output?: string
@@ -421,17 +430,36 @@ export function stepTitle(step: TurnActivity['steps'][number], t: (zh: string, e
     ? step.title.replace(/^\w+(?= · |$)/, name => toolLabel(name, t) ?? name) : step.title
 }
 
-export function currentProgress(activity: TurnActivity | undefined, progress: string | undefined, action: string | undefined, en: boolean) {
-  const planned = activity?.steps.find(s => s.kind === 'plan' && s.current)?.current
-  if (planned) return planned
-  const sentence = progress?.trim().split(/(?<=[。！？!?])|(?<=\.)\s|\n/)[0]
-  if (sentence) return sentence
-  const step = activity?.steps.findLast(s => s.status === 'running')
-  if (step?.command || action === 'commandExecution' || action === 'run_command') return en ? 'Running a command' : '正在运行命令'
-  if (step?.changes || action === 'fileChange' || action === 'write_file') return en ? 'Editing files' : '正在修改文件'
-  if (action === 'reasoning') return en ? 'Thinking' : '正在思考'
-  return en ? 'Working' : '正在处理'
+export function firstSentence(text: string) {
+  return text.trim().split(/(?<=[。！？!?])|(?<=\.)\s|\n/, 1)[0]
 }
+
+export function currentProgress(activity: TurnActivity | undefined, progress: string | undefined, action: string | undefined, en: boolean,
+  live?: History['live']) {
+  const t = (zh:string, english:string) => en ? english : zh
+  const planned = activity?.steps.find(s => s.kind === 'plan' && s.current)?.current ||
+    live?.steps?.find(s => s.status === 'in_progress')?.title || live?.focus
+  if (planned) return plainText(planned)
+  const step = activity?.steps.findLast(s => s.kind === 'tool' && s.status === 'running')
+  if (step && step.title !== step.command && step.title !== 'commandExecution') return plainText(stepTitle(step,t))
+  const tool = live?.tools?.findLast(s => s.status === 'running')
+  if (tool && !commandTool.test(tool.name)) return plainText(operationLabel({ ...tool, value:tool.summary },t))
+  const command = step?.command || tool?.summary
+  const writing = t('正在输出回答','Writing a reply')
+  if (progress?.trim()) {
+    if (progress.length > 300 || /^[ \t]*(?:#{1,6}\s|\|.*\||:?-{3,}\s*\|)/m.test(progress)) return writing
+    const sentence = firstSentence(plainText(progress))
+    return sentence.length < 8 ? writing : sentence
+  }
+  if (command) return command
+  if (action === 'commandExecution' || action === 'run_command') return t('正在运行命令','Running a command')
+  if (action === 'fileChange' || action === 'write_file') return t('正在修改文件','Editing files')
+  if (action === 'reasoning') return t('正在思考','Thinking')
+  if (action === 'agentMessage') return writing
+  return t('正在处理','Working')
+}
+
+export const commandTool = /^(Bash|exec_command|shell|shell_command|run_command|commandExecution)$/i
 
 export interface SessionApi {
   turnActivity(turn: string, live: boolean, listener: (activity: TurnActivity) => void): () => void

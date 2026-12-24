@@ -94,7 +94,7 @@ window.liveGrid = () => {
   const views = rows.map(({session,turnId})=>{
     const view = new View()
     view.turns.set(turnId,{sessionId:session,turnId,attemptId:'a',progress:['running']})
-    view.blocks.set('m',{sessionId:session,turnId,messageId:'m',blockId:'text',kind:'text',mode:'final',text:'检查排序。',version:1})
+    view.blocks.set('m',{sessionId:session,turnId,messageId:'m',blockId:'text',kind:'text',mode:'final',text:'A：成立。下面核对排序结果。',version:1})
     return view
   })
   const ids = ['cmd','bash','acp']

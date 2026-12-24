@@ -115,6 +115,8 @@ const remote = remoteController(app.isPackaged ? join(process.resourcesPath,'rem
   setTimeout(()=>notice.close(),4000).unref()
 })
 const link = shellLink(directory, center.receive, event => publish('terminal', event), value=>{
+  feed.chats = value.chats
+  gauge.changed()
   center.setNoted(value.noted ?? [])
   publish('preferences',value)
 },()=>{publish('settingsChanged',true);remote.refresh()},remote.devices,remote.offline)
@@ -256,12 +258,13 @@ function startOverview() {
   initial = []
   sessions = new Sessions(local, event => {
     if (event.kind === 'projection' && !event.session && !event.agentTurn) {
-      if (event.reset) { summaries.clear(); runs.clear() }
+      if (event.reset) { summaries.clear(); runs.clear(); feed.masterTitles.clear() }
       if(event.items.some(({item})=>item.kind==='sessionSummary'&&['completed','failed','stopped'].includes(item.value.state)))metrics?.invalidate()
       for (const { item } of event.items) {
         if (item.kind === 'sessionSummary') summaries.set(JSON.stringify([item.value.run, item.value.session]), item.value)
         if (item.kind === 'orchestrationRun') {
           const { masterSessionId, run } = item.value
+          if (item.value.masterTitle && !feed.masterTitles.has(masterSessionId)) feed.masterTitles.set(masterSessionId,item.value.masterTitle)
           if (!runs.has(masterSessionId)) runs.set(masterSessionId, new Set())
           runs.get(masterSessionId)!.add(run)
         }

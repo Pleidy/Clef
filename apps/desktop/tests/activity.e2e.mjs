@@ -194,7 +194,7 @@ try {
   await page.setViewportSize({width:1200,height:820})
   await page.evaluate(() => window.liveGrid())
   await page.locator('.approval-log').waitFor()
-  await page.locator('.pane-focus').filter({hasText:'检查排序。'}).waitFor()
+  await page.locator('.pane-focus').filter({hasText:'正在输出回答'}).waitFor()
   assert.equal(await page.locator('.turn-activity').innerText(),'修改文件')
   assert.match(await page.locator('.approval-log summary').innerText(), /批准了 3 次/)
   assert.match(await page.locator('.op-status').innerText(), /批准了 3 次/)

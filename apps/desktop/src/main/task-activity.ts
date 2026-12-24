@@ -84,6 +84,7 @@ export function activity(root: string, turnId: string, live: boolean, publish: (
 function scan(root: string, path: string, live: boolean, extraImages: string[], publish: (value: TurnActivity) => void, done?: () => void) {
   const tools = toolUpdates()
   const steps = new Map<string, Step>()
+  let progress: string | undefined
   const messages = new Map<string, TurnActivity['messages'][number]>()
   const images = new Map<string, TurnActivity['images'][number]>()
   const pendingImages = new Map(extraImages.map(path => [path, 'changes/' + path]))
@@ -143,6 +144,7 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
       const done = frame.method === 'item/completed'
       if (type === 'agentMessage' || type === 'reasoning') {
         const message = messages.get(id) ?? { id, index: steps.size, at: startedAtMs ?? at }
+        if (type === 'agentMessage' && item.text) progress = item.text.slice(0,301)
         const questions = type === 'agentMessage' ? normalizeQuestions(item.questions) : []
         messages.set(id, questions.length ? { ...message, questions } : message)
       } else if (type === 'subAgentActivity') {
@@ -180,6 +182,7 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
       let changed = false
       for (const b of frame.message.content) {
         if (b.type === 'text' && frame.type === 'assistant') {
+          progress = b.text.slice(0,301)
           const id = frame.message.id
           if (!messages.has(id)) messages.set(id, { id, index: steps.size, at })
         } else if (b.type === 'tool_use' && b.name === 'TodoWrite') plan(b.input.todos)
@@ -233,7 +236,7 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
       if (!live) for (const step of steps.values()) {
         if (step.kind === 'agent' && !step.launched && step.status === 'running') step.status = 'failed'
       }
-      const value = { steps: [...steps.values()], messages: [...messages.values()], images: [...images.values()] }
+      const value = { progress, steps: [...steps.values()], messages: [...messages.values()], images: [...images.values()] }
       if (!live && !images.size && decodedBytes < 2 * 1024 * 1024) {
         completed.set(JSON.stringify([root, path, extraImages]), value)
         if (completed.size > 12) completed.delete(completed.keys().next().value!)

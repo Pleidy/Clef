@@ -83,7 +83,7 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
             <div className="pref-row">
               <button className="pref-row stretch" disabled={busy} aria-expanded={expanded} onClick={toggle} title={nativeId}>
                 {expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
-                <span className="stretch"><strong className="clip" title={title}>{title || nativeId}</strong>
+                <span className="stretch"><strong className="clip" title={title}>{title || (driver === 'claude' ? row.origin === 'desktop' ? t('Claude 桌面端','Claude Desktop') : 'Claude Code' : nativeId)}</strong>
                   <code className="clip" title={cwd}>{cwd === 'unresolved' ? t('目录未解析，仅查看', 'Unresolved folder, read only') : cwd}</code></span>
               </button>
               <time title={date.toLocaleString(document.documentElement.lang)}>

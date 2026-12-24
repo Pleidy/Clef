@@ -41,7 +41,12 @@ writeFileSync(join(home, '.bash_profile'), "PS1='Atlas  › '\n")
 writeFileSync(join(home, '.zshrc'), "PROMPT='%F{green}Atlas%f  %F{cyan}›%f '\n")
 copyFileSync(new URL('./shell-fixture.mjs', import.meta.url), join(home, 'test.mjs'))
 symlinkSync(process.execPath, join(home, 'node'))
+const report = 'A：成立。\n\n| 检查项目 | 结果 |\n| --- | --- |\n' + Array.from({length:48},(_,i)=>'| 会话 '+i+' 的发送状态与当前位置 | 已同步 |').join('\n')
+const command = 'pnpm --filter @clef/desktop exec vitest run tests/gauge.test.ts tests/sessions.test.ts\npnpm version:check'
 const provider = readFileSync(new URL('../../../packages/mcp/test/provider.cjs', import.meta.url), 'utf8')
+  .replace('id: "m", text', 'id: "m", phase: "final_answer", text')
+  .replace('command: "example"', 'command: '+JSON.stringify(command))
+  .replace('if (prompt === "批准")', 'if (prompt === "批准") item({type:"agentMessage",id:"report",phase:"commentary",text:'+JSON.stringify(report)+'}); if (prompt === "批准")')
 for (const driver of ['codex', 'claude']) {
   writeFileSync(join(home, driver), provider.replace('const { createInterface }', `
 if (process.argv[2] === '--version') { console.log(process.argv[1].endsWith('codex') ? '0.177.3' : '2.1.330'); process.exit() }
@@ -271,7 +276,7 @@ try {
   await until(async () => (await tabs()).length === 1, 'pty exit')
   assert.throws(() => process.kill(second.pid, 0), { code: 'ESRCH' })
 
-  await run('compile', '批准', '构建项目')
+  await run('compile', '批准', '构建项目并核对启动窗口尺寸、悬浮窗和实时会话页在不同分辨率下的布局以及长对话翻页后能否继续跟随最新输出')
   const literal = '<img src=x onerror=alert(1)>'
   const question = await run('branch', '提问', literal)
   const [liveDial] = await Promise.all([app.waitForEvent('window'),
@@ -279,9 +284,31 @@ try {
   const [brief] = await Promise.all([app.waitForEvent('window'),liveDial.locator('#dial').press('Enter')])
   await brief.locator('.title').filter({hasText:literal}).waitFor()
   assert.equal(await brief.locator('#sessions img').count(),0)
-  await brief.locator('.short').filter({hasText:/^example$/}).waitFor()
+  const compile = brief.locator('article').filter({hasText:'构建项目'})
+  await compile.locator('.short').filter({hasText:command}).waitFor()
+  assert.ok(await compile.evaluate(row=>{
+    const title=row.querySelector('.title'), progress=row.querySelector('.short'), phase=row.querySelector('.phase')
+    return progress.clientWidth>=progress.parentElement.clientWidth*.32 && phase.scrollWidth===phase.clientWidth &&
+      [title,progress].every(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==='ellipsis')
+  }))
   await button('详细',brief).click()
-  await brief.locator('.detailed article .note div').filter({hasText:/^example$/}).waitFor()
+  await compile.locator('.note div').filter({hasText:command}).waitFor()
+  const body=compile.locator('.body')
+  await body.locator('.answer').filter({hasText:'会话 47'}).waitFor()
+  const bottom=()=>body.evaluate(el=>el.scrollHeight>el.clientHeight && el.scrollHeight-el.scrollTop-el.clientHeight<4)
+  await until(bottom,'following the report')
+  await body.evaluate(el=>el.style.width='190px')
+  await until(bottom,'follow after reflow')
+  assert.ok(await compile.locator('.note div').evaluate(el=>el.clientHeight<=2*parseFloat(getComputedStyle(el).lineHeight)+1))
+  await body.evaluate(el=>el.scrollTop=36)
+  await until(()=>body.evaluate(el=>el.hasAttribute('data-paused')),'scroll up to pause')
+  await body.evaluate(el=>el.style.width='240px')
+  await body.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+  assert.equal(await body.evaluate(el=>el.scrollTop),36)
+  await body.evaluate(el=>el.scrollTop=el.scrollHeight)
+  await until(()=>body.evaluate(el=>!el.hasAttribute('data-paused')),'resume at bottom')
+  await body.evaluate(el=>el.style.width='')
+  await until(bottom,'continue following')
   await brief.keyboard.down('Escape')
   await until(()=>brief.isClosed(),'panel closes on Escape')
   await liveDial.keyboard.up('Escape')

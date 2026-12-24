@@ -32,4 +32,5 @@ export {
   Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, SquarePen, SquareTerminal, Terminal, Trash2,
   TriangleAlert, Undo2, Unplug, Wifi, WifiOff, Workflow, X,
 } from 'lucide-react'
-export { AccessChoice, Choice, EffortChoice, ModelChoice, displayModel } from './choice.tsx'
+export { displayModel } from './blocks.ts'
+export { AccessChoice, Choice, EffortChoice, ModelChoice } from './choice.tsx'

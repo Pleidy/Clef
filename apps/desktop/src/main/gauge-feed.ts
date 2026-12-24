@@ -1,6 +1,6 @@
 import { parseSystemNotification } from '@clef/contracts'
-import type { AdminResult, DesktopNotice, NativeHistorySession, ProviderAdminCommand, SessionInfo } from '@clef/contracts'
-import { dialogue, currentProgress, displayedRequest, plainText, requestText, describeAction, stepTitle, type MetricSnapshot, type Route, type SessionRow, type TurnActivity } from '../ports'
+import type { AdminResult, DesktopNotice, ListPatch, NativeHistorySession, ProviderAdminCommand, SessionInfo } from '@clef/contracts'
+import { dialogue, commandTool, displayModel, operationLabel, firstSentence, currentProgress, displayedRequest, plainText, requestText, describeAction, stepTitle, type MetricSnapshot, type Route, type SessionRow, type TurnActivity } from '../ports'
 import type { Card } from './gauge-model'
 import { hash } from './metrics-index'
 import { activity } from './task-activity'
@@ -19,12 +19,15 @@ type Entry = {
 const drivers = new Map<string,'claude'|'codex'|'agy'>([
   ['Claude Code','claude'],['Claude Desktop','claude'],['Codex','codex'],['Antigravity','agy'],
 ])
-const commandTool = /shell|command|bash/i
 const sourceName = (a:Agent) => a.title.split(' · ')[0]
 const clean = (s='') => plainText(s).replace(/^附件 · .*$/gm,'')
   .replace(/(?:file:\/\/)?\/[^\n"'<>]*?\/attachments\/[^\s"'<>)]*/g,'').trim()
 const cut = (s='', limit=300) => s.length > limit ? s.slice(0,limit-1)+'…' : s
 const tail = (s='') => s.length > 1600 ? '…'+s.slice(-1599) : s
+function bodyText(raw='') {
+  return tail(clean(raw).replace(/^[ \t]*\|?([^|\n]+(?:\|[^|\n]+)+)\|?[ \t]*$/gm,(_,row:string) =>
+    row.trim().split(/[ \t]*\|[ \t]*/).join(' · ')))
+}
 function elapsed(ms:number) {
   const seconds = Math.floor(Math.max(0,ms)/1000)
   return [Math.floor(seconds/60), seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
@@ -38,6 +41,8 @@ export class GaugeFeed {
   private timer?:ReturnType<typeof setTimeout>
   private watching?:string[]
   notices:DesktopNotice[] = []
+  masterTitles = new Map<string,string>()
+  chats:ListPatch['chats']
 
   constructor(private rows:Map<string,SessionRow>, private query:Query,
     private watch:(ids:string[]|null)=>void, private sessions:()=>Sessions|undefined, private changed:()=>void) {}
@@ -195,10 +200,16 @@ export class GaugeFeed {
     }
   }
 
+  private externalTitle(e:Entry) {
+    if (!e.native) return ''
+    const id=e.native.nativeId
+    return clean(this.chats?.[id]?.name || this.masterTitles.get(id) || e.native.title) || e.detail?.user?.split('\n',1)[0]
+  }
+
   route(key:number):Route|undefined {
     const e=this.page.find(entry=>entry.key===key)
     if (e?.row) return {panel:'session',sessionId:e.row.session,runId:e.row.run,turnId:e.row.turnId}
-    if (e?.native) return {panel:'master',masterSessionId:e.native.nativeId,externalTitle:e.native.title || sourceName(e.agent)}
+    if (e?.native) return {panel:'master',masterSessionId:e.native.nativeId,externalTitle:this.externalTitle(e) || sourceName(e.agent)}
   }
 
   cards(en:boolean,now:number):Card[] {
@@ -217,7 +228,8 @@ export class GaugeFeed {
       const live=d?.history?.live
       const answers=a.session && a.turnId ? d?.full ? this.sessions()?.recent(a.session,a.turnId) ?? [] : []
         : recent.filter(m=>m.role==='assistant' && !m.questions && !m.error && m.text.trim()).map(m=>m.text)
-      const answer=tail(clean(answers.at(-1)))
+      const result=e.ended && row ? this.sessions()?.turnResult(row.session,row.turnId) : undefined
+      const raw=answers.at(-1) || result || ''
       const question=pending ? requestText(pending) : recent.at(-1)?.questions?.find(q=>!q.answer)?.title
       const approval=prompt?.kind==='approval'||prompt?.kind==='worktree'
       const stepsCommand=d?.activity?.steps.some(s=>s.command && s.status==='running') || live?.tools?.some(s=>commandTool.test(s.name))
@@ -229,38 +241,35 @@ export class GaugeFeed {
       const steps=!d?.full ? [] : d.activity?.steps.filter(s=>s.kind!=='plan').slice(-3).map(s=>({
         approved:decisions.some(v=>v.stepId===s.id && v.state.status==='delivered' && v.state.result.choice.kind==='approve'),
         command:!!s.command,status:s.status,title:cut(s.command && (s.title===s.command || s.title==='commandExecution') ?
-          t('运行了 ','Ran ')+s.command : clean(stepTitle(s,t)))
+          t('运行了 ','Ran ')+s.command : clean(stepTitle(s,t)),1600)
       })) ?? recent.flatMap(m=>m.meta?.tools ?? []).filter(s=>s.status!=='running'||!live?.tools?.length).slice(-3).map(s=>({
         command:commandTool.test(s.name),status:s.status,
-        title:cut(s.summary && commandTool.test(s.name) ? s.summary : clean(s.summary || describeAction(s.name,t))),
+        title:cut(s.summary && commandTool.test(s.name) ? s.summary : clean(operationLabel({...s,value:s.summary},t)),1600),
       }))
       const active=d?.activity?.steps.findLast(s=>s.kind==='tool' && s.status==='running')
       const tool=live?.tools?.findLast(s=>s.status==='running')
-      const action=live?.phase==='thinking'?'reasoning':stepsCommand?'commandExecution':row?.activity
       const command=active?.command ?? (tool && commandTool.test(tool.name) ? tool.summary : undefined)
-      const running=active ? active.title==='commandExecution' ? command : stepTitle(active,t) : tool?.summary
-      const text=live?.focus || (!d?.full && running) || answer || running
-      const plan=live?.steps?.find(step=>step.status==='in_progress')?.title ??
-        d?.activity?.steps.find(s=>s.kind==='plan' && s.current)?.current
-      const progress=plan ? clean(plan) : command && text===command ? command : currentProgress(d?.activity,clean(text),action,en)
-      const result=e.ended && row ? this.sessions()?.turnResult(row.session,row.turnId) : undefined
+      const action=live?.phase==='thinking'?'reasoning':stepsCommand?'commandExecution':row?.activity ?? (raw?'agentMessage':undefined)
+      const progress=currentProgress(d?.activity,d?.full ? undefined : raw || d?.activity?.progress,action,en,live)
+      const completed=phase==='completed' ? firstSentence(clean((result || raw)
+        .replace(/^[ \t]*(?:#{1,6}\s+.*|\|.*\|)[ \t]*$/gm,'')).replace(/^(?:已完成|Completed)(?:[。.:：!！\s]+|$)/i,'')) : ''
       const failure=row?.failure ?? recent.at(-1)?.error
       const note=sending?.state.status==='decided' ? now-sending.state.result.decidedAt>=10000 ?
         t('送达待确认','Delivery unconfirmed') : t('已批准，正在送达','Approved, delivering') :
         phase==='waiting' ? approval ? question : clean(question) : failure ? clean(describeAction(failure,t)) :
-        e.ended ? clean(result || answer) : command ?? clean(tool?.summary)
+        e.ended ? completed : command
       const user=d?.full ? d.user ?? '' : ''
       const placeholder=d?.failed || !a.session && !e.native && e.matchAfter!==Infinity ?
         t('暂时读不到对话内容','Conversation temporarily unavailable') : t('正在读取…','Loading…')
       return { key:e.key,open:!!this.route(e.key),phase,status,source:cut(source),
-        title:cut(clean(a.session?row?.title ?? a.title:e.native?.title) || source),
-        model:cut([a.model,a.effort].filter(Boolean).join(' · '),100),
+        title:cut((a.session ? clean(row?.title ?? a.title) : this.externalTitle(e)) || source),
+        model:cut([a.model && displayModel(a.model),a.effort].filter(Boolean).join(' · '),100),
         rate:(!e.ended && a.rate>0?Math.round(a.rate):'—')+' tok/s',
         elapsed:e.start?t('已用 ','Elapsed ')+elapsed((e.ended ?? now)-e.start):'',
-        user,earlier:d?.full ? tail(clean(answers.at(-2))) : '',steps,
-        answer:!d?.full ? '' : !answer && !user && !steps.length ? placeholder : note===answer ? '' : answer,
-        progress:cut(phase==='waiting' || e.ended ? note || status : progress),
-        note:d?.full ? cut(note,800) : '',
+        user,earlier:d?.full ? bodyText(answers.at(-2)) : '',steps,
+        answer:!d?.full ? '' : !raw && !user && !steps.length ? placeholder : bodyText(raw),
+        progress:cut(phase==='waiting' || e.ended ? note || status : progress===command ? progress : clean(progress)),
+        note:d?.full ? cut(note,note===progress ? 300 : 800) : '',
       }
     })
   }
