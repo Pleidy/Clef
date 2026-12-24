@@ -35,7 +35,10 @@ export async function triggerService(data: string, ledger: TriggerLedger) {
   }
   const timers = new Map<string, NodeJS.Timeout>()
   const sent: number[] = []
-  const watcher = inboxWatcher(inbox, () => { void enqueue(scan) })
+  const watcher = inboxWatcher(inbox, () => {
+    enqueue(scan)
+    return tail
+  })
   const control = await controlServer(data, call => enqueue<unknown>(async () => {
     switch (call.op) {
       case 'config.get': return readConfig(settings)

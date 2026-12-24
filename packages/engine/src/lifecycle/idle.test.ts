@@ -252,7 +252,7 @@ it('refuses a live external writer and sends the edited queued message on exit b
     await vi.waitFor(() => expect(f.ledger.desktopState().turns[waiting.turnId!].outcome?.work).toBe('succeeded'), { timeout: 5000 })
     expect(f.writes().at(-1)).toBe('native edited')
     expect(await takeover()).toMatchObject({ kind: 'takeover', receipt: { result: { status: 'accepted', state: 'started' } } })
-    await vi.waitFor(() => expect(f.writes().at(-1)).toBe('native after'))
+    await vi.waitFor(() => expect(f.writes().at(-1)).toBe('native after'), { timeout: 5000 })
   } finally {
     external.stdin.end()
     await exit

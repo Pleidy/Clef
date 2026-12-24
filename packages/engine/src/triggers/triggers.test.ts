@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createConnection } from 'node:net'
 import { createInterface } from 'node:readline'
@@ -85,8 +85,36 @@ it('wakes for a delivery made during the initial scan', async () => {
   })
   try {
     watcher.start()
-    await vi.waitFor(() => expect(scans).toBeGreaterThan(1))
+    await vi.waitFor(() => expect(scans).toBeGreaterThan(1), { timeout: 3000 })
   } finally { watcher.stop() }
+})
+
+it('picks up a delivery without watch notifications and stops polling on stop', async () => {
+  using dir = mkdtempDisposableSync('/tmp/triggers-')
+  const silent = fs.watch(dir.path, { persistent: false })
+  using _watch = vi.spyOn(fs, 'watch').mockReturnValue(silent)
+  const file = join(dir.path, 'request1.json')
+  const processed: string[] = []
+  const scan = vi.fn(() => {
+    if (existsSync(file)) {
+      processed.push(JSON.parse(readFileSync(file, 'utf8')).id)
+      fs.unlinkSync(file)
+    }
+  })
+  const watcher = inboxWatcher(dir.path, scan)
+  vi.useFakeTimers()
+  try {
+    watcher.start()
+    writeFileSync(file, JSON.stringify(notify('request1')))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(processed).toEqual(['request1'])
+    watcher.stop()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(scan).toHaveBeenCalledTimes(2)
+  } finally {
+    watcher.stop()
+    vi.useRealTimers()
+  }
 })
 
 it('debounces concurrent files, expires, deduplicates, limits and hot stops', async () => {

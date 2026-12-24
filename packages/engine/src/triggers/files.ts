@@ -1,4 +1,4 @@
-import { constants, watch, type FSWatcher } from 'node:fs'
+import fs, { constants, type FSWatcher } from 'node:fs'
 import { open, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { configSchema, defaults, requestSchema } from './schema.ts'
@@ -26,22 +26,38 @@ export async function atomicJson(path: string, value: unknown) {
   await rename(tmp, path)
 }
 
-export function inboxWatcher(path: string, scan: () => void) {
+export function inboxWatcher(path: string, scan: () => void | Promise<void>) {
   let watcher: FSWatcher | undefined
   let timer: NodeJS.Timeout | undefined
+  let scanning = false
+  let pending = false
+  function schedule(delay: number) {
+    clearTimeout(timer)
+    if (scanning) pending = true
+    else if (delay) timer = setTimeout(run, delay).unref()
+    else void run()
+  }
+  async function run() {
+    scanning = true
+    pending = false
+    try { await scan() }
+    finally {
+      scanning = false
+      // macOS can miss deliveries before the directory watch becomes active.
+      if (watcher) schedule(pending ? 50 : 2000)
+    }
+  }
   function stop() {
     clearTimeout(timer)
+    pending = false
     watcher?.close()
     watcher = undefined
   }
   function start() {
     stop()
-    watcher = watch(path, { persistent: false }, () => {
-      clearTimeout(timer)
-      timer = setTimeout(scan, 50)
-    })
+    watcher = fs.watch(path, { persistent: false }, () => schedule(50))
     watcher.once('error', start)
-    scan()
+    schedule(0)
   }
   return { start, stop }
 }
