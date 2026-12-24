@@ -195,7 +195,8 @@
   .row>*:first-child{margin-right:auto}
   .title{font-size:14px;font-weight:640;color:var(--ink)}
   .phase{gap:5px;color:var(--tint);font-weight:630}
-  .clip.short{flex:0 1 auto;min-width:33%;text-align:right}.phase{flex:none}.meta{gap:20px}
+  #details:not(.detailed) .title:has(~.short:not(:empty)){max-width:50%}
+  .clip.short{flex:1;text-align:right}.phase{flex:none}.meta{gap:20px}
   #details:not(.detailed) .meta::after,.detailed .brief,#details:not(.detailed) .body,#details:not(.detailed) footer{display:none}
   .body{flex:auto;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;white-space:pre-wrap;
     display:flex;flex-direction:column;gap:14px;padding:15px;font-weight:400;font-size:14px;line-height:1.58;overflow-anchor:none}

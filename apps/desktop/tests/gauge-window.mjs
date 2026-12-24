@@ -19,7 +19,7 @@ app.whenReady().then(async()=>{
   feed.notices=[{turnId:'t0',decision:{requestedAt:now,state:{status:'pending'},prompt:{kind:'approval',text:'同步场次'}}}]
   const cards=feed.cards.bind(feed)
   const command='pnpm --filter @clef/desktop exec vitest run tests/gauge.test.ts tests/sessions.test.ts\npnpm version:check'
-  feed.cards=(...args)=>cards(...args).map(c=>({...c,title:'构建项目并核对窗口尺寸和实时会话页在不同分辨率下的布局与长对话滚动位置',
+  feed.cards=(...args)=>cards(...args).map((c,i)=>({...c,title:i===1?'gauge 布局':'构建项目并核对窗口尺寸和实时会话页在不同分辨率下的布局与长对话滚动位置',
     answer:'报告正文与各项检查结果。\n'.repeat(48),progress:command,note:command+'\n正在执行命令'}))
   let route
   const gauge=floating(feed,r=>{route=r},(key,value)=>{snapshot.settings[key]=value},()=>undefined)
@@ -81,10 +81,13 @@ app.whenReady().then(async()=>{
   await click(panel,'#fold')
   assert.ok(await read(panel,"document.querySelector('#finished').hidden"))
   assert.ok(await read(panel,`(()=>{
-    const row=document.querySelector('article')
-    const title=row.querySelector('.title'),progress=row.querySelector('.short'),phase=row.querySelector('.phase')
-    return progress.clientWidth>=progress.parentElement.clientWidth*.32 && phase.scrollWidth===phase.clientWidth &&
-      [title,progress].every(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==='ellipsis')
+    const [long,short]=document.querySelectorAll('article .title')
+    const clipped=el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==='ellipsis'
+    return short.scrollWidth===short.clientWidth && clipped(long) && long.clientWidth>=long.parentElement.clientWidth*.5 &&
+      [long,short].every(title=>{
+        const row=title.parentElement,progress=row.querySelector('.short'),phase=row.querySelector('.phase')
+        return clipped(progress) && progress.clientWidth>=row.clientWidth*.32 && phase.scrollWidth===phase.clientWidth
+      })
   })()`))
   await click(panel,'#detail')
   const body=code=>read(panel,`(()=>{const el=document.querySelector('article .body');return ${code}})()`)
