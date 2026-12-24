@@ -12,9 +12,9 @@ type Query = (command:ProviderAdminCommand)=>Promise<AdminResult>
 type History = Awaited<ReturnType<typeof dialogue>>
 type Entry = {
   key:number; agent:Agent; row?:SessionRow; start?:number; order:number; ended?:number
-  phase:Card['phase']; native?:NativeHistorySession; matchAfter?:number; readAfter?:number
+  phase:Card['phase']; native?:NativeHistorySession; matchAfter?:number
   detail?:{full:boolean; cancel?:()=>void; user?:string; activity?:TurnActivity; failed?:boolean
-    history?:History; recent?:History['messages']; final?:boolean}
+    history?:History; recent?:History['messages']; readAfter?:number; readAt?:number; final?:boolean}
 }
 const drivers = new Map<string,'claude'|'codex'|'agy'>([
   ['Claude Code','claude'],['Claude Desktop','claude'],['Codex','codex'],['Antigravity','agy'],
@@ -182,8 +182,11 @@ export class GaugeFeed {
         data.cancel?.()
         entry.detail=undefined
       } else if (data && data.full!==detail) {
-        data.cancel?.()
-        entry.detail=entry.native ? {...data,full:detail} : {full:detail}
+        if (entry.native) data.full=detail
+        else {
+          data.cancel?.()
+          entry.detail={full:detail}
+        }
       }
     }
     for (const entry of visible) {
@@ -208,8 +211,10 @@ export class GaugeFeed {
           if (entry.detail===data) { data.failed=true; this.changed() }
         })
       }
-      if (entry.native && entry.readAfter!==Infinity && (entry.ended ? !data.final : now>=(entry.readAfter ?? 0))) {
-        entry.readAfter=Infinity
+      if (entry.native && data.readAfter!==Infinity && (entry.ended ? !data.final : now>=(data.readAfter ?? 0))) {
+        data.readAfter=Infinity
+        // Claude drops its parser cache after 15s, so the next read is a cold start again.
+        const cold=data.readAt===undefined || entry.native.driver==='claude' && now-data.readAt>=15000
         const final=!!entry.ended
         void dialogue(entry.native,this.query,data.history,()=>entry.detail===data).then(history=>{
           if (entry.detail!==data) return
@@ -222,10 +227,12 @@ export class GaugeFeed {
           data.failed=!data.user && !data.recent.length
           entry.start ??= history.live?.startedAt
         }).catch(()=>{ data.failed=true }).finally(()=>{
+          if (entry.detail!==data) return
           data.final=final
           const finished=Date.now()
-          entry.readAfter=finished+Math.max(5000,(finished-now)*10)
-          if (entry.detail) this.changed()
+          if (!data.failed) data.readAt=finished
+          data.readAfter=finished+(cold && !data.failed ? 5000 : Math.max(5000,(finished-now)*10))
+          this.changed()
         })
       }
     }
@@ -234,7 +241,7 @@ export class GaugeFeed {
       if (!driver) continue
       for (const e of entries) e.matchAfter=Infinity
       void this.match(driver,entries).catch(()=>{}).finally(()=>{
-        for (const e of entries) if (!e.native) e.matchAfter=Date.now()+10000
+        for (const e of entries) if (!e.native) e.matchAfter=e.detail ? Date.now()+10000 : undefined
         if (entries.some(e=>e.detail)) this.changed()
       })
     }

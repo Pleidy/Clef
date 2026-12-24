@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { GaugeFeed } from '../src/main/gauge-feed'
 import { hash } from '../src/main/metrics-index'
 import { activity } from '../src/main/task-activity'
@@ -370,6 +370,63 @@ it('keeps running commands verbatim in brief progress, steps and details for Cle
   vi.mocked(activity).mockReset()
 })
 
+async function slowHistory(driver:'codex'|'claude'='codex') {
+  vi.useFakeTimers()
+  const session={nativeId:'long',title:'日志',driver,cwd:'/tmp',updatedAt:0,origin:'tui',writer:null} as const
+  const page:AdminResult={kind:'detail',session,next:null,revision:'rev',messages:[{role:'assistant',text:'读取完成'}]}
+  const pending=Promise.withResolvers<AdminResult>()
+  const read=vi.fn(async():Promise<AdminResult>=>page).mockImplementationOnce(()=>pending.promise)
+  const feed=new GaugeFeed(new Map(),async c=>c.kind==='history' ?
+    {kind:'history',sessions:[session],next:null} : read(),vi.fn(),()=>undefined,vi.fn())
+  onTestFinished(()=>{feed.close();vi.useRealTimers()})
+  const s=sample()
+  s.agents=[{sid:hash('long'),provider:'',title:driver==='claude'?'Claude Code':'Codex',at:1,rate:0}]
+  feed.update(s,false,Date.now())
+  const select=async(ms:number,full=true)=>{
+    await vi.advanceTimersByTimeAsync(ms)
+    feed.select(0,1,full)
+    await vi.advanceTimersByTimeAsync(0)
+    return feed.cards(false,Date.now())[0]
+  }
+  await select(0)
+  await select(0)
+  await vi.advanceTimersByTimeAsync(4200)
+  return {select,read,pending,page}
+}
+
+it('keeps an in-flight external read across brief and detail mode switches',async()=>{
+  const {select,read,pending,page}=await slowHistory()
+  await select(0,false)
+  await select(0,true)
+  pending.resolve(page)
+  expect((await select(0)).answer).toBe('读取完成')
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
+it('refreshes five seconds after a slow first read and after the Claude cache expires',async()=>{
+  const {select,read,pending,page}=await slowHistory('claude')
+  pending.resolve(page)
+  await select(0)
+  await select(4999)
+  expect(read).toHaveBeenCalledTimes(1)
+  await select(1)
+  expect(read).toHaveBeenCalledTimes(2)
+  read.mockImplementationOnce(async()=>{vi.setSystemTime(Date.now()+4200);return page})
+  await select(15000)
+  await select(5000)
+  expect(read).toHaveBeenCalledTimes(4)
+})
+
+it('retains cost-based backoff when the first history read fails',async()=>{
+  const {select,read,pending}=await slowHistory()
+  pending.reject(Error())
+  await select(0)
+  await select(41999)
+  expect(read).toHaveBeenCalledTimes(1)
+  await select(1)
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
 it('retries unseen histories, throttles incremental reads by cost and refreshes on completion',async()=>{
   vi.useFakeTimers()
   const session={nativeId:'id',title:'**日志**\n附件 · /tmp/attachments/id/file',driver:'agy',cwd:'/tmp',updatedAt:0,origin:'desktop',writer:null} as const
@@ -400,18 +457,22 @@ it('retries unseen histories, throttles incremental reads by cost and refreshes 
     expect((await tick(1)).open).toBe(false)
     expect((await tick(10000)).open).toBe(true)
     expect(await tick(0)).toMatchObject({progress:'读取记录',answer:'',user:''})
-    const card=await tick(7999,true)
+    const card=await tick(4999,true)
     expect(card).toMatchObject({title:'日志',user:'检查记录',answer:'已完成\n\n查看 记录 和 结果。'})
     expect(JSON.stringify(card)).not.toContain('/attachments/')
     expect(query).toHaveBeenCalledTimes(4)
     await tick(1,true)
     expect(query).toHaveBeenLastCalledWith(expect.objectContaining({kind:'detail',revision:'rev'}))
     expect(query).toHaveBeenCalledTimes(5)
+    await tick(7999,true)
+    expect(query).toHaveBeenCalledTimes(5)
+    await tick(1,true)
+    expect(query).toHaveBeenCalledTimes(6)
     s.agents=[]
     s.data={...s.data,finished:[{sid,state:'completed'}]}
     await tick(1,true)
     await tick(1,true)
-    expect(query).toHaveBeenCalledTimes(6)
+    expect(query).toHaveBeenCalledTimes(7)
   } finally {feed.close();vi.useRealTimers()}
 })
 
