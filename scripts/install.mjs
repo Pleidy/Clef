@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
@@ -170,6 +170,7 @@ async function switchApp(paths, system, freeze) {
   if (existsSync(destination)) system.verify(destination)
   const restart = system.loaded(label)
   const marker = join(data, 'activation-pending.json')
+  const snapshots = join(data, 'snapshots')
   const recovering = existsSync(marker)
   const changed = shouldInstall(destination, paths.source)
   if (restart && !changed && !recovering) {
@@ -188,7 +189,7 @@ async function switchApp(paths, system, freeze) {
     renameSync(marker + '.part', marker)
   }
   if (!recovering) {
-    await snapshot(data, join(data, 'snapshots', record.id))
+    await snapshot(data, join(snapshots, record.id))
     mark('prepared')
   }
   checkLease?.()
@@ -251,7 +252,18 @@ async function switchApp(paths, system, freeze) {
   }
   system.run('/usr/bin/open', [app])
   mark('verified')
-  renameSync(marker, join(data, 'snapshots', record.id, 'activation.json'))
+  try {
+    rmSync(marker)
+    if (lstatSync(snapshots).isDirectory()) {
+      for (const entry of readdirSync(snapshots, { withFileTypes: true })) {
+        if (entry.isDirectory() && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(entry.name)) {
+          rmSync(join(snapshots, entry.name), { recursive: true })
+        }
+      }
+    }
+  } catch {
+    console.warn('安装已成功，快照清理未完成，下次安装时重试')
+  }
   if (record.previousBundle) rmSync(record.previousBundle, { recursive: true, force: true })
   console.log('Ready', label, 'desktop opened')
 }

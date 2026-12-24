@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -343,12 +343,23 @@ it.runIf(process.platform === 'darwin')('runs activation once and does not resta
     },
   }
   const pending = join(data, 'activation-pending.json')
+  const snapshots = join(data, 'snapshots')
+  const old = join(snapshots, randomUUID())
+  const link = randomUUID()
+  mkdirSync(old, { recursive: true })
+  mkdirSync(join(snapshots, 'other'))
+  symlinkSync('other', join(snapshots, link))
+  writeFileSync(join(snapshots, 'rollback.sqlite'), 'rollback')
+  writeFileSync(join(data, 'settings.json'), '{}')
   await expect(install(paths, { ...system, verifyRuntime() { throw Error('bad runtime') } })).rejects.toThrow('bad runtime')
   const record = JSON.parse(readFileSync(pending, 'utf8'))
   expect(record.phase).toBe('activating')
   expect(existsSync(record.previousBundle)).toBe(true)
+  expect(existsSync(old)).toBe(true)
+  expect(readFileSync(join(snapshots, record.id, 'settings.json'), 'utf8')).toBe('{}')
   await install(paths, system)
   expect(existsSync(pending)).toBe(false)
+  expect(readdirSync(snapshots).sort()).toEqual([link, 'other', 'rollback.sqlite'])
   expect(existsSync(record.previousBundle)).toBe(false)
   await install(paths, system)
   expect(calls).toEqual(['idle', 'quit', 'kill', 'print', 'kickstart', 'idle', 'quit', 'kill', 'print', 'kickstart', 'open'])
