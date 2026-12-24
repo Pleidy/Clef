@@ -108,13 +108,15 @@ export function panelQuotas(s:MetricSnapshot, active:boolean) {
 type Blocks = {quotas:number; expanded:boolean; lines:number; results:number; requests:number; providers:number; week:boolean}
 export function panelHeight(available:number,count:number,columns:number,b:Blocks) {
   const heading=columns>1?86:122
-  const sessions=columns ? (columns===1?516:476) : count*72
   const requests=Math.min(2,b.requests)*124+(b.requests>2?32:0)
   const quota=!count && b.quotas ? 51+46*b.quotas : 0
   const recent=b.lines && (!count || b.expanded) ? 39+43*b.lines+21*b.results : 0
   const footer=count && (b.quotas || b.lines) ? 40 : 0
   let distribution=!count && b.providers ? 71+Math.ceil(b.providers/3)*20 : 0
-  const base=heading+sessions+requests+quota+recent+footer
+  const fixed=heading+requests+quota+recent+footer
+  // At 240px the card still has 117px for its scrollable body.
+  const sessions=columns ? Math.max(240,Math.min(columns===1?516:476,available-fixed)) : count*72
+  const base=fixed+sessions
   const chart=distribution?123:136
   const week=!count && b.week && base+distribution+chart<=available
   if (base+distribution>available) distribution=0

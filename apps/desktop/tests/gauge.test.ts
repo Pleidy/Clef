@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { GaugeFeed } from '../src/main/gauge-feed'
 import { hash } from '../src/main/metrics-index'
 import { activity } from '../src/main/task-activity'
-import { readInfo } from '../src/main/task-ipc'
+import { readInfo, readTurnResult } from '../src/main/task-ipc'
 import { panelContains, panelLayout, panelHeight, panelUsage, panelQuotas, gaugeBounds, gaugeModel, gaugeSize } from '../src/main/gauge-model'
 import { defaults, mergeSettings } from '../src/main/source-defaults'
 import { quotaKey } from '../src/metric-sources'
@@ -10,7 +10,7 @@ import { displayModel, coordination, type MetricSnapshot, type SessionRow } from
 import type { AdminResult, DesktopNotice, ProviderAdminCommand } from '@clef/contracts'
 
 vi.mock('../src/main/task-activity',()=>({activity:vi.fn(()=>vi.fn())}))
-vi.mock('../src/main/task-ipc',()=>({readInfo:vi.fn()}))
+vi.mock('../src/main/task-ipc',()=>({readInfo:vi.fn(),readTurnResult:vi.fn(async()=>'')}))
 
 function sample() {
   const settings = defaults('/test')
@@ -125,6 +125,18 @@ it('fits only populated sections and drops the week before the provider distribu
   expect(panelHeight(640,1,0,{...empty,...all,expanded:true}).height).toBe(465)
 })
 
+it.each([
+  [642,1,0,480], [642,1,1,356], [642,4,0,476], [642,4,1,392],
+  [560,1,0,398], [560,1,1,274], [560,4,0,434], [560,4,1,310],
+])('fits the footer in %i px with %i detail cards and %i approvals',(room,count,requests,sessions)=>{
+  const parts={...empty,quotas:1,lines:3,results:3,requests}
+  const fixed=(count===1?122:86)+124*requests+40
+  expect(panelHeight(room,count,count,parts)).toMatchObject({height:fixed+sessions,sessions})
+  expect(panelHeight(room,count,count,{...parts,expanded:true})).toMatchObject({
+    height:room,sessions:Math.max(240,room-fixed-231),
+  })
+})
+
 it('combines today’s Clef and local usage and keeps missing calendar days at zero',()=>{
   const now=new Date(2026,11,24,13).getTime()
   const s={...sample(),today:{input:90,output:10},history:{'2026-12-24':{input:90,output:10},'2026-12-22':{input:20,output:0}},
@@ -147,6 +159,49 @@ it('routes only current Clef results, using cached first sentences without readi
   expect(finished.map(r=>[r.state,r.result])).toEqual([['completed','保存成功。'],['failed',''],['stopped','']])
   expect(feed.route(finished[0].key)).toEqual({panel:'session',runId:'r',sessionId:'3',turnId:'t3'})
   expect(query).not.toHaveBeenCalled()
+  feed.close()
+})
+
+it('reads only visible results of never-opened sessions once, including a failed read',async()=>{
+  const rows=new Map<string,SessionRow>()
+  for(let i=0;i<5;i++) rows.set(String(i),{session:String(i),turnId:'t'+i,updatedAt:i,
+    state:i===0?'running':'completed',title:'任务'} as SessionRow)
+  const read=vi.mocked(readTurnResult).mockClear().mockResolvedValueOnce('第一句。第二句。')
+    .mockRejectedValueOnce(Error()).mockResolvedValueOnce('第三条。')
+  const changed=vi.fn()
+  const feed=new GaugeFeed(rows,vi.fn(),vi.fn(),()=>undefined,changed)
+  const s={...sample(),agents:[]}
+  feed.update(s,false,100)
+  feed.sections(false,100)
+  expect(read).not.toHaveBeenCalled()
+  const results=()=>feed.sections(false,100,true).finished.map(r=>r.result)
+  expect(results()).toEqual(['','',''])
+  results()
+  await Promise.resolve()
+  expect(changed).toHaveBeenCalledTimes(2)
+  expect(results()).toEqual(['第一句。','','第三条。'])
+  feed.close()
+  feed.update(s,false,200)
+  expect(results()).toEqual(['第一句。','','第三条。'])
+  expect(read.mock.calls).toEqual([['t4'],['t3'],['t2']])
+  feed.close()
+})
+
+it('shares an unsubscribed brief card’s completion with recent sessions',async()=>{
+  const row={session:'s',turnId:'t',state:'running',title:'任务'} as SessionRow
+  const read=vi.mocked(readTurnResult).mockClear().mockResolvedValueOnce('已保存。第二句。')
+  const feed=new GaugeFeed(new Map([['s',row]]),vi.fn(),vi.fn(),()=>undefined,vi.fn())
+  const s={...sample(),agents:[]}
+  feed.update(s,false,100)
+  feed.select(0,1,false)
+  row.state='completed'
+  feed.update(s,false,200)
+  feed.cards(false,200)
+  await Promise.resolve()
+  expect(feed.cards(false,200)[0].progress).toBe('已保存。')
+  feed.update(s,false,8200)
+  expect(feed.sections(false,8200).finished[0].result).toBe('已保存。')
+  expect(read).toHaveBeenCalledExactlyOnceWith('t')
   feed.close()
 })
 

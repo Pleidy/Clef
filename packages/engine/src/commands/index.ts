@@ -66,7 +66,7 @@ export async function planCommand(initial: State, store: Store, workspace: Works
       if (reason) return reject(reason)
     }
     if (runId && runId !== task.runId) {
-      if (previous.status !== 'ended' || session.status !== 'open') return reject('inactive-turn')
+      if (session.status !== 'open' || (previous.status !== 'ended' && previous.status !== 'interrupted')) return reject('inactive-turn')
       // Only the session carries over. Prior turns and their attempts stay in the original run.
       const sessions = { ...state.sessions }
       delete sessions[sessionId]

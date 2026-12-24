@@ -2,7 +2,7 @@
 
 **Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-`v1.0.0` · `Build 10074` · `Wire v31` · [简体中文](README.zh-CN.md)
+`v1.0.0` · `Build 10075` · `Wire v31` · [简体中文](README.zh-CN.md)
 
 ---
 

@@ -115,6 +115,13 @@ export async function readInfo(body: Extract<Command['body'], { kind: 'projectLi
   return readItem(result.ref!)
 }
 
+export async function readTurnResult(turnId: string) {
+  // One page covers the gauge's 300-character preview even in UTF-8.
+  const page = await query({ type: 'item.get', requestId: crypto.randomUUID(), ref: 'report/' + turnId,
+    offset: 0, maxBytes: 1200 }, 'item.page')
+  return Buffer.from(page.data, 'base64').toString()
+}
+
 async function readItem(ref: string) {
   const parts: Buffer[] = []
   let offset: number | null = 0

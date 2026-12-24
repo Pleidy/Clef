@@ -4,7 +4,7 @@ import { dialogue, commandTool, displayModel, operationLabel, firstSentence, cur
 import type { Card } from './gauge-model'
 import { hash } from './metrics-index'
 import { activity } from './task-activity'
-import { readInfo } from './task-ipc'
+import { readInfo, readTurnResult } from './task-ipc'
 import type { Sessions } from './sessions'
 
 type Agent = MetricSnapshot['agents'][number]
@@ -24,6 +24,7 @@ const sourceName = (a:Agent) => a.title.split(' · ')[0]
 const clean = (s='') => plainText(s).replace(/^附件 · .*$/gm,'')
   .replace(/(?:file:\/\/)?\/[^\n"'<>]*?\/attachments\/[^\s"'<>)]*/g,'').trim()
 const cut = (s='', limit=300) => s.length > limit ? s.slice(0,limit-1)+'…' : s
+const preview = (text:string) => firstSentence(clean(cut(text)))
 const tail = (s='') => s.length > 1600 ? '…'+s.slice(-1599) : s
 function bodyText(raw='') {
   return tail(clean(raw).replace(/^[ \t]*\|?([^|\n]+(?:\|[^|\n]+)+)\|?[ \t]*$/gm,(_,row:string) =>
@@ -40,6 +41,7 @@ export class GaugeFeed {
   private page:Entry[] = []
   private serial = 0
   private finished:SessionRow[] = []
+  private sentences=new Map<string,string>()
   private pending:{row:SessionRow; decision:Decision}[] = []
   private links=new Map<number,SessionRow>()
   private keys=new WeakMap<SessionRow,number>()
@@ -136,6 +138,9 @@ export class GaugeFeed {
       } else next = Math.min(next,e.ended+8000-now)
     }
     if (next < Infinity) this.timer=setTimeout(this.changed,next)
+    for (const id of this.sentences.keys()) {
+      if (!this.entries.has(id) && !this.finished.some(row=>row.turnId===id)) this.sentences.delete(id)
+    }
     if (hover && waiting.size) this.order=this.order.filter(e=>!waiting.has(e.agent.turnId!))
     if (!hover) this.order = [...this.entries.values()].sort((a,b)=>
       Number(b.phase==='waiting')-Number(a.phase==='waiting') || a.order-b.order || a.key-b.key)
@@ -241,7 +246,26 @@ export class GaugeFeed {
     return clean(this.chats?.[id]?.name || this.masterTitles.get(id) || e.native.title) || e.detail?.user?.split('\n',1)[0]
   }
 
-  sections(en:boolean,now:number) {
+  private result(row:SessionRow,full=false) {
+    const {session,turnId}=row
+    const current=this.sessions()?.turnResult(session,turnId)
+    if (current) {
+      const sentence=preview(current)
+      this.sentences.set(turnId,sentence)
+      return full ? current : sentence
+    }
+    const cached=this.sentences.get(turnId)
+    if (cached!==undefined) return cached
+    // The empty entry covers both an in-flight read and a failed read.
+    this.sentences.set(turnId,'')
+    void readTurnResult(turnId).then(text=>{
+      this.sentences.set(turnId,preview(text))
+      this.changed()
+    }).catch(()=>{})
+    return ''
+  }
+
+  sections(en:boolean,now:number,expanded=false) {
     this.links.clear()
     const link=(row:SessionRow)=>{
       let key=this.keys.get(row)
@@ -256,12 +280,12 @@ export class GaugeFeed {
         question:cut(requestText(d)),impact:cut(clean(d.impact))}
     })
     const finished=this.finished.filter(row=>!this.entries.has(row.turnId)).map(row=>{
-      const result=this.sessions()?.turnResult(row.session,row.turnId)
+      const result=!this.order.length || expanded ? this.result(row) : ''
       const at=row.providerEndedAt ?? row.updatedAt
       const mins=at && Math.max(1,Math.floor((now-at)/60000))
       const age=!mins?'':mins<60 ? (en?mins+'m ago':mins+' 分钟前') :
         mins<1440 ? Math.floor(mins/60)+(en?'h ago':' 小时前') : Math.floor(mins/1440)+(en?'d ago':' 天前')
-      return {...link(row),age,state:row.state,result:result?firstSentence(clean(cut(result))):''}
+      return {...link(row),age,state:row.state,result}
     })
     return {requests,more:this.pending.length-requests.length,finished}
   }
@@ -288,7 +312,7 @@ export class GaugeFeed {
       const live=d?.history?.live
       const answers=a.session && a.turnId ? d?.full ? this.sessions()?.recent(a.session,a.turnId) ?? [] : []
         : recent.filter(m=>m.role==='assistant' && !m.questions && !m.error && m.text.trim()).map(m=>m.text)
-      const result=e.ended && row ? this.sessions()?.turnResult(row.session,row.turnId) : undefined
+      const result=e.ended && row && d ? this.result(row,true) : undefined
       const raw=answers.at(-1) || result || ''
       const question=recent.at(-1)?.questions?.find(q=>!q.answer)?.title
       const stepsCommand=d?.activity?.steps.some(s=>s.command && s.status==='running') || live?.tools?.some(s=>commandTool.test(s.name))

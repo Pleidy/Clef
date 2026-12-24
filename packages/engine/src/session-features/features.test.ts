@@ -264,6 +264,25 @@ it('pushes quick questions to desktop and clears them on queue, steer, send-now 
   } finally { link.close() }
 }, 30000)
 
+it('moves an open session to a new run only after restart interrupts its active turn', async () => {
+  using dir = mkdtempDisposableSync('/tmp/cf-run-')
+  await using f = await fixture(dir.path)
+  const { sessionId, attemptId, turnId } = await f.start('hold')
+  await f.running(sessionId)
+  const resume = { kind: 'continue', sessionId, runId: 'next', prompt: 'again' } as const
+  expect(await f.request(resume)).toMatchObject({ status: 'rejected', reason: 'inactive-turn' })
+  await f.restart()
+  expect((await f.info(sessionId)).turns).toMatchObject([{ turnId, status: 'interrupted' }])
+  const next = await f.send(resume)
+  expect(next).toMatchObject({ sessionId, runId: 'next', state: 'started' })
+  expect(next.attemptId).not.toBe(attemptId)
+  await f.ready(next.turnId!)
+  expect((await f.info(sessionId)).turns).toMatchObject([
+    { turnId, status: 'interrupted' },
+    { turnId: next.turnId, status: 'ended', outcome: { work: 'succeeded' } },
+  ])
+}, 15000)
+
 it('resumes past a provider exit without a terminal event, including for a new consumer', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-resume-')
   await using f = await fixture(dir.path)
