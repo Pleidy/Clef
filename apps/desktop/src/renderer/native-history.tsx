@@ -63,16 +63,14 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
     <div className="pref-hint"><Info size={14}/>{t('接管额外目录的会话时，Clef 在本机分叉新线程，保留原记录。',
       'Taking over a session from another folder forks a local thread and preserves the original.')}</div>
     </>}
-    {history?.sessions.some(s => s.loadSession === false) && <Button onClick={upgrade}>
-      {t('升级 Gemini CLI 以接管会话', 'Upgrade Gemini CLI to take over sessions')}</Button>}
     <div className="pref-head"><h2>{t('接管后发送', 'Message on takeover')}</h2>
       <small>{t('在原工作目录运行，使用模型额度', 'Runs in the original folder and uses model credits')}</small></div>
     <textarea className="wide-text" rows={1} value={prompt} aria-label={t('接管后发送', 'Message on takeover')} onChange={e => setPrompt(e.target.value)}/>
-    {history?.sessions.some(s => s.loadSession === false) && <Button onClick={upgrade}>
+    {driver==='gemini' && history?.sessions.some(s => s.loadSession === false) && <Button onClick={upgrade}>
       {t('升级 Gemini CLI 以接管会话', 'Upgrade Gemini CLI to take over sessions')}</Button>}
     <div className="pref-head"><h2>{t('原生会话', 'Native sessions')}</h2>
       <Button disabled={busy} onClick={() => refresh()}><RefreshCw size={14}/>{t('刷新', 'Refresh')}</Button></div>
-    <output>{message}</output>
+    <output>{busy && history?.sessions.length ? t('正在读取…','Loading…') : message}</output>
     {!history?.sessions.length ? <p>{busy ? t('正在读取…', 'Loading…') : t('暂无会话', 'No sessions')}</p> :
       <section className="cf-card pref-rows native-sessions">
         {history.sessions.map(row => {

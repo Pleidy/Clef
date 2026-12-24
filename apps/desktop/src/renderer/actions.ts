@@ -29,6 +29,8 @@ export function useTask() {
 export class OperationError extends Error {}
 export async function admin<K extends AdminResult['kind']>(command: ProviderAdminCommand, kind: K) {
   const result = await window.clef.providerAdmin(command)
+  if (result.kind === 'error' && result.code==='codex-history-missing')
+    throw new OperationError(t('缺少更早的会话记录，仅可查看','Earlier records are missing. This conversation is read-only.'))
   if (result.kind === 'error') throw new OperationError(exitHint(result.code) ?? t('请求失败', 'Request failed') + ' · ' + result.code)
   if (result.kind !== kind) throw Error()
   return result as Extract<AdminResult, { kind: K }>

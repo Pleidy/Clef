@@ -1,13 +1,14 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { gunzipSync } from 'node:zlib'
+import { nativeHistory } from '@clef/provider-admin'
+import { gunzipSync, zstdCompressSync } from 'node:zlib'
 import { initialState, transition } from '@clef/orchestrator'
 import { openStore } from '@clef/store'
 import { taskLabel } from '@clef/wire'
 import { expect, it, vi } from 'vitest'
 import { clean, deletion, targets } from '../delete.ts'
 import { preferences } from '../phone/preferences.ts'
-import { copyPath } from './copies.ts'
+import { copyPath, masterCopies } from './copies.ts'
 import { providerAdmin } from './index.ts'
 
 it('records only display history at finish and at most once per minute while viewing, keeps disabled copies until master deletion', async () => {
@@ -90,4 +91,37 @@ it('records only display history at finish and at most once per minute while vie
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
   }
+})
+
+it('serves another history request while sharing a large compressed read and saves a joined Codex master copy',async()=>{
+  using dir=mkdtempDisposableSync('/tmp/clef-master-')
+  const folder=join(dir.path,'sessions')
+  mkdirSync(folder)
+  mkdirSync(join(dir.path,'master-copies'))
+  const {state}=transition(initialState(),{type:'dispatch',operationId:'start',taskId:'t',runId:'r',attemptId:'a',
+    sessionId:'child',turnId:'turn',input:'go',workspaceId:dir.path,execution:{routeId:'codex'},
+    name:taskLabel({title:'Child',master_session_id:'master',master_source:'Codex'})!},1)
+  const history=nativeHistory(dir.path,'codex',()=>({writer:null}))
+  const copies=masterCopies(dir.path,()=>state,()=>true,()=>history)
+  const line=(type:string,payload:object)=>JSON.stringify({type,payload})+'\n'
+  const meta=(id:string,fields={})=>line('session_meta',{id,cwd:dir.path,source:'cli',...fields})
+  const prompt=line('response_item',{role:'user',content:'start'})
+  const data=meta('base')+prompt+line('event_msg',{type:'other',data:'x'.repeat(4096)}).repeat(4096)
+  const history_base={thread_id:'base',end_byte_offset:Buffer.byteLength(data),end_ordinal_exclusive:4098}
+  writeFileSync(join(folder,'base.jsonl.zst'),zstdCompressSync(data))
+  const file=join(folder,'master.jsonl.zst')
+  writeFileSync(file,zstdCompressSync(meta('master',{history_base})+line('response_item',{role:'assistant',content:'end'})))
+  writeFileSync(join(folder,'small.jsonl'),meta('small')+prompt)
+  let done=false
+  const open=()=>copies.detail('codex','master',0,Infinity)
+  const large=Promise.all([open(),open()]).then(pages=>{done=true;return pages})
+  await new Promise(resolve=>setTimeout(resolve,5))
+  expect((await copies.detail('codex','small')).messages[0].text).toBe('start')
+  expect(done).toBe(false)
+  const [desktop,phone]=await large
+  expect(desktop.messages).toBe(phone.messages)
+  expect(desktop.messages.map(m=>m.text)).toEqual(['start','end'])
+  await copies.drain()
+  rmSync(file)
+  expect(await open()).toMatchObject({messages:[{text:'start'},{text:'end'}],session:{loadSession:false},copyAt:expect.any(Number)})
 })

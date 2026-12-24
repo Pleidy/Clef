@@ -122,7 +122,7 @@ export function refreshTurns<T extends TurnPage>(last:T|undefined,page:T):T {
 // Only retain the previous prefix if the overlap proves this was an append.
 export function mergeLatest(last:PhoneExternal|undefined,page:PhoneExternal):PhoneExternal {
   if (!last) return page
-  if (page.unchanged) return {...page,fileCount:page.fileCount??last.fileCount,copyAt:page.copyAt??last.copyAt,messages:last.messages,turns:last.turns,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
+  if (page.unchanged) return {...page,...(page.state==='readonly' && last.error && {error:last.error}),fileCount:page.fileCount??last.fileCount,copyAt:page.copyAt??last.copyAt,messages:last.messages,turns:last.turns,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
   if (page.turns) return refreshTurns(last,page)
   if (!page.revision || !last.revision || !page.next) return page
   const start=page.next-(last.next??0)

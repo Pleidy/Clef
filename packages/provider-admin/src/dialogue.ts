@@ -1,7 +1,9 @@
+import { setImmediate } from 'node:timers/promises'
+import { chunks, lines, rolloutSources, rolloutFile, rolloutId, type HistoryBase } from './codex.ts'
 import { createHash } from 'node:crypto'
 import { constants, open, stat } from 'node:fs/promises'
 import { claudeUser, codexText, codexWrapper, completedItem, interrupted, replies, summary, textOf, userText } from './content.ts'
-import { mergeChange } from './turns.ts'
+import { missingHistory, mergeChange } from './turns.ts'
 import { parseSystemNotification, type AdminResult, type ExternalFileChange, type ExternalImage, type ExternalMessageMeta, type ExternalTool } from '@clef/contracts'
 
 type Detail = Extract<AdminResult, { kind: 'detail' }>
@@ -14,9 +16,24 @@ export const phoneOutputs = new WeakMap<Detail['messages'][number],Record<string
 export const photos = new WeakMap<Detail['messages'][number],ExternalImage[]>()
 export const photoSource = new WeakMap<ExternalImage,InlinePhoto>()
 
-function source(file:string,ino:number,position:number,size:number):InlinePhoto {
+const recentPhotos=new Map<string,Buffer>()
+function source(file:string,ino:number,position:number,size:number,id:string,codex:boolean):InlinePhoto {
   return {size,async read(offset,length){
-    await using fd=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW)
+    const path=codex ? rolloutFile(file)! : file
+    const cached=codex && recentPhotos.get(id)
+    if(cached)return cached.subarray(offset,offset+length)
+    if(path.endsWith('.zst') || codex && (await stat(path)).ino!==ino){
+      const parts:Buffer[]=[]
+      for await(const chunk of chunks(path,position,position+Math.ceil(size/3)*4))parts.push(chunk)
+      const encoded=Buffer.concat(parts)
+      if(createHash('sha256').update(encoded).digest('hex')!==id)throw Error('图片不可用')
+      const data=Buffer.from(encoded.toString('ascii'),'base64')
+      recentPhotos.set(id,data)
+      while(recentPhotos.size>3 || [...recentPhotos.values()].reduce((n,p)=>n+p.length,0)>32*1024*1024)
+        recentPhotos.delete(recentPhotos.keys().next().value!)
+      return data.subarray(offset,offset+length)
+    }
+    await using fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW)
     if((await fd.stat()).ino!==ino)throw Error('图片不可用')
     const start=Math.floor(offset/3)*4
     const data=Buffer.alloc(Math.ceil((offset+length)/3)*4-start)
@@ -32,26 +49,34 @@ function imageData(part:RecordLine){
   }
 }
 
+// Large Codex prompts can contain tens of MB of base64. Keep the data in the
+// original buffer, passing only its byte offset through the JSON decoder.
+function promptJson(line:Buffer,images:Map<string,Buffer>) {
+  const parts:string[]=[]
+  let from=0,search=0
+  for (;;) {
+    const key=line.indexOf('"image_url":"data:image/',search)
+    if(key<0)break
+    const prefix=line.toString('ascii',key,key+64).match(/^"image_url":"data:image\/\w+;base64,/)
+    if(!prefix){search=key+1;continue}
+    const start=key+prefix[0].length
+    const end=line.indexOf(34,start)
+    if(end<0)break
+    const id='@'+start
+    images.set(id,line.subarray(start,end))
+    parts.push(line.toString('utf8',from,start),id)
+    search=from=end
+  }
+  parts.push(line.toString('utf8',from))
+  return parts.join('')
+}
+
 export function claudeMessage(row: RecordLine) {
   return row.type === 'user' || row.type === 'assistant'
 }
 
-export function timeline(rows: RecordLine[], claude: boolean, agent = false) {
-  const main = rows.filter(r => (agent || !r.isSidechain) && (!claude || claudeMessage(r) || r.type === 'system'))
-  if (!claude) {
-    const kept: RecordLine[] = [], starts: number[] = []
-    for (const r of main) {
-      const p = r.payload
-      if (r.type === 'event_msg' && p?.type === 'thread_rolled_back') {
-        const cut = starts.splice(Math.max(0, starts.length - p.num_turns))[0]
-        if (cut !== undefined) kept.length = cut
-      } else {
-        if (r.type === 'response_item' && p?.role === 'user' && userText(textOf(p.content)) && !parseSystemNotification(textOf(p.content))) starts.push(kept.length)
-        kept.push(r)
-      }
-    }
-    return kept
-  }
+export function claudeTimeline(rows: RecordLine[]) {
+  const main = rows.filter(r => claudeMessage(r) || r.type === 'system')
   const questions = new Map<string | null, RecordLine>()
   const removed = new Set<RecordLine>()
   for (const row of main) {
@@ -102,8 +127,7 @@ export function dialogue(rows: RecordLine[], result: Detail) {
   appendDialogue(result)(rows)
 }
 
-export function appendDialogue(result: Detail) {
-  const claude = result.session.driver === 'claude'
+export function appendDialogue(result:Detail) {
   type Message = Detail['messages'][number]
   type Operation = NonNullable<ReturnType<typeof completedItem>>
   type Call = {tool:ExternalTool, at:number, files:Change[], meta:ExternalMessageMeta, index:number, slot:number, wrapper?:boolean, inner?:Operation[]}
@@ -118,20 +142,19 @@ export function appendDialogue(result: Detail) {
   const authoritative = new Map<string,Message>()
   const pendingImages=new Map<string,Message>()
   const candidates = new Map<string,Message[]>()
-  let turnId = ''
-  let current:Message | undefined
-  let start: number | undefined, active = false
+  const claude=result.session.driver==='claude'
+  let turnId='',active=false
+  let current:Message|undefined, last:Message|undefined, start:number|undefined, steps:ExternalMessageMeta['steps']
+  let terminal:Message['state']
   const usage = new Map<string, number>()
   let changed = 0
-  let last: Detail['messages'][number] | undefined
-  let steps: ExternalMessageMeta['steps']
   function finish(at: number, duration?: number, state:Message['state']='completed', error?:string) {
     const end = last ?? current
     if (end) {
       if (at>=0) end.endedAt = at
       if (state!=='completed' || !end.state) end.state = state
       if (error) end.error = error
-    }
+    } else terminal=state
     changed = Math.min(changed, Math.max(0, result.messages.length - 1))
     active = false
     for (const [id,call] of calls) {
@@ -146,7 +169,7 @@ export function appendDialogue(result: Detail) {
   }
   function tail(message:Message,slot:number,value:string) {
     const outputs=phoneOutputs.get(message) ?? {}
-    outputs[slot]=value.slice(-2048)
+    outputs[slot]=value.length>2048 ? Buffer.from(value.slice(-2048)).toString() : value
     phoneOutputs.set(message,outputs)
     if (value.length>2048) (message.outputLengths ??= {})[slot]=value.length
   }
@@ -222,7 +245,7 @@ export function appendDialogue(result: Detail) {
     changed=Math.min(changed,index)
     result.messages[index].text=items.map(q=>[q.title,q.answer || '未回答'].join(' · ')).join('\n')
   }
-  return (rows: RecordLine[]) => {
+  function append(rows: RecordLine[]) {
     changed = result.messages.length
     for (const r of rows) {
       const at = Date.parse(r.timestamp)
@@ -462,19 +485,48 @@ export function appendDialogue(result: Detail) {
       tools: [...calls.values()].map(c => c.tool), thinking: last?.meta?.thinking } : { active }
     return changed
   }
+  return Object.assign(append,{terminal:()=>terminal})
 }
 
 export function dispatch(tool: Pick<ExternalTool,'name'|'summary'>) {
   return /(?:^|__)agent_(start|run|review|batch)$/.test(tool.name) || /\bclef\s+(?:agent[_ -])?(?:start|run|review|batch)\b/.test(tool.summary)
 }
 
+function startFile(session:Detail['session']) {
+  const detail:Detail={kind:'detail',session,messages:[],next:null}
+  return {detail,append:appendDialogue(detail),ino:0,offset:0,size:0,modified:0,compressed:false,
+    first:undefined as number|undefined,last:undefined as number|undefined,
+    ordinal:0,firstOrdinal:0,missing:false,base:'',model:undefined as string|undefined,
+    links:[] as RecordLine[],questions:new Set<string|null>(),rollback:[] as {message:Detail['messages'][number],tokens?:number}[],
+    bytes:0,expires:undefined as NodeJS.Timeout|undefined}
+}
+type FileState=ReturnType<typeof startFile>
+
+// Account for retained text (including the output side table), message objects,
+// tool references and image locations. Raw JSON and base64 are not retained.
+function dialogueBytes(detail:Detail) {
+  let bytes=1024
+  for(const m of detail.messages){
+    bytes+=1024+Buffer.byteLength(m.text)+Buffer.byteLength(m.meta?.thinking ?? '')
+    for(const tool of m.meta?.tools ?? [])bytes+=512+Buffer.byteLength(tool.summary)
+    for(const file of m.meta?.files ?? [])bytes+=256+Buffer.byteLength(file.patch ?? '')
+    for(const text of Object.values(m.outputs ?? {}))bytes+=Buffer.byteLength(text)
+    for(const text of Object.values(phoneOutputs.get(m) ?? {}))bytes+=Buffer.byteLength(text)
+    bytes+=(photos.get(m)?.length ?? 0)*512
+  }
+  return bytes
+}
+
 export function dialogueCache() {
-  const files = new Map<string, ReturnType<typeof startFile>>()
-  function startFile(session: Detail['session'], ino: number) {
-    const detail: Detail = { kind: 'detail', session, messages: [], next: null }
-    return { detail, append: appendDialogue(detail), ino, offset: 0, size: 0, modified: 0,
-      links: [] as RecordLine[], questions: new Set<string | null>(), rollback: [] as Detail['messages'],
-      expires: undefined as NodeJS.Timeout | undefined }
+  const files=new Map<string,FileState>()
+  const pending=new Map<string,Promise<Awaited<ReturnType<typeof read>>>>()
+  // Keep the joined conversation once. A different fork reads its own prefix.
+  let retained=0
+  function drop(key:string) {
+    const state=files.get(key)!
+    clearTimeout(state.expires)
+    retained-=state.bytes
+    files.delete(key)
   }
   const states=new Map<string,{file:string,modified:number,state:string}>()
   async function externalState(id:string) {
@@ -483,102 +535,171 @@ export function dialogueCache() {
     if (known.state==='running' && Date.now()-known.modified>600000) return
     if ((await stat(known.file).catch(()=>undefined))?.mtimeMs===known.modified) return known.state
   }
-  async function read(file: string, session: Detail['session']) {
-    const info = await stat(file)
-    const claude = session.driver === 'claude'
-    let state = files.get(file)
-    clearTimeout(state?.expires)
-    if (!state || state.ino !== info.ino || info.size < state.size || info.size === state.size && info.mtimeMs !== state.modified)
-      state = startFile(session, info.ino)
-    const { detail, questions, rollback } = state
-    let changed = detail.messages.length
-    const previous = detail.revision
-    if (info.size !== state.size) {
-      await using fd = await open(file)
-      const buffer = Buffer.allocUnsafe(Math.min(info.size - state.offset, 1024 * 1024))
-      let tail = Buffer.alloc(0), position = state.offset
-      while (position < info.size) {
-        const { bytesRead } = await fd.read(buffer, 0, Math.min(buffer.length, info.size - position), position)
-        if (!bytesRead) break
-        position += bytesRead
-        const chunk = tail.length ? Buffer.concat([tail, buffer.subarray(0, bytesRead)]) : buffer.subarray(0, bytesRead)
-        let from = 0
-        while (from < chunk.length) {
-          const end = chunk.indexOf(10, from)
-          if (end < 0 && position < info.size) break
-          const begin=from
-          let r
-          try { r = JSON.parse(chunk.toString('utf8', from, end < 0 ? chunk.length : end)) }
-          catch { if (end < 0) break }
-          from = end < 0 ? chunk.length : end + 1
-          if (!r || r.isSidechain) continue
-          if (claude) {
-            if (!claudeMessage(r) && r.type !== 'system') continue
-            const ask = question(r)
-            const link = { type: r.type, uuid: r.uuid, parentUuid: r.parentUuid, logicalParentUuid: r.logicalParentUuid,
-              message: ask ? { role: 'user', content: 'q' } : undefined }
-            state.links.push(link)
-            if (ask && questions.has(r.parentUuid)) {
-              const kept = timeline(state.links, true)
-              const surviving = new Set(kept.map(l => l.messageIndex))
-              detail.messages = detail.messages.filter((_, i) => surviving.has(i))
-              let i = 0
-              for (const row of kept) if (row.messageIndex !== undefined) row.messageIndex = i++
-              state.links = kept
-              state.append = appendDialogue(detail)
-              changed = 0
-            }
-            if (ask) questions.add(r.parentUuid)
-          } else if (r.type === 'event_msg' && r.payload.type === 'thread_rolled_back') {
-            let count=r.payload.num_turns
-            while (count && rollback.length) {
-              const index=detail.messages.lastIndexOf(rollback.pop()!)
-              if (index>=0) { detail.messages.length=index; count-- }
-            }
+  async function parse(state:FileState,path:string,file:string,ino:number,limit:number,agent:boolean) {
+    const claude=state.detail.session.driver==='claude'
+    const seen=new Set([path])
+    let paths:Map<string,string>|undefined
+    async function prefix(base:HistoryBase) {
+      paths??=await rolloutSources(path)
+      const previous=paths.get(base.thread_id)
+      if(!previous || seen.has(previous)){state.missing=true;return}
+      seen.add(previous)
+      const source=rolloutFile(previous)
+      if(!source){state.missing=true;return}
+      try {
+        const info=await stat(source)
+        await segment(previous,source,info.ino,0,base.end_byte_offset,true)
+      } catch {
+        state.missing=true
+      }
+    }
+    let changed=state.detail.messages.length
+    async function segment(path:string,file:string,ino:number,start:number,end:number,cut:boolean) {
+      for await(const {line,position,size} of lines(file,start,end,cut,!claude)){
+        if(!line){
+          state.offset=position+size
+          state.ordinal++
+          continue
+        }
+        const imagesInLine=!claude && size>1024*1024 && /"role":"user"|"type":"UserMessage"/.test(line.toString('latin1',0,1024))
+          ? new Map<string,Buffer>() : undefined
+        let r
+        try {r=JSON.parse(imagesInLine ? promptJson(line,imagesInLine) : line.toString())}
+        catch {
+          if(cut)state.missing=true
+          if(line.at(-1)!==10)break
+          state.offset=position+line.length
+          state.ordinal++
+          continue
+        }
+        if(!claude && position===0 && r?.type==='session_meta'){
+          const base:HistoryBase|undefined=r.payload.history_base
+          if(!cut)state.firstOrdinal=Math.max(r.payload.subagent_history_start_ordinal ?? 0,agent ? base?.end_ordinal_exclusive ?? 0 : 0)
+          if(base && base.end_ordinal_exclusive>state.firstOrdinal)await prefix(base)
+          state.ordinal=base?.end_ordinal_exclusive ?? 0
+          state.base+='/'+rolloutId(path)+'/'+(cut?end:'')
+          state.offset=line.length
+          state.ordinal++
+          continue
+        }
+        state.offset=position+line.length
+        if(state.ordinal++<state.firstOrdinal || !r || r.isSidechain && !agent)continue
+        if(agent){
+          const time=Date.parse(r.timestamp)
+          if(time>=0){state.first??=time;state.last=time}
+          if(r.payload?.model)state.model=r.payload.model
+        }
+        const {detail,questions,rollback}=state
+        if (claude) {
+          if (!claudeMessage(r) && r.type !== 'system') continue
+          const ask = question(r)
+          const link = { type: r.type, uuid: r.uuid, parentUuid: r.parentUuid, logicalParentUuid: r.logicalParentUuid,
+            message: ask ? { role: 'user', content: 'q' } : undefined }
+          state.links.push(link)
+          if (ask && questions.has(r.parentUuid)) {
+            const kept = claudeTimeline(state.links)
+            const surviving = new Set(kept.map(l => l.messageIndex))
+            detail.messages = detail.messages.filter((_, i) => surviving.has(i))
+            let i = 0
+            for (const row of kept) if (row.messageIndex !== undefined) row.messageIndex = i++
+            state.links = kept
             state.append = appendDialogue(detail)
             changed = 0
-            continue
           }
-          const before = detail.messages.length
-          changed = Math.min(changed, state.append([r]))
-          if (detail.messages.length > before || r.photoMessage || r.userMessage) {
-            const message=r.photoMessage ?? r.userMessage ?? detail.messages[before]
-            if (r.photoMessage && message.human) changed=Math.min(changed,detail.messages.indexOf(message))
-            const content=claude?r.message?.content:r.payload?.content ?? r.payload?.item?.content
-            if(message.role==='user' && Array.isArray(content)){
-              const images:ExternalImage[]=[]
-              for(const part of content){
-                const photo=imageData(part)
-                if(!photo || !/^image\/(png|jpe?g|webp|gif|heic)$/i.test(photo.mime))continue
-                const at=chunk.subarray(begin,from).indexOf(photo.data)
-                if(at<0)continue
-                const ext=photo.mime.split('/')[1]
-                const id=createHash('sha256').update(photo.data).digest('hex')
-                const image={name:'图片.'+ext,file:id+'.'+ext}
-                photoSource.set(image,source(file,info.ino,position-chunk.length+begin+at,Buffer.byteLength(photo.data,'base64')))
-                images.push(image)
-              }
-              if(images.length)photos.set(message,images)
-            }
-            if (claude) state.links.at(-1)!.messageIndex = before
-            else if (!r.photoMessage && !message.steer && message.role === 'user' && !parseSystemNotification(message.text)) rollback.push(message)
+          if (ask) questions.add(r.parentUuid)
+        } else if (r.type === 'event_msg' && r.payload.type === 'thread_rolled_back') {
+          let count=r.payload.num_turns
+          while (count && rollback.length) {
+            const {message,tokens}=rollback.pop()!
+            const index=detail.messages.lastIndexOf(message)
+            if (index>=0) { detail.messages.length=index; detail.tokens=tokens; count-- }
           }
+          state.append = appendDialogue(detail)
+          state.append([])
+          changed = 0
+          continue
         }
-        tail = Buffer.from(chunk.subarray(from))
+        const before = detail.messages.length
+        changed = Math.min(changed, state.append([r]))
+        if (detail.messages.length > before || r.photoMessage || r.userMessage) {
+          const message=r.photoMessage ?? r.userMessage ?? detail.messages[before]
+          if (r.photoMessage && message.human) changed=Math.min(changed,detail.messages.indexOf(message))
+          const content=claude?r.message?.content:r.payload?.content ?? r.payload?.item?.content
+          if(message.role==='user' && Array.isArray(content)){
+            const images:ExternalImage[]=[]
+            if(imagesInLine)await setImmediate()
+            let from=0
+            for(const part of content){
+              const photo=imageData(part)
+              if(!photo || !/^image\/(png|jpe?g|webp|gif|heic)$/i.test(photo.mime))continue
+              const bytes=imagesInLine?.get(photo.data)
+              const at=bytes ? bytes.byteOffset-line.byteOffset : line.indexOf(photo.data,from)
+              if(at<0)continue
+              from=at+(bytes?.length ?? photo.data.length)
+              const length=bytes ? bytes.length/4*3-Number(bytes.at(-1)===61)-Number(bytes.at(-2)===61) : Buffer.byteLength(photo.data,'base64')
+              const ext=photo.mime.split('/')[1]
+              const id=createHash('sha256').update(bytes ?? photo.data).digest('hex')
+              const image={name:'图片.'+ext,file:id+'.'+ext}
+              photoSource.set(image,source(path,ino,position+at,length,id,!claude))
+              images.push(image)
+            }
+            if(images.length)photos.set(message,images)
+          }
+          if (claude) state.links.at(-1)!.messageIndex = before
+          else if (!r.photoMessage && !message.steer && message.role === 'user' && !parseSystemNotification(message.text)) rollback.push({message,tokens:detail.tokens})
+        }
       }
-      state.size = info.size
-      state.offset = position - tail.length
-      state.modified = info.mtimeMs
-      detail.revision = [info.ino, info.size, info.mtimeMs].join('/')
     }
+    await segment(path,file,ino,state.offset,limit,false)
+    return changed
+  }
+
+  async function read(key:string,path:string,session:Detail['session'],agent:boolean) {
+    const codex=session.driver==='codex'
+    const file=codex?rolloutFile(path)!:path
+    const compressed=file.endsWith('.zst')
+    const info=await stat(file)
+    let state=files.get(key)
+    if(state)drop(key)
+    const switched=state && state.compressed!==compressed
+    if(!state || (!switched && (state.ino!==info.ino || info.size<state.size ||
+      info.mtimeMs!==state.modified && (compressed || info.size===state.size))) || !compressed && info.size<state.offset)
+      state=startFile(session)
+    const previous=state.detail.revision
+    let changed=state.detail.messages.length
+    if(compressed ? !previous || switched : info.size>state.offset){
+      changed=await parse(state,path,file,info.ino,compressed?Infinity:info.size,agent)
+      if(codex)state.bytes=dialogueBytes(state.detail)
+      if(!switched || !compressed || state.offset!==state.size)state.detail.revision=createHash('sha256').update([state.base,state.missing,info.ino,info.size,info.mtimeMs].join('/')).digest('hex')
+    }
+    Object.assign(state,{ino:info.ino,size:info.size,modified:info.mtimeMs,compressed})
+    const detail=state.detail
     const end=detail.messages.at(-1)
     const status=detail.live?.active ? (detail.live.tools?.length || session.writer || end?.meta?.thinking ? 'running' : undefined) :
       end?.state==='completed' ? 'succeeded' : end?.state
     if (status) states.set(session.nativeId,{file,modified:info.mtimeMs,state:status})
     else states.delete(session.nativeId)
-    files.set(file, state)
-    state.expires = setTimeout(() => files.delete(file), 15000).unref()
-    return { detail, previous, changed }
+    files.set(key,state)
+    state.expires=setTimeout(()=>drop(key),codex?600000:15000).unref()
+    retained+=state.bytes
+    // Allow 2x the estimated payload for the parser's maps and JS allocations.
+    // Keep the most recently opened thread even if it alone exceeds the budget.
+    while(files.size>1 && retained*2>240*1024*1024)drop(files.keys().next().value!)
+    const terminal=state.append.terminal()
+    if(state.missing){
+      const notice:Detail['messages'][number]={role:'assistant',text:missingHistory,commentary:true}
+      return {detail:{...detail,messages:[notice,...detail.messages]},previous,changed:changed+1,model:state.model,first:state.first,last:state.last,terminal}
+    }
+    return {detail,previous,changed,model:state.model,first:state.first,last:state.last,terminal}
   }
-  return Object.assign(read,{externalState})
+  function shared(path:string,session:Detail['session'],agent=false) {
+    const key=(agent?'agent/':'')+path
+    let job=pending.get(key)
+    if(!job){
+      job=read(key,path,session,agent).finally(()=>pending.delete(key))
+      pending.set(key,job)
+    }
+    return job
+  }
+  return Object.assign(shared,{externalState})
 }

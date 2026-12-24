@@ -537,3 +537,33 @@ it('shares the runtime check across direct streams and aborts both when the Clau
     }))
   } finally { await runtime.close(false) }
 })
+
+it('explains an old Codex CLI rejecting compressed history on thread/resume',async()=>{
+  using home=mkdtempDisposableSync('/tmp/clef-codex-resume-')
+  const directory=setup(home.path)
+  const mock=join(home.path,'codex')
+  writeFileSync(mock,`#!${process.execPath}
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+  const {method,id}=JSON.parse(line)
+  if(method==='initialize')console.log(JSON.stringify({id,result:{}}))
+  if(method==='thread/resume')console.log(JSON.stringify({id,error:{code:-1,message:'stream did not contain valid UTF-8'}}))
+})
+`,{mode:0o700})
+  writeFileSync(join(directory,'settings.json'),JSON.stringify({providerPaths:{codex:mock},providers:{codex:{network:{mode:'direct'}}}}))
+  const execution={routeId:'codex'}
+  const state=initialState()
+  Object.assign(state.sessions,{s:{execution,access:'read-only'}})
+  Object.assign(state.attempts,{a:{taskId:'t'}})
+  Object.assign(state.tasks,{t:{workspaceId:home.path}})
+  Object.assign(state.turns,{turn:{sessionId:'s'}})
+  const admin=providerAdmin(directory,()=>state,work=>work(),vi.fn())
+  const submit=vi.fn(async()=>true)
+  const desktop={received:vi.fn(),output:{finish:vi.fn(),children:()=>({observe:vi.fn()})}}
+  const runtime=effects(directory,submit,()=>state,{} as Parameters<typeof effects>[3],
+    desktop as unknown as Parameters<typeof effects>[4],admin,undefined,vi.fn())
+  try {
+    await runtime.run({sessionId:'s',attemptId:'a',turnId:'turn',effectId:'e',workspaceId:home.path,status:'sent',recoveries:0,
+      intent:{kind:'start',input:'go',access:'read-only'}},execution,'original')
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({type:'processDied',reason:'当前 Codex CLI 读不了压缩的会话记录，请升级后再继续'}))
+  } finally {await runtime.close(false)}
+})

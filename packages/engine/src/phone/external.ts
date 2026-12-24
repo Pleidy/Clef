@@ -1,3 +1,4 @@
+import { missingHistory } from '@clef/provider-admin/turns'
 import { turnPage } from './turns.ts'
 import { clip } from '../projections/operation.ts'
 import { randomUUID } from 'node:crypto'
@@ -85,6 +86,8 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         } else tickets.delete(session)
         if (byTurn) {
           if (!same) {
+            if (driver==='codex' && current.loadSession===false && page.messages[0]?.text===missingHistory)
+              result.error='缺少更早的会话记录，仅可查看'
             const batch=turnPage(page,turnOffset,processTurn,before)
             Object.assign(result,batch)
             remember?.(session,current.cwd,batch.turns.flatMap(t=>[...t.images ?? [],...t.process.flatMap(p=>p.kind==='steer'?p.images ?? []:[])]))

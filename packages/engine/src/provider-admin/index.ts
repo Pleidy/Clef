@@ -111,8 +111,8 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
   }
   const agyRoots = ['antigravity', 'antigravity-cli'].map(name => join(home, '.gemini', name, 'brain'))
   const copies = masterCopies(directory, read, () => settings.read().masterCopies !== false, history)
-  const agents = subagentHistory()
   const cached = dialogueCache()
+  const agents = subagentHistory(cached)
   function history(driver: NativeHistorySession['driver'], exclude?: string) {
     const config = settings.read()
     const roots = driver === 'gemini' ? [config.project, ...Object.values(read().tasks)
@@ -247,6 +247,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
           throw new AdminError('unknown-native-session')
         const roots = driver === 'agy' ? agyRoots : [driver === routeId ?
           cli.root(driver, settings.profile(driver).authMode, !!session.nativeHistory) : join(directory, 'providers', routeId)]
+        if (driver==='codex') roots.push(...settings.read().codexHistoryRoots ?? [])
         const attempt = state.attempts[session.attemptId]
         const turns = attemptTurns(session.attemptId, state)
         const known = driver === 'agy' && agyAgents ? turns.flatMap(t => agyAgents(t.turnId)) : []

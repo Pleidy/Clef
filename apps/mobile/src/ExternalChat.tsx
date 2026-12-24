@@ -93,7 +93,7 @@ function ExternalBody({ client, session, onLink, own, connection }: Props) {
   const busy = history?.state === 'busy' || history?.live?.active
   const turns=useMemo(()=>history?historyTurns(history):[],[history])
   const retry=()=>{version.current=undefined; refresh(r=>r+1)}
-  const label=!client.online?'连接中断':problem || (own || sending?'Clef 处理中':busy?'正在电脑上使用':history?'仅可查看':'正在读取…')
+  const label=!client.online?'连接中断':problem || history?.error || (own || sending?'Clef 处理中':busy?'正在电脑上使用':history?'仅可查看':'正在读取…')
   return <View style={{ flex: 1 }}>
     {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
     <Recorded client={client} session={id} turns={turns} live={history?.live} onLink={onLink}

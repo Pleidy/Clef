@@ -1,3 +1,4 @@
+import { missingHistory, missingStart } from '@clef/provider-admin/turns'
 import { memo, Suspense, type ReactNode } from 'react'
 import { type ExternalTurn, type ExternalFileChange, type ExternalTool } from '@clef/contracts'
 import { MessageBlocks, DiffViewer, ExternalLink, type Preview } from '@clef/desktop-ui'
@@ -64,7 +65,7 @@ const RecordedTurn = memo(function RecordedTurn({ id, turn, rows, navigate, open
       if (item.kind==='steer') content.push(<UserPrompt key={index} prefix={t('插话','Steer')+' · '} text={item.text}
         onLink={open} resolveFile={resolveFile} preview={preview}
         attachments={item.images?.map(img=>({id:img.file,name:img.name,image:true}))}/>)
-      if (item.kind==='notification') content.push(<details key={index} className="ext-system-note">
+      if (item.kind==='notification' && item.text!==missingHistory) content.push(<details key={index} className="ext-system-note">
         <summary>{t('后台通知','Background notification')}</summary>
         {item.outputFile?.startsWith('/') && <button className="link" onClick={()=>open(fileUrl(item.outputFile!))}>{item.outputFile}</button>}
         <pre>{item.text}</pre></details>)
@@ -79,6 +80,7 @@ const RecordedTurn = memo(function RecordedTurn({ id, turn, rows, navigate, open
     return content
   }
   return <>
+    {missingStart(turn) && <small role="status">{t(missingHistory,'Earlier records are no longer on this computer')}</small>}
     {turn.cleared && <div className="clear-line">{t('对话已清空','Conversation cleared')}</div>}
     {turn.user!==undefined && <UserPrompt text={turn.user} onLink={open} resolveFile={resolveFile} preview={preview}
       attachments={turn.images?.map(img => ({id:img.file,name:img.name,image:true}))}/>}

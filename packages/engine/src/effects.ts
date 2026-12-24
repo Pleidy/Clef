@@ -26,6 +26,7 @@ import { forkLaunch, nativeRuntime } from './session-features/native.ts'
 import { hostLoss } from './lifecycle/recovery.ts'
 import type { ProviderAdmin } from './provider-admin/index.ts'
 
+const codexUpgrade = '当前 Codex CLI 读不了压缩的会话记录，请升级后再继续'
 const agyLogin = '请先在终端运行 agy 完成登录，再重试'
 const handshakeMs = 60_000
 const authentication = /authentication required|unauthenticated|not logged in|login required/i
@@ -236,6 +237,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           // From the first prompt write onwards even an unacknowledged delivery
           // may have run. Never replay that write or downgrade an approval mode.
           if (cli === 'agy' && authentication.test((error as Error).message)) { admin.agyResult(false); throw new Error(agyLogin) }
+          if ((error as Error).message === codexUpgrade) throw error
           if (cli === 'gemini' || needsApprovals || error instanceof IncompleteOutput || deliveryAttempted || signal.aborted || closing || sessionData.forkAt || fork ||
             !exec.capabilities(execution.routeId, cli, options).permissionModes?.includes(options.profile?.permissionMode ?? 'full-access')) throw error
           channel?.close()
@@ -396,7 +398,10 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
             if (started) await submit({ type: 'escalate', turnId, attemptId, message: event.message })
             continue
           }
-          if (!deliveryAttempted && event.type === 'error' && !event.retryable) throw new Error('provider-init')
+          if (!deliveryAttempted && event.type === 'error' && !event.retryable) {
+            if (isCodex && resumeSessionId && event.message.includes('stream did not contain valid UTF-8')) throw new Error(codexUpgrade)
+            throw new Error('provider-init')
+          }
           yield event
           if (isCodex && !deliveryAttempted && (event.type === 'session.started' || event.type === 'session.resumed')) {
             deliveryAttempted = true
@@ -557,7 +562,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
       if (intent.kind === 'start') {
         const message = (error as Error).message
         const reason = error instanceof MissingKey ? 'missingKey' :
-          error instanceof AdminError && message.startsWith('exit-') || message === agyLogin || message === gemini.upgrade || message === gemini.authError || message === gemini.unsupported || message === 'review' ? message : 'provider-unavailable'
+          error instanceof AdminError && message.startsWith('exit-') || message === agyLogin || message === codexUpgrade || message === gemini.upgrade || message === gemini.authError || message === gemini.unsupported || message === 'review' ? message : 'provider-unavailable'
         await submit({ type: 'processDied', endedTurnId: turnId, sessionId: effect.sessionId, reason })
       }
     }

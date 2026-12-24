@@ -1,5 +1,7 @@
 import { parseSystemNotification, type AdminResult, type ExternalFileChange, type ExternalTurn } from '@clef/contracts'
 
+export const missingHistory='更早的记录已不在这台电脑上'
+
 type Detail = Extract<AdminResult, {kind:'detail'}>
 export function mergeChange(files: Map<string,ExternalFileChange>, file:ExternalFileChange) {
   const prev = files.get(file.path)
@@ -18,8 +20,10 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
   const turns:ExternalTurn[] = []
   const cuts = new Set(clearedAt)
   for (let start=0,end=0; start<messages.length; start=end) {
-    const first=messages[start]
-    for (end=start+1;end<messages.length;end++) {
+    const missing=start===0 && messages[0].commentary && messages[0].text===missingHistory
+    const from=missing ? start+1 : start
+    const first=messages[from] ?? messages[start]
+    for (end=from+1;end<messages.length;end++) {
       const m=messages[end]
       if (cuts.has(end) || m.role==='user' && !m.steer && (m.human || !parseSystemNotification(m.text))) break
     }
@@ -34,7 +38,7 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
     let final = -1
     const turn:ExternalTurn={number:start, cleared:cuts.has(start), startedAt:first.at, status:'completed', process:[], operations:0,
       files:[], fileCount:0, processCount:0, omittedOperations:0, omittedFiles:0, omittedProcess:0}
-    for (let index=start;index<end;index++) {
+    for (let index=from;index<end;index++) {
       const m=messages[index]
       const note = !m.human && parseSystemNotification(m.text)
       const user = m.role === 'user' && !note
@@ -73,6 +77,7 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
     }
     turn.files = [...files.values()]
     turn.fileCount = files.size
+    if (missing) turn.process.push({kind:'notification',text:missingHistory})
     turn.processCount = turn.process.length
     if (turn.user !== undefined || turn.answer || turn.error || turn.files.length || turn.process.some(p=>p.kind!=='thinking')) {
       if (!running) cache.set(first,{messages:messages.slice(start,end),turn})
@@ -80,4 +85,9 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
     }
   }
   return turns
+}
+
+export function missingStart(turn:ExternalTurn) {
+  const last=turn.process.at(-1)
+  return last?.kind==='notification' && last.text===missingHistory
 }

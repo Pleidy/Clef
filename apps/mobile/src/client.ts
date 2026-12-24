@@ -279,7 +279,7 @@ export class Client {
       const request = randomId()
       const link = this.link
       let text = ''
-      const timer = setTimeout(()=>{ this.pendingTools.delete(request); reject(Error('未收到结果，请核对后再操作')) },60000)
+      const timer = setTimeout(()=>{ this.pendingTools.delete(request); reject(Error('未收到结果，请核对后再操作')) },action.kind==='subagents' && action.agent ? 120000 : 60000)
       this.pendingTools.set(request,(data,more,disconnected)=>{
         text += data
         if (!disconnected && more && text.length<6100000) return
@@ -315,7 +315,7 @@ export class Client {
     return new Promise<PhoneExternal | undefined>(resolve => {
       if (!this.online || this.protocol < PHONE_LIST_VERSION || (submit && !this.canDecide)) return resolve(undefined)
       const request = randomId()
-      const timer = setTimeout(() => { this.historyRequests.delete(request); resolve(undefined) }, 25000)
+      const timer = setTimeout(() => { this.historyRequests.delete(request); resolve(undefined) }, submit ? 25000 : 120000)
       this.historyRequests.set(request, value => {
         clearTimeout(timer)
         this.historyRequests.delete(request)

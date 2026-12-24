@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readdir, readFile, stat, realpath } from 'node:fs/promises'
+import { missingBase, rolloutFile, rolloutFiles, rolloutHeader, rolloutId, rolloutPath } from './codex.ts'
 import { claudeMessage, dialogueCache, dispatch, photos, phoneOutputs } from './dialogue.ts'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -327,29 +328,49 @@ async function codexRows(root: string, extra: boolean, id?: string): Promise<Row
     using db = new DatabaseSync(file, { readOnly: true })
     const rows = id ? db.prepare('SELECT * FROM threads WHERE archived = 0 AND id = ?').all(id)
       : db.prepare('SELECT * FROM threads WHERE archived = 0 ORDER BY updated_at DESC').all()
-    return rows.filter(r => r.id && r.cwd && r.rollout_path && source(String(r.source)) !== 'unknown').map(r => ({
-      driver: 'codex',
-      // An archived index still names the original CODEX_HOME.
-      file: extra ? String(r.rollout_path).replace(/^.*\/sessions\//, () => join(root, 'sessions/')) : String(r.rollout_path),
-      nativeId: String(r.id), cwd: String(r.cwd),
-      title: String(r.title ?? r.name ?? ''), updatedAt: Number(r.updated_at_ms ?? Number(r.updated_at) * 1000),
-      origin: source(String(r.source)), writer: null,
-    }))
+    const sessions:Row[]=[]
+    for (const r of rows) {
+      if (!r.id || !r.cwd || !r.rollout_path || source(String(r.source)) === 'unknown') continue
+      const file = rolloutPath(root, String(r.rollout_path), extra)
+      const path = rolloutFile(file)
+      if (!path) continue
+      sessions.push({ driver:'codex', file, nativeId:String(r.id), cwd:String(r.cwd),
+        title:String(r.title ?? r.name ?? ''), updatedAt:Number(r.updated_at_ms ?? Number(r.updated_at)*1000),
+        origin:source(String(r.source)), writer:null,
+        ...(extra && path.endsWith('.zst') && {loadSession:false}) })
+    }
+    return sessions
   }
-  const rows: Row[] = []
   const dir = join(root, 'sessions')
-  if (!existsSync(dir)) return rows
-  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue
-    const file = join(entry.parentPath, entry.name)
-    for await (const { type, payload } of records(file)) {
-      if (type !== 'session_meta' || !payload.id || !payload.cwd || (id && id !== payload.id)) break
-      rows.push({ driver: 'codex', file, nativeId: payload.id, title: payload.title ?? '', cwd: payload.cwd,
-        updatedAt: Math.floor((await stat(file)).mtimeMs), origin: source(payload.source), writer: null })
-      break
+  if (!existsSync(dir)) return []
+  const rows = new Map<string,Row>()
+  const compressed:string[]=[]
+  async function add(file:string, path:string, meta?:Record<string,any>) {
+    const nativeId=meta?.id ?? rolloutId(file)
+    if (id && id!==nativeId) return
+    const updatedAt=Math.floor((await stat(path)).mtimeMs)
+    if ((rows.get(nativeId)?.updatedAt ?? -1)>=updatedAt) return
+    rows.set(nativeId,{driver:'codex', file, nativeId, title:meta?.title ?? '', cwd:meta?.cwd ?? 'unresolved',
+      updatedAt, origin:source(meta?.source), writer:null, ...(extra && (path!==file || meta?.history_base) ? {loadSession:false} : {})})
+  }
+  for (const file of await rolloutFiles(dir)) {
+    const path=rolloutFile(file)!
+    if (path!==file) {
+      // Without an index, listing a compressed rollout can only use its filename.
+      if (!id || rolloutId(file)===id) await add(file,path)
+      else compressed.push(file)
+    } else {
+      const meta=await rolloutHeader(file)
+      if (meta?.id && meta.cwd) await add(file,path,meta)
     }
   }
-  return rows
+  // A segment's UUID can differ from the thread ID requested by a master.
+  if (id && !rows.size) for (const file of compressed) {
+    const path=rolloutFile(file)!
+    const meta=await rolloutHeader(path).catch(()=>undefined)
+    if (meta?.id===id) await add(file,path,meta)
+  }
+  return [...rows.values()]
 }
 
 // Read backwards so polling a long conversation only touches its last records.
@@ -579,18 +600,23 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
     }
     return [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt)
   }
-  async function describe(row: Row & { root: string }) {
-    const { file: _, root, ...session } = row
+  async function describe(row: Row & { root: string }, check=false) {
+    const { file: _, root:dir, ...session } = row
     if (driver!=='claude') session.title=userText(session.title)
     if (driver === 'agy') return session
-    const current = await owner(session.nativeId, root)
+    if (driver==='codex' && (check || dir!==root && session.loadSession!==false)) {
+      const path=rolloutFile(row.file)!
+      const meta=await rolloutHeader(path)
+      if (session.cwd==='unresolved' && meta?.cwd) session.cwd=meta.cwd
+      if (meta?.history_base && (dir!==root || await missingBase(row.file,meta.history_base))) session.loadSession=false
+    }
+    const current = await owner(session.nativeId, dir)
     return { ...session, ...current, writer: session.writer ?? current.writer }
   }
   async function find(nativeId: string) {
     for (const dir of driver === 'codex' ? [root, ...extraRoots] : [root]) {
       const hits = await scan(dir, nativeId)
       if (hits.length > 1) throw new AdminError('ambiguous-native-session')
-      if (hits.length && driver === 'codex' && !existsSync(hits[0].file)) continue
       if (hits.length) return { ...hits[0], root: dir }
     }
     throw new AdminError('unknown-native-session')
@@ -598,13 +624,14 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
   return {
     async list(offset = 0, limit = 30) {
       const all = await rows()
-      const sessions = await Promise.all(all.slice(offset, offset + limit).map(describe))
+      const sessions = await Promise.all(all.slice(offset, offset + limit).map(row=>describe(row)))
       return { kind: 'history' as const, sessions, next: offset + limit < all.length ? offset + limit : null }
     },
     async available(nativeId: string, mode?: 'queue' | 'fork') {
       if (driver === 'agy') throw new AdminError('archive-read-only')
       const row = await find(nativeId)
-      const session = await describe(row)
+      const session = await describe(row,true)
+      if (driver==='codex' && session.loadSession===false) throw new AdminError(row.root===root ? 'codex-history-missing' : 'archive-read-only')
       if (session.writer && !(mode && session.ownership?.holder && session.cwd !== 'unresolved')) throw new AdminError('native-busy')
       const fresh = await find(nativeId)
       if (fresh.file !== row.file || fresh.updatedAt !== row.updatedAt || fresh.cwd !== row.cwd)
@@ -615,7 +642,7 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
       const ids = driver === 'claude' ? await segments(root, nativeId) : [nativeId]
       const rows = await Promise.all(ids.map(find))
       const row = rows.at(-1)!
-      const session = await describe(row)
+      const session = await describe(row,true)
       if (nativeId !== row.nativeId) {
         session.nativeId = nativeId
         session.loadSession = false

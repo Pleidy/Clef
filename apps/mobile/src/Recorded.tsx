@@ -1,3 +1,4 @@
+import { missingStart, missingHistory } from '../../../packages/provider-admin/src/turns.ts'
 import { Component, useRef, useState, type ReactNode } from 'react'
 import { Text } from 'react-native'
 import type { ExternalLive, ExternalTurn } from '@clef/contracts'
@@ -41,11 +42,13 @@ export function Recorded({client,session,turns,live,children,note,more,process,r
       replace(prependProcess(turn,page.turns[0].process,page.next))
       return true
     }
+    const missing=missingStart(turn)
     return <MessageBoundary key={turn.number} text={turn.answer || turn.user || ''}>
       <Turn divider={divider} spaced={!!i}>
+        {missing && <Text style={s.caption}>{missingHistory}</Text>}
         {turn.cleared && <Text style={s.caption}>对话已清空</Text>}
         <RecordedPrompt text={turn.user} images={turn.images} length={turn.userLength} client={client} session={session}/>
-        <Process client={client} session={session} external={turn} earlier={earlier}
+        <Process client={client} session={session} external={missing?{...turn,process:turn.process.slice(0,-1),processCount:turn.processCount-1}:turn} earlier={earlier}
           live={running?live:undefined} running={running?'正在处理':undefined}/>
         {turn.process.map((item,index)=>(item.kind==='steer'||item.kind==='question') &&
           <Exchange key={turn.omittedProcess+index} item={item} session={session} client={client}/>)}

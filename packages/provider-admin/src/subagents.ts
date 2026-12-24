@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import type { AdminResult, ExternalAgent, ProviderAdminCommand } from '@clef/contracts'
 import { readConfig } from './auth.ts'
 import { userText } from './content.ts'
-import { claudeMessage, dialogue, timeline } from './dialogue.ts'
+import { claudeMessage, claudeTimeline, dialogue, dialogueCache } from './dialogue.ts'
+import { rolloutPath, rolloutFile } from './codex.ts'
 import { entries, historyPage, withContent, readRecords, transcript } from './history.ts'
 import { AdminError } from './network.ts'
 
@@ -68,30 +69,34 @@ function agyNodes(roots: string[], id: string, known: Node[], index: Map<string,
   return nodes
 }
 
-function codexNodes(root: string, id: string) {
+function codexNodes(roots: string[], id: string) {
   const nodes = new Map<string, Node>()
-  const file = join(root, 'state_5.sqlite')
-  if (!existsSync(file)) return nodes
-  using db = new DatabaseSync(file, { readOnly: true })
-  const rows = db.prepare(`WITH RECURSIVE edges AS (
-    SELECT * FROM thread_spawn_edges WHERE parent_thread_id = ?
-    UNION ALL SELECT e.* FROM thread_spawn_edges e JOIN edges ON edges.child_thread_id = e.parent_thread_id
-  ) SELECT t.*, e.parent_thread_id, e.child_thread_id, e.status AS edge_status
-    FROM edges e LEFT JOIN threads t ON t.id=e.child_thread_id`).all(id)
-  for (const r of rows) {
-    const nativeId = String(r.child_thread_id)
-    const status = String(r.edge_status).toLowerCase()
-    nodes.set(nativeId, { nativeId, parentId: String(r.parent_thread_id), file: r.rollout_path as string,
-      name: String(r.agent_nickname || userText(String(r.title ?? '')) || nativeId), role: r.agent_role as string || undefined,
-      model: r.model as string || undefined, tokens: r.tokens_used == null ? undefined : Number(r.tokens_used),
-      startedAt: Number(r.created_at_ms ?? Number(r.created_at) * 1000) || undefined,
-      status: /failed|errored/.test(status) ? 'failed' : /stopped|shutdown|interrupted|closed/.test(status) ? 'stopped' :
-        status === 'completed' ? 'completed' : undefined })
+  for (const root of roots) {
+    const file = join(root, 'state_5.sqlite')
+    if (!existsSync(file)) continue
+    using db = new DatabaseSync(file, { readOnly: true })
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='thread_spawn_edges'").get()) continue
+    const rows = db.prepare(`WITH RECURSIVE edges AS (
+      SELECT * FROM thread_spawn_edges WHERE parent_thread_id = ?
+      UNION ALL SELECT e.* FROM thread_spawn_edges e JOIN edges ON edges.child_thread_id = e.parent_thread_id
+    ) SELECT t.*, e.parent_thread_id, e.child_thread_id, e.status AS edge_status
+      FROM edges e LEFT JOIN threads t ON t.id=e.child_thread_id`).all(id)
+    for (const r of rows) {
+      const nativeId = String(r.child_thread_id)
+      const status = String(r.edge_status).toLowerCase()
+      nodes.set(nativeId, { nativeId, parentId: String(r.parent_thread_id), file: r.rollout_path ? rolloutPath(root, String(r.rollout_path), root!==roots[0]) : undefined,
+        name: String(r.agent_nickname || userText(String(r.title ?? '')) || nativeId), role: r.agent_role as string || undefined,
+        model: r.model as string || undefined, tokens: r.tokens_used == null ? undefined : Number(r.tokens_used),
+        startedAt: Number(r.created_at_ms ?? Number(r.created_at) * 1000) || undefined,
+        status: /failed|errored/.test(status) ? 'failed' : /stopped|shutdown|interrupted|closed/.test(status) ? 'stopped' :
+          status === 'completed' ? 'completed' : undefined })
+    }
+    if (nodes.size) break
   }
   return nodes
 }
 
-async function claudeNodes(root: string, id: string, load: (file: string, nativeId: string) => Promise<Log | undefined>) {
+async function claudeNodes(root: string, id: string, load: (file: string, nativeId: string) => Promise<Summary | undefined>) {
   const nodes = new Map<string, Node>()
   const projects = (await entries(join(root, 'projects'))).filter(d => d.isDirectory())
     .map(d => join(d.parentPath, d.name, id)).filter(path => existsSync(join(path, 'subagents')))
@@ -123,15 +128,22 @@ async function claudeNodes(root: string, id: string, load: (file: string, native
 }
 
 type Log = {
-  revision: string, detail: Detail, warmup: boolean, spawns: string[], operations: number,
+  revision: string, previous?:string, changed?:number, detail: Detail, warmup: boolean, spawns: string[], operations: number,
   model?: string, tokens?: number, first?: number, last: number, status?: ExternalAgent['status']
 }
 
-async function parseLog(driver: Driver, file: string, nativeId: string, revision: string, updatedAt: number) {
-  const rows: Line[] = await readRecords(file)
-  const lines = driver === 'agy' ? rows : timeline(rows, driver === 'claude', true)
+async function parseLog(driver: Driver, file: string, nativeId: string, revision: string, updatedAt: number, cached:ReturnType<typeof dialogueCache>):Promise<Log> {
   const session = { driver, nativeId, origin: 'headless' as const, cwd: driver === 'agy' ? dirname(dirname(dirname(file))) : dirname(file),
     writer: null, loadSession: false, title: basename(file), updatedAt }
+  if (driver==='codex') {
+    const {detail,previous,changed,model,first,last,terminal}=await cached(file,session,true)
+    return {revision:detail.revision!,previous,changed,detail,model,tokens:detail.tokens,spawns:[],warmup:false,
+      first,last:last ?? updatedAt,
+      status:detail.live?.active ? 'running' : detail.messages.length ? detail.messages.at(-1)?.state : terminal ?? 'stopped',
+      operations:detail.messages.reduce((sum,m)=>sum+(m.meta?.tools?.length ?? 0),0)}
+  }
+  const rows: Line[] = await readRecords(file)
+  const lines = driver === 'agy' ? rows : claudeTimeline(rows)
   const detail: Detail = { kind: 'detail', session, messages: [], next: null }
   if (driver === 'agy') {
     for await (const { message } of transcript({ ...session, file }, detail, false, lines)) {
@@ -145,14 +157,13 @@ async function parseLog(driver: Driver, file: string, nativeId: string, revision
     if (driver === 'claude' && !claudeMessage(r)) continue
     const time = Date.parse(r.created_at ?? r.timestamp)
     if (time >= 0) { log.first ??= time; log.last = time }
-    const p = r.payload
-    log.model = r.message?.model ?? r.model ?? p?.model ?? log.model
+    log.model = r.message?.model ?? r.model ?? log.model
     if (r.message?.usage) {
       const u = r.message.usage
       usage.set(r.message.id ?? r.uuid, (u.input_tokens ?? 0) + (u.output_tokens ?? 0) +
         (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0))
     }
-    log.tokens = p?.info?.total_token_usage?.total_tokens ?? r.usage?.total_tokens ?? log.tokens
+    log.tokens = r.usage?.total_tokens ?? log.tokens
     if (Array.isArray(r.message?.content)) for (const block of r.message.content) {
       if (block.type === 'tool_use' && ['Agent', 'Task'].includes(block.name)) log.spawns.push(block.id)
     }
@@ -161,10 +172,8 @@ async function parseLog(driver: Driver, file: string, nativeId: string, revision
       if (r.type === 'USER_INPUT' || r.type === 'PLANNER_RESPONSE' || r.type === 'GENERIC')
         log.status = r.type === 'PLANNER_RESPONSE' && r.content && !r.tool_calls?.length ? 'completed' : 'running'
     }
-    if (r.type === 'event_msg' && p.type === 'task_started') log.status = 'running'
-    if (p?.type === 'task_complete') log.status = 'completed'
-    if (p?.type === 'turn_aborted' || r.status === 'CANCELLED') log.status = 'stopped'
-    if (p?.type === 'task_failed' || r.isApiErrorMessage || ['FAILED', 'ERROR'].includes(r.status)) log.status = 'failed'
+    if (r.status === 'CANCELLED') log.status = 'stopped'
+    if (r.isApiErrorMessage || ['FAILED', 'ERROR'].includes(r.status)) log.status = 'failed'
   }
   const terminal=detail.messages.at(-1)?.state
   if (terminal==='failed' || terminal==='stopped') log.status=terminal
@@ -173,35 +182,54 @@ async function parseLog(driver: Driver, file: string, nativeId: string, revision
   return log
 }
 
-function state(node: Node, log: Log | undefined, ended?: number): ExternalAgent['status'] {
+type Summary = Omit<Log,'detail'> & {detail?:Detail}
+
+function state(node: Node, log: Summary | undefined, ended?: number): ExternalAgent['status'] {
   if (!log) return 'missing'
   if (node.killed) return 'stopped'
   if (node.status === 'failed' || log.status === 'failed') return 'failed'
   if (log.status === 'completed' || log.status === 'stopped') return log.status
   if (node.status) return node.status
   if (node.busy === false) return 'completed'
-  if (!node.busy && log.status !== 'running' && !log.detail.live?.active) return 'completed'
+  if (!node.busy && log.status !== 'running' && !log.detail?.live?.active) return 'completed'
   return ended !== undefined && log.last <= ended ? 'stopped' : 'running'
 }
 
-export function subagentHistory() {
+export function subagentHistory(cached=dialogueCache()) {
   const index = new Map<string, { stamp: string, rows: ReturnType<typeof summaries> }>()
+  const compressed = new Map<string,{stamp:string,summary:Summary}>()
   const cache = new Map<string, { logs: Map<string, Log>, expires: NodeJS.Timeout }>()
   return async (driver: Driver, roots: string[], rootId: string, ended?: number, watch: Watch = [], known: Node[] = []): Promise<Tree> => {
     const key = driver + '/' + rootId
     const previous = cache.get(key)?.logs ?? new Map<string, Log>()
     const next = new Map<string, Log>()
-    async function load(file: string, nativeId: string) {
+    async function load(file: string, nativeId: string):Promise<Summary|undefined> {
       if (next.has(file)) return next.get(file)
-      const info = await stat(file).catch(() => undefined)
+      const path=driver==='codex'?rolloutFile(file):file
+      if (!path) return
+      const info = await stat(path).catch(() => undefined)
       if (!info?.size) return
       const revision = info.size + '/' + info.mtimeMs
       const old = previous.get(file)
-      const log = old?.revision === revision ? old : await parseLog(driver, file, nativeId, revision, Math.floor(info.mtimeMs))
-      next.set(file, log)
+      const packed=path.endsWith('.zst')
+      const saved=packed && compressed.get(path)
+      if (saved && saved.stamp===revision && !watch.some(w=>w.nativeId===nativeId)) return saved.summary
+      let log:Log
+      try {
+        log = old?.revision === revision ? old : await parseLog(driver, file, nativeId, revision, Math.floor(info.mtimeMs),cached)
+      } catch (error) {
+        if (packed && !watch.some(w=>w.nativeId===nativeId)) return
+        throw error
+      }
+      if (packed) {
+        if (log.status==='running') log.status='stopped'
+        const {detail:_,...summary}=log
+        compressed.set(path,{stamp:revision,summary})
+      }
+      if (driver!=='codex') next.set(file, log)
       return log
     }
-    const nodes = driver === 'agy' ? agyNodes(roots, rootId, known, index) : driver === 'codex' ? codexNodes(roots[0], rootId) :
+    const nodes = driver === 'agy' ? agyNodes(roots, rootId, known, index) : driver === 'codex' ? codexNodes(roots, rootId) :
       await claudeNodes(roots[0], rootId, load)
     const children = new Map<string, Node[]>()
     for (const node of nodes.values()) {
@@ -214,19 +242,21 @@ export function subagentHistory() {
     for (const [parentId, end] of parents) for (const node of children.get(parentId) ?? []) {
       const { nativeId, file } = node
       const log = file ? await load(file, nativeId) : undefined
-      const status = state(node, log, end)
+      const status = state(node,log,end)
       const endedAt = status === 'running' ? undefined : log?.last
       parents.set(nativeId, endedAt ?? (status === 'missing' ? end : undefined))
       result.agents.push({ nativeId, parentId, name: node.name || node.role || nativeId, role: node.role, model: node.model ?? log?.model,
         operations: node.operations ?? log?.operations ?? 0, tokens: node.tokens ?? log?.tokens,
         startedAt: node.startedAt ?? log?.first, endedAt, status })
       const request = watch.find(w => w.nativeId === nativeId)
-      if (!request || !log) continue
+      if (!request || !log?.detail) continue
       const revision = log.revision + '/' + status
       if (request.revision === revision && request.offset === undefined) continue
       let replaceFrom = request.offset ?? 0
       const old = previous.get(file!)
-      if (old && request.offset === undefined && request.revision?.startsWith(old.revision + '/')) {
+      if (driver==='codex') {
+        if (request.offset===undefined && log.previous && request.revision?.startsWith(log.previous+'/')) replaceFrom=log.changed!
+      } else if (old && request.offset === undefined && request.revision?.startsWith(old.revision + '/')) {
         while (replaceFrom < old.detail.messages.length &&
           JSON.stringify(old.detail.messages[replaceFrom]) === JSON.stringify(log.detail.messages[replaceFrom])) replaceFrom++
       }

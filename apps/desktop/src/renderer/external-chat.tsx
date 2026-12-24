@@ -1,4 +1,4 @@
-import { recordedTurns } from '@clef/provider-admin/turns'
+import { recordedTurns, missingHistory } from '@clef/provider-admin/turns'
 import { FinalOption } from './reading'
 import { FileViewer, useFileViewer } from './file-viewer'
 import { PanelResizer } from './layout'
@@ -191,7 +191,9 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
       else setClaim(target)
       update('')
     } catch (error) {
-      fail(error instanceof Error && error.message === 'archive-read-only' ?
+      fail(error instanceof Error && error.message === 'codex-history-missing' ?
+        t('缺少更早的会话记录，仅可查看','Earlier records are missing. This conversation is read-only.') :
+        error instanceof Error && error.message === 'archive-read-only' ?
         t('归档来源仅可查看。', 'Archived sources are read-only.') :
         t('未能确认发送，草稿已保留。请重新检查占用状态和原会话。', 'Send not confirmed. Draft retained. Check the original session.'))
     } finally {
@@ -227,6 +229,8 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
   const status = message || ownershipText(session?.ownership) || (upgrade ? t('当前版本仅支持查看', 'This version is read-only') : unresolved ? t('原工作目录未解析', 'Original folder unresolved') : inUse ? t('Clef 处理中', 'Clef is working') :
     agy || session?.writer ? driver + t(' 占用中', ' in use') : t('发送前需确认', 'Confirm before sending'))
   const placeholder = held && !locked ? t('输入要排队或发送到分叉会话的消息…', 'Enter a message…') : offline ? t('本机引擎已断开', 'Engine offline') : inUse ? t('Clef 正在处理中…', 'Clef is working…') :
+    session?.driver==='codex' && session.loadSession===false && messages[0]?.text===missingHistory ?
+      t('缺少更早的会话记录，仅可查看','Earlier records are missing. This conversation is read-only.') :
     upgrade || unresolved ? status : agy ? live?.active ? t('Antigravity 正在处理，当前会话已占用', 'Antigravity is working in this session') :
       t('Antigravity 占用中，请在 Antigravity 中继续对话', 'Session in use. Continue in Antigravity') :
     session?.writer ? driver + t(' 占用中，释放后即可继续对话', ' is using this session. Continue once released') :
