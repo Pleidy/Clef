@@ -9,7 +9,7 @@ export function notedTurn(turn:string,noted:readonly string[]) {
     ['interrupted','unknown'].some(state=>noted.includes(JSON.stringify(['waiting',turn,state])))
 }
 type Subject = {
-  state: string, turnId?: string, currentTurn?: string, pendingKeys?: string[], pending?: number,
+  state?: string, turnId?: string, currentTurn?: string, pendingKeys?: string[], pending?: number,
   checks?: string, checksFailed?: boolean, merge?: string, mergeState?: string, attention?: boolean,
   reused?: boolean, agentId?: string, childId?: string
 }
@@ -32,9 +32,9 @@ export function attentionFor(row: Subject, noted: readonly string[] = []) {
     return { phase: noted.includes(key) ? 'completed' : 'failed', key } as const
   }
   if (!row.reused && (requests.length || row.pending || row.attention || merge === 'ready' || merge === 'conflict' ||
-      ['waiting', 'unknown', 'interrupted'].includes(row.state))) {
+      ['waiting', 'unknown', 'interrupted'].includes(row.state ?? ''))) {
     const key = requests[0] ?? JSON.stringify(['waiting', turn, merge === 'ready' || merge === 'conflict' ? merge : row.state])
     return { phase: noted.includes(key) ? 'quiet' : 'waiting', key } as const
   }
-  return { phase: ['queued','starting','running','responding'].includes(row.state) ? 'running' : 'completed', key: undefined } as const
+  return { phase: ['queued','starting','running','responding'].includes(row.state ?? '') ? 'running' : 'completed', key: undefined } as const
 }

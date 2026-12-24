@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useMemo, useDeferredValue } from 'react'
 import { ActivityIndicator, Alert, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import type { SearchHit } from '@clef/contracts'
+import { SearchHits } from './SearchHits'
 import { useLookup } from './useLookup'
 import type { Client } from './client'
 import { routeName, type Session } from './tasks'
@@ -11,10 +12,10 @@ import { colors } from './theme'
 import { Button, Icon, s } from './ui'
 import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './Sheet'
 import { ViewOptions } from './DrawerMenu'
-import { activityLabel, filters, labels, stamp, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
+import { groupHits, activityLabel, filters, labels, stamp, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
 
-type GroupEntry = { group: Section, chat?: ListChat }
-type Entry = GroupEntry | { heading: string } | { hit: SearchHit, title: string }
+type GroupEntry = { group: Section, chat?: ListChat, snippets?:SearchHit[] }
+type Entry = GroupEntry | { heading: string } | { hits: SearchHit[], title: string }
 const headingStyle = { fontSize: 13, fontWeight: '600' as const, color: colors.muted, lineHeight: 19 }
 const rowHeight = 58
 
@@ -76,6 +77,7 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
   const { hits, note, more, loadMore } = useLookup(client, fullText ? query : '')
   const list = useMemo(()=>{
   const list: Entry[] = []
+  const bySession=groupHits(hits)
   let firstGroup = true
   for (const group of groups) {
     if (!searching && !group.pinned) {
@@ -84,15 +86,18 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
       if (mode !== 'none') list.push({ group })
       firstGroup = false
     }
-    if (!group.collapsed) for (const chat of group.rows) list.push({ group, chat })
+    if (!group.collapsed) for (const chat of group.rows) {
+      const snippets=bySession.get(chat.row.session)?.filter(h=>h.source!=='title')
+      list.push({ group, chat, snippets })
+      bySession.delete(chat.row.session)
+    }
   }
   if (fullText && hits.length) {
     const sessions = new Map(summary.sessions.map(row => [row.session, row]))
-    const matched = new Set(groups.flatMap(group => group.rows.map(c => c.row.session)))
     let firstHit = true
-    for (const hit of hits) {
-      const row = sessions.get(hit.sessionId)
-      if (!row || row.continuation || hit.source === 'title' && matched.has(row.session)) continue
+    for (const [id,hits] of bySession) {
+      const row = sessions.get(id)
+      if (!row || row.continuation) continue
       let root = row
       const visited = new Set<string>()
       while (root.parentSessionId && !visited.has(root.session)) {
@@ -105,7 +110,7 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
       if (!matching.has(root.session) || (!!prefs?.archived) !== archived) continue
       if (firstHit) list.push({ heading: '会话内容' })
       firstHit = false
-      list.push({ hit, title: getTitle(root) })
+      list.push({ hits, title: getTitle(row) })
     }
   }
   return list
@@ -183,14 +188,8 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
     if ('heading' in entry) return <Text accessibilityRole="header" style={[headingStyle, {
       marginTop: pins || entry.heading === '会话内容' ? 14 : 3, marginBottom: 4,
     }]}>{entry.heading}</Text>
-    if ('hit' in entry) {
-      const { hit, title } = entry
-      return <Pressable accessibilityRole="button" onPress={() => go(hit.sessionId, hit.turnId)}
-        style={({pressed}) => ({ paddingVertical: 8, paddingHorizontal: 5, gap: 3, borderRadius: 9, backgroundColor: pressed ? colors.rail : undefined })}>
-        <Text numberOfLines={1} style={s.drawerLabel}>{title}</Text>
-        <Text numberOfLines={2} style={s.caption}>{hit.before}<Text style={s.kicker}>{hit.match}</Text>{hit.after}</Text>
-      </Pressable>
-    }
+    if ('hits' in entry) return <SearchHits key={query+'/'+entry.hits[0].sessionId} hits={entry.hits} title={entry.title}
+      choose={hit=>go(hit.sessionId,hit.turnId)}/>
     const {group, chat} = entry
     const id = group.project
     if (!chat) return <View style={s.row}>
@@ -209,10 +208,10 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
     </View>
     const { session, external } = chat.row
     const subtitle=[projects.find(p=>p.id===chat.row.projectId)?.name ?? (chat.row.temporary?'临时工作区':'未关联项目'),
-      getProvider(chat.row),activityLabel(chat)].join(' · ')
+      getProvider(chat.row),activityLabel(chat)].filter(Boolean).join(' · ')
     const topLevel = searching || flat || group.pinned
     const options = (event?:GestureResponderEvent) => { setAnchor(event ? anchorAt(event) : undefined); select(session); setMenu('聊天选项') }
-    return <View style={[s.row, { paddingLeft: topLevel ? 0 : 18, gap: 3, borderRadius: 10 },
+    return <><View style={[s.row, { paddingLeft: topLevel ? 0 : 18, gap: 3, borderRadius: 10 },
       selected === session && { backgroundColor: colors.selection }, drag?.id === session && { backgroundColor: colors.active }]}>
       {external && <View style={{ position: 'absolute', left: topLevel ? 0 : 5, width: 2.5, height: 13, borderRadius: 2, backgroundColor: '#668ad8' }}/>}
       <Pressable accessibilityLabel={chat.title + '，'+subtitle + (external ? '，外部主会话' : '') + (chat.waiting ? '，待处理' : chat.running ? '，进行中' : '')}
@@ -233,6 +232,8 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
       {drag?.to === session && drag.id !== session && <View pointerEvents="none" style={{ position: 'absolute',
         left: 0, right: 0, height: 2, backgroundColor: colors.accent, ...(drag.after ? { bottom: 0 } : { top: 0 }) }}/>}
     </View>
+    {!!entry.snippets?.length && <SearchHits key={query+'/'+session} hits={entry.snippets} choose={hit=>go(hit.sessionId,hit.turnId)}/>}
+    </>
   }
   return <View style={{ flex: 1 }}>
     {(archived || editing) && <View style={s.row}>
@@ -247,9 +248,9 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
     </Pressable>)}</View>}
     <FlashList refreshing={client.refreshing} onRefresh={()=>client.refreshList()} key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag" scrollEnabled={!drag} maintainVisibleContentPosition={{ disabled: true }}
-      getItemType={entry => 'heading' in entry ? 'heading' : 'hit' in entry ? 'hit' : entry.chat ? 'chat' : 'header'}
-      keyExtractor={(entry, index) => 'heading' in entry ? 'label/' + entry.heading : 'hit' in entry ?
-        'hit/' + entry.hit.sessionId + '/' + entry.hit.turnId + '/' + index :
+      getItemType={entry => 'heading' in entry ? 'heading' : 'hits' in entry ? 'hit' : entry.chat ? 'chat' : 'header'}
+      keyExtractor={entry => 'heading' in entry ? 'label/' + entry.heading : 'hits' in entry ?
+        'hit/' + entry.hits[0].sessionId :
         entry.chat ? 'chat/' + entry.chat.row.session : 'header/' + entry.group.key}
       ListHeaderComponent={<>
         {!archived && !editing && (searching || !!pins || mode==='none') && <View style={[s.row, { minHeight: 38 }]}>

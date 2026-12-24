@@ -13,7 +13,7 @@ import { IntegrationError, integrations } from '@clef/integrations'
 import { MissingKey, keychainServices } from '@clef/keychain'
 import type { State, Transition, Turn } from '@clef/orchestrator'
 import {
-  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, dialogueCache, subagentHistory, networkEnv, providerNetwork, requiresExit,
+  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, withContent, dialogueCache, subagentHistory, networkEnv, providerNetwork, requiresExit,
 } from '@clef/provider-admin'
 import type { Command as Launch, ProviderKeys } from '@clef/providers'
 import { turnUsage, usageReport, type UsageSample } from '@clef/usage'
@@ -254,6 +254,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       }
       case 'detail': {
         const page = await copies.detail(c.driver, c.nativeId, c.offset, c.limit, false, c.revision)
+        if (c.dialogue) page.messages=page.messages.map(withContent)
         if (c.driver === 'gemini' && !page.copyAt) page.session.loadSession = await cli.geminiLoadSession()
         return page
       }
@@ -298,6 +299,10 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
     async health({ driver, requestId, refresh }: import('@clef/contracts').ProviderHealthRequest) {
       const { installed, version, authorized } = await cli.inspect(driver, refresh ?? false)
       return { type: 'provider.health' as const, requestId, driver, installed, version, loggedIn: authorized }
+    },
+    externalState:cached.externalState,
+    turnHistory(session:NativeHistorySession) {
+      return copies.detail(session.driver,session.nativeId,0,Infinity)
     },
     recentHistory(session: NativeHistorySession, offset: number, content=false) {
       return copies.detail(session.driver, session.nativeId, offset, 12, content?'content':true)

@@ -1,4 +1,9 @@
-import { it, expect } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { recordedTurns } from '@clef/provider-admin/turns'
+import { recordedItems } from '../src/renderer/recorded'
+import { FinalOnly } from '../src/renderer/reading'
+import { it, expect, vi } from 'vitest'
 import type { SessionRow } from '../src/ports'
 import { summary } from '../src/renderer/language'
 import { groups, describe, dispatched, folded, elapsed } from '../src/renderer/process'
@@ -48,4 +53,31 @@ it('describes the active operation until it completes', () => {
     expect(describe([action]).label).not.toContain('正在')
   }
   expect(describe([bash('pnpm test'),{...bash('pnpm lint'),status:'running'}])).toMatchObject({label:'正在运行',examples:'pnpm lint'})
+})
+
+it('labels a recorded script without printing its code in the process summary',()=>{
+  expect(describe([tool('script','text(data)')])).toMatchObject({label:'运行脚本',examples:''})
+})
+
+it('groups same-name tools and failed commands on desktop while keeping destructive actions separate',()=>{
+  const rows=groups([tool('custom'),tool('custom'),bash('test a'),{...bash('test b'),status:'failed'},{...bash('test c'),status:'failed'},
+    bash('cp --force a b'),bash('git rm file'),bash('pnpm test'),bash('pnpm lint'),bash('pnpm build')])
+  expect(rows.map(r=>r.length)).toEqual([2,3,1,1,3])
+  expect(rows[1].filter(a=>a.status==='failed')).toHaveLength(2)
+  expect(describe(rows.at(-1)!).label).toBe('运行了 3 条命令')
+})
+
+it('shows commentary in collapsed recorded turns unless final-only reading is enabled',()=>{
+  vi.stubGlobal('document',{documentElement:{lang:'zh-CN'}})
+  try {
+    const turns=recordedTurns([{role:'assistant',text:'interim text',commentary:true,
+      meta:{tools:[{name:'Read',summary:'file.ts',status:'done'}]}},{role:'assistant',text:'final text'}])
+    const [{content}]=recordedItems({id:'s',turns,rows:[],navigate:vi.fn(),open:vi.fn()})
+    const normal=renderToStaticMarkup(content)
+    expect(normal).toContain('aria-expanded="false"')
+    expect(normal).toContain('interim text')
+    const final=renderToStaticMarkup(createElement(FinalOnly.Provider,{value:true},content))
+    expect(final).not.toContain('interim text')
+    expect(final).toContain('final text')
+  }finally{vi.unstubAllGlobals()}
 })

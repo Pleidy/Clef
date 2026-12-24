@@ -8,9 +8,9 @@ import { replyContext, splitTurn, timeDivider } from './conversation'
 import { anchorAt } from './Sheet'
 import type { ToolsPage } from './ChatTools'
 import { Response } from './Markdown'
-import { messageActions, Prompt, ReplyFooter, type MessageMenu } from './MessageTools'
+import { Entry, Failure, Turn, Prompt, ReplyFooter, SteerLabel, type MessageMenu } from './MessageTools'
 import { groupFiles, stopReceipt } from './reading'
-import { Reader, useDisclosure } from './Reader'
+import { Reader } from './Reader'
 import { Attachments } from './Activity'
 import { useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
@@ -20,8 +20,7 @@ import { Decide } from './Decide'
 import { approval } from './approval'
 import type { Timeline } from './timeline'
 import { active, type Session } from './tasks'
-import { colors } from './theme'
-import { Button, Icon, s, Status, type SymbolName } from './ui'
+import { Button, Icon, s, Status } from './ui'
 
 export function Decisions({ client }: { client: Client }) {
   const requests = client.summary.decisions.filter(row => !client.local.noted?.includes(reminderId(row.decision)))
@@ -48,24 +47,6 @@ function MissingBody({ client, id }: { client: Client, id: string }) {
     : <Text style={s.caption}>正在加载消息…</Text>
 }
 
-function Entry({ name, label, text }: { name: SymbolName, label: string, text?: string }) {
-  return <View style={[s.row, { gap: 8 }]}>
-    <Icon name={name} size={14} color={name === 'exclamationmark.circle' ? colors.red : colors.muted}/>
-    <Text selectable style={[s.caption, { flex: 1 }, name === 'exclamationmark.circle' && { color: colors.red }]}>
-      {label}{text ? ' · ' + text : ''}
-    </Text>
-  </View>
-}
-
-function Failure({ text,onMenu }: { text?: string,onMenu:MessageMenu }) {
-  const [open, toggle] = useDisclosure()
-  const long = text && (text.length > 75 || text.includes('\n'))
-  return <View style={{ gap: 8 }}>
-    {!!text && <Text {...messageActions(e=>onMenu(text,e))} style={s.text} numberOfLines={open || !long ? undefined : 2}>{text}</Text>}
-    {!!long && <Pressable onPress={toggle} accessibilityRole="button" hitSlop={8} style={s.activityRow}><Text style={s.caption}>{open ? '收起' : '查看失败详情'}</Text></Pressable>}
-  </View>
-}
-
 function LiveAnswer({history,turn,render}:{history:Timeline,turn:string,render(blocks:MessageBlock[]):ReactNode}) {
   useSyncExternalStore(history.subscribe,history.streamVersion)
   return <View style={{gap:12}}>{render([...history.blocks.values()].filter(b=>b.turnId===turn))}</View>
@@ -84,7 +65,7 @@ function Answer({client,turn,body,menu,onLink,bubbles,headings}:{
       {headings.has(messageId) && <Text style={s.text}>{headings.get(messageId)}</Text>}
       {!!text && <Prompt text={bubbles.get(messageId) ?? text} onMenu={menu}/>}
       <Attachments client={client} activity={client.inputs(messageId)} onMenu={menu} input/>
-      <Text style={[s.caption,{alignSelf:'flex-end'}]}>插话</Text>
+      <SteerLabel/>
     </View>]
   }))
   const render=(live?:MessageBlock[])=>splitTurn(body ?? '',steers,live,activity?.messageBreaks).map((part,i)=>
@@ -140,8 +121,7 @@ export function Task({ client, session, tools, onLink, tasks }: { tasks:Dispatch
           const menu=menuFor(row.id)
           const phase=status.get(row.id) ?? (latest===row.id ?
             session.state==='failed'?'失败':session.state==='stopped'?'已停止':undefined : undefined)
-          return <View key={row.id} style={{gap:8,marginTop:index ? 12 : 0}}>
-            {divider && <Text style={[s.caption,{alignSelf:'center'}]}>{divider}</Text>}
+          return <Turn key={row.id} divider={divider} spaced={!!index}>
             {client.jump===row.id&&<Text style={[s.caption,{alignSelf:'flex-end'}]}>已定位</Text>}
             {session.parentSessionId && !client.local.prompts[row.id] && <Text style={[s.caption, { alignSelf: 'flex-end' }]}>主会话派发</Text>}
             {!prompt && row.text === undefined && <MissingBody client={client} id={row.id}/>}
@@ -152,7 +132,7 @@ export function Task({ client, session, tools, onLink, tasks }: { tasks:Dispatch
               activity={activity} paths={changes} status={phase} passed={passed.has(row.id)}/>}
             {row.id!==streaming && !completed.has(row.id) && answer(row.id,'')}
             {children.has(row.id) && <TurnTasks client={client} session={session.session} items={children.get(row.id)!}/>}
-          </View>
+          </Turn>
         }
         const menu=menuFor(turnId)
         if (row.kind==='check') return row.state==='failed' ?
@@ -189,7 +169,7 @@ export function Task({ client, session, tools, onLink, tasks }: { tasks:Dispatch
       {cells}
       {history.more && <Text style={s.caption}>{client.online ? '正在加载记录…' : '等待重新连接…'}</Text>}
       {streaming && <View key={'stream/'+streaming}>{answer(streaming)}</View>}
-    {!active(session) && !['succeeded', 'ended', 'stopped', 'archived'].includes(session.state) &&
+    {session.state && !active(session) && !['succeeded', 'ended', 'stopped', 'archived'].includes(session.state) &&
       !(session.state === 'failed' && rows.at(-1)?.kind === 'error') && <View style={{ alignSelf: 'flex-start' }}>{session.state!=='failed' && <Status value={session.state}/>}{session.state === 'failed' && <Acknowledgement client={client} id={attentionFor(session, client.local.noted).key}/>}</View>}
     <Outgoing key="outgoing" client={client} session={session} id={session.session}/>
   </Reader>

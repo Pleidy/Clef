@@ -1,9 +1,9 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { type ReactNode, useEffect, useState, useRef, useCallback } from 'react'
 import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { Sheet, anchorAt, MenuItem, type Anchor } from './Sheet'
 import { colors } from './theme'
-import { Icon, s } from './ui'
+import { Icon, s, type SymbolName } from './ui'
 import { fileLabels, promptText } from './reading'
 import { useDisclosure } from './Reader'
 
@@ -71,6 +71,10 @@ export function ReplyFooter({text,onMenu}:{text:string,onMenu?:MessageMenu}) {
   </View>
 }
 
+export function SteerLabel() {
+  return <Text style={[s.caption,{alignSelf:'flex-end'}]}>插话</Text>
+}
+
 export function Prompt({ text, onMenu }: { text: string, onMenu?:MessageMenu }) {
   const {menu,panel}=useMessageMenu(text,onMenu)
   const [open, toggle] = useDisclosure()
@@ -105,4 +109,30 @@ export function Changes({ paths }: { paths: Set<string> }) {
     <Text style={s.caption}>共 {paths.size} 个文件</Text>
     {fileLabels(paths).map(file => <FileRow key={file.path} {...file}/>)}
   </>
+}
+
+export function Turn({divider,spaced,children}:{divider?:string|false,spaced:boolean,children:ReactNode}) {
+  return <View style={{gap:8,marginTop:spaced?12:0}}>
+    {divider && <Text style={[s.caption,{alignSelf:'center'}]}>{divider}</Text>}
+    {children}
+  </View>
+}
+
+export function Entry({ name, label, text }: { name: SymbolName, label: string, text?: string }) {
+  return <View style={[s.row, { gap: 8 }]}>
+    <Icon name={name} size={14} color={name === 'exclamationmark.circle' ? colors.red : colors.muted}/>
+    <Text selectable style={[s.caption, { flex: 1 }, name === 'exclamationmark.circle' && { color: colors.red }]}>
+      {label}{text ? ' · ' + text : ''}
+    </Text>
+  </View>
+}
+
+export function Failure({ text,onMenu,reason }: { text?: string,onMenu?:MessageMenu,reason?:string }) {
+  const [open, toggle] = useDisclosure()
+  const long = text && (reason || text.length > 75 || text.includes('\n'))
+  return <View style={{ gap: 8 }}>
+    {!!reason && <Entry name="exclamationmark.circle" label={reason}/>}
+    {!!text && (!reason || open) && <Text {...messageActions(onMenu && (e=>onMenu(text,e)))} style={s.text} numberOfLines={open || !long ? undefined : 2}>{text}</Text>}
+    {!!long && <Pressable onPress={toggle} accessibilityRole="button" hitSlop={8} style={s.activityRow}><Text style={s.caption}>{open ? '收起' : '查看失败详情'}</Text></Pressable>}
+  </View>
 }

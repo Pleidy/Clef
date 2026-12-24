@@ -5,8 +5,9 @@ import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { AdminResult, ExternalAgent, ProviderAdminCommand } from '@clef/contracts'
 import { readConfig } from './auth.ts'
+import { userText } from './content.ts'
 import { claudeMessage, dialogue, timeline } from './dialogue.ts'
-import { entries, historyPage, readRecords, transcript } from './history.ts'
+import { entries, historyPage, withContent, readRecords, transcript } from './history.ts'
 import { AdminError } from './network.ts'
 
 type Detail = Extract<AdminResult, { kind: 'detail' }>
@@ -81,7 +82,7 @@ function codexNodes(root: string, id: string) {
     const nativeId = String(r.child_thread_id)
     const status = String(r.edge_status).toLowerCase()
     nodes.set(nativeId, { nativeId, parentId: String(r.parent_thread_id), file: r.rollout_path as string,
-      name: String(r.agent_nickname || r.title || nativeId), role: r.agent_role as string || undefined,
+      name: String(r.agent_nickname || userText(String(r.title ?? '')) || nativeId), role: r.agent_role as string || undefined,
       model: r.model as string || undefined, tokens: r.tokens_used == null ? undefined : Number(r.tokens_used),
       startedAt: Number(r.created_at_ms ?? Number(r.created_at) * 1000) || undefined,
       status: /failed|errored/.test(status) ? 'failed' : /stopped|shutdown|interrupted|closed/.test(status) ? 'stopped' :
@@ -134,7 +135,7 @@ async function parseLog(driver: Driver, file: string, nativeId: string, revision
   const detail: Detail = { kind: 'detail', session, messages: [], next: null }
   if (driver === 'agy') {
     for await (const { message } of transcript({ ...session, file }, detail, false, lines)) {
-      detail.messages.push({ role: message.role as 'user' | 'assistant', text: message.content, ...('meta' in message && { meta: message.meta }) })
+      detail.messages.push({ role: message.role as 'user' | 'assistant', text: message.content, at:message.at, ...('meta' in message && { meta: message.meta }) })
     }
   } else dialogue(lines, detail)
   const log: Log = { revision, detail, spawns: [], operations: 0, last: updatedAt,
@@ -165,6 +166,8 @@ async function parseLog(driver: Driver, file: string, nativeId: string, revision
     if (p?.type === 'turn_aborted' || r.status === 'CANCELLED') log.status = 'stopped'
     if (p?.type === 'task_failed' || r.isApiErrorMessage || ['FAILED', 'ERROR'].includes(r.status)) log.status = 'failed'
   }
+  const terminal=detail.messages.at(-1)?.state
+  if (terminal==='failed' || terminal==='stopped') log.status=terminal
   if (usage.size) log.tokens = [...usage.values()].reduce((a, b) => a + b)
   if (driver !== 'agy') log.operations = detail.messages.reduce((sum, m) => sum + (m.meta?.tools?.length ?? 0), 0)
   return log
@@ -227,10 +230,15 @@ export function subagentHistory() {
         while (replaceFrom < old.detail.messages.length &&
           JSON.stringify(old.detail.messages[replaceFrom]) === JSON.stringify(log.detail.messages[replaceFrom])) replaceFrom++
       }
-      const detail = historyPage(log.detail, replaceFrom, request.limit)
-      if (status !== 'running') detail.live = { active: false }
-      else if (!detail.live?.active) detail.live = { active: true, startedAt: log.first }
-      result.updates.push({ revision, replaceFrom, detail })
+      const detail = historyPage(log.detail, replaceFrom, request.turns ? Infinity : request.limit)
+      const update = {...detail,messages:detail.messages.map(withContent)}
+      if (detail.next===null && (status==='stopped' || status==='failed')) {
+        const last=update.messages.at(-1)
+        if (last) last.state=status
+      }
+      if (status !== 'running') update.live = { active: false }
+      else if (!detail.live?.active) update.live = { active: true, startedAt: log.first }
+      result.updates.push({ revision, replaceFrom, detail:update })
     }
     clearTimeout(cache.get(key)?.expires)
     cache.set(key, {logs: next, expires: setTimeout(() => cache.delete(key), 15000).unref()})

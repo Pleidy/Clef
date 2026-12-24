@@ -1,5 +1,6 @@
+import { recordedTurns } from '../../../packages/provider-admin/src/turns.ts'
 import { marked, type Token, type Tokens } from 'marked'
-import type { AgentViewEvent, PhoneExternal } from '@clef/contracts'
+import type { AgentViewEvent, PhoneExternal, ExternalTurn } from '@clef/contracts'
 
 export type ReadingPosition = { anchor?:string, inset?:number, offset?: number, last?: string }
 
@@ -69,11 +70,60 @@ export function stopReceipt(row: Pick<AgentViewEvent, 'id' | 'kind'> & { text?: 
     (!row.text || ['stopped', 'archived'].includes(row.text.trim()))
 }
 
+export type TurnPage = {turns?:ExternalTurn[],next?:number|null,revision?:string}
+
+export function historyTurns(page:Pick<PhoneExternal,'turns'|'messages'|'live'|'next'>) {
+  if (page.turns) return page.turns
+  const start=page.next ?? 0
+  const {messages,live}=page
+  return recordedTurns(messages,undefined,live?.active).map((source,i,all)=>{
+    const turn={...source,number:source.number+start}
+    for(let j=source.number;j<(all[i+1]?.number ?? messages.length);j++){
+      const m=messages[j]
+      if(m.fileCount)turn.omittedFiles+=m.fileCount-(m.meta?.files?.length ?? 0)
+    }
+    turn.fileCount+=turn.omittedFiles
+    if(live?.active && i===all.length-1){
+      turn.process=source.process.slice()
+      if(!turn.process.some(p=>p.kind==='tool' && p.tool.status==='running')){
+        for(const tool of live.tools ?? [])if(tool.status==='running'){
+          turn.process.push({kind:'tool',tool})
+          turn.operations++
+        }
+      }
+      if(live.steps?.length && !turn.process.some(p=>p.kind==='steps'))turn.process.push({kind:'steps',steps:live.steps})
+      if(live.thinking && !turn.process.some(p=>p.kind==='thinking' && p.text===live.thinking))
+        turn.process.push({kind:'thinking',text:live.thinking})
+      turn.processCount=turn.process.length
+    }
+    return turn
+  })
+}
+
+export function prependProcess(turn:ExternalTurn,earlier:ExternalTurn['process'],next?:number|null):ExternalTurn {
+  return {...turn,process:[...earlier,...turn.process],omittedProcess:next ?? 0,
+    omittedOperations:turn.omittedOperations-earlier.filter(p=>p.kind==='tool').length}
+}
+
+export function refreshTurns<T extends TurnPage>(last:T|undefined,page:T):T {
+  if(!last?.turns || !page.turns?.length)return page
+  const start=last.turns.findIndex(t=>t.number===page.turns![0].number)
+  const prefix=page.next && start>0 ? last.turns.slice(0,start) : []
+  const turns=page.turns.map((t,i)=>{
+    const old=last.turns![start+i]
+    if(old?.number!==t.number || !t.omittedProcess || old.omittedProcess>=t.omittedProcess || old.processCount<t.omittedProcess)return t
+    const earlier=old.process.slice(0,t.omittedProcess-old.omittedProcess)
+    return prependProcess(t,earlier,old.omittedProcess)
+  })
+  return {...page,turns:[...prefix,...turns],next:prefix.length?last.next:page.next}
+}
+
 // The recent-history cursor counts messages before this page, not a page number.
 // Only retain the previous prefix if the overlap proves this was an append.
 export function mergeLatest(last:PhoneExternal|undefined,page:PhoneExternal):PhoneExternal {
   if (!last) return page
-  if (page.unchanged) return {...page,fileCount:page.fileCount??last.fileCount,copyAt:page.copyAt??last.copyAt,messages:last.messages,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
+  if (page.unchanged) return {...page,fileCount:page.fileCount??last.fileCount,copyAt:page.copyAt??last.copyAt,messages:last.messages,turns:last.turns,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
+  if (page.turns) return refreshTurns(last,page)
   if (!page.revision || !last.revision || !page.next) return page
   const start=page.next-(last.next??0)
   if(start<0 || start>=last.messages.length || start+page.messages.length<last.messages.length)return page

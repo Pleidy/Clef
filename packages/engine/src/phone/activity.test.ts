@@ -328,3 +328,15 @@ it('keeps uploaded inputs at capacity and projects only retained message boundar
   expect(frame.messageBreaks).toEqual([2])
   expect(frame.assets.map(a => a.name)).toEqual(refs.map(r => r.split('/')[1]))
 })
+
+it('keeps earlier v30 steps addressable and counts updates only once',()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'clef-step-'))
+  const send=vi.fn()
+  const view=activity(dir.path,'sub',send,true,true,30)
+  const t={turnId:'turn',workspaceId:dir.path} as Turn
+  for (let n=0;n<82;n++) view.live(t,{id:String(n),type:'commandExecution',command:'pwd'},false)
+  view.live(t,{id:'0',type:'commandExecution',command:'pwd'},true)
+  const value=PhoneFrame.parse(send.mock.lastCall![0])
+  expect(value).toMatchObject({stepCount:82,omittedSteps:2})
+  expect(JSON.parse(view.earlier(t.turnId))).toMatchObject([{id:'0',state:'done'},{id:'1'}])
+})

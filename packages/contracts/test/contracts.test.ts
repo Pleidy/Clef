@@ -12,8 +12,8 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v29 retains Gemini history, takeover and integration while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([29, 21, 21])
+test("v30 retains Gemini history, takeover and integration while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([30, 21, 21])
   for (const command of [{ kind: "history" }, { kind: "takeover", nativeId: "s", runId: "r", prompt: "continue" },
     { kind: "preview", enabled: true }]) {
     ProviderAdminRequest.parse({ type: "provider.admin", requestId: "1", command: { ...command, driver: "gemini" } })
@@ -40,21 +40,31 @@ test("phone history and all its nested display fields match the installed v25 sc
       return value
     }))
   }
-  // Project out only additions negotiated at v28 and v29, keeping every installed frame under comparison.
+  // Project out only additions negotiated at v28 through v30, keeping every installed frame under comparison.
   const phone = expanded(current, "PhoneFrame")
   phone.oneOf = phone.oneOf.filter(({properties}: {properties: typeof phone}) => {
     if (properties.type.const === "phone.organize") delete properties.refresh
     if (properties.type.const === "phone.summary") {
+      properties.sessions.items.required.splice(1,0,'state')
       delete properties.sessions.items.properties.activity
       delete properties.sessions.items.properties.canContinue
     }
+    if (properties.type.const === "phone.history") {
+      delete properties.turnOffset
+      delete properties.processTurn
+      delete properties.before
+    }
     if (properties.type.const === "phone.external") {
+      delete properties.turns
       delete properties.fileCount
+      delete properties.messages.items.properties.steer
       delete properties.messages.items.properties.fileCount
       delete properties.copyAt
       delete properties.messages.items.properties.outputs
     }
     if (properties.type.const === "phone.activity") {
+      delete properties.stepCount
+      delete properties.omittedSteps
       delete properties.fileCount
       delete properties.files
       delete properties.messageBreaks
@@ -156,4 +166,10 @@ test("pairing metadata is limited to direct candidates and public fields", () =>
   }
   expect(PairingInvite.parse(invite)).toEqual(invite)
   expect(PairingInvite.safeParse({ ...invite, relay: "relay.example.com" }).success).toBe(false)
+})
+
+test("README records the generated protocol and supported phone range", () => {
+  const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8")
+  expect(readme).toContain("PROTOCOL_VERSION = " + PROTOCOL_VERSION)
+  expect(readme).toContain("Wire v" + PHONE_MIN_VERSION + "–v" + PROTOCOL_VERSION)
 })

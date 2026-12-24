@@ -123,3 +123,19 @@ it('retains pairing across a manual disconnect, app launch and unexpected encryp
     await server.close()
   }
 })
+
+it('requests turn and process pages on v30 and uses message offsets on older computers',async()=>{
+  await ready
+  const client=new Client(()=>{})
+  const send=vi.fn((_message:unknown)=>false)
+  Object.assign(client,{online:true,protocol:30,link:{send}})
+  await client.history('s',10)
+  await client.history('s',0,undefined,undefined,{processTurn:0,before:40})
+  Object.assign(client,{protocol:29})
+  await client.history('s',48)
+  const frames=send.mock.calls.map(([frame])=>frame)
+  expect(frames).toMatchObject([{turnOffset:10},{processTurn:0,before:40},{offset:48}])
+  expect(frames[0]).not.toHaveProperty('offset')
+  expect(frames[1]).not.toHaveProperty('offset')
+  expect(frames[2]).not.toHaveProperty('turnOffset')
+})

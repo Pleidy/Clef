@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { Tokens } from 'marked'
 import type { PhoneExternal } from '@clef/contracts'
 import { routeName } from '../src/tasks'
-import { turnAssets, messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
+import { historyTurns, prependProcess, turnAssets, messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
 
 it('collects each turn separately even with interleaved checks, duplicate files and paging', () => {
   const paths = groupFiles([
@@ -123,4 +123,32 @@ it('separates inputs and process assets and only repeats unmentioned results, re
   expect(turnAssets(assets,'请看 notes.pdf。','result').map(x=>x.index)).toEqual([3])
   expect(turnAssets([image,{...image,input:false},file],'notes.pdf','result').map(x=>x.index)).toEqual([2])
   expect(turnAssets([file],'[下载](./notes.pdf)','result')).toEqual([])
+})
+
+it('groups legacy messages after paging, keeping the same turn number, tools, steer and per-turn files',()=>{
+  const tool={name:'Bash',summary:'pwd',status:'done'} as const
+  const file={path:'first.ts',additions:1,deletions:0}
+  const messages:PhoneExternal['messages']=[
+    {role:'user',text:'start'},{role:'assistant',text:'',meta:{tools:[tool],files:[file]}},
+    {role:'user',text:'also',steer:true},{role:'assistant',text:'answer'},
+    {role:'user',text:'next'},{role:'assistant',text:'ok'}]
+  const latest=historyTurns({messages:messages.slice(3),next:3})
+  const all=historyTurns({messages,next:null})
+  expect(all).toMatchObject([{number:0,user:'start',answer:'answer',operations:1,fileCount:1,process:[{kind:'tool'},{kind:'steer',text:'also'}]},
+    {number:latest.at(-1)!.number,user:'next',answer:'ok',operations:0,fileCount:0}])
+})
+
+it('keeps earlier loaded turns and process items when refreshing the latest page',()=>{
+  const [first,last]=historyTurns({next:null,messages:[{role:'user',text:'1'},{role:'user',text:'2'},
+    {role:'assistant',text:'',meta:{tools:['a','b','c'].map(summary=>({name:'Read',summary,status:'done'}))}}]})
+  const short={...last,process:last.process.slice(2),omittedProcess:2,omittedOperations:2}
+  const partial=prependProcess(short,last.process.slice(1,2),1)
+  expect(partial).toMatchObject({operations:3,omittedProcess:1,omittedOperations:1})
+  const full=prependProcess(partial,last.process.slice(0,1),null)
+  expect(full).toEqual(last)
+  const page:PhoneExternal={type:'phone.external',state:'readonly',session:'s',request:'r',next:null,messages:[],turns:[first,full]}
+  const fresh=mergeLatest(page,{...page,next:1,turns:[{...short,answer:'done'}]})
+  expect(fresh.turns).toEqual([first,{...last,answer:'done'}])
+  expect(fresh.next).toBeNull()
+  expect(mergeLatest(fresh,{...page,turns:undefined,unchanged:true}).turns).toBe(fresh.turns)
 })

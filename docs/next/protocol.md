@@ -1,8 +1,13 @@
-# Clef Wire v25
+# Clef Wire v30
 
-Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/contracts/src/index.ts)。`WireFrame` 是完整帧的联合类型，[v25 快照](../../packages/contracts/test/snapshots/v25.json)列出全部公开 JSON Schema。下文规定跨帧行为。引擎负责事务、授权和顺序，客户端负责缓存和归并，传输层负责分帧、加密和压缩。
+Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/contracts/src/index.ts)。`WireFrame` 是完整帧的联合类型，[v30 快照](../../packages/contracts/test/snapshots/v30.json)列出全部公开 JSON Schema。下文规定跨帧行为。引擎负责事务、授权和顺序，客户端负责缓存和归并，传输层负责分帧、加密和压缩。
 
 ## 变更记录
+
+- **v30 · Clef 1.0.0 · Build 10070** 保留 [v29 快照](../../packages/contracts/test/snapshots/v29.json)。手机协商范围为 v21–v30。v21–v29 和显式带 `offset` 的请求沿用消息分页。v30 的外部主会话在缺少可靠状态时省略 `phone.summary.sessions[].state`。
+- v30 的 `phone.history` 和 `phone.action` 的 `subagents` 详情省略 `offset` 时返回 `turns`。首页最多 10 轮，按时间正序排列，合计最多 1 MiB。把 `next` 传回 `turnOffset` 取更早的轮，空值表示已到开头。刷新首页时按 `number` 替换已有轮。编号为该轮首条消息从零开始的索引。子代理重复请求首页可更新运行中的轮。同一 Codex 轮的后续用户消息作为带文字和图片的 `steer` 过程项。v30 按消息读取时，插话带 `steer: true`。
+- 每轮 `operations`、`fileCount`、`processCount` 分别为操作、文件、过程总数，`omittedOperations`、`omittedFiles`、`omittedProcess` 为本页未含的数量。较长过程先给末尾。用 `processTurn` 指定轮号，`before` 首次传 `omittedProcess`，之后传过程页的 `next`。将返回的过程前插到同轮，保留原摘要。文字截短时长度为原文的 UTF-16 代码单元数。
+- v30 的 `phone.activity` 用 `stepCount` 和 `omittedSteps` 表示步骤总数和省略数。用同一订阅的 `phone.read` 读取 `steps/<turnId>`，按原有 `phone.item` 分块拼接后解析为早期步骤 JSON 数组。
 
 - **v25** 出口检查可指定允许的 IPv4 或 IPv6 地址，检测结果包含出口 IP。手机可协商 v21 至 v25。
 - **v19 · Clef 1.0.0 · Build 10024** 桌面、引擎和手机配套升级，手机仅协商 v19。上版结构保存在 [v18 快照](../../packages/contracts/test/snapshots/v18.json)。

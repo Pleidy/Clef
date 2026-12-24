@@ -46,9 +46,9 @@ export const ProviderAdminRequest = z.strictObject({
     z.strictObject({ kind: z.literal("catalog"), ...route }),
     z.strictObject({ kind: z.literal("check"), ...route, model: id.optional() }),
     z.strictObject({ kind: z.literal("history"), driver: native, offset: count.optional(), limit: count.optional() }),
-    z.strictObject({ kind: z.literal("detail"), ...historyKey, revision: id.optional(), offset: count.optional(), limit: count.optional() }),
+    z.strictObject({ kind: z.literal("detail"), ...historyKey, dialogue:z.boolean().optional(), revision: id.optional(), offset: count.optional(), limit: count.optional() }),
     z.strictObject({ kind: z.literal("subagents"), sessionId: id,
-      watch: z.array(z.strictObject({ nativeId: id, revision: id.optional(), offset: count.optional(), limit: count.optional() })).optional() }),
+      watch: z.array(z.strictObject({ turns:z.boolean().optional(), nativeId: id, revision: id.optional(), offset: count.optional(), limit: count.optional() })).optional() }),
     z.strictObject({ kind: z.literal("takeover"), driver: native.exclude(["agy"]), nativeId: id, runId: id, prompt: id,
       mode: z.enum(["queue", "fork"]).optional() }),
     z.strictObject({ kind: z.literal("usage"), runId: id.optional(), attemptId: id.optional(), routeId: id.optional() }),
@@ -116,7 +116,28 @@ export const ExternalMessageMeta = z.strictObject({
 export type ExternalMessageMeta = z.infer<typeof ExternalMessageMeta>
 const historyTool = ExternalTool.extend({ status: ExternalTool.shape.status.or(z.literal("stopped")) })
 const historyMeta = ExternalMessageMeta.extend({ tools: z.array(historyTool).optional() })
-const item = z.strictObject({ outputs: z.record(z.string(), z.string()).optional(), role: z.enum(["user", "assistant", "tool"]), text: z.string(), meta: historyMeta.optional() })
+const question = z.strictObject({title:z.string().optional(), options:z.array(id), answer:z.string().optional()})
+const turnStatus = z.enum(['running','completed','stopped','failed'])
+const processItem = z.discriminatedUnion('kind', [
+  z.strictObject({kind:z.literal('steer'), text:z.string(), images:z.array(ExternalImage).optional(), length:count.optional()}),
+  z.strictObject({kind:z.enum(['thinking','commentary','notification']), text:z.string(), outputFile:z.string().optional(), length:count.optional()}),
+  z.strictObject({kind:z.literal('tool'), tool:historyTool, exitCode:z.int().optional(), output:z.string().optional(),
+    outputLength:count.optional(), summaryLength:count.optional()}),
+  z.strictObject({kind:z.literal('steps'), steps:z.array(ExternalStep.extend({length:count.optional()})), total:count.optional()}),
+  z.strictObject({kind:z.literal('question'), question, titleLength:count.optional(), answerLength:count.optional(), optionCount:count.optional(), optionLengths:z.array(count).optional()}),
+])
+export const ExternalTurn = z.strictObject({
+  number:count, cleared:z.boolean().optional(), startedAt:count.optional(), endedAt:count.optional(), durationMs:count.optional(),
+  user:z.string().optional(), images:z.array(ExternalImage).optional(), answer:z.string().optional(),
+  process:z.array(processItem), files:z.array(ExternalFileChange), status:turnStatus, error:z.string().optional(),
+  operations:count, fileCount:count, processCount:count, omittedOperations:count, omittedFiles:count, omittedProcess:count,
+  userLength:count.optional(), answerLength:count.optional(),
+})
+export type ExternalTurn = z.infer<typeof ExternalTurn>
+const item = z.strictObject({
+  at:count.optional(), endedAt:count.optional(), state:turnStatus.optional(), error:z.string().optional(),
+  commentary:z.boolean().optional(), steer:z.boolean().optional(), human:z.boolean().optional(), questions:z.array(question).optional(),
+  outputLengths:z.record(z.string(),count).optional(), exitCodes:z.record(z.string(),z.int()).optional(), outputs: z.record(z.string(), z.string()).optional(), role: z.enum(["user", "assistant", "tool"]), text: z.string(), meta: historyMeta.optional() })
 const detail = z.strictObject({ kind: z.literal("detail"), session, messages: z.array(item), next: count.nullable(),
   live: ExternalLive.optional(), files: z.array(ExternalFileChange).optional(),
   revision: id.optional(), replaceFrom: count.optional(), tokens: count.optional(), clearedAt: z.array(count).optional(), priorIds: z.array(id).optional(), copyAt: count.optional() })

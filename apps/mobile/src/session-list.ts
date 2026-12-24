@@ -1,5 +1,5 @@
 import { attentionFor, reminderId } from '@clef/contracts'
-import type { PhoneSummary } from '@clef/contracts'
+import type { PhoneSummary, SearchHit } from '@clef/contracts'
 import { routeName, type Local, type Session } from './tasks'
 
 export const modes = ['project', 'repo', 'environment', 'status', 'time', 'none'] as const
@@ -30,13 +30,14 @@ export function rememberActivity(local: Local, session: string, at: number | und
 const periods = ['今天', '昨天', '近 7 天', '近 30 天', '更早', '时间未知']
 export const filters=['全部','需要你','进行中','已结束'] as const
 type Filter=typeof filters[number]
-export const stateLabel=(state:string)=>({
+export const stateLabel=(state?:string)=>!state?'':({
   succeeded:'已完成',running:'进行中',failed:'失败',interrupted:'已中断',stopped:'已停止',
   queued:'排队中',starting:'启动中',waiting:'需要你确认',responding:'正在送达',ended:'已结束',archived:'已归档',
   completed:'已完成',pending:'待处理',cancelled:'已取消',skipped:'已跳过',
 } as Record<string,string>)[state]??'状态待确认'
 
 export function activityLabel({row,waiting,running}:ListChat){
+  if(row.external)return stateLabel(row.state)
   if(row.state==='failed')return '执行失败'
   if(row.checksFailed)return '检查失败'
   if(waiting)return row.mergeState?'等待审阅':'需要你确认'
@@ -217,4 +218,14 @@ export function stamp(at: number, now: Date, byDate: boolean) {
   if (days === 1) return '昨天'
   if (days < 30) return days + ' 天'
   return days < 365 ? Math.floor(days / 30) + ' 个月' : Math.floor(days / 365) + ' 年'
+}
+
+export function groupHits(hits:SearchHit[]) {
+  const sessions=new Map<string,SearchHit[]>()
+  for(const hit of hits){
+    const group=sessions.get(hit.sessionId)
+    if(group)group.push(hit)
+    else sessions.set(hit.sessionId,[hit])
+  }
+  return sessions
 }

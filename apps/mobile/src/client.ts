@@ -260,6 +260,7 @@ export class Client {
     this.syncList()
   }
   get supportsInsights() { return this.protocol >= PHONE_INSIGHTS_VERSION }
+  get turnHistory() { return this.protocol >= 30 }
   get contentEnabled() { return this.protocol >= 28 }
   get enhanced() { return this.protocol >= PHONE_TOOLS_VERSION }
   private pendingTools = new Map<string,(data:string,more:boolean,disconnected?:boolean)=>void>()
@@ -310,7 +311,7 @@ export class Client {
     })
   }
   private historyRequests = new Map<string, (value?: PhoneExternal) => void>()
-  history(session: string, offset = 0, submit?: { ticket: string; prompt: string }, revision?: string) {
+  history(session: string, offset = 0, submit?: { ticket: string; prompt: string }, revision?: string, process?:{processTurn:number,before:number}) {
     return new Promise<PhoneExternal | undefined>(resolve => {
       if (!this.online || this.protocol < PHONE_LIST_VERSION || (submit && !this.canDecide)) return resolve(undefined)
       const request = randomId()
@@ -320,7 +321,7 @@ export class Client {
         this.historyRequests.delete(request)
         resolve(value?.session === session ? value : undefined)
       })
-      if (!this.link?.send({ type: 'phone.history', session, request, offset, submit, ...(this.enhanced && {recent:true,revision}) })) this.historyRequests.get(request)?.()
+      if (!this.link?.send({ type: 'phone.history', session, request, ...(this.turnHistory ? process ?? {turnOffset:offset} : {offset}), submit, ...(this.enhanced && {recent:true,revision}) })) this.historyRequests.get(request)?.()
     })
   }
   private modelWarmup?: ReturnType<typeof setTimeout>
@@ -1069,7 +1070,7 @@ export class Client {
         if (data.childId) this.timeline?.childActivity(data)
         else {
           if (data.assets.some(a=>a.input) && this.timeline?.rows.has(data.turnId)) this.confirmed.delete(data.turnId)
-          if(this.timeline) {this.timeline.activity.set(data.turnId,data);this.timeline.activityVersion++}
+          this.timeline?.updateActivity(data)
           if (this.selected && rememberActivity(this.local, this.selected, data.endedAt ?? data.startedAt)) {
             this.listRevision++
             this.activityDirty = true
@@ -1084,6 +1085,8 @@ export class Client {
       } else if (data.type === 'phone.review') {
         this.error = reviewState(data.state)
       } else if (data.type === 'phone.summary') {
+        // v21–29 assigned succeeded to every external master, including busy ones.
+        if(!this.turnHistory)for(const row of data.sessions)if(row.external && row.state==='succeeded')delete row.state
         summary.push(...data.sessions)
         if (data.more) return
         this.reconcile(summary)
@@ -1229,7 +1232,7 @@ export class Client {
     for (const ref of this.missing) {
       this.missing.delete(ref)
       const row = this.timeline?.rows.get(ref)
-      if (!ref.startsWith('steers/') && (!row || row.text !== undefined)) continue
+      if (!ref.startsWith('steers/') && !ref.startsWith('steps/') && (!row || row.text !== undefined)) continue
       this.reading = { ref, text: '' }
       this.link?.send({ type: 'phone.read', subscriptionId: this.subscription, ref })
       break

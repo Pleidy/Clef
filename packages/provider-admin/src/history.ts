@@ -6,7 +6,8 @@ import { claudeMessage, dialogueCache, dispatch, photos, phoneOutputs } from './
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
-import { isHiddenUserEnvelope, parseSystemNotification, ExternalStep, type ExternalImage, type ExternalFileChange, type ExternalLive, type ExternalMessageMeta, type ExternalTool, type AdminResult, type Driver as Cli, type NativeHistorySession, type SessionOwnership } from '@clef/contracts'
+import { claudeUser, userText, summary as operationSummary, textOf } from './content.ts'
+import { parseSystemNotification, ExternalStep, type ExternalImage, type ExternalFileChange, type ExternalLive, type ExternalMessageMeta, type ExternalTool, type AdminResult, type Driver as Cli, type NativeHistorySession, type SessionOwnership } from '@clef/contracts'
 import { readConfig } from './auth.ts'
 import { AdminError } from './network.ts'
 
@@ -155,16 +156,16 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
   const tasks = new Map<string, { tool?: ExternalTool; startedAt: number; turn: number }>()
   let turn = 0, completedTurn = -1
   const outputs = new Map<object, string>()
-  const pending: { tool?: ExternalTool; path?: string; correct?: (plus: number, minus: number) => void }[] = []
+  const pending: { tool?: ExternalTool; path?: string; correct?: (plus?: number, minus?: number) => void }[] = []
   let turnFiles: Changes = new Map()
-  let reply: { content: string; meta: ExternalMessageMeta } | undefined
+  let reply: { at?:number; content: string; meta: ExternalMessageMeta } | undefined
   // Attach the latest steps and files only to the last reply of the turn.
   function* flushReply(endOfTurn: boolean) {
     if (!reply) return
     const { content, meta } = reply
     if (endOfTurn && steps?.length) meta.steps = steps
     if (endOfTurn && turnFiles.size) meta.files = [...turnFiles.values()]
-    yield { message: { role: 'assistant', content, ...(Object.keys(meta).length && { meta }) } }
+    yield { message: { role: 'assistant', at:reply.at, content, ...(Object.keys(meta).length && { meta }) } }
     reply = undefined
   }
   let meta: ExternalMessageMeta = {}
@@ -194,15 +195,17 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
         if ((typeof media.mime_type === 'string' && media.mime_type.startsWith('image/')) || /\.(png|jpe?g|gif|webp)$/i.test(file))
           images.push({ name: file, file })
       }
-      if (images.length) yield { message: { role: 'user', content, meta: { images } } }
-      else if (content) yield { message: { role: 'user', content } }
+      if (images.length) yield { message: { role: 'user', at, content, meta: { images } } }
+      else if (content) yield { message: { role: 'user', at, content } }
     } else if (r.type === 'PLANNER_RESPONSE' && r.source === 'MODEL') {
       startedAt ??= at
       since ??= at
       const calls = Array.isArray(r.tool_calls) ? r.tool_calls : []
       phase = calls.length ? 'working' : text ? undefined : 'thinking'
-      if (typeof r.thinking === 'string' && r.thinking.trim())
-        meta.thinking = [meta.thinking, r.thinking.trim()].filter(Boolean).join('\n').slice(0, recent ? 800 : 2000)
+      if (typeof r.thinking === 'string' && r.thinking.trim()) {
+        meta.thinking = [meta.thinking, r.thinking.trim()].filter(Boolean).join('\n')
+        if (recent) meta.thinking=meta.thinking.slice(0,800)
+      }
       pending.length = 0
       for (const { name, args = {} } of calls) {
         if (!name) continue
@@ -233,20 +236,24 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
             pending.push({ path })
             continue
           }
-          const summary = (name === 'run_command' && arg('CommandLine')) || path || arg('query') || arg('toolSummary') ||
-            arg('ToolName') || arg('Role') || arg('Prompt') || name
+          const summary = operationSummary(name,{...Object.fromEntries(Object.keys(args).map(key=>[key,parseArg(args[key])])),
+            description:arg('toolSummary') || arg('ToolName') || arg('Role') || arg('Prompt')})
           const tool: ExternalTool = { name, summary: recent ? summary.split('\n', 1)[0].slice(0, 180) : summary, status: 'running' }
           const tools = meta.tools ??= []
           tools.push(tool)
           if (recent && tools.length > (recent==='content'?80:12)) tools.shift()
-          const correct = path && editing ? edit(path, args, turnFiles, total, (recent ? 4 : 12) * 1024) : undefined
+          const files=turnFiles
+          const correct = path && editing ? (plus?:number,minus?:number)=>{
+            const adjust=edit(path,args,files,total,(recent?4:12)*1024)
+            if (plus!=null && minus!=null) adjust(plus,minus)
+          } : undefined
           pending.push({ tool, path, correct })
         }
       }
       if (text) {
         if (at !== undefined && since !== undefined) meta.durationMs = Math.max(0, at - since)
         yield* flushReply(false)
-        reply = { content: text, meta }
+        reply = { at, content: text, meta }
         if (!calls.length) completedTurn = turn
         meta = {}
         since = at
@@ -258,14 +265,14 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
       const index = match ? pending.findIndex(p => p.path === match[1])
         : running ? pending.findIndex(p => p.tool) : pending.length ? 0 : -1
       const call = index >= 0 ? pending.splice(index, 1)[0] : undefined
-      if (match) call?.correct?.(+match[2], +match[3])
+      if (!running && !['ERROR','FAILED','CANCELLED'].includes(r.status)) call?.correct?.(match?+match[2]:undefined,match?+match[3]:undefined)
       const tool = call?.tool
       const start = Date.parse(/Created At:\s*([^\n]+)/.exec(text)?.[1] ?? '')
       if (running) tasks.set(id ?? String(r.step_index), { tool, turn, startedAt: at ?? start })
       if (tool) {
         tool.status = running ? 'running' : ['ERROR', 'FAILED'].includes(r.status) ? 'failed' : 'done'
         if (text && !recent && (tool.status === 'failed' || dispatch(tool))) outputs.set(tool,text)
-        if (text && recent==='content') outputs.set(tool,text.slice(-2048))
+        if (text && (recent==='content' || !recent && !outputs.has(tool))) outputs.set(tool,text.slice(-2048))
         const end = Date.parse(/Completed At:\s*([^\n]+)/.exec(text)?.[1] ?? '')
         if (end >= start) tool.durationMs = end - start
       }
@@ -282,7 +289,9 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
   }
   yield* flushReply(true)
   if (!recent && (meta.tools?.length || meta.thinking)) {
-    yield { message: { role: 'assistant', content: '', meta } }
+    if (turnFiles.size && !result.messages.at(-1)?.meta?.files) meta.files=[...turnFiles.values()]
+    if (steps?.length) meta.steps=steps
+    yield { message: { role: 'assistant', at:since, content: '', meta } }
   }
   const now = Date.now()
   for (const [id, task] of tasks) {
@@ -297,7 +306,7 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
     for (const [slot, tool] of (message.meta?.tools ?? []).entries()) {
       const output = outputs.get(tool)
       if (!output) continue
-      if (recent==='content') {
+      if (recent==='content' || tool.status!=='failed' && !dispatch(tool)) {
         const tails=phoneOutputs.get(message) ?? {}
         tails[slot]=output
         phoneOutputs.set(message,tails)
@@ -367,9 +376,8 @@ async function claudeRow(file: string): Promise<Row | undefined> {
       let row
       try { row = JSON.parse(line) } catch { continue }
       if (!claudeMessage(row) || row.isSidechain || !row.cwd) continue
-      const content = row.message?.content
-      const title = typeof content === 'string' ? content : row.customTitle ??
-        (Array.isArray(content) && content.find(p => p.type === 'text')?.text || '')
+      if (/^<bash-(stdout|stderr)>/.test(textOf(row.message?.content))) continue
+      const title = row.customTitle ?? (row.type==='user' ? claudeUser(row) : row.isApiErrorMessage || row.message?.model==='<synthetic>' ? '' : textOf(row.message?.content))
       return { driver: 'claude', file, nativeId, cwd: row.cwd, title, updatedAt: Math.floor(mtimeMs),
         origin: source(row.entrypoint), writer: null }
     }
@@ -392,9 +400,10 @@ async function claudeRows(root: string, id?: string) {
 
 type GeminiMessage = {
   type: string
+  timestamp?:string
   content?: string | { text?: string }[]
   thoughts?: { subject?: string; description?: string }[]
-  toolCalls?: { name: string; displayName?: string; description?: string; status?: string }[]
+  toolCalls?: { name: string; args?:Record<string,string>; duration?:number; resultDisplay?:string|{fileDiff?:string,fileName?:string}; displayName?: string; description?: string; status?: string }[]
 }
 
 function geminiText(message?: GeminiMessage) {
@@ -479,12 +488,22 @@ async function* geminiMessages(file: string) {
     const content = geminiText(item)
     const meta: ExternalMessageMeta = {}
     if (item.thoughts?.length) meta.thinking = item.thoughts.map(t => [t.subject, t.description].filter(Boolean).join('\n')).join('\n')
-    if (item.toolCalls?.length) meta.tools = item.toolCalls.map(call => ({
-      name: call.name, summary: call.description || call.displayName || call.name,
-      status: ['error', 'cancelled', 'failed'].includes(call.status ?? '') ? 'failed' :
-        call.status === 'executing' ? 'running' : 'done',
-    }))
-    yield { message: { role: item.type === 'gemini' ? 'assistant' : 'user', content,
+    const outputs:Record<string,string>={}
+    if (item.toolCalls?.length) meta.tools = item.toolCalls.map((call,slot) => {
+      const status = ['error','cancelled','failed'].includes(call.status ?? '') ? 'failed' :
+        call.status==='executing' ? 'running' : 'done'
+      const display=call.resultDisplay
+      if (typeof display==='string') outputs[slot]=display.slice(-2048)
+      else if (display?.fileDiff && status==='done') {
+        const patch=display.fileDiff
+        const path=call.args?.file_path ?? display.fileName
+        if (path) (meta.files ??= []).push({path,patch,additions:patch.match(/^\+(?!\+\+ )/gm)?.length ?? 0,
+          deletions:patch.match(/^-(?!-- )/gm)?.length ?? 0})
+      }
+      return {name:call.name,summary:operationSummary(call.name,{...call.args,description:call.description || call.displayName || call.args?.description}),
+        status,durationMs:call.duration}
+    })
+    yield { message: { ...(Object.keys(outputs).length && {outputs}), at:item.timestamp?Date.parse(item.timestamp):undefined, role: item.type === 'gemini' ? 'assistant' : 'user', content,
       ...(meta.thinking || meta.tools ? { meta } : {}) } }
   }
 }
@@ -562,6 +581,7 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
   }
   async function describe(row: Row & { root: string }) {
     const { file: _, root, ...session } = row
+    if (driver!=='claude') session.title=userText(session.title)
     if (driver === 'agy') return session
     const current = await owner(session.nativeId, root)
     return { ...session, ...current, writer: session.writer ?? current.writer }
@@ -619,6 +639,10 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
           result.live = !session.writer && Date.now() - session.updatedAt > 600000 ? { active: false } : detail.live
         } else await readDialogue(part, result, recent)
       }
+      if (driver==='gemini') {
+        const tools=result.messages.at(-1)?.meta?.tools
+        if (tools?.some(t=>t.status==='running')) result.live={active:true,tools:tools.filter(t=>t.status==='running') as ExternalTool[]}
+      }
       return historyPage(result, result.replaceFrom ?? offset, limit, recent)
     },
   }
@@ -642,11 +666,21 @@ async function segments(root: string, id: string) {
 
 async function readDialogue(row: Row, result: Detail, recent: boolean | 'content') {
   for await (const { message } of row.driver === 'agy' ? transcript(row, result, recent) : geminiMessages(row.file)) {
-    const { content: text, meta } = message
+    const { content, meta } = message
     const role = message.role as Message['role']
-    if (role === 'user' && isHiddenUserEnvelope(text)) continue
-    if (text || meta) result.messages.push({ role, text, ...(meta && { meta }) })
+    const text=role==='user'?userText(content):content
+    if (text || meta) {
+      const item:Message={role,text,...(message.at!=null && {at:message.at}),...(meta && {meta})}
+      if ('outputs' in message && message.outputs) phoneOutputs.set(item,message.outputs as Record<string,string>)
+      result.messages.push(item)
+    }
   }
+}
+
+export function withContent(message:Message):Message {
+  const images=photos.get(message)
+  const tails=phoneOutputs.get(message)
+  return {...message,...(images && {meta:{...message.meta,images}}),...(tails && {outputs:{...tails,...message.outputs}})}
 }
 
 export function historyPage(result: Detail, offset = 0, limit = 100, recent: boolean | 'content' = false) {
@@ -665,18 +699,16 @@ export function historyPage(result: Detail, offset = 0, limit = 100, recent: boo
       continue
     }
     const { role } = item
-    const images = recent==='content' && photos.get(item)
-    const tails = recent==='content' ? phoneOutputs.get(item) : undefined
-    const meta = images ? {...item.meta,images} : item.meta
+    const {meta,outputs} = recent==='content' ? withContent(item) : item
     if (role === 'tool' || (!item.text.trim() && !meta)) continue
-    const text = role === 'user' && item.text.length > 8000 ? truncateNotification(item.text) : item.text
+    const text = item.text.length > 8000 ? truncateNotification(item.text) : item.text
     let at = 0
     do {
       let end = Math.min(at + (recent==='content' ? 65536 : 8000), text.length)
       if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--
       index++
-      messages.push({ role, text: text.slice(at, end), ...(meta && end === text.length && { meta }),
-        ...(recent==='content' && (item.outputs || tails) && end===text.length && {outputs:{...item.outputs,...tails}}) })
+      messages.push({ role, text: text.slice(at, end), ...(item.steer && {steer:true}), ...(meta && end === text.length && { meta }),
+        ...(recent==='content' && outputs && end===text.length && {outputs}) })
       if (messages.length > limit) messages.shift()
       at = end
     } while (at < text.length && (!offset || index < offset))

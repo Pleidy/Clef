@@ -1,3 +1,4 @@
+import { recordedTurns } from '@clef/provider-admin/turns'
 import { FinalOption } from './reading'
 import { FileViewer, useFileViewer } from './file-viewer'
 import { PanelResizer } from './layout'
@@ -216,7 +217,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
   if (history?.clearedAt?.length) prior.add(id)
   const earlier = records.filter(r => !r.reused && r.masterSessionId && prior.has(r.masterSessionId) && r.session !== r.masterSessionId)
   const others = [...masters?.values() ?? []].filter(m => !m.row && m.id !== id && m.runs.some(r => r.rows.length))
-  const items: ListItem[] = recordedItems({ id, messages, rows, navigate, open: viewer.open, workspace, resolveFile, preview, live: live?.active, clearedAt: history?.clearedAt })
+  const items: ListItem[] = recordedItems({ id, turns:recordedTurns(messages,history?.clearedAt,live?.active), rows, navigate, open: viewer.open, workspace, resolveFile, preview })
   if (!items.length && !missing) items.push({ key:'empty', height:80, content:<p className="external-empty">
     {message || t('暂无可显示的对话。','No messages yet.')}</p> })
   const driver = agy ? 'Antigravity' : session?.driver === 'gemini' ? 'Gemini CLI' : session?.driver === 'claude' ? 'Claude Code' : session?.driver === 'codex' ? 'Codex' : master.source || 'CLI'

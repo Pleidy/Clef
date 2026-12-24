@@ -130,11 +130,11 @@ export function splitTurn(body: string, steers: PhoneSteer[], blocks: MessageBlo
   return parts
 }
 
-type ProcessData = Partial<Pick<PhoneActivity, 'startedAt'|'endedAt'|'steps'|'files'|'fileCount'>> & { operations?: number }
+type ProcessData = Partial<Pick<PhoneActivity, 'startedAt'|'endedAt'|'steps'|'omittedSteps'|'files'|'fileCount'>> & { operations?: number }
 export function processSummary(activity: ProcessData | undefined, failed: boolean, now = Date.now()) {
   const elapsed = activity?.startedAt == null ? 0 : (activity.endedAt ?? now) - activity.startedAt
   const seconds = Math.max(0, Math.floor(elapsed / 1000))
-  const operations = activity?.operations ?? activity?.steps?.reduce((n,s)=>n+Number(s.title !== '思考摘要'),0) ?? 0
+  const operations = activity?.operations ?? activity?.steps?.reduce((n,s)=>n+Number(s.title !== '思考摘要'),activity.omittedSteps ?? 0) ?? 0
   const files = activity?.fileCount ?? activity?.files?.length ?? 0
   return { seconds, operations, files, visible: failed || operations > 0 || seconds >= 10 || (activity?.startedAt == null && files > 0) }
 }
@@ -150,4 +150,13 @@ export function timeDivider(current: number, previous?: number, now = Date.now()
   today.setDate(today.getDate() - 1)
   if (!year && date.toDateString() === today.toDateString()) return '昨天 ' + time
   return year + (date.getMonth() + 1) + '月' + date.getDate() + '日 ' + time
+}
+
+export function failureReason(error='') {
+  if (/401|403|authenticat|api.key|unauthorized|登录|权限/i.test(error)) return '服务拒绝了请求，请在电脑上检查登录和访问权限。'
+  if (/quota|credit|billing|balance|额度|余额/i.test(error)) return '服务额度不足，请在电脑上检查账户。'
+  if (/429|rate.limit|overloaded|限流/i.test(error)) return '服务繁忙，请稍后在电脑上重试。'
+  if (/timeout|timed out|connection|network|fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|超时|网络/i.test(error)) return '连接服务失败，请在电脑上检查网络后重试。'
+  if (/context.length|context.window|too many tokens|上下文/i.test(error)) return '对话过长，请在电脑上缩短上下文后重试。'
+  return '服务未能完成请求，请在电脑上查看详情并重试。'
 }

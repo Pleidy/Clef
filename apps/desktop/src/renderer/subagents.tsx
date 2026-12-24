@@ -1,3 +1,4 @@
+import { recordedTurns } from '@clef/provider-admin/turns'
 import { useEffect, useRef, useState } from 'react'
 import type { AdminResult, ExternalAgent } from '@clef/contracts'
 import { ArrowLeft, ChevronRight, useVisibleClock } from '@clef/desktop-ui'
@@ -100,7 +101,7 @@ export function AgentPage({row,master,navigate,id,right,visible}: {
   const now = useVisibleClock(ref, agent?.status==='running')
   const path: ExternalAgent[] = []
   for (const a of tree?.agents.toReversed() ?? []) if (a.nativeId === (path[0] ?? agent)?.parentId) path.unshift(a)
-  const items = recordedItems({ id, messages:page?.messages ?? [], rows:[], navigate, open:window.clef.openLink, live:agent?.status==='running' })
+  const items = recordedItems({ id, turns:recordedTurns(page?.messages ?? [],undefined,agent?.status==='running'), rows:[], navigate, open:window.clef.openLink })
   const provider = page?.session.driver ?? row.provider
   return <section className="session external-chat"><div className="split">
     <div className="session-column"><section className="live">

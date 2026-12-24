@@ -7,6 +7,11 @@ import { ComposerStatus, type Quick } from './ComposerStatus'
 import { colors } from './theme'
 import { Icon, s } from './ui'
 
+export function confirmStop(client:Client,session?:Session) {
+  if (!session || Date.now()-client.lastSend < 600) return
+  Alert.alert('停止当前任务？',session.title,[{text:'取消'},{text:'停止',style:'destructive',onPress:()=>client.stop(session)}])
+}
+
 export function ComposerCard({client,session,id,field,input,attachments,children,quick,external,connection,
   disabled,send,steer,hint}:{
   client:Client,session?:Session,id:string,field:TextInputProps,input?:Ref<React.ComponentRef<typeof TextInput>>,attachments?:ReactNode,
@@ -18,10 +23,7 @@ export function ComposerCard({client,session,id,field,input,attachments,children
   const [menu,position] = useState<number>()
   const action = primaryAction(!!session && active(session) && client.canDecide, !disabled, !!session && client.stopping(session))
   const stopping = action==='stopping'
-  const stop = () => {
-    if (!session || Date.now()-client.lastSend < 600) return
-    Alert.alert('停止当前任务？',session.title,[{text:'取消'},{text:'停止',style:'destructive',onPress:()=>client.stop(session)}])
-  }
+  const stop = () => confirmStop(client,session)
   const stopPrimary = action==='stop'
   const longPress = action==='queue'
   const immediate = sendMode(!!quick, !!steer)==='steer'

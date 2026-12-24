@@ -52,7 +52,7 @@ function Operation({ items }: { items: Action[] }) {
       {failed > 0 && items.length > 1 && <button onClick={e => { e.preventDefault(); group.current!.open = true; set(true); request(n => n + 1) }}>
         {failed}{t(' 项失败', ' failed')}</button>}</span>
       <small>{repeat ? '×' + repeat : ''}</small><time>{ms >= 1000 && elapsed(ms)}</time>
-      {failed ? <X size={14}/> : running ? <i className="rail-spinner"/> : stopped ? <X size={14}/> : <Check size={14}/>}
+      {failed ? <X aria-label={t('失败','Failed')} size={14}/> : running ? <i className="rail-spinner"/> : stopped ? <X size={14}/> : <Check size={14}/>}
     </summary>
     {(reveal || open) && items.map((a, i) => <div className="op-detail" key={i} tabIndex={-1} data-failed={a.status === 'failed'}>
       {a.status === 'stopped' && <small>{noResult}</small>}

@@ -32,6 +32,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
   const modern = protocol >= 28
   const sources = new Map<string, Source>()
   const turns = new Map<string, PhoneActivity>()
+  const prior = new Map<string,Map<string,Step>>()
   let retained = 0
   function current(t: Turn) {
     let value = turns.get(t.turnId)
@@ -54,14 +55,26 @@ export function activity(directory: string, subscriptionId: string, send: (value
     return value
   }
   function step(value: PhoneActivity, entry: Step) {
-    const old = value.steps.find(s => s.id === entry.id)
+    const earlier=prior.get(value.turnId)
+    const old = value.steps.find(s => s.id === entry.id) ?? earlier?.get(entry.id)
     if (old) {
       Object.assign(old, entry)
       if (modern) boundedStep(old)
     }
     else {
       value.steps.push(entry)
-      if (value.steps.length > 80) value.steps.shift()
+      if (value.steps.length > 80) {
+        const removed=value.steps.shift()!
+        if (protocol>=30) {
+          const map=earlier ?? new Map<string,Step>()
+          map.set(removed.id,removed)
+          prior.set(value.turnId,map)
+        }
+      }
+      if (protocol>=30) {
+        value.omittedSteps=prior.get(value.turnId)?.size ?? 0
+        value.stepCount=value.steps.length+value.omittedSteps
+      }
     }
   }
   function accept(value: PhoneActivity, item: PublicItem, done: boolean) {
@@ -319,6 +332,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
   }
   return {
     history, inputs, child, childAssets,
+    earlier(turnId:string) { return JSON.stringify([...(prior.get(turnId)?.values() ?? [])]) },
     async embedded(key:string,source:Source) {
       const asset=await add({type:'phone.activity',turnId:'preview',subscriptionId,steps:[],assets:[]},
         '图片.'+key.split('.').at(-1),false,source.size,key,source.read)

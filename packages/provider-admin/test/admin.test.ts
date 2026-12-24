@@ -216,7 +216,7 @@ it('browses native Codex SQLite and Claude JSONL read-only and rejects a TUI wri
   }
   const owner = () => ({ writer: null })
   const history = nativeHistory(home.path, 'codex', () => ({ writer: 'tui' }))
-  expect((await history.detail('s')).messages).toEqual([{ role: 'assistant', text: 'ok' }])
+  expect((await history.detail('s')).messages).toEqual([{ role: 'assistant', text: 'ok', state:'completed' }])
   await expect(history.available('s')).rejects.toThrow('native-busy')
   const path = join(home.path, 'projects/root/c.jsonl')
   json(path, { type: 'user', sessionId: 'c', cwd: home.path, entrypoint: 'sdk-cli', message: { role: 'user', content: 'hi' } })
@@ -395,10 +395,12 @@ it('keeps edits on the last reply of each Antigravity turn and limits the summar
   json(file, user)
   writeFileSync(file, '\n' + [
     { ...planner, tool_calls: [write(paths[0]), write(join(home.path, id, 'scratch', 'tmp.ts'))] },
+    { type:'GENERIC',source:'MODEL',status:'DONE' },
     { ...planner, content: 'progress' },
     { ...planner, content: 'final' },
     user,
     { ...planner, tool_calls: [...paths.slice(1).map(write), write(paths[0])] },
+    ...paths.map(()=>({type:'GENERIC',source:'MODEL',status:'DONE'})),
     { ...planner, content: 'done' },
   ].map(row => JSON.stringify(row)).join('\n'), { flag: 'a' })
   const page = await history.detail(id)

@@ -47,7 +47,7 @@ export function policy(project: Catalog['projects'][number]) {
   if (project.conflictPolicy === 'parallel') return '自动 · 并行（默认）'
   return project.conflictPolicy === 'queue' ? '自动 · 写入冲突时排队' : '自动 · 写入冲突时使用独立工作树'
 }
-export const active = (s: Session) => ['queued', 'starting', 'running', 'waiting', 'responding'].includes(s.state)
+export const active = (s: Session) => ['queued', 'starting', 'running', 'waiting', 'responding'].includes(s.state ?? '')
 export const replies = ['继续', '总结进展', '运行测试']
 export function groups({ sessions, decisions }: PhoneSummary, search = '') {
   const waiting = new Set(decisions.map(d => d.sessionId))

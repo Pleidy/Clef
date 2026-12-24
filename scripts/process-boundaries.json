@@ -13,7 +13,7 @@
   "renderer": {
     "roots": ["apps/desktop/src/renderer"],
     "allow": [
-      "@clef/contracts", "@clef/client-runtime", "react", "react-dom", "zod",
+      "@clef/contracts", "@clef/provider-admin/turns", "@clef/client-runtime", "react", "react-dom", "zod",
       "apps/desktop/src/ports", "apps/desktop/src/metric-sources", "apps/desktop/src/modeldial", "apps/desktop/src/report", "apps/desktop/src/needs", "@clef/desktop-ui", "@clef/design-tokens", "@tanstack/react-virtual", "@xterm/xterm", "@xterm/addon-fit", "@xterm/addon-webgl"
     ]
   },

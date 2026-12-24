@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { Modal, Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ExternalAgent, ExternalTool } from '@clef/contracts'
 import type { AgentTree, TurnChild } from './dispatch'
 import type { Client } from './client'
 import { NativeChat } from './DispatchPanel'
-import { Response } from './Markdown'
-import { Prompt, ReplyFooter } from './MessageTools'
-import { Process } from './Process'
+import { Recorded } from './Recorded'
+import { refreshTurns, type TurnPage } from './reading'
+import { recordedTurns } from '../../../packages/provider-admin/src/turns.ts'
 import { colors } from './theme'
-import { Button, Icon, s } from './ui'
+import { Icon, s } from './ui'
 
 type Props={client:Client,session:string}
-type Page=AgentTree & {messages?:{role:string,text:string,tools?:ExternalTool[]}[],next?:number}
+type Page=AgentTree & TurnPage & {messages?:{role:'assistant'|'user'|'tool',text:string,steer?:boolean,tools?:ExternalTool[]}[]}
 const labels={running:'进行中',completed:'已完成',stopped:'已停止',failed:'失败',missing:'没有留下记录'}
 
 export function useAgents(client:Client,session:string,running:boolean,count:number) {
@@ -44,33 +44,57 @@ function Row({child,press}:{child:TurnChild,press():void}){
 function Detail({client,session,agent,enter,back,close}:Props & {agent:ExternalAgent,enter(agent:ExternalAgent):void,back():void,close():void}){
   const [page,set]=useState<Page>()
   const [note,report]=useState('正在读取…')
-  const [offset,more]=useState(0)
+  const id=agent.nativeId
+  const current=page?.agents.find(a=>a.nativeId===id) ?? agent
   useEffect(()=>{
-    let live=true
-    void client.tool({kind:'subagents',session,agent:agent.nativeId,offset}).then((value:Page)=>{
-      if(!live)return
-      set(old=>offset?{...value,messages:[...old?.messages??[],...value.messages??[]]}:value)
-      report(value.messages?.length?'':'没有留下记录')
-    },()=>{if(live)report('无法读取子任务')})
-    return ()=>{live=false}
-  },[client,session,agent.nativeId,offset])
-  const lastReply=page?.messages?.findLast(m=>m.role!=='user' && m.text.trim())
+    if(!client.online)return
+    let live=true,timer:ReturnType<typeof setTimeout>
+    async function load(){
+      try{
+        const action={kind:'subagents',session,agent:id} as const
+        let value:Page=await client.tool({...action,...(client.turnHistory?{turnOffset:0}:{offset:0})})
+        // Older computers send the oldest messages first.
+        while(live && !value.turns && value.next!=null){
+          const next:Page=await client.tool({...action,offset:value.next})
+          value={...next,messages:[...value.messages ?? [],...next.messages ?? []]}
+        }
+        if(!live)return
+        const status=value.agents.find(a=>a.nativeId===id)?.status ?? agent.status
+        if(value.messages){
+          const terminal=status==='failed'||status==='stopped'?status:undefined
+          const messages=value.messages.map(({tools,...m},i,all)=>({...m,meta:{tools},state:i===all.length-1?terminal:undefined}))
+          value.turns=recordedTurns(messages,undefined,status==='running')
+        }
+        set(old=>refreshTurns(old,value))
+        report(value.turns?.length?'':'没有留下记录')
+        if(status==='running')timer=setTimeout(load,2000)
+      }catch{
+        if(live)report('无法读取子任务')
+      }
+    }
+    void load()
+    return ()=>{live=false;clearTimeout(timer)}
+  },[client,session,id,agent.status,client.online])
+  async function earlier(){
+    const value:Page=await client.tool({kind:'subagents',session,agent:id,turnOffset:page!.next!}).catch(()=>undefined)
+    if(!value?.turns)return report('无法读取更早对话')
+    set(old=>old && old.next===page?.next && old.revision===value.revision ?
+      {...old,next:value.next,turns:value.turns!.concat(old.turns ?? [])}:old)
+    report('')
+  }
   return <SafeAreaView style={s.root}>
     <View style={s.row}>
       <Pressable accessibilityLabel="返回上一级" style={s.tap} onPress={back}><Icon name="chevron.left"/></Pressable>
-      <Text numberOfLines={2} style={[s.text,{flex:1}]}>{agent.name} · {labels[agent.status]}</Text>
+      <Text numberOfLines={2} style={[s.text,{flex:1}]}>{current.name} · {labels[current.status]}</Text>
       <Pressable accessibilityLabel="关闭子任务" style={s.tap} onPress={close}><Icon name="xmark"/></Pressable>
     </View>
-    <ScrollView contentContainerStyle={s.chatContent}>
-      {page?.agents.filter(a=>a.parentId===agent.nativeId).map(a=><Row key={a.nativeId} child={{agent:a}} press={()=>enter(a)}/>)}
-      {page?.messages?.map((m,i)=><View key={(page.messages?.length??0)-i} style={{gap:12,marginTop:i&&m.role==='user'?12:0}}>
-        {!!m.tools?.length && <Process client={client} external={{tools:m.tools}}/>}
-        {!!m.text && (m.role==='user'?<Prompt text={m.text}/>:<Response text={m.text}/>)}
-        {m===lastReply && agent.status!=='running' && <ReplyFooter text={m.text}/>}
-      </View>)}
-      {!!note && <Text style={s.caption}>{note}</Text>}
-      {page?.next!=null && <Button quiet title="加载更多记录" onPress={()=>more(page.next!)}/>}
-    </ScrollView>
+    <Recorded client={client} session={session} turns={page?.turns ?? []} note={client.online?note:'等待重新连接…'}
+      more={page?.next!=null?earlier:undefined}
+      process={(processTurn,before)=>client.tool({kind:'subagents',session,agent:id,processTurn,before}).catch(()=>undefined)}
+      replace={turn=>set(old=>old && old.revision===page?.revision ?
+        {...old,turns:old.turns?.map(t=>t.number===turn.number?turn:t)}:old)}>
+      {page?.agents.filter(a=>a.parentId===id).map(a=><Row key={a.nativeId} child={{agent:a}} press={()=>enter(a)}/>)}
+    </Recorded>
   </SafeAreaView>
 }
 export function TurnTasks({client,session,items}:Props & {items:TurnChild[]}){

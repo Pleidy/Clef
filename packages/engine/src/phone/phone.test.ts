@@ -258,7 +258,7 @@ it('uses the original history cursor after filtering and keeps the latest output
   expect(Buffer.byteLength(JSON.stringify(page.messages.map((m:{outputs:unknown})=>m.outputs)))).toBeLessThanOrEqual(65536)
 })
 
-it('negotiates v21 through v29 per peer while keeping Gemini child sessions visible', async () => {
+it('negotiates v21 through v30 per peer while keeping Gemini child sessions visible', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-phone-')
   const ledger = await openLedger(dir.path)
   const state = ledger.desktopState()
@@ -278,7 +278,7 @@ it('negotiates v21 through v29 per peer while keeping Gemini child sessions visi
       activity:'commandExecution', stoppedBy:'master', repeatedCommand:{command:'pwd',times:8}, quotaPause:{auto:true,resetsAt:1000},
     })
     expect(versions).toEqual({ min: PROTOCOL_VERSION, max: PROTOCOL_VERSION })
-    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29]) {
+    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
@@ -298,6 +298,7 @@ it('negotiates v21 through v29 per peer while keeping Gemini child sessions visi
         const summary = PhoneFrame.parse(frame)
         if (summary.type !== 'phone.summary') throw Error(summary.type)
         for (const row of summary.sessions) {
+          if(row.session==='master' && max===30) expect(row.state).toBeUndefined()
           if(row.session==='child')expect(row.activity).toBe(max>=28?'commandExecution':undefined)
           expect(row).not.toHaveProperty('stoppedBy')
           expect(row).not.toHaveProperty('repeatedCommand')
@@ -345,5 +346,55 @@ it('keeps a Claude call without a result readable on installed phones', async ()
   } finally {
     await ledger.close()
     vi.unstubAllEnvs()
+  }
+})
+
+it('pages intact v30 turns from newest with separate earlier process reads and real live totals',async()=>{
+  const session={driver:'codex',nativeId:'s',cwd:'/tmp',updatedAt:1}
+  const detail={kind:'detail',session}
+  const prompts=Array.from({length:12},(_,i)=>({role:'user',text:'q'+i}))
+  const tools=Array.from({length:95},(_,i)=>({name:'Bash',summary:'ls '+i,status:i===94?'running':'done'}))
+  const files=tools.map(t=>({path:t.summary,additions:1,deletions:0}))
+  const admin={
+    request:async({command}:{command:{driver:string}})=>({result:command.driver==='codex'?detail:{kind:'error',code:'unknown-native-session'}}),
+    turnHistory:async()=>({...detail,live:{active:true},messages:[...prompts,{role:'assistant',text:'',meta:{tools,files,thinking:'a'.repeat(5000)}}]})
+  }
+  const send=vi.fn()
+  const read=external.externalReader({admin} as never,()=>'Codex',()=>false,send,()=>true,undefined,()=>true)
+  const request={type:'phone.history',session:'s',request:'r'} as const
+  await read(request)
+  const frame=PhoneFrame.parse(send.mock.lastCall![0])
+  if (frame.type!=='phone.external') throw Error(frame.type)
+  expect(frame.turns).toHaveLength(10)
+  expect(frame.turns?.at(-1)).toMatchObject({number:11,status:'running',operations:95,omittedOperations:15,fileCount:95,omittedFiles:15,omittedProcess:16})
+  await read({...request,turnOffset:frame.next!})
+  expect(send.mock.lastCall![0]).toMatchObject({next:null,turns:[{user:'q0'},{user:'q1'}]})
+  await read({...request,processTurn:11,before:16})
+  const page=send.mock.lastCall![0]
+  expect(page).toMatchObject({next:null,turns:[{number:11}]})
+  expect(page.turns[0].process).toHaveLength(16)
+  expect(page.turns[0].process[0]).toMatchObject({kind:'thinking',length:5000,text:'a'.repeat(4096)})
+})
+
+it('sends steers in v30 process order while preserving installed phone messages',async()=>{
+  const session={driver:'codex',nativeId:'s',cwd:'/tmp',updatedAt:1}
+  const image={name:'photo.png',file:'photo.png'}
+  const messages=[{role:'user',text:'first'},{role:'user',steer:true,text:'more',meta:{images:[image]}},{role:'assistant',text:'done'}]
+  const detail={kind:'detail',session,messages,next:null}
+  const admin={
+    request:async({command}:{command:{driver:string}})=>({result:command.driver==='codex'?detail:{kind:'error',code:'unknown-native-session'}}),
+    recentHistory:async()=>detail,turnHistory:async()=>detail
+  }
+  const send=vi.fn(),remember=vi.fn()
+  const reader=(v:number)=>external.externalReader({admin} as never,()=>'Codex',()=>false,send,()=>v>=28,remember,()=>v>=30)
+  const request={type:'phone.history',session:'s',request:'r',recent:true} as const
+  await reader(30)(request)
+  expect(PhoneFrame.parse(send.mock.lastCall![0])).toMatchObject({turns:[{user:'first',answer:'done',process:[{kind:'steer',text:'more',images:[image]}]}]})
+  expect(remember).toHaveBeenCalledWith('s','/tmp',[image])
+  for (const version of [21,29,30]) {
+    await reader(version)({...request,offset:0})
+    const frame=send.mock.lastCall![0]
+    expect(frame.messages.map((m:{text:string})=>m.text)).toEqual(['first','more','done'])
+    expect(frame.messages[1].steer).toBe(version===30?true:undefined)
   }
 })

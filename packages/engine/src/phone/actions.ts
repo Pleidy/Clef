@@ -1,3 +1,4 @@
+import { turnPage } from './turns.ts'
 import { filePatch } from '../checkpoints/index.ts'
 import { clip } from '../projections/operation.ts'
 import { projectPath } from '../files/project.ts'
@@ -28,7 +29,7 @@ type Input = Extract<PhoneFrame,{ type:'phone.action' }>
 export function mobileActions(ledger: Ledger, device: PairedDevice, online: () => boolean,
     sessions: Map<string, Row>, catalog: () => LocalCatalog, send: (value: PhoneFrame) => void, directory:string,
     publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
-    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,images:Map<string,import('@clef/provider-admin').InlinePhoto|undefined>}|undefined}) {
+    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,images:Map<string,import('@clef/provider-admin').InlinePhoto|undefined>}|undefined}, rounds=()=>false) {
   const by = actor('mobile',device.deviceId)
   const live = () => online() && device.status === 'active'
   const guard = () => {
@@ -167,8 +168,9 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     if (!attempt || !task) throw Error('任务已更新，请重新打开')
     if ('turn' in a && (state.turns[a.turn]?.sessionId !== sessionId || (state.turns[a.turn] as TurnData).hidden)) throw Error('该轮次不属于本会话')
     if (a.kind === 'subagents') {
+      const byTurn=rounds() && a.offset==null
       const {result} = await ledger.admin.request({type:'provider.admin', requestId:request,
-        command:{kind:'subagents',sessionId,watch:a.agent?[{nativeId:a.agent,offset:a.offset??0,limit:32}]:[]}})
+        command:{kind:'subagents',sessionId,watch:a.agent?[{nativeId:a.agent,...(byTurn?{turns:true}:{offset:a.offset??0,limit:32})}]:[]}})
       if (result.kind!=='subagents') return {agents:[]}
       const detail = result.updates[0]?.detail
       const agents = []
@@ -178,8 +180,9 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
         if(bytes>128*1024)break
         agents.push(agent)
       }
+      if (byTurn && detail) return {rootId:result.rootId,agents,revision:result.updates[0].revision,...turnPage(detail,a.turnOffset,a.processTurn,a.before)}
       return {rootId:result.rootId,agents,next:detail?.next,messages:detail?.messages.map(m=>({
-        role:m.role,text:clip(m.text,32768),tools:m.meta?.tools?.slice(-40).map(t=>({...t,summary:clip(t.summary,512)})),
+        role:m.role,text:clip(m.text,32768),...(rounds() && m.steer && {steer:true}),tools:m.meta?.tools?.slice(-40).map(t=>({...t,summary:clip(t.summary,512)})),
       }))}
     }
     if (a.kind === 'diff' && a.path) {

@@ -1,11 +1,12 @@
-import { stateLabel } from './session-list'
+import { SearchHits } from './SearchHits'
+import { groupHits, stateLabel } from './session-list'
 import { checkLabel } from './timeline'
 import { FileChanges } from './FileChanges'
 import { confirmDelete } from './delete'
 import { useDismissal } from './Motion'
 import { useLookup } from './useLookup'
 import { useEffect, useState } from 'react'
-import { Alert, Text, TextInput, View } from 'react-native'
+import { Alert, Pressable, Text, TextInput, View } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { File, Paths } from 'expo-file-system'
 import type { SearchHit, PhoneAction } from '@clef/contracts'
@@ -30,16 +31,12 @@ export function Lookup({client,session,project,initial='',files=false,choose}:{
 }){
   const [text,type]=useState(initial)
   const {hits,note,more,loadMore}=useLookup(client,text,session?.session,files,project)
-  return <View style={{gap:9}}>
+  return <View style={{gap:8}}>
     <TextInput autoFocus autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={s.input} maxLength={512}
       placeholder={files?'输入文件名或路径':'搜索标题、消息、工具或路径'} value={text} onChangeText={type}/>
-    {hits.map((h,i)=>{
-      const name=client.local.chats?.[h.sessionId]?.name||client.summary.sessions.find(r=>r.session===h.sessionId)?.title
-      return <View key={i} style={{gap:3,paddingBottom:6}}>
-        <Option title={h.path||name||'会话'} detail={h.path&&h.line?'第 '+h.line+' 行':''} onPress={()=>choose(h)}/>
-        {!files&&<Text numberOfLines={3} style={s.caption} onPress={()=>choose(h)}>{h.before}<Text style={s.kicker}>{h.match}</Text>{h.after}</Text>}
-      </View>
-    })}
+    {files ? hits.map((h,i)=><Option key={i} title={h.path || '文件'} detail={h.line?'第 '+h.line+' 行':''} onPress={()=>choose(h)}/>) :
+      [...groupHits(hits)].map(([id,items])=><SearchHits key={text+'/'+id} hits={items} choose={choose}
+        title={client.local.chats?.[id]?.name || client.summary.sessions.find(r=>r.session===id)?.title || '会话'}/>)}
     {(!!note || !hits.length && (files || !!text.trim())) && <Text style={s.muted}>{note || '没有匹配结果'}</Text>}
     {more&&!note&&<Button quiet title="更多结果" onPress={loadMore}/>}
   </View>
@@ -206,10 +203,11 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
         <Text style={s.muted}>包含对话和工具记录，不含附件。</Text>
         {can&&(['markdown','json'] as const).map(format=><Option key={format} icon="square.and.arrow.up" title={format==='json'?'导出 JSON':'导出 Markdown'} onPress={()=>action({kind:'export',format,session:id})}/>)}
       </>:section==='对话记录'?<>
-        {turns.slice().reverse().map((v:any,i:number)=><View key={v.turnId} style={{paddingBottom:12}}>
-          <Option next title={v.input||'第 '+(turns.length-i)+' 轮'} onPress={()=>go(id,v.turnId)}/>
-          {!!v.result&&<Text style={s.muted} selectable>{v.result}</Text>}
-        </View>)}
+        {turns.slice().reverse().map((v:any,i:number)=><Pressable key={v.turnId} accessibilityRole="button"
+          accessibilityHint="跳到这一轮" style={{gap:4,paddingVertical:12}} onPress={()=>go(id,v.turnId)}>
+          <Text numberOfLines={2} style={s.text}>{v.input||'第 '+(turns.length-i)+' 轮'}</Text>
+          {!!v.result&&<Text numberOfLines={2} style={s.muted}>{v.result}</Text>}
+        </Pressable>)}
       </>:section==='任务管理'||page.kind==='run'?<View style={{gap:12}}>
           {peers.map(r=><View key={r.session}>
             <Option title={client.local.chats?.[r.session]?.name||r.title} detail={stateLabel(r.state)} onPress={()=>go(r.session)}/>

@@ -205,7 +205,7 @@ it('retains parallel Claude calls across cycles, repeated IDs and interim answer
   expect(delta.messages[0].meta?.tools?.[0].status).toBe('done')
   expect(delta.live?.active).toBe(false)
   write(file, ask)
-  expect((await history.detail('s')).messages).toEqual([{ role: 'user', text: 'first' }])
+  expect((await history.detail('s')).messages).toEqual([{ role: 'user', text: 'first', at:1000 }])
   utimesSync(file, 1, 1)
   expect((await history.detail('s')).live?.active).toBe(false)
 })
@@ -264,4 +264,42 @@ it('reads an inline user image in chunks without sending its base64 in mobile hi
   expect(JSON.stringify(page)).not.toContain(data.toString('base64'))
   const photo=photoSource.get(page.messages[0].meta!.images![0])!
   expect(await photo.read(4,7)).toEqual(data.subarray(4,11))
+})
+
+it('keeps successful inner output out of raw Codex history and returns it only with content',async()=>{
+  using dir=mkdtempDisposableSync('/tmp/clef-output-')
+  const file=join(dir.path,'sessions/test.jsonl')
+  const item={type:'CommandExecution',id:'command',process_id:'12',command:['pwd'],exit_code:0,aggregated_output:'x'.repeat(2200)+'tail'}
+  write(file,{type:'session_meta',payload:{id:'s',cwd:dir.path,source:'cli'}},response(user('go'),1),
+    response({type:'custom_tool_call',call_id:'start',name:'exec',input:'text(await tools.exec_command({cmd:"pwd"}))'},2),
+    response({type:'custom_tool_call_output',call_id:'start',output:'Process running with session ID 12'},3))
+  const history=nativeHistory(dir.path,'codex',owner)
+  const live=await history.detail('s')
+  expect(live.live?.tools).toMatchObject([{status:'running',summary:'pwd'}])
+  appendFileSync(file,JSON.stringify({type:'event_msg',payload:{type:'item_completed',item}})+'\n')
+  const delta=await history.detail('s',0,100,false,live.revision)
+  expect(delta.replaceFrom).toBe(1)
+  expect(delta.messages[0]).not.toHaveProperty('outputs')
+  const page=await history.detail('s',0,12,'content')
+  expect(page.messages[1].outputs?.[0]).toBe(item.aggregated_output.slice(-2048))
+  expect((await history.detail('s')).messages[1]).not.toHaveProperty('outputs')
+})
+
+it('associates inline images with the steer when its response precedes UserMessage',async()=>{
+  using dir=mkdtempDisposableSync('/tmp/clef-steer-')
+  const image={type:'input_image',image_url:'data:image/png;base64,'+Buffer.from('image').toString('base64')}
+  const completed=(text:string)=>({type:'event_msg',payload:{type:'item_completed',turn_id:'t',item:{type:'UserMessage',content:[{text}]}}})
+  write(join(dir.path,'sessions/test.jsonl'),{type:'session_meta',payload:{id:'s',cwd:dir.path,source:'cli'}},
+    completed('first'),response({...message('user',[{text:'more'},image]),turn_id:'t'},2),completed('more'))
+  const history=nativeHistory(dir.path,'codex',owner)
+  const page=await history.detail('s',0,12,'content')
+  expect(page.messages[0].meta?.images).toBeUndefined()
+  expect(page.messages[1]).toMatchObject({role:'user',steer:true,text:'more',meta:{images:[{name:'图片.png'}]}})
+})
+
+it('uses the human command for the session title after bash output',async()=>{
+  using dir=mkdtempDisposableSync('/tmp/clef-command-')
+  const row=(text:string)=>({type:'user',cwd:dir.path,origin:{kind:'human'},message:user(text)})
+  write(join(dir.path,'projects/p/s.jsonl'),row('<bash-input>pwd</bash-input>'),row('<bash-stdout>out</bash-stdout>'))
+  expect((await nativeHistory(dir.path,'claude',owner).list()).sessions[0].title).toBe('! pwd')
 })

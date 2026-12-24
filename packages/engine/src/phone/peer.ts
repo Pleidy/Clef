@@ -88,14 +88,14 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   const media = activity(directory,'preview',send,false,true,28)
   const roots = new Map<string,{cwd:string,images:Map<string,InlinePhoto|undefined>}>()
   const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles,
-    {media, root:id=>external.has(id) ? roots.get(id) : undefined})
+    {media, root:id=>external.has(id) ? roots.get(id) : undefined},()=>version>=30)
   const history = externalReader(ledger, id => external.get(id),
     () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images)=>{
       const previous = roots.get(session)
       const files = previous?.cwd===cwd ? previous.images : new Map<string,InlinePhoto|undefined>()
       for(const image of images) files.set(image.file,photoSource.get(image))
       roots.set(session,{cwd,images:files})
-    })
+    },()=>version>=30)
   let scheduled = false
   const repository = repositoryLookup(() => {
     if (scheduled || closed) return
@@ -196,7 +196,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         }
         if (parent && (master === parent || borrowed) && !state.sessions[parent] && !masters.has(parent)) {
           const provider = external.get(parent) ?? tags.master_source ?? 'Clef'
-          masters.set(parent, { session: parent, attempt: row.attempt, provider, state: 'succeeded', run: row.run,
+          masters.set(parent, { session: parent, attempt: row.attempt, provider, ...(version<30 || !external.has(parent) ? {state:'succeeded'} : {}), run: row.run,
             title: tags.master_title || tags.run_title || provider + ' · ' + parent.slice(0, 8),
             external: external.has(parent) && !(version === 21 && provider === 'Gemini CLI'), closed: true, projectId: item.projectId, isolation: item.isolation,
             repoId: item.repoId, repoName: item.repoName, repositoryKnown: item.repositoryKnown, createdAt: item.createdAt })
@@ -211,6 +211,9 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       last.more = true
       last.decisions = []
       const roots = [...masters.values()]
+      if (version>=30) await Promise.all(roots.map(async row=>{
+        if (row.external) row.state=await ledger.admin.externalState(row.session)
+      }))
       while (roots.length) {
         const rows = roots.splice(0, 64)
         pages.push({ type: 'phone.summary', sessions: rows, more: !!roots.length, decisions: roots.length ? [] : decisions })
@@ -279,7 +282,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     const state = ledger.desktopState()
     if (!state.sessions[sessionId]) return overview()
     const session = sessions.get(sessionId)
-    const turnId = session && ['starting', 'running', 'waiting', 'responding'].includes(session.state)
+    const turnId = session?.state && ['starting', 'running', 'waiting', 'responding'].includes(session.state)
       ? state.attempts[session.attempt].currentTurnId : undefined
     const snapshot: MessageBlock[] = []
     if (view.more && !request && turnId === view.turnId) return
@@ -603,7 +606,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         const { ref, subscriptionId, offset = 0 } = message
         const state = ledger.desktopState()
         const source = state.deliveries.find(d => d.sessionId === view.sessionId && d.deliveryId === ref)
-        const turn = state.turns[source?.turnId ?? ref.replace(/^(outcome|steers)\//, '')] as TurnData | undefined
+        const turn = state.turns[source?.turnId ?? ref.replace(/^(outcome|steers|steps)\//, '')] as TurnData | undefined
         function deliver(text?: string) {
           if (detail !== view) return
           if (text == null) return send({ type: 'phone.item', subscriptionId, ref, text: '', failed: true })
@@ -615,6 +618,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         }
         if (!turn || turn.sessionId !== view.sessionId || turn.hidden) return deliver()
         if (offset) return deliver(view.reading?.ref === ref && view.reading.next === offset ? view.reading.text : undefined)
+        if (version>=30 && ref.startsWith('steps/')) return deliver(view.activity?.earlier(turn.turnId))
         if (ref.startsWith('steers/')) {
           void steers(directory, turn, version).then(deliver, () => deliver())
           return

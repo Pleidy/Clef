@@ -1,9 +1,18 @@
 import { expect, it } from 'vitest'
+import { groups } from '@clef/product/process'
 import type { MessageBlock, PhoneActivity } from '@clef/contracts'
-import { numberedAnswer, primaryAction, sendMode, processSummary, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
+import { failureReason, numberedAnswer, primaryAction, sendMode, processSummary, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
 import { Timeline } from '../src/timeline'
 
 const question = { options: ['蓝色', '绿色'] }
+it('keeps unknown, failed and destructive actions separate on mobile',()=>{
+  const command=(value:string,status='done')=>({name:'Bash',command:value,value,status})
+  const tool={name:'custom',value:'custom',status:'done'}
+  const rows=groups([tool,tool,command('test a'),command('test b','failed'),command('test c'),
+    command('cp --force a b'),command('git rm file'),command('npm publish'),command('git push'),
+    command('pnpm lint'),command('pnpm build')],'mobile')
+  expect(rows.map(r=>r.length)).toEqual([1,1,1,1,1,1,1,1,1,2])
+})
 const group = { id: 'q', items: [question] }
 const activity: PhoneActivity = { type: 'phone.activity', turnId: 't', subscriptionId: 's', assets: [], steps: [], questions: [group] }
 function history() {
@@ -118,4 +127,20 @@ it('defaults both typed answers and option taps to steering only for a pending q
   expect(sendMode(true, true)).toBe('steer')
   expect(sendMode(true, false)).toBe('queue')
   expect(sendMode(false, true)).toBe('queue')
+})
+
+it('merges earlier steps by ID and keeps them when the live window moves',()=>{
+  const h=history()
+  const step=(id:string)=>({id,title:'运行命令',state:'done'})
+  h.updateActivity({...activity,stepCount:3,omittedSteps:2,steps:[step('c')]})
+  expect(processSummary(h.activity.get('t'),false).operations).toBe(3)
+  h.item('steps/t',JSON.stringify([step('a'),step('b')]))
+  h.updateActivity({...activity,stepCount:4,omittedSteps:2,steps:[step('c'),step('d')]})
+  expect(h.activity.get('t')).toMatchObject({omittedSteps:0,steps:['a','b','c','d'].map(step)})
+})
+
+it('explains API failures and gives the computer-side action',()=>{
+  expect(failureReason('API error 429')).toContain('在电脑上重试')
+  expect(failureReason('authentication_failed')).toContain('登录')
+  expect(failureReason('billing_error')).toContain('额度')
 })

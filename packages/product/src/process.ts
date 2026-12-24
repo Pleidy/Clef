@@ -3,8 +3,9 @@ import { shellBody } from './checks.ts'
 export function actionKind(title: string, command?: string) {
   const body = shellBody(command ?? title).replace(/[ \t]+/g, ' ')
   const parts = body.split(/&&|\|\||[;\n|]/).map(s => s.trim().replace(/^(?:\w+=\S+\s+)*(?:\S*\/)?/, ''))
-  if (parts.some(s => /^(?:sudo|rm|(?:npm|pnpm|yarn|bun|cargo|dotnet|deno|uv) publish|gh (?:\S+ )?(?:create|merge|close))\b/.test(s) ||
-    /^git\s+(?:(?:-C\s+\S+|--\S+)\s+)*(?:commit\b|push\b|clean\b|rebase\b|reset\b.*--hard\b|branch\b.*\s(?:-[dD]|--delete)\b)/.test(s))) return 'separate'
+  if (body.includes('>|') || parts.some(s => /(?:^|\s)(?:--force(?:-with-lease)?|-f|--overwrite|-delete)(?:\s|$)/.test(s) ||
+    /^(?:sudo|rm|rmdir|unlink|del|remove-item|docker push|(?:npm|pnpm|yarn|bun|cargo|dotnet|deno|uv) publish|gh (?:\S+ )?(?:create|merge|close))\b/.test(s) ||
+    /^git\s+(?:(?:-C\s+\S+|--\S+)\s+)*(?:commit\b|push\b|rm\b|clean\b|rebase\b|reset\b.*--hard\b|branch\b.*\s(?:-[dD]|--delete)\b)/.test(s))) return 'separate'
   if (parts.every(s => /^(?:view_file|read_file|read|glob|grep|search_web|websearch|webfetch|rg|ls|cat|head|tail|find|pwd|wc|sed -n|git (?:status|diff|log|show))\b/i.test(s))) return 'read'
   return command ? 'command' : 'other'
 }
@@ -18,20 +19,23 @@ export function category(a: ProcessAction) {
   if (actionKind(a.name, a.command) === 'read') return 'read'
   return a.command ? 'command' : 'tool/' + a.name
 }
-export function groups<T extends ProcessAction>(items: T[]) {
+export function groups<T extends ProcessAction>(items: T[], platform: 'desktop' | 'mobile' = 'desktop') {
   const rows: T[][] = []
   let prev = ''
   for (const item of items) {
     const key = category(item)
-    if (key !== prev || key === 'separate') rows.push([])
+    const single = key==='separate' || platform==='mobile' && (key.startsWith('tool/') || item.status==='failed')
+    if (single || key !== prev) rows.push([])
     rows.at(-1)!.push(item)
-    prev = key
+    prev = single ? '' : key
   }
   return rows
 }
 export function describe(items: ProcessAction[], t: (zh:string,en:string)=>string = zh=>zh) {
   const current = items.findLast(a => a.status === 'running')
   const first = current ?? items[0], kind = category(first)
+  if (first.name==='script') return {kind,label:current?t('正在运行脚本','Running script'):t('运行脚本','Run script'),
+    examples:'',repeat:items.length>1?items.length:0}
   const values = [...new Set((current ? [current] : items).map(a => (a.command || a.value).split('\n')[0]))]
   const n = values.length, count = items.length
   const files = kind === 'read' || kind === 'edit'

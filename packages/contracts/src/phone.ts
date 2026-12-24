@@ -1,4 +1,4 @@
-import { ExternalFileChange, ExternalLive, ExternalMessageMeta } from './provider-admin.ts'
+import { ExternalTurn, ExternalFileChange, ExternalLive, ExternalMessageMeta } from './provider-admin.ts'
 import { z } from 'zod'
 import { AgentPage } from './agent.ts'
 import { count, id } from './common.ts'
@@ -73,7 +73,7 @@ export const PhoneAction = z.discriminatedUnion('kind', [
   z.strictObject({kind: z.literal('diff'), ...tid, path: id.optional(), merge: z.boolean().optional()}),
   z.strictObject({kind: z.literal('paths'), ...sid, paths: z.array(id)}),
   z.strictObject({kind: z.literal('preview'), ...sid, path:id, line:count.optional(), uploaded:z.boolean().optional()}),
-  z.strictObject({kind: z.literal('subagents'), ...sid, agent:id.optional(), offset:count.optional()}),
+  z.strictObject({kind: z.literal('subagents'), ...sid, agent:id.optional(), offset:count.optional(), turnOffset:count.optional(), processTurn:count.optional(), before:count.optional()}),
   z.strictObject({kind: z.literal('fork'), ...tid}),
   z.strictObject({kind: z.enum(['undo','rewind']), ...tid, previewRef: id.optional()}),
   z.strictObject({kind: z.literal('convertProject'), ...sid, name: id.max(80)}),
@@ -99,7 +99,7 @@ export type ListPatch = z.infer<typeof ListPatch>
 const preferences = z.strictObject({ type: z.literal('phone.preferences'), value: ListPatch, ack: id.optional() })
 const external = z.strictObject({
   type: z.literal('phone.external'), session: id, request: id, driver: z.enum(['agy','codex','claude','gemini']).optional(), state: z.enum(['available','busy','readonly','running','error']),
-  copyAt: count.optional(), revision: id.optional(), unchanged: z.boolean().optional(), messages: z.array(z.strictObject({ role: z.enum(['user','assistant']), text: z.string(), fileCount:count.optional(), outputs:z.record(z.string(),z.string()).optional(), meta: ExternalMessageMeta.optional() })),
+  turns:z.array(ExternalTurn).optional(), copyAt: count.optional(), revision: id.optional(), unchanged: z.boolean().optional(), messages: z.array(z.strictObject({ role: z.enum(['user','assistant']), text: z.string(), steer:z.boolean().optional(), fileCount:count.optional(), outputs:z.record(z.string(),z.string()).optional(), meta: ExternalMessageMeta.optional() })),
   live: ExternalLive.optional(), fileCount:count.optional(), files: z.array(ExternalFileChange).optional(),
   next: count.nullable(), ticket: id.optional(), sent: z.boolean().optional(), error: z.string().optional(),
 })
@@ -216,13 +216,14 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({type: z.literal('phone.action'), request: id, action: PhoneAction}),
   z.strictObject({type: z.literal('phone.result'), request: id, data: z.string(), more: z.boolean()}),
   z.strictObject({ type: z.literal('phone.organize'), refresh:z.boolean().optional(), request: id, patch: ListPatch, seed: z.boolean() }),
-  z.strictObject({ type: z.literal('phone.history'), session: id, revision: id.optional(), recent: z.boolean().optional(), request: id, offset: count.optional(),
+  z.strictObject({ type: z.literal('phone.history'), turnOffset:count.optional(), processTurn:count.optional(), before:count.optional(), session: id, revision: id.optional(), recent: z.boolean().optional(), request: id, offset: count.optional(),
     submit: z.strictObject({ ticket: id, prompt: z.string().trim().min(1).max(32000) }).optional() }),
   z.strictObject({ type: z.literal('phone.models'), routeId: id }),
   z.strictObject({ type: z.literal('phone.refreshAssets'), subscriptionId:id, turnIds:z.array(id).min(1).max(64) }),
   z.strictObject({ type: z.literal('phone.childAssets'), subscriptionId: id, turnId: id, childId: id }),
   z.strictObject({ type: z.literal('phone.activity'), subscriptionId: id, turnId: id, childId: id.optional(),
     startedAt: count.optional(), endedAt: count.optional(),
+    stepCount: count.optional(), omittedSteps: count.optional(),
     messageBreaks: z.array(count).optional(),
     questions: z.array(z.strictObject({ id, items: z.array(quickQuestion).min(1) })).optional(),
     steps: z.array(z.strictObject({ id, title: id, detail: z.string().optional(), state: id,
@@ -252,7 +253,7 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('phone.revoke') }),
   z.strictObject({ type: z.literal('phone.revoked'), deviceId: id }),
   z.strictObject({ type: z.literal('phone.summary'), sessions: z.array(AgentPage.shape.sessions.unwrap().element.extend({
-    execution: Execution.optional(), projectId: id.optional(),
+    state: id.optional(), execution: Execution.optional(), projectId: id.optional(),
     temporary: z.boolean().optional(), taskId: id.optional(), dependencies: z.array(id).optional(),
     activity:id.optional(), canContinue:z.boolean().optional(), currentTurn: id.optional(), external: z.boolean().optional(), continuation: z.boolean().optional(), attention: z.boolean().optional(),
     pendingKeys: z.array(id).optional(), checksFailed: z.boolean().optional(), mergeState: z.enum(['ready','conflict']).optional(),

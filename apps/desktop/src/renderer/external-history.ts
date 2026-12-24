@@ -39,13 +39,13 @@ export async function dialogue({ nativeId, driver }: NativeHistorySession, query
   let messages: Dialogue = []
   let offset = 0
   for (;;) {
-    const result = await query({ kind: 'detail', driver, nativeId, offset, limit: 4096, ...(!offset && prior?.revision && { revision: prior.revision }) })
+    const result = await query({ kind: 'detail', driver, nativeId, dialogue:true, offset, limit: 4096, ...(!offset && prior?.revision && { revision: prior.revision }) })
     if (result.kind !== 'detail' || result.session.nativeId !== nativeId || result.session.driver !== driver) throw Error('unverified')
     if (!offset && prior && result.replaceFrom != null) messages = prior.messages.slice(0, result.replaceFrom)
     for (const message of result.messages) {
       if (message.role === 'tool' || (!message.text.trim() && !message.meta?.tools?.length && !message.meta?.thinking && !(message.role === 'user' && message.meta?.images?.length))) continue
       // Codex records environment and instruction envelopes as user messages.
-      if (message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
+      if (!message.human && message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
       messages.push(message)
     }
     if (result.next === null) return { messages, tokens: result.tokens, live: result.live, files: result.files, clearedAt: result.clearedAt, priorIds: result.priorIds, copyAt: result.copyAt, revision: result.revision }

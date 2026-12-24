@@ -140,7 +140,24 @@ export class Timeline {
     if (this.cursor.seq !== cursor.seq) throw Error('水位不连续')
     this.cursor = cursor
   }
+  updateActivity(value:PhoneActivity,earlier?:PhoneActivity['steps']) {
+    const old=this.activity.get(value.turnId)
+    if(!earlier && value.omittedSteps && old?.subscriptionId===value.subscriptionId && old.omittedSteps===0)
+      earlier=old.steps
+    if(earlier){
+      const steps=[...new Map([...earlier,...value.steps].map(s=>[s.id,s])).values()]
+      value={...value,steps,omittedSteps:Math.max(0,value.stepCount!-steps.length)}
+    }
+    this.activity.set(value.turnId,value)
+    this.activityVersion++
+  }
   item(ref: string, text: string) {
+    if (ref.startsWith('steps/')) {
+      const activity=this.activity.get(ref.slice(6))
+      if(activity)this.updateActivity(activity,JSON.parse(text))
+      this.failedItems.delete(ref)
+      return
+    }
     if (ref.startsWith('steers/')) {
       this.pendingSteers.delete(ref.slice(7))
       const messages: PhoneSteer[] = JSON.parse(text)

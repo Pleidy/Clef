@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PhoneSummary } from '@clef/contracts'
 import { empty, type Local, type Session } from '../src/tasks'
-import { activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
+import { groupHits, activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
 
 const now = new Date(2026, 11, 13, 0, 10)
 const day = (offset = 0) => new Date(2026, 11, 13 - offset, 0, 5).getTime()
@@ -108,4 +108,17 @@ describe('手机会话列表', () => {
     const local = fixture({ mode: 'none', order })
     expect(names(show(JSON.parse(JSON.stringify(local)), [...original, 'fresh'].map(id => chat(id))))).toEqual([['fresh', ...order]])
   })
+})
+
+it('only shows the supplied external master status',()=>{
+  for(const [state,label] of [[undefined,''],['running','进行中'],['stopped','已停止'],['succeeded','已完成']] as const){
+    const [item]=show(fixture(),[chat('master',{external:true,state})]).groups[0].rows
+    expect(activityLabel(item)).toBe(label)
+  }
+})
+
+it('keeps interleaved search snippets under one session in result order',()=>{
+  const hits=['a','b','a','a','a'].map((sessionId,i)=>({sessionId,turnId:String(i),source:'prompt' as const,
+    line:1,column:1,before:'',match:'match',after:''}))
+  expect([...groupHits(hits)]).toEqual([['a',[hits[0],hits[2],hits[3],hits[4]]],['b',[hits[1]]]])
 })

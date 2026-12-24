@@ -1,4 +1,4 @@
-import { isHiddenUserEnvelope } from '@clef/contracts'
+import { turnPage } from './turns.ts'
 import { clip } from '../projections/operation.ts'
 import { randomUUID } from 'node:crypto'
 import type { NativeHistorySession, ExternalImage, PhoneExternal, PhoneFrame, ProviderAdminCommand } from '@clef/contracts'
@@ -15,7 +15,7 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 // the exact external master and history revision just displayed on this connection.
 export function externalReader(ledger: Ledger, allowed: (id: string) => string | undefined,
   control: () => boolean, send: (frame: PhoneExternal) => void, modern = () => false,
-  remember?: (session:string,cwd:string,images:ExternalImage[])=>void) {
+  remember?: (session:string,cwd:string,images:ExternalImage[])=>void, rounds=()=>false) {
   const tickets = new Map<string, { id: string; expires: number; expected: NativeHistorySession }>()
   const query = async (command: ProviderAdminCommand, verify?: (target: NativeHistorySession) => boolean) =>
     (await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command }, verify)).result
@@ -34,7 +34,9 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
       (source === 'Gemini CLI' && current.driver !== 'gemini') || (source === 'Claude Code' && current.driver !== 'claude')) throw Error()
     return current
   }
-  return async ({ session, request, submit, offset = 0, recent, revision }: Request) => {
+  return async ({ session, request, submit, offset, recent, revision, turnOffset, processTurn, before }: Request) => {
+    const byTurn = rounds() && offset==null
+    offset ??= 0
     const result: PhoneExternal = { type: 'phone.external', request, session, messages: [], next: null, state: 'error' }
     try {
       const ticket = tickets.get(session)
@@ -58,19 +60,20 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         result.sent = true
       } else {
         const version = String(current.updatedAt)
-        const same = recent && !offset && (revision === version ||
+        const same = processTurn==null && !turnOffset && (recent || byTurn) && !offset && (revision === version ||
           (driver === 'agy' && revision === version + '/active' && Date.now() - current.updatedAt <= 600000))
         const page: Awaited<ReturnType<typeof query>> = same ? {kind:'detail',session:current,messages:[],next:null} as const :
+          byTurn ? await ledger.admin.turnHistory(current) :
           recent ? await ledger.admin.recentHistory(current,offset,modern()) :
             await query({ kind: 'detail', driver, nativeId: session, offset, limit: 64 })
-        if (recent && page.kind === 'detail') {
+        if ((recent || byTurn) && page.kind === 'detail') {
           result.revision = same ? revision : String(page.session.updatedAt) + (page.live?.active ? '/active' : '')
           result.unchanged = !!same
         }
         if (page.kind !== 'detail' || page.session.nativeId !== session || page.session.driver !== driver || !allowed(session)) throw Error()
         if (modern()) {
           result.copyAt = page.copyAt
-          remember?.(session,current.cwd,page.messages.flatMap(m=>m.meta?.images ?? []))
+          if (!byTurn) remember?.(session,current.cwd,page.messages.flatMap(m=>m.meta?.images ?? []))
         }
         result.driver = driver
         result.state = driver === 'agy' || current.loadSession === false || page.session.loadSession === false || current.cwd === 'unresolved' ? 'readonly' : writer || page.session.writer ? 'busy' : !control() ? 'readonly' : 'available'
@@ -80,6 +83,15 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
             ticket.expected.driver === driver ? ticket.id : randomUUID()
           tickets.set(session, { id: result.ticket, expires: Date.now() + 120000, expected: page.session })
         } else tickets.delete(session)
+        if (byTurn) {
+          if (!same) {
+            const batch=turnPage(page,turnOffset,processTurn,before)
+            Object.assign(result,batch)
+            remember?.(session,current.cwd,batch.turns.flatMap(t=>[...t.images ?? [],...t.process.flatMap(p=>p.kind==='steer'?p.images ?? []:[])]))
+            if (page.live) result.live={active:page.live.active,startedAt:page.live.startedAt,phase:page.live.phase,focus:page.live.focus && clip(page.live.focus,800)}
+          }
+          return send(result)
+        }
         result.next = page.next
         if (page.live) result.live = modern() ? {...page.live,focus:page.live.focus && clip(page.live.focus,800),
           tools:page.live.tools?.slice(-80).map(t=>({...t,name:clip(t.name,128),summary:clip(t.summary,800)}))} : page.live
@@ -88,7 +100,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         let remaining=64*1024, bytes=0
         for (let i=page.messages.length-1;i>=0;i--) {
           const { role, text, meta, outputs }=page.messages[i]
-          if (role === 'tool' || (!text.trim() && !meta?.tools?.length && !meta?.thinking && !(role === 'user' && meta?.images?.length)) || (role === 'user' && isHiddenUserEnvelope(text))) continue
+          if (role === 'tool' || (!text.trim() && !meta?.tools?.length && !meta?.thinking && !(role === 'user' && meta?.images?.length))) continue
           // Installed phones only understand the original three tool states.
           const tools = meta?.tools?.map(tool => ({ ...tool, status: tool.status === 'stopped' ? 'failed' as const : tool.status }))
           if (modern()) {
@@ -103,6 +115,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
               remaining-=size
             }
             const message:PhoneExternal['messages'][number]={role,text:clip(text,256*1024),
+              ...(rounds() && page.messages[i].steer && {steer:true}),
               ...(Object.keys(tails).length && {outputs:tails}),
               ...(meta?.files && meta.files.length>80 && {fileCount:meta.files.length}),meta:meta && {...meta,
               files:meta.files && files(meta.files),thinking:meta.thinking && clip(meta.thinking,4096),
