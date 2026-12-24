@@ -7,7 +7,7 @@ import { failureReason, timeDivider } from './conversation'
 import { Response } from './Markdown'
 import { Entry, Failure, ReplyFooter, Turn } from './MessageTools'
 import { Process } from './Process'
-import { Reader } from './Reader'
+import { Reader, type Bars } from './Reader'
 import { prependProcess, type ReadingPosition, type TurnPage } from './reading'
 import { Exchange, RecordedPrompt, Truncated } from './Steps'
 import { Button, s } from './ui'
@@ -19,12 +19,12 @@ export class MessageBoundary extends Component<{text:string,children:ReactNode}>
 }
 
 type Props={
-  client:Client,session:string,turns:ExternalTurn[],live?:ExternalLive,children?:ReactNode,note?:string,
+  bars?:Bars,position?:ReadingPosition,client:Client,session:string,turns:ExternalTurn[],live?:ExternalLive,children?:ReactNode,note?:string,
   more?():Promise<void>,process(turn:number,before:number):Promise<TurnPage|undefined>,
   replace(turn:ExternalTurn):void,onLink?(id:string,turn?:string):void
 }
 
-export function Recorded({client,session,turns,live,children,note,more,process,replace,onLink}:Props) {
+export function Recorded({client,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink}:Props) {
   const position=useRef<ReadingPosition>({}).current
   const [loading,load]=useState(false)
   const last=turns.at(-1)
@@ -60,7 +60,7 @@ export function Recorded({client,session,turns,live,children,note,more,process,r
       </Turn>
     </MessageBoundary>
   })
-  return <Reader position={position} latest={latest}>
+  return <Reader bars={bars} position={saved ?? position} latest={latest}>
     {children}
     {more && <Button key="older" quiet title={loading?'加载中…':'加载更早对话'} disabled={loading||!client.online}
       onPress={async()=>{load(true);await more();load(false)}}/>}

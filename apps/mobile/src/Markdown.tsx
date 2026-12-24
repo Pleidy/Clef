@@ -1,19 +1,17 @@
 import { createContext, useContext, memo, useMemo, useState, type ReactNode } from 'react'
-import { DynamicColorIOS, Linking, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Linking, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { MarkedToken, Token, Tokens } from 'marked'
 import { CodeLines } from './Syntax'
 import { AnswerAssets, BodyImage, FileLinks, FileText, MessageLink } from './FileLinks'
 import { fileTarget, inlinePath, messageParts, messageLink, parseMessage, tableWidths } from './reading'
-import { Copy, useMessageMenu, messageActions, type MessageMenu } from './MessageTools'
+import { fileSections } from './layout'
+import { LocalFile, Copy, useMessageMenu, messageActions, type MessageMenu } from './MessageTools'
 import { useDisclosure } from './Reader'
 import { colors } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 
-const codeBackground = DynamicColorIOS({ light: 'rgba(0,0,0,0.048)', dark: 'rgba(255,255,255,0.08)' })
-const blue = colors.blue
-const purple = DynamicColorIOS({ light: '#8048a6', dark: '#ce9bff' })
-const green = DynamicColorIOS({ light: '#147056', dark: '#87ddae' })
+const {rail:codeBackground,blue,purple,green}=colors
 function Tool({ label, name, press }: { label: string, name: SymbolName, press(): void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} style={[s.tap, { minHeight: 44, minWidth: 44 }]} onPress={press}>
     <Icon name={name} size={15} color={colors.muted}/>
@@ -25,7 +23,7 @@ function Expandable({ title, tools, body, note }: {
 }) {
   const [full, show] = useState(false)
   return <>
-    <View style={{ borderRadius: 12, borderWidth: 1, borderColor: colors.line, overflow: 'hidden' }}>
+    <View style={s.block}>
       <View style={[s.row, { gap: 4, paddingLeft: 12, paddingRight: 4, backgroundColor: colors.rail }]}>
         <Text numberOfLines={1} style={[s.caption, { flex: 1, fontWeight: '500' }]}>{title}</Text>{tools}
         <Tool name="arrow.up.left.and.arrow.down.right" label="全屏查看" press={() => show(true)}/>
@@ -129,8 +127,8 @@ function Table({ table, onLink }: { table: Tokens.Table; onLink?: Link }) {
             {row.map((cell, i) => <View key={i} style={{ width: widths[i], borderLeftWidth: i ? 0.5 : 0,
               borderColor: colors.line, paddingHorizontal: 10, paddingVertical: 8 }}>
               <Text selectable numberOfLines={r && dense && !open && !full ? 3 : undefined}
-                style={{ color: colors.ink, fontSize: 14, lineHeight: 21,
-                textAlign: cell.align ?? 'left', fontWeight: r ? '400' : '600' }}>{inline(cell.tokens, onLink)}</Text>
+                style={[s.table,{
+                textAlign: cell.align ?? 'left', fontWeight: r ? '400' : '600' }]}>{inline(cell.tokens, onLink)}</Text>
             </View>)}
           </View>)}</View>
         </ScrollView>
@@ -142,14 +140,13 @@ const MessageActions = createContext<ReturnType<typeof useMessageMenu>['menu'] |
 export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?: number, onLink?: Link }) {
   const actions=messageActions(useContext(MessageActions))
   if (depth > 10) return <Text {...actions} style={s.response}>{tokens.map(t => t.raw).join('')}</Text>
-  return <View style={{ gap: depth ? 4 : 8 }}>
+  return <View style={{ gap: depth ? 4 : 16 }}>
     {(tokens as MarkedToken[]).map((t, i) => {
       switch (t.type) {
         case 'space': case 'def': case 'checkbox': return null
         case 'hr': return <View key={i} style={[s.line, { marginVertical: 4 }]}/>
         case 'heading': return <Text {...actions} accessibilityRole="header" key={i}
-          style={[s.responseTitle, { marginTop: i ? 4 : 0, fontWeight: t.depth < 3 ? '700' : '600',
-            fontSize: t.depth === 1 ? 22 : t.depth === 2 ? 19 : 17, lineHeight: t.depth === 1 ? 30 : 26 }]}>{inline(t.tokens, onLink)}</Text>
+          style={[s.responseTitle,t.depth===1?s.h1:t.depth===2?s.h2:undefined,{marginTop:i?4:0,marginBottom:-8}]}>{inline(t.tokens, onLink)}</Text>
         case 'paragraph':
         case 'text': {
           const parts:ReactNode[]=[]
@@ -203,7 +200,8 @@ export const Response = memo(function Response({text,onLink,onMenu,activity}:{
   const {menu,panel}=useMessageMenu(text,onMenu)
   return <MessageActions.Provider value={menu}>
     <AnswerAssets.Provider value={activity}>
-      <View style={{gap:8}}>{messageParts(text).map((part,index)=><Part key={index} text={part} onLink={onLink}/>)}</View>
+      <View style={{gap:16}}>{fileSections(text).map((part,i)=>part.path ? <LocalFile key={i} path={part.path} menu={menu}/> :
+        <View key={i} style={{gap:16}}>{messageParts(part.text).map((body,index)=><Part key={index} text={body} onLink={onLink}/>)}</View>)}</View>
       {panel}
     </AnswerAssets.Provider>
   </MessageActions.Provider>

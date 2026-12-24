@@ -159,29 +159,49 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
   const outputs = new Map<object, string>()
   const pending: { tool?: ExternalTool; path?: string; correct?: (plus?: number, minus?: number) => void }[] = []
   let turnFiles: Changes = new Map()
-  let reply: { at?:number; content: string; meta: ExternalMessageMeta } | undefined
-  // Attach the latest steps and files only to the last reply of the turn.
-  function* flushReply(endOfTurn: boolean) {
+  let reply: { at?:number; content: string; commentary: boolean; meta: ExternalMessageMeta } | undefined
+  function* flushReply() {
     if (!reply) return
     const { content, meta } = reply
-    if (endOfTurn && steps?.length) meta.steps = steps
-    if (endOfTurn && turnFiles.size) meta.files = [...turnFiles.values()]
-    yield { message: { role: 'assistant', at:reply.at, content, ...(Object.keys(meta).length && { meta }) } }
+    yield { message: { role: 'assistant', at:reply.at, content, commentary: reply.commentary, ...(Object.keys(meta).length && { meta }) } }
     reply = undefined
   }
   let meta: ExternalMessageMeta = {}
   let steps: ExternalStep[] | undefined, focus: string | undefined
   let startedAt: number | undefined, since: number | undefined
   let phase: ExternalLive['phase']
+  let lastAt: number | undefined
+  function* finishTurn(eof: boolean) {
+    const trailing = !recent && (meta.tools?.length || meta.thinking || (!reply && steps?.length))
+    const tail = trailing ? meta : reply?.meta
+    if (tail && steps?.length) tail.steps = steps
+    if (tail && turnFiles.size) tail.files = [...turnFiles.values()]
+    yield* flushReply()
+    if (!trailing) return
+    if (lastAt != null && since != null) meta.durationMs = Math.max(0, lastAt - since)
+    // Keep the existing EOF process row. At a new prompt reuse the last
+    // message of the previous turn so later message offsets stay stable.
+    const last = result.messages.at(-1)
+    if (eof || !last) {
+      yield { message: { role: 'assistant', at:lastAt ?? since, content: '', meta } }
+    } else {
+      const prior = last.meta
+      if (prior?.thinking) meta.thinking = [prior.thinking, meta.thinking].filter(Boolean).join('\n')
+      if (prior?.durationMs != null) meta.durationMs = prior.durationMs + (meta.durationMs ?? 0)
+      last.meta = { ...prior, ...meta }
+      if (prior?.tools) last.meta.tools = [...prior.tools, ...(meta.tools ?? [])]
+      last.endedAt = lastAt
+    }
+  }
   for await (const r of lines) {
     const text = typeof r.content === 'string' ? r.content.trim() : ''
     const time = Date.parse(r.created_at)
     const at = time >= 0 ? time : undefined
     if (r.type === 'USER_INPUT' && r.source === 'USER_EXPLICIT') {
-      yield* flushReply(true)
+      yield* finishTurn(false)
       turn++
       phase = 'thinking'
-      startedAt = since = at
+      startedAt = since = lastAt = at
       steps = focus = undefined
       meta = {}
       pending.length = 0
@@ -253,8 +273,8 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
       }
       if (text) {
         if (at !== undefined && since !== undefined) meta.durationMs = Math.max(0, at - since)
-        yield* flushReply(false)
-        reply = { at, content: text, meta }
+        yield* flushReply()
+        reply = { at, content: text, commentary: calls.length > 0, meta }
         if (!calls.length) completedTurn = turn
         meta = {}
         since = at
@@ -287,13 +307,9 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
       }
       phase = 'thinking'
     }
+    if (at != null) lastAt = at
   }
-  yield* flushReply(true)
-  if (!recent && (meta.tools?.length || meta.thinking)) {
-    if (turnFiles.size && !result.messages.at(-1)?.meta?.files) meta.files=[...turnFiles.values()]
-    if (steps?.length) meta.steps=steps
-    yield { message: { role: 'assistant', at:since, content: '', meta } }
-  }
+  yield* finishTurn(true)
   const now = Date.now()
   for (const [id, task] of tasks) {
     if (task.turn < completedTurn && now - task.startedAt > 2 * 60 * 60 * 1000) tasks.delete(id)
@@ -737,6 +753,7 @@ async function readDialogue(row: Row, result: Detail, recent: boolean | 'content
     const text=role==='user'?userText(content):content
     if (text || meta) {
       const item:Message={role,text,...(message.at!=null && {at:message.at}),...(meta && {meta})}
+      if ('commentary' in message) item.commentary = message.commentary
       if ('outputs' in message && message.outputs) phoneOutputs.set(item,message.outputs as Record<string,string>)
       result.messages.push(item)
     }

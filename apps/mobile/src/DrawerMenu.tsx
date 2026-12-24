@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Client } from './client'
-import { colors } from './theme'
+import { colors, shadow } from './theme'
 import { computerName } from './transport'
 import { Icon, s, type SymbolName } from './ui'
 import { effectiveSort, labels, modes, sorts, type ListView } from './session-list'
@@ -78,7 +78,7 @@ export function ViewOptions({ view, setView, edit, manage }: {
     </View>
     <Text style={[s.muted,styles.menuTitle,{marginTop:10}]}>排序方式</Text>
     {locked && <Text style={[s.caption, styles.menuTitle]}>按{labels[view.mode]}分组时，固定按最近更新排列。</Text>}
-    {sorts.map(key => <View key={key} style={{opacity:locked && sort!==key ? .4 : 1}}>
+    {sorts.map(key => <View key={key} accessibilityState={{disabled:locked && sort!==key}}>
       <Choice label={labels[key]} icon={icons[key]} selected={sort===key} onPress={locked ? undefined : ()=>setView({sort:key})}/>
     </View>)}
     <View style={s.line}/>
@@ -122,9 +122,8 @@ function Detail({ icon, label, value }: { icon: SymbolName, label: string, value
 
 const styles = StyleSheet.create({
   popup: { position: 'absolute', backgroundColor: colors.surface, padding: 5, borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, shadowColor: '#000', shadowRadius: 16,
-    shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.15 },
-  footer: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 2 },
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, boxShadow:shadow.menu },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, minHeight:56,paddingLeft:10 },
   device: { flex: 1, flexDirection: 'row', gap: 9, minHeight: 44, justifyContent: 'flex-start' },
   option: { paddingHorizontal: 10, minHeight: 44, borderRadius: 10 },
   selected: { backgroundColor: colors.rail, borderRadius: 10 },

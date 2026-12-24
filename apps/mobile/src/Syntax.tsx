@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react'
-import { DynamicColorIOS, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import type Prism from 'prismjs'
 import { colors } from './theme'
 import { s } from './ui'
@@ -25,9 +25,7 @@ const loaders: Record<string,()=>void> = {
 }
 const aliases:Record<string,string>={sh:'bash',shell:'bash',zsh:'bash',ts:'typescript',py:'python',rs:'rust',yml:'yaml',
   html:'markup',xml:'markup',svg:'markup',h:'c',hpp:'cpp',cc:'cpp','c++':'cpp'}
-const blue = DynamicColorIOS({ light: '#245eaa', dark: '#90bfff' })
-const purple = DynamicColorIOS({ light: '#8048a6', dark: '#ce9bff' })
-const green = DynamicColorIOS({ light: '#147056', dark: '#87ddae' })
+const {code:blue,purple,green}=colors
 const syntax = new Map([
   ['string', green], ['inserted', green], ['keyword', purple], ['boolean', purple],
   ['number', purple], ['function', blue], ['class-name', blue], ['property', blue],

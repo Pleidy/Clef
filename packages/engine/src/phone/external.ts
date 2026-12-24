@@ -60,7 +60,8 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         result.state = 'running'
         result.sent = true
       } else {
-        const version = String(current.updatedAt)
+        const prefix = driver === 'agy' && byTurn ? 'agy2/' : ''
+        const version = prefix + current.updatedAt
         const same = processTurn==null && !turnOffset && (recent || byTurn) && !offset && (revision === version ||
           (driver === 'agy' && revision === version + '/active' && Date.now() - current.updatedAt <= 600000))
         const page: Awaited<ReturnType<typeof query>> = same ? {kind:'detail',session:current,messages:[],next:null} as const :
@@ -68,7 +69,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
           recent ? await ledger.admin.recentHistory(current,offset,modern()) :
             await query({ kind: 'detail', driver, nativeId: session, offset, limit: 64 })
         if ((recent || byTurn) && page.kind === 'detail') {
-          result.revision = same ? revision : String(page.session.updatedAt) + (page.live?.active ? '/active' : '')
+          result.revision = same ? revision : prefix + page.session.updatedAt + (page.live?.active ? '/active' : '')
           result.unchanged = !!same
         }
         if (page.kind !== 'detail' || page.session.nativeId !== session || page.session.driver !== driver || !allowed(session)) throw Error()

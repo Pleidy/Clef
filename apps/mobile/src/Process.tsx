@@ -57,11 +57,10 @@ function Details({data,tab,change,seconds,files,close,restore}:{
   }
   return <Sheet title="过程详情" close={()=>dismiss(()=>{close();restore()})} scrollable={false} modal={modal}
     detail={<Text style={[s.caption,{maxWidth:'50%'}]}>{seconds?duration(seconds):''}{!!changes?.length && counts(changes)}</Text>}>
-    <View style={[s.row,{gap:4,padding:4,borderRadius:16,backgroundColor:colors.rail,marginBottom:12}]}>
+    <View style={[s.row,s.processTabs]}>
       {['步骤 · '+total,'改动 · '+files].map((label,i)=>
         <Pressable key={i} accessibilityRole="tab" accessibilityState={{selected:tab===i}} hitSlop={4}
-          style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:12,
-            backgroundColor:tab===i?colors.surface:undefined}} onPress={()=>change(i)}>
+          style={[s.tab,tab===i && s.tabPicked]} onPress={()=>change(i)}>
           <Text style={[s.text,{fontWeight:tab===i?'600':'400'}]}>{label}</Text>
         </Pressable>)}
     </View>
@@ -106,8 +105,8 @@ export function Process(data:ProcessProps) {
   const label=[status,running || (seconds ? '用时 '+duration(seconds):''),operations && operations+' 项操作',
     files && files+' 个文件'].filter(Boolean).join(' · ') || '查看过程'
   return <>
-    <Pressable ref={trigger} accessibilityRole="button" accessibilityHint="查看过程详情" hitSlop={running ? 0 : 12}
-      style={[s.row,{gap:running?8:4,minHeight:running?48:20,flex:running && !external?1:undefined,alignSelf:running?'stretch':'flex-start'}]}
+    <Pressable ref={trigger} accessibilityRole="button" accessibilityHint="查看过程详情"
+      style={[s.row,{gap:running?8:6,minHeight:running?52:44,flex:running && !external?1:undefined,alignSelf:running?'stretch':'flex-start'}]}
       onPress={()=>show(true)}>
       {!!running && <Icon name="waveform" size={16} color={colors.muted}/>}
       <Text numberOfLines={running ? (fontScale>1?2:1) : undefined} style={[s.caption,{flexShrink:1},status==='失败' && {color:colors.red}]}>{label}</Text>

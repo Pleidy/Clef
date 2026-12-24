@@ -8,7 +8,7 @@ import { useLookup } from './useLookup'
 import type { Client } from './client'
 import { routeName, type Session } from './tasks'
 import { randomId } from './crypto'
-import { colors } from './theme'
+import { colors, sizes } from './theme'
 import { Button, Icon, s } from './ui'
 import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './Sheet'
 import { ViewOptions } from './DrawerMenu'
@@ -17,7 +17,7 @@ import { groupHits, activityLabel, filters, labels, stamp, moveChat, sessionList
 type GroupEntry = { group: Section, chat?: ListChat, snippets?:SearchHit[] }
 type Entry = GroupEntry | { heading: string } | { hits: SearchHit[], title: string }
 const headingStyle = { fontSize: 13, fontWeight: '600' as const, color: colors.muted, lineHeight: 19 }
-const rowHeight = 58
+const rowHeight = sizes.drawerRow
 
 export function Projects({ client, search, go, displayRequest }: { displayRequest:number, client: Client, search: string, go(id?: string, turn?: string): void }) {
   const [menu, setMenu] = useState('')
@@ -211,18 +211,18 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
       getProvider(chat.row),activityLabel(chat)].filter(Boolean).join(' · ')
     const topLevel = searching || flat || group.pinned
     const options = (event?:GestureResponderEvent) => { setAnchor(event ? anchorAt(event) : undefined); select(session); setMenu('聊天选项') }
-    return <><View style={[s.row, { paddingLeft: topLevel ? 0 : 18, gap: 3, borderRadius: 10 },
+    return <><View style={[s.row,s.chatRow,{paddingLeft:topLevel ? 0 : 18},
       selected === session && { backgroundColor: colors.selection }, drag?.id === session && { backgroundColor: colors.active }]}>
-      {external && <View style={{ position: 'absolute', left: topLevel ? 0 : 5, width: 2.5, height: 13, borderRadius: 2, backgroundColor: '#668ad8' }}/>}
+      {external && <View style={{ position: 'absolute', left: topLevel ? 0 : 5, width: 2.5, height: 16, borderRadius: 2, backgroundColor: colors.blue }}/>}
       <Pressable accessibilityLabel={chat.title + '，'+subtitle + (external ? '，外部主会话' : '') + (chat.waiting ? '，待处理' : chat.running ? '，进行中' : '')}
-        style={[s.row, { flex: 1, minHeight: rowHeight, gap: 6, paddingLeft: topLevel ? 5 : 0, paddingRight: group.pinned && !searching ? 5 : 0 }]} onPress={editing ? options : () => go(session)} onLongPress={options} accessibilityHint={group.pinned ? '长按查看聊天选项' : undefined}
+        style={[s.row, { flex: 1, minHeight: rowHeight, gap: 6, paddingLeft: topLevel ? 8 : 0, paddingRight:selected===session?0:8 }]} onPress={editing ? options : () => go(session)} onLongPress={options} accessibilityHint={group.pinned ? '长按查看聊天选项' : undefined}
         accessibilityActions={[{ name: 'showMenu', label: '聊天选项' }]} onAccessibilityAction={()=>options()}>
         <View style={{flex:1,gap:2,paddingVertical:5}}>
-          <Text style={[s.drawerLabel,{fontSize:15},selected===session && {color:colors.blue}]} numberOfLines={1}>{chat.title}</Text>
-          <Text style={s.caption} numberOfLines={2}>{subtitle}</Text>
+          <Text style={[s.drawerTitle,selected===session && {fontWeight:'600',color:colors.blue}]} numberOfLines={1}>{chat.title}</Text>
+          <Text style={s.drawerSubtitle} numberOfLines={2}>{subtitle}</Text>
         </View>
         {chat.running && !chat.waiting ? <ActivityIndicator color={colors.muted} size="small"/> :
-        <Text numberOfLines={1} style={[s.caption, chat.waiting && { fontWeight: '400', color: colors.amber }]}>
+        <Text numberOfLines={1} style={[s.time, chat.waiting && { fontWeight: '500', color: colors.blue }]}>
           {chat.waiting ? '待处理' : stamp(chat.at, now, mode === 'time' && !group.pinned)}
         </Text>}
       </Pressable>
@@ -243,8 +243,8 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
       </Pressable>
     </View>}
     {!editing && <View style={s.row}>{filters.map(value=><Pressable key={value} accessibilityRole="button"
-      accessibilityState={{selected:value===filter}} style={[s.tap,{flex:1}]} onPress={()=>selectFilter(value)}>
-      <Text style={[s.caption,value===filter && {color:colors.blue,fontWeight:'600'}]}>{value}</Text>
+      accessibilityState={{selected:value===filter}} style={[s.tap,s.drawerFilter,value===filter && {backgroundColor:colors.selection}]} onPress={()=>selectFilter(value)}>
+      <Text style={[s.muted,value===filter && {color:colors.blue,fontWeight:'600'}]}>{value}</Text>
     </Pressable>)}</View>}
     <FlashList refreshing={client.refreshing} onRefresh={()=>client.refreshList()} key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag" scrollEnabled={!drag} maintainVisibleContentPosition={{ disabled: true }}

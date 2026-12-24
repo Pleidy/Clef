@@ -2,7 +2,7 @@ import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import type { MetricSnapshot, Route } from '../ports'
 import type { GaugeFeed } from './gauge-feed'
-import { gaugeBounds, gaugeModel, gaugeSize, panelContains, panelLayout, type PanelModel } from './gauge-model'
+import { gaugeBounds, gaugeModel, gaugeSize, panelContains, panelLayout, panelUsage, panelQuotas, type PanelModel } from './gauge-model'
 import markup from './gauge.html?raw'
 
 function surface(bounds:Rectangle, panel:boolean) {
@@ -24,11 +24,13 @@ function fit(w:BrowserWindow,b:Rectangle) {
   if (old.width!==b.width || old.height!==b.height || old.x!==b.x || old.y!==b.y) w.setBounds(b)
 }
 
-export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key:'floating'|'gaugeDetail',value:boolean)=>void) {
+export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key:'floating'|'gaugeDetail',value:boolean)=>void,
+  usage:()=>import('@clef/contracts').UsageReport|undefined) {
   let dial:BrowserWindow|undefined, panel:BrowserWindow|undefined
   let ready=false, loaded=false, hidden=false, disposed=false
   let latest:MetricSnapshot, en=false, alarm=false
-  let first=0, end=0
+  let first=0, end=0, pinned=false, expanded=false
+  let history:MetricSnapshot['history']|undefined, totals:ReturnType<typeof panelUsage>|undefined
   let page=0, lastDial='', lastPanel=''
   let pending:ReturnType<typeof setTimeout>|undefined
   const url='data:text/html;charset=UTF-8,'+encodeURIComponent(markup)
@@ -53,20 +55,31 @@ export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key
     const pointer=screen.getCursorScreenPoint()
     const hover=panel.isVisible() && panelContains(panel.getBounds(),pointer)
     const count=feed.update(latest,hover,now)
-    const {bounds:frame,...layout}=panelLayout(area,fixed,count,latest.settings.gaugeDetail,page)
+    const sections=feed.sections(en,now)
+    const {requests,more,finished}=sections
+    if (!count || !finished.length) expanded=false
+    const quotas=panelQuotas(latest,!!count)
+    if (!count && history!==latest.history) {
+      history=latest.history
+      totals=panelUsage(latest,usage(),now)
+    }
+    const {bounds:frame,...layout}=panelLayout(area,fixed,count,latest.settings.gaugeDetail,page,{
+      quotas:quotas.length,expanded,lines:finished.length,results:finished.filter(r=>r.result).length,
+      requests:requests.length+more,providers:totals?.providers.length ?? 0,week:!!totals?.days.length,
+    })
     page=layout.columns ? layout.start/layout.columns : 0
     if (layout.columns) feed.select(layout.start,layout.end,true)
     else feed.select(first,end,false)
     fit(panel,frame)
     if (hover && !panelContains(frame,pointer)) changed()
     if (!loaded) return
-    const view:PanelModel={...layout,stats:model,cards:feed.cards(en,now)}
+    const view:PanelModel={...layout,...sections,stats:model,cards:feed.cards(en,now),quotas,pinned,expanded,
+      usage:layout.week || layout.distribution ? totals : undefined}
     const key=JSON.stringify(view)
     if (lastPanel!==key) {
       panel.webContents.send('panel',view)
       lastPanel=key
     }
-    if (!panel.isVisible()) panel.showInactive()
   }
 
   function changed() {
@@ -76,7 +89,8 @@ export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key
     if (!panel) return
     const w=panel
     panel=undefined
-    loaded=false
+    loaded=pinned=expanded=false
+    totals=history=undefined
     first=end=0
     lastPanel=''
     page=0
@@ -88,7 +102,15 @@ export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key
     if (panel) return collapse()
     if (!dial || hidden) return
     const w=panel=surface(dial.getBounds(),true)
+    const face=dial
+    const blur=()=>setImmediate(()=>{
+      if (panel===w && !pinned && !w.isFocused() && !face.isFocused()) collapse()
+    })
+    w.on('blur',blur)
+    face.on('blur',blur)
     const ipc=w.webContents.ipc
+    ipc.on('pin',()=>{pinned=!pinned;present()})
+    ipc.on('finished',()=>{expanded=!expanded;present()})
     ipc.on('collapse',collapse)
     ipc.on('leave',changed)
     ipc.on('briefRows',(_,from:number,to:number)=>{
@@ -110,10 +132,16 @@ export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key
       const route=feed.route(key)
       if (route) { collapse(); navigate(route) }
     })
-    w.on('closed',()=>{ if (panel===w) collapse() })
-    w.webContents.once('did-finish-load',()=>{loaded=true;present()})
-    void w.loadURL(url+'#panel')
+    w.on('closed',()=>{face.off('blur',blur);if (panel===w) collapse()})
+    w.webContents.once('did-finish-load',()=>{if (panel===w) {loaded=true;present()}})
+    w.webContents.once('render-process-gone',()=>{if (panel===w) collapse()})
+    w.webContents.on('before-input-event',(_,input)=>{
+      if (!loaded && input.key==='Escape') collapse()
+    })
+    void w.loadURL(url+'#panel').catch(()=>{if (panel===w) collapse()})
     present()
+    w.showInactive()
+    w.focus()
   }
   function destroy() {
     hidden=true
@@ -160,7 +188,7 @@ export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key
       screen.off('display-added',present)
       if (w===dial) {dial=undefined;collapse()}
     })
-    w.webContents.once('did-finish-load',()=>{ready=true;present()})
+    w.webContents.once('did-finish-load',()=>{if (dial===w) {ready=true;present()}})
     void w.loadURL(url)
   }
   return {update,changed,collapse,expanded:()=>!!panel,dispose(){disposed=true;destroy()}}

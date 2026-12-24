@@ -1,5 +1,5 @@
 import { parseSystemNotification } from '@clef/contracts'
-import type { AdminResult, DesktopNotice, ListPatch, NativeHistorySession, ProviderAdminCommand, SessionInfo } from '@clef/contracts'
+import type { AdminResult, Decision, DesktopNotice, ListPatch, NativeHistorySession, ProviderAdminCommand, SessionInfo } from '@clef/contracts'
 import { dialogue, commandTool, displayModel, operationLabel, firstSentence, currentProgress, displayedRequest, plainText, requestText, describeAction, stepTitle, type MetricSnapshot, type Route, type SessionRow, type TurnActivity } from '../ports'
 import type { Card } from './gauge-model'
 import { hash } from './metrics-index'
@@ -19,6 +19,7 @@ type Entry = {
 const drivers = new Map<string,'claude'|'codex'|'agy'>([
   ['Claude Code','claude'],['Claude Desktop','claude'],['Codex','codex'],['Antigravity','agy'],
 ])
+const providerName = (id:string) => ({codex:'Codex',claude:'Claude Code',agy:'Antigravity',gemini:'Gemini CLI'}[id] ?? id)
 const sourceName = (a:Agent) => a.title.split(' · ')[0]
 const clean = (s='') => plainText(s).replace(/^附件 · .*$/gm,'')
   .replace(/(?:file:\/\/)?\/[^\n"'<>]*?\/attachments\/[^\s"'<>)]*/g,'').trim()
@@ -38,6 +39,10 @@ export class GaugeFeed {
   private order:Entry[] = []
   private page:Entry[] = []
   private serial = 0
+  private finished:SessionRow[] = []
+  private pending:{row:SessionRow; decision:Decision}[] = []
+  private links=new Map<number,SessionRow>()
+  private keys=new WeakMap<SessionRow,number>()
   private timer?:ReturnType<typeof setTimeout>
   private watching?:string[]
   notices:DesktopNotice[] = []
@@ -51,18 +56,47 @@ export class GaugeFeed {
     clearTimeout(this.timer)
     for (const entry of this.entries.values()) { entry.detail?.cancel?.(); entry.detail=undefined }
     this.entries.clear()
+    this.links.clear()
+    this.finished=[]
+    this.pending=[]
     this.order = this.page = []
     this.watching = undefined
     this.watch(null)
   }
 
   update(s:MetricSnapshot, hover:boolean, now:number) {
+    this.finished=[]
+    this.pending=[]
+    const waiting=new Set<string>()
     const live = new Set<string>()
     const rows = new Map<string,SessionRow>()
     const agents = new Map(s.agents.map(a=>[a.turnId ?? a.sid ?? a.title,a]))
     for (const row of this.rows.values()) {
       if (row.reused) continue
+      if (row.pending) {
+        const decisions=this.sessions()?.turnDecisions(row.session,row.turnId) ?? []
+        const pending=decisions.filter(d=>d.state.status==='pending')
+        for (const n of this.notices) {
+          if (n.turnId!==row.turnId || n.decision?.state.status!=='pending') continue
+          if (!decisions.some(d=>d.requestId===n.decision!.requestId)) pending.push(n.decision)
+        }
+        if (pending.length) {
+          for (const decision of pending) this.pending.push({row,decision})
+          waiting.add(row.turnId)
+          agents.delete(row.turnId)
+          continue
+        }
+      }
       const active = row.pending || ['starting','running','waiting','responding'].includes(row.state)
+      if (!active && (row.state==='completed'||row.state==='failed'||row.state==='stopped')) {
+        const at=row.providerEndedAt ?? row.updatedAt ?? 0
+        let i=this.finished.length
+        while (i && at>(this.finished[i-1].providerEndedAt ?? this.finished[i-1].updatedAt ?? 0)) i--
+        if (i<3) {
+          this.finished.splice(i,0,row)
+          if (this.finished.length>3) this.finished.pop()
+        }
+      }
       if (active || this.entries.has(row.turnId) || agents.has(row.turnId)) rows.set(row.turnId,row)
       if (active && !agents.has(row.turnId)) {
         agents.set(row.turnId,{session:row.session,turnId:row.turnId,provider:row.provider,title:row.title,
@@ -94,7 +128,7 @@ export class GaugeFeed {
         e.row = row
         e.detail?.cancel?.()
       }
-      if (hover) continue
+      if (hover && !waiting.has(id)) continue
       if (!e.ended || now >= e.ended+8000) {
         e.detail?.cancel?.()
         e.detail=undefined
@@ -102,6 +136,7 @@ export class GaugeFeed {
       } else next = Math.min(next,e.ended+8000-now)
     }
     if (next < Infinity) this.timer=setTimeout(this.changed,next)
+    if (hover && waiting.size) this.order=this.order.filter(e=>!waiting.has(e.agent.turnId!))
     if (!hover) this.order = [...this.entries.values()].sort((a,b)=>
       Number(b.phase==='waiting')-Number(a.phase==='waiting') || a.order-b.order || a.key-b.key)
     return this.order.length
@@ -206,7 +241,35 @@ export class GaugeFeed {
     return clean(this.chats?.[id]?.name || this.masterTitles.get(id) || e.native.title) || e.detail?.user?.split('\n',1)[0]
   }
 
+  sections(en:boolean,now:number) {
+    this.links.clear()
+    const link=(row:SessionRow)=>{
+      let key=this.keys.get(row)
+      if (key===undefined) this.keys.set(row,key=++this.serial)
+      this.links.set(key,row)
+      return {key,title:cut(clean(this.chats?.[row.session]?.name || row.title))}
+    }
+    const requests=this.pending.slice(0,2).map(({row,decision:d})=>{
+      const approve=d.prompt.kind==='approval'||d.prompt.kind==='worktree'
+      const seconds=Math.max(0,Math.floor((now-d.requestedAt)/1000))
+      return {...link(row),approve,source:providerName(row.provider),seconds,
+        question:cut(requestText(d)),impact:cut(clean(d.impact))}
+    })
+    const finished=this.finished.filter(row=>!this.entries.has(row.turnId)).map(row=>{
+      const result=this.sessions()?.turnResult(row.session,row.turnId)
+      const at=row.providerEndedAt ?? row.updatedAt
+      const mins=at && Math.max(1,Math.floor((now-at)/60000))
+      const age=!mins?'':mins<60 ? (en?mins+'m ago':mins+' 分钟前') :
+        mins<1440 ? Math.floor(mins/60)+(en?'h ago':' 小时前') : Math.floor(mins/1440)+(en?'d ago':' 天前')
+      return {...link(row),age,state:row.state,result:result?firstSentence(clean(cut(result))):''}
+    })
+    return {requests,more:this.pending.length-requests.length,finished}
+  }
+
   route(key:number):Route|undefined {
+    const row=this.links.get(key)
+    if (row) return {panel:'session',sessionId:row.session,runId:row.run,turnId:row.turnId}
+
     const e=this.page.find(entry=>entry.key===key)
     if (e?.row) return {panel:'session',sessionId:e.row.session,runId:e.row.run,turnId:e.row.turnId}
     if (e?.native) return {panel:'master',masterSessionId:e.native.nativeId,externalTitle:this.externalTitle(e) || sourceName(e.agent)}
@@ -217,25 +280,21 @@ export class GaugeFeed {
     return this.page.map(e=>{
       const {agent:a,phase,detail:d,row}=e
       const name=sourceName(a)
-      const source=a.session ? 'Clef · '+({codex:'Codex',claude:'Claude Code',agy:'Antigravity'}[a.provider] ?? a.provider)
+      const source=a.session ? 'Clef · '+providerName(a.provider)
         : name==='Claude Desktop' ? t('Claude 桌面端',name) : name
       const decisions=d && row ? this.sessions()?.turnDecisions(row.session,row.turnId) ?? [] : []
       const sending=decisions.find(v=>v.state.status==='decided' && v.state.result.choice.kind==='approve')
-      const pending=row?.pending ? decisions.find(v=>v.state.status==='pending') ??
-        this.notices.find(n=>n.turnId===row.turnId && n.decision?.state.status==='pending')?.decision : undefined
-      const prompt=pending?.prompt
       const recent=d?.recent ?? []
       const live=d?.history?.live
       const answers=a.session && a.turnId ? d?.full ? this.sessions()?.recent(a.session,a.turnId) ?? [] : []
         : recent.filter(m=>m.role==='assistant' && !m.questions && !m.error && m.text.trim()).map(m=>m.text)
       const result=e.ended && row ? this.sessions()?.turnResult(row.session,row.turnId) : undefined
       const raw=answers.at(-1) || result || ''
-      const question=pending ? requestText(pending) : recent.at(-1)?.questions?.find(q=>!q.answer)?.title
-      const approval=prompt?.kind==='approval'||prompt?.kind==='worktree'
+      const question=recent.at(-1)?.questions?.find(q=>!q.answer)?.title
       const stepsCommand=d?.activity?.steps.some(s=>s.command && s.status==='running') || live?.tools?.some(s=>commandTool.test(s.name))
       const status={
         generating:t('生成中','Generating'),tool:row?.activity==='commandExecution' || stepsCommand ? t('执行命令','Running command') : t('执行工具','Using tools'),
-        waiting:approval?t('等你批准','Approval needed'):question?t('等你回答','Awaiting reply'):t('等待确认','Awaiting input'),
+        waiting:question?t('等你回答','Awaiting reply'):t('等待确认','Awaiting input'),
         completed:t('已完成','Completed'),failed:t('失败','Failed'),stopped:t('已停止','Stopped'),
       }[phase]
       const steps=!d?.full ? [] : d.activity?.steps.filter(s=>s.kind!=='plan').slice(-3).map(s=>({
@@ -256,7 +315,7 @@ export class GaugeFeed {
       const failure=row?.failure ?? recent.at(-1)?.error
       const note=sending?.state.status==='decided' ? now-sending.state.result.decidedAt>=10000 ?
         t('送达待确认','Delivery unconfirmed') : t('已批准，正在送达','Approved, delivering') :
-        phase==='waiting' ? approval ? question : clean(question) : failure ? clean(describeAction(failure,t)) :
+        phase==='waiting' ? clean(question) : failure ? clean(describeAction(failure,t)) :
         e.ended ? completed : command
       const user=d?.full ? d.user ?? '' : ''
       const placeholder=d?.failed || !a.session && !e.native && e.matchAfter!==Infinity ?

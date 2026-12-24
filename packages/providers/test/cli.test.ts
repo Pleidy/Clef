@@ -29,7 +29,7 @@ it("maps caller-defined profiles to native permission, resume and model options"
   }], "63a");
   const resume = { ...options, profile, resumeSessionId: "s1" };
   expect(codex.openThread(resume)).toMatchObject({
-    method: "thread/resume", params: { threadId: "s1", model: "fixture-model", approvalPolicy: "on-request" },
+    method: "thread/resume", params: { threadId: "s1", excludeTurns: true, model: "fixture-model", approvalPolicy: "on-request" },
   });
   expect(codex.startTurn(resume, "s1", "t2", "hi").params).toMatchObject({
     model: "fixture-model", effort: "high", serviceTier: "fast", sandboxPolicy: { type: "workspaceWrite" },

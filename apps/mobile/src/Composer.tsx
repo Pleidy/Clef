@@ -6,7 +6,7 @@ import type { Client } from './client'
 import { preview, pick, storage } from './storage'
 import { active, launchKey, routeName, type Draft, selectFiles, type Session } from './tasks'
 import { Lookup, type ToolsPage } from './ChatTools'
-import { DraftFile, Outgoing } from './Outgoing'
+import { DraftFiles, Outgoing } from './Outgoing'
 import { ModelSheet } from './ModelSheet'
 import { ProjectPicker, projectLabels, temporary } from './ProjectPicker'
 import { currentModel, effortLevels } from './models'
@@ -14,8 +14,10 @@ import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './She
 import { ComposerCard } from './ComposerCard'
 import { numberedOption, replyContext } from './conversation'
 import { composerExecution, permissionLabel, type ApprovalMode } from './permissions'
-import { colors } from './theme'
-import { Button, Icon, s } from './ui'
+import { colors, sizes } from './theme'
+import { modelWidth } from './layout'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Button, Icon, s, Tap } from './ui'
 
 export function Composer({ client, session, tools, focusRequest, connection }: { connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
   const {modal,dismiss}=useDismissal()
@@ -132,7 +134,10 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
     setMenu('选择模型')
   }
   const effort = execution?.effort && (!capability || levels.includes(execution.effort)) ? execution.effort : undefined
-  const { width:screenWidth, fontScale } = useWindowDimensions()
+  const { width:screenWidth } = useWindowDimensions()
+  const safe=useSafeAreaInsets()
+  const available=screenWidth-safe.left-safe.right-2*sizes.margin
+  const [suffix,measure]=useState(0)
   const suggestions = !focused && !draft.text && !photos.length
   const provider = routeName(client.local.catalog, execution?.routeId ?? session?.provider ?? '执行端')
   const strength = levels.length === 1 ? levels[0] : effort
@@ -151,8 +156,8 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
     {!session && <>
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
         contentContainerStyle={{ flexGrow: 1, alignItems:'center', justifyContent:'center', paddingVertical:12 }}>
-        <Image source={require('../icon.png')} style={{ width:52, height:52, borderRadius:13, marginBottom:20 }}/>
-        <Text style={[s.heading,{fontSize:24}]}>想做点什么？</Text>
+        <Image source={require('../icon.png')} style={s.hero}/>
+        <Text style={[s.heading,s.greeting]}>想做点什么？</Text>
         <Pressable onPress={() => { Keyboard.dismiss(); toggle('选择项目') }} style={[s.row, { minHeight:48,maxWidth:'94%',gap:6 }]}>
           <Icon name={project===temporary ? 'desktopcomputer' : 'folder'} size={15} color={colors.muted}/>
           <Text numberOfLines={1} style={[s.muted,{flexShrink:1}]}>{project===temporary?'临时工作区':(project && labels.get(project)) ?? selected?.name ?? project ?? '选择项目'}</Text>
@@ -161,42 +166,44 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
         <Outgoing client={client} id={key}/>
       </ScrollView>
       {suggestions && !block && <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
-        style={{flexGrow:0, height:48}} keyboardShouldPersistTaps="handled">
+        style={{flexGrow:0, minHeight:48,marginBottom:14}} keyboardShouldPersistTaps="handled">
         {['检查最近的代码变更','帮我熟悉这个项目','运行测试并修复失败项'].map((t,i)=>
-          <Pressable key={t} style={[s.row,{width:screenWidth,paddingHorizontal:30}]} onPress={()=>{change({text:t});input.current?.focus()}}>
+          <Pressable key={t} style={[s.row,{width:screenWidth-safe.left-safe.right,paddingHorizontal:33}]} onPress={()=>{change({text:t});input.current?.focus()}}>
             <Icon name={i===0?'arrow.triangle.branch':i===1?'folder':'terminal'} size={15} color={colors.soft}/>
             <Text style={[s.drawerLabel,{flex:1,color:colors.soft}]}>{t}</Text>
             <Icon name="arrow.up.left" size={13} color={colors.muted}/>
           </Pressable>)}
       </ScrollView>}
     </>}
+    <View style={!session ? {paddingHorizontal:sizes.margin,marginBottom:safe.bottom?-4:8,flexShrink:1} : {flexShrink:1}}>
     <ComposerCard client={client} id={key} session={session} input={input} disabled={disabled} connection={connection}
       quick={quick} send={()=>sending('queue')} steer={steer ? ()=>sending('steer') : undefined}
       hint={option ? '回答：'+option : undefined}
-      attachments={photos.length>0 && <ScrollView horizontal keyboardShouldPersistTaps="handled"
-        style={{flexGrow:0,marginHorizontal:8,marginTop:8}} contentContainerStyle={{gap:8}}>
-        {photos.map(p=><DraftFile key={p.file} client={client} photos={photos} photo={p} remove={readOnly ? undefined : ()=>{
-          change({photos:photos.filter(f=>f!==p)}); storage.remove(p)
-        }}/>)}
-      </ScrollView>}
+      attachments={!!photos.length && <DraftFiles client={client} photos={photos} available={available} remove={readOnly ? undefined : p=>{
+        change({photos:photos.filter(f=>f!==p)}); storage.remove(p)
+      }}/>}
+      add={<Tap accessibilityLabel="添加内容" style={s.navButton} disabled={block} onPress={e=>{
+        setAnchor(anchorAt(e)); Keyboard.dismiss();toggle('添加内容')
+      }}><Icon name="plus" size={21}/></Tap>}
       field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':'给 Clef 发送消息…',
         editable:!readOnly,value:draft.text,onFocus:()=>focus(true),onBlur:()=>focus(false),onChangeText:text=>{
           if(client.enhanced && text===draft.text+'@'){setAnchor(undefined);setSearch('');toggle('引用内容');return}
           change({text})
         }}}>
-      <Pressable accessibilityLabel="添加内容" accessibilityRole="button" style={s.tap} disabled={block} onPress={e=>{
-        setAnchor(anchorAt(e)); Keyboard.dismiss();toggle('添加内容')
-      }}><Icon name="plus" size={20}/></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={['选择模型',provider,model,strength,permission].filter(Boolean).join('，')}
-        disabled={block} onPress={showModels} style={[s.row,{flex:1,minHeight:44,gap:4}]}>
-        <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{flexShrink:1,color:colors.ink,fontWeight:'500'}]}>{model}
-          {strength && <Text style={[s.caption,{color:colors.muted}]}> · {strength}</Text>}
-        </Text>
-        {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
-        {execution?.permissionMode==='full-access' && <Icon name="checkmark.shield" size={14} color={colors.muted}/>}
-        {!block && <Icon name="chevron.down" size={12} color={colors.muted}/>}
-      </Pressable>
+      <Tap accessibilityLabel={['选择模型',provider,model,strength,permission,execution?.fast && '快速模式'].filter(Boolean).join('，')}
+        disabled={block} onPress={showModels} style={s.model}>
+        <Text numberOfLines={1} style={[s.modelName,{maxWidth:modelWidth(available,suffix)}]}>{model}</Text>
+        <View style={[s.row,{gap:4,paddingLeft:6,maxWidth:available-sizes.modelInset}]} onLayout={e=>measure(e.nativeEvent.layout.width)}>
+          {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
+          {strength && <Text style={s.caption}>· {strength}</Text>}
+          <Text style={s.caption}>·</Text>
+          {execution?.permissionMode==='full-access' && <Icon name="checkmark.shield" size={14} color={colors.muted}/>}
+          <Text style={[s.caption,{flexShrink:1}]}>{permission}</Text>
+          {!block && <Icon name="chevron.down" size={10} color={colors.soft}/>}
+        </View>
+      </Tap>
     </ComposerCard>
+    </View>
     {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}/> :
       !!menu && <Sheet modal={modal} title={menu} close={close} scrollable={menu !== '选择项目'} anchor={menu==='添加内容'?anchor:undefined}
         back={menu==='引用文件'||menu==='引用会话'?()=>setMenu(anchor?'添加内容':'引用内容'):undefined}>
@@ -219,7 +226,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
       </>}
       {menu==='引用文件'&&<Lookup client={client} session={source} project={selected?.id} files choose={h=>append('@'+h.path+(h.line?':'+h.line:''))}/>}
       {menu==='引用会话'&&<>
-        <TextInput value={search} placeholder="按标题筛选" onChangeText={setSearch} style={s.input}/>
+        <TextInput placeholderTextColor={colors.muted} value={search} placeholder="按标题筛选" onChangeText={setSearch} style={s.input}/>
         <Text style={s.caption}>{loading?'正在读取…':'选中后将最近两轮摘要插入草稿，可编辑后发送。'}</Text>
         {!loading&&client.summary.sessions.filter(r=>!r.external&&!r.continuation&&r.session!==session?.session&&
           (client.local.chats?.[r.session]?.name||r.title).toLowerCase().includes(search.trim().toLowerCase())).map(r=>
@@ -231,7 +238,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           <Text style={s.caption}>新会话</Text><Text style={s.text}>{sourceLabel(target)}</Text>
         </View>
         <Text style={s.muted}>将新建聊天，保留原会话和原草稿。可将以下内容一起带入新草稿，发送前请检查。</Text>
-        <TextInput style={[s.input,{minHeight:110,maxHeight:240}]} multiline editable={!loading} placeholder={loading?'正在生成摘要…':'可填写交接摘要'} value={summary} onChangeText={edit}/>
+        <TextInput placeholderTextColor={colors.muted} style={[s.input,{minHeight:110,maxHeight:240}]} multiline editable={!loading} placeholder={loading?'正在生成摘要…':'可填写交接摘要'} value={summary} onChangeText={edit}/>
         <Button title="带入摘要" disabled={loading||!summary.trim()} onPress={()=>handoff(true)}/>
         <Button quiet title="不带摘要" onPress={()=>handoff(false)}/>
       </>}

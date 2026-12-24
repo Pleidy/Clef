@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { constants } from 'node:os'
 import pty from 'node-pty'
 import { terminalGroups } from './terminal.ts'
-import { Backlog } from './backlog.ts'
+import { Backlog, BUFFER_BYTES } from './backlog.ts'
 import type { Channel, Clock, Exit, Launch, Watermark } from './ports.ts'
 
 function environment(request: Launch) {
@@ -41,6 +41,7 @@ export class Child {
   readonly pid: number
   readonly backlog = new Backlog()
   private readonly write: (data?: Buffer) => Promise<void>
+  readonly flow?: (connected: boolean) => void
   private readonly flush: () => void
   private readonly graceMs: number
   readonly terminal?: pty.IPty & { ptsName: string }
@@ -79,6 +80,27 @@ export class Child {
       child.on('error', () => this.inputClosed())
       if (!child.pid) throw new Error('Spawn failed')
       this.pid = child.pid
+      let paused = false
+      let draining = false
+      // Reserve room for both pipes to drain after exit, even with a stalled ACK.
+      const update = () => {
+        const block = this.backlog.connected && this.backlog.pendingBytes >= (draining ? BUFFER_BYTES : BUFFER_BYTES * 3 / 4)
+        if (paused === block) return
+        paused = block
+        for (const pipe of [child.stdout, child.stderr]) {
+          if (paused) pipe.pause()
+          else pipe.resume()
+        }
+      }
+      this.backlog.connected = true
+      this.flow = connected => {
+        this.backlog.connected = connected
+        update()
+      }
+      this.flush = () => {
+        update()
+        flush()
+      }
       const secrets = Object.entries(env).filter(([key, value]) => value && (key === request.secretEnvKey || /_(API_KEY|TOKEN)$/.test(key)))
         .flatMap(([, value]) => [...new Set([value, JSON.stringify(value).slice(1, -1)])].map(s => Buffer.from(s)))
         .sort((a, b) => b.length - a.length)
@@ -130,13 +152,18 @@ export class Child {
       child.stdin.on('close', () => this.inputClosed())
       child.once('exit', (code, signal) => {
         signalGroup(this.pid, 'SIGKILL')
+        const timeout = paused ? 5000 : 500
+        draining = true
+        update()
+        // A detached descendant can keep a pipe open. Allow up to 5 s under
+        // backpressure, otherwise keep the usual 500 ms inherited-pipe grace.
         const timer = setTimeout(() => {
           for (const drain of drains) drain()
           child.stdout.destroy()
           child.stderr.destroy()
           child.stdin.destroy()
           this.exit({ type: 'exit', code, signal })
-        }, 500)
+        }, timeout)
         child.once('close', () => {
           clearTimeout(timer)
           if (!this.exited) this.exit({ type: 'exit', code, signal })

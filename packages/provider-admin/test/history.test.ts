@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ProviderAdminResult } from '@clef/contracts'
 import { expect, it } from 'vitest'
+import { recordedTurns } from '../src/turns.ts'
+import { withContent } from '../src/history.ts'
 import { photoSource, nativeHistory, subagentHistory } from '../src/index.ts'
 
 const owner = () => ({ writer: null })
@@ -100,6 +102,57 @@ it('reads Codex reasoning, patch and calls through compaction and removes rolled
   expect((await history.detail('s')).live).toMatchObject({ active: true, startedAt: 12000 })
 })
 
+it('keeps Antigravity answers separate from earlier tool calls and hides live answers', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-agy-')
+  const id = randomUUID()
+  const file = join(dir.path, id, '.system_generated/logs/transcript_full.jsonl')
+  const user = { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'count' }
+  const planner = { type: 'PLANNER_RESPONSE', source: 'MODEL' }
+  const call = { ...planner, tool_calls: [{ name: 'run_command' }] }
+  const done = { type: 'GENERIC', source: 'MODEL', status: 'DONE', content: '12' }
+  const reply = { ...planner, content: '12 seats' }
+  write(file, ...[user, call, done, reply, user, { ...call, content: 'checking' }, done, call, done, reply]
+    .map((row, i) => ({ ...row, created_at: stamp(i) })))
+  const history = nativeHistory(dir.path, 'agy', owner)
+  const { messages } = await history.detail(id)
+  expect(messages.map(m => m.commentary)).toEqual([undefined, false, undefined, true, false])
+  expect(recordedTurns(messages.map(withContent))).toMatchObject([
+    { answer: '12 seats', operations: 1, durationMs: 3000, process: [{ kind: 'tool', output: '12' }] },
+    { answer: '12 seats', operations: 2, durationMs: 5000, process: [
+      { kind: 'tool' }, { kind: 'commentary', text: 'checking' }, { kind: 'tool' }] },
+  ])
+  const live = recordedTurns(messages, [], true).at(-1)!
+  expect(live.status).toBe('running')
+  expect(live.answer).toBeUndefined()
+})
+
+it('keeps trailing Antigravity edits and interrupted tools at prompt boundaries and EOF', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-agy-')
+  const id = randomUUID()
+  const file = join(dir.path, id, '.system_generated/logs/transcript_full.jsonl')
+  const user = { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'go' }
+  const planner = { type: 'PLANNER_RESPONSE', source: 'MODEL' }
+  const edit = { ...planner, tool_calls: [{ name: 'write_file', args: { Path: '/work/a', Content: 'line' } }] }
+  const done = { type: 'GENERIC', source: 'MODEL', status: 'DONE' }
+  const call = { ...planner, tool_calls: [{ name: 'run_command' }] }
+  write(file, ...[user, { ...planner, content: 'answer' }, edit, done, user, call, user, edit, done]
+    .map((row, i) => ({ ...row, created_at: stamp(i) })))
+  const history = nativeHistory(dir.path, 'agy', owner)
+  const page = await history.detail(id)
+  expect(page.messages.map(m => m.text)).toEqual(['go', 'answer', 'go', 'go', ''])
+  expect((await history.detail(id, 2, 1)).next).toBe(3)
+  const files = [{ path: '/work/a', additions: 1, deletions: 0 }]
+  const turns = recordedTurns(page.messages, [], page.live?.active)
+  expect(turns).toMatchObject([
+    { number: 0, answer: 'answer', operations: 1, durationMs: 3000, files },
+    { number: 2, operations: 1, durationMs: 1000, process: [{ tool: { status: 'stopped' } }] },
+    { number: 3, operations: 1, durationMs: 2000, files },
+  ])
+  expect(turns[1].answer).toBeUndefined()
+  expect(turns[2].answer).toBeUndefined()
+  expect(page.files).toMatchObject([{ additions: 2 }])
+})
+
 it('joins both agy roots, rejects duplicate masters and coalesces WAL descendants, idle, killed and reawakened activity', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-agy-')
   const roots = ['antigravity', 'antigravity-cli'].map(n => join(dir.path, n, 'brain'))
@@ -120,7 +173,7 @@ it('joins both agy roots, rejects duplicate masters and coalesces WAL descendant
   add.run('c', root, 'three', 'CASCADE_RUN_STATUS_IDLE', 0, 0, 1)
   add.run('d', 'b', 'four', '', 0, 0, 1)
   write(file(1, 'a'), start)
-  write(file(1, 'b'), start, end)
+  write(file(1, 'b'), start, { ...end, content: '', tool_calls: [{ name: 'run_command' }] }, end)
   write(file(1, 'c'), start)
   using registry = new DatabaseSync(join(dirname(roots[0]), 'conversation_summaries.db'))
   registry.exec('CREATE TABLE conversation_summaries(conversation_id,parent_conversation_id,agent_name,status,not_fully_idle,killed,step_count)')
@@ -131,6 +184,7 @@ it('joins both agy roots, rejects duplicate masters and coalesces WAL descendant
   expect(page.agents).toMatchObject([{ status: 'running', operations: 3 }, { status: 'completed' },
     { parentId: 'a', status: 'stopped' }, { parentId: 'b', status: 'missing' }])
   expect(page.updates).toHaveLength(2)
+  expect(recordedTurns(page.updates[1].detail.messages)).toMatchObject([{ answer: 'done', operations: 1 }])
   const same = watch.map((w, i) => ({ ...w, revision: page.updates[i].revision }))
   expect((await query('agy', roots, root, undefined, same)).updates).toEqual([])
   expect((await query('agy', roots, root, 3000)).agents[0].status).toBe('stopped')

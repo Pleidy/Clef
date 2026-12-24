@@ -164,9 +164,9 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
       if (init.done || init.value.error || init.value.response?.subtype === 'error') throw new Error('provider-init')
       if (isCodex) {
         await send(codex.initialized())
-        const open = codex.openThread(options as CodexOptions)
-        await send(action.kind === 'fork' ? { method: 'thread/fork', id, params: { ...open.params,
-          lastTurnId: action.lastTurnId } } : open)
+        await send(action.kind === 'fork'
+          ? { method: 'thread/fork', id, params: { ...codex.threadParams(options as CodexOptions), lastTurnId: action.lastTurnId } }
+          : codex.openThread(options as CodexOptions))
       } else {
         await send(claude.startTurn(resumeSessionId ?? '', id, action.kind === 'generate' ? action.prompt : '/compact'))
       }

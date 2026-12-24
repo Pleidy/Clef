@@ -147,7 +147,8 @@ async function parseLog(driver: Driver, file: string, nativeId: string, revision
   const detail: Detail = { kind: 'detail', session, messages: [], next: null }
   if (driver === 'agy') {
     for await (const { message } of transcript({ ...session, file }, detail, false, lines)) {
-      detail.messages.push({ role: message.role as 'user' | 'assistant', text: message.content, at:message.at, ...('meta' in message && { meta: message.meta }) })
+      const { role, content, ...fields } = message
+      detail.messages.push({ role: role as 'user' | 'assistant', text: content, ...fields })
     }
   } else dialogue(lines, detail)
   const log: Log = { revision, detail, spawns: [], operations: 0, last: updatedAt,
@@ -209,7 +210,7 @@ export function subagentHistory(cached=dialogueCache()) {
       if (!path) return
       const info = await stat(path).catch(() => undefined)
       if (!info?.size) return
-      const revision = info.size + '/' + info.mtimeMs
+      const revision = (driver === 'agy' ? 'agy2/' : '') + info.size + '/' + info.mtimeMs
       const old = previous.get(file)
       const packed=path.endsWith('.zst')
       const saved=packed && compressed.get(path)

@@ -6,7 +6,7 @@ type Entry = { seq: number; offset: number } & (
   Notice | { type: 'data'; channel: Channel; bytes: Buffer; sensitive?: true }
 )
 
-// Bytes are expendable. Notices share their ordering but never the byte budget.
+// Notices share byte ordering but never the byte budget.
 export class Backlog {
   private entries: Entry[] = []
   private bytes = 0
@@ -20,10 +20,27 @@ export class Backlog {
   sent = 0
   acknowledged = 0
 
+  private online = false
+
+  get connected() { return this.online }
+
+  set connected(value: boolean) {
+    this.online = value
+    if (!value) this.trim()
+  }
+
+  get pendingBytes() {
+    return this.bytes
+  }
+
   data(channel: Channel, bytes: Buffer, sensitive?: true) {
     this.entries.push({ type: 'data', seq: ++this.seq, offset: this.end, channel, bytes, sensitive })
     this.end += bytes.length
     this.bytes += bytes.length
+    if (!this.online) this.trim()
+  }
+
+  private trim() {
     while (this.bytes > BUFFER_BYTES) {
       const index = this.entries.findIndex(e => e.type === 'data')
       const oldest = this.entries[index]!

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { Icon, s, type SymbolName } from './ui'
-import { colors as c } from './theme'
+import { Icon, s, Tap, type SymbolName } from './ui'
+import { colors as c, sizes } from './theme'
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { nativeRemote, type FileItem } from '../modules/clef-remote'
@@ -31,13 +31,11 @@ export function RemoteTransferSheet({
     const row = kind === 'read' || kind === 'write'
     const color = kind === 'cancel' ? c.red : c.blue
     return (
-      <Pressable
-        accessibilityRole="button"
+      <Tap
         onPress={() => void remote.transfer(kind, id)}
-        style={({ pressed }) => [
+        style={[
           s.row,
           tile ? styles.tile : row ? s.option : styles.small,
-          { opacity: pressed ? 0.5 : 1 },
         ]}
       >
         <Icon name={icon} size={tile ? 25 : row ? 19 : 14} color={color} />
@@ -47,14 +45,14 @@ export function RemoteTransferSheet({
             <Icon name="chevron.right" color={c.muted} size={12} />
           </View>
         )}
-      </Pressable>
+      </Tap>
     )
   }
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={close}>
       <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: '#0006' }]} accessibilityLabel="关闭传输面板" onPress={close}/>
       <SafeAreaView edges={['top']} style={{ flex: 1, marginTop: 24 }} pointerEvents="box-none">
-        <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: c.rail, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }}>
+        <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: c.page, borderTopLeftRadius: sizes.sheet, borderTopRightRadius: sizes.sheet, overflow: 'hidden' }}>
           <View style={styles.grabber} />
           <View style={s.top}>
             <Text style={s.title}>传输与剪贴板</Text>
@@ -163,7 +161,7 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     alignItems: 'flex-start',
   },
-  small: { backgroundColor: c.rail, borderRadius: 18, gap: 5, minHeight: 36, paddingHorizontal: 13 },
+  small: { backgroundColor: c.rail, borderRadius: 18, gap: 5, minHeight: 44, paddingHorizontal: 13 },
   badge: {
     paddingHorizontal: 9,
     paddingVertical: 3,

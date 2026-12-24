@@ -42,12 +42,11 @@ export function RemoteKeyboardBar() {
           {
             backgroundColor: active ? c.blue : pressed ? c.active : c.surface,
             paddingHorizontal: 12,
-            minWidth: 42,
+            minWidth: 44,
             borderRadius: 10,
-            minHeight: 37,
+            minHeight: 44,
             justifyContent: 'center',
             gap: 6,
-            opacity: pressed ? 0.65 : 1,
           },
         ]}
       >

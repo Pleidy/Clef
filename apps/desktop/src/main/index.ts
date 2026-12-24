@@ -143,7 +143,7 @@ const feed = new GaugeFeed(summaries, command=>link.query({type:'provider.admin'
       sessions=undefined
     }
   }, ()=>sessions, ():void=>gauge.changed())
-const gauge = floating(feed, navigate, (key,value)=>{ void metrics?.command({action:'toggle',key,value}) })
+const gauge = floating(feed, navigate, (key,value)=>{ void metrics?.command({action:'toggle',key,value}) }, ()=>metrics?.usage())
 let quitting = false
 app.once('before-quit', () => {
   quitting = true
@@ -498,6 +498,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     powerMonitor.on('lock-screen', () => {
       locked=true
+      gauge.collapse()
       void reporting.suspend(true)
       dial.suspend(true)
       metrics?.suspend(true)

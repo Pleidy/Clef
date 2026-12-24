@@ -31,13 +31,13 @@ function FileRow({file,client,session,turn,merge}:Origin & {file:Change}) {
   return <View>
     <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} style={[s.row,{minHeight:44}]} onPress={press}>
       <Icon name="doc.text" size={16} color={colors.muted}/>
-      <Text style={[s.text,{flex:1}]}>{file.from && file.from+' → '}{file.path}</Text>
+      <Text style={[s.fileName,{flex:1}]}>{file.from && file.from+' → '}{file.path}</Text>
       {file.additions===null ? <Text style={s.caption}>二进制</Text> : <Text style={s.caption}>{counts([file])}</Text>}
       <Icon name={open?'chevron.down':'chevron.right'} size={12}/>
     </Pressable>
     {open && (diff ? <>
-      <Text selectable style={s.mono}>{diff.trimEnd().split('\n').map((line,i)=>
-        <Text key={i} style={{backgroundColor:line.startsWith('+')?colors.add:line.startsWith('-')?colors.remove:line.startsWith('@@')?colors.selection:undefined}}>{line+'\n'}</Text>)}</Text>
+      <View style={s.block}><Text selectable style={[s.mono,{padding:10}]}>{diff.trimEnd().split('\n').map((line,i)=>
+        <Text key={i} style={{backgroundColor:line.startsWith('+')?colors.add:line.startsWith('-')?colors.remove:line.startsWith('@@')?colors.selection:undefined}}>{line+'\n'}</Text>)}</Text></View>
       {patch?.more && <Text style={s.caption}>仅显示部分改动</Text>}
     </> : note==='读取失败，点按重试' ? <Pressable accessibilityRole="button" style={s.tap} onPress={press}><Text style={s.caption}>{note}</Text></Pressable> :
       <Text style={s.caption}>{note || '暂无可显示的差异'}</Text>)}

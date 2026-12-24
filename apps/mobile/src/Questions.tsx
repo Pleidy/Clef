@@ -1,3 +1,4 @@
+import { easeLayout } from './Motion'
 import { useState, type ReactNode } from 'react'
 import { Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { colors } from './theme'
@@ -27,7 +28,7 @@ export function Questions({ fields, disabled, direct, submit, children }: {
   return <View style={{gap:4,paddingBottom:collapsed ? 0 : 8}}>
     <Pressable accessibilityRole="button" accessibilityState={{expanded:!collapsed}} hitSlop={4}
       accessibilityLabel={(collapsed ? '展开提问，' : '收起提问，') + title}
-      style={[s.row,{minHeight:44,gap:8,paddingHorizontal:8}]} onPress={()=>collapse(!collapsed)}>
+      style={[s.row,{minHeight:44,gap:8,paddingHorizontal:8}]} onPress={()=>{easeLayout();collapse(!collapsed)}}>
       {collapsed && <Icon name="hand.raised" color={orange} size={16}/>}
       <Text numberOfLines={collapsed && fontScale<=1 ? 1 : undefined} style={[collapsed ? s.caption : s.text,{flex:1,fontWeight:collapsed?'400':'600'}]}>
         {collapsed ? '等你回答 · ' + title : multi ? (page+1)+' / '+fields.length : title}
@@ -52,7 +53,7 @@ export function Questions({ fields, disabled, direct, submit, children }: {
           {selected && <Icon name="checkmark" size={16} color={colors.blue}/>}
         </Pressable>
       })}
-      {field.free && <TextInput key={page} multiline editable={!disabled} accessibilityLabel={title}
+      {field.free && <TextInput placeholderTextColor={colors.muted} key={page} multiline editable={!disabled} accessibilityLabel={title}
         placeholder="写下回答" value={values[page]?.text ?? ''} onChangeText={text=>answer({text})} style={[s.input,{maxHeight:112,padding:12}]}/>}
       {(!direct || field.free) && <View style={[s.row,{gap:8,flexWrap:'wrap'}]}>
         {multi && <Pressable accessibilityRole="button" style={s.tap} disabled={!page} onPress={()=>go(page-1)}>

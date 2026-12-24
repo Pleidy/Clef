@@ -59,7 +59,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (method === 'initialize') send({ id, result: { commands: [{ name: 'status' }] } })
   if (method === 'thread/start' || method === 'thread/resume' || method === 'thread/fork') {
     thread = method === 'thread/fork' ? 'fork-' + process.pid : p.threadId || 'thread-' + process.pid
-    log({ method, thread, last: p.lastTurnId, cwd: process.cwd() })
+    log({ method, thread, last: p.lastTurnId, excludeTurns: p.excludeTurns, cwd: process.cwd() })
     send({ id, result: { thread: { id: thread, turns: p.lastTurnId ? [{ id: p.lastTurnId }] : [] } } })
   }
   if (method === 'turn/start') {
@@ -589,6 +589,9 @@ it('forks at a native turn, advertises handshake commands, waits for compaction 
   expect(child.providerSessionId).not.toBe((await f.info(sessionId)).providerSessionId)
   const compact = await f.send({ kind: 'compact', sessionId: child.sessionId })
   await vi.waitFor(() => expect(existsSync(join(dir.path, 'compacting'))).toBe(true), wait)
+  const requests = read(join(dir.path, 'log')).trim().split('\n').map(line => JSON.parse(line))
+  expect(requests.find(r => r.method === 'thread/fork')).not.toHaveProperty('excludeTurns')
+  expect(requests.find(r => r.method === 'thread/resume' && r.thread === child.providerSessionId)).toMatchObject({ excludeTurns: true })
   expect(JSON.parse(await f.item(compact.ref!))).toEqual({ state: 'pending' })
   writeFileSync(join(dir.path, 'finish-compact'), '')
   expect((await f.progress(compact.ref!)).state).toBe('completed')

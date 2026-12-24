@@ -46,6 +46,10 @@ it("uses the local engine for the orchestration API, preserving threads, decisio
     const launches = read("launches").trim().split("\n").map(s => JSON.parse(s));
     expect(launches).toHaveLength(2);
     expect(launches[1]).toMatchObject({ resumed: true, cwd: launches[0].cwd, prompt: "文件" });
+    // Checkpoint confirmation adds a final turn revision after provider completion.
+    await vi.waitFor(async () => {
+      expect(await call("agent_finish_run", { run_id, summary: "交付" })).toMatchObject({ state: "completed" });
+    }, { timeout: 3000 });
     const view = await call("agent_view", { session_id, cursor: before.next });
     expect(view.items).toContainEqual(expect.objectContaining({ ref: resumed.ref }));
     expect(JSON.stringify(view)).not.toContain("续接完成");
@@ -55,10 +59,6 @@ it("uses the local engine for the orchestration API, preserving threads, decisio
     expect(await call("agent_name_session", { session_id, title: "验证" })).toMatchObject({ state: "named" });
     const sessions = await call("agent_list_sessions", { run_id, provider: "codex" });
     expect(sessions.sessions).toEqual([expect.objectContaining({ session: session_id, title: "验证", state: "succeeded" })]);
-    // Provider completion can precede the workspace checkpoint.
-    await vi.waitFor(async () => {
-      expect(await call("agent_finish_run", { run_id, summary: "交付" })).toMatchObject({ state: "completed" });
-    }, { timeout: 3000 });
     expect((await call("agent_view", { run_id })).state).toBe("completed");
     const review = await call("agent_review", { cwd, run_id, prompt: "审查" });
     expect(review).toMatchObject({ state: "done", summary: "审查完成，测试发现问题" });

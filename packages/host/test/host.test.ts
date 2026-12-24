@@ -86,7 +86,7 @@ async function claim(path: string) {
       cwd: dir, env: { ...env(), HTTPS_PROXY: 'http://127.0.0.1:8000', UNLISTED: 'should-be-absent' } })
     return wait('spawned')
   }
-  return { offer, generation, messages, wait, send, confirm, shell }
+  return { socket, offer, generation, messages, wait, send, confirm, shell }
 }
 
 function output(messages: HostMessage[], channel: 'stdout' | 'stderr' | 'pty') {
@@ -155,6 +155,33 @@ it('stops the foreground job in a PTY even when the job ignores SIGHUP', async (
   await vi.waitFor(() => expect(registry.sample()).toMatchObject({ residualProcesses: 0, unknown: [] }))
 })
 
+it('drains both paused pipes on exit before any ACK and masks a split secret', async () => {
+  host = await startHost(dir)
+  const peer = await claim(host.path)
+  await peer.confirm()
+  const id = 'exit'
+  const size = 3 * 1024 * 1024
+  const secret = 'split-credential'
+  peer.send({ type: 'spawn', id, generation: peer.generation, mode: 'pipe', file: process.execPath,
+    cwd: dir, env: { ...env(), OPENAI_API_KEY: secret }, args: ['-e', `
+      const key = process.env.OPENAI_API_KEY
+      process.stdout.write('start' + key.slice(0, 5))
+      process.stderr.write(Buffer.alloc(${size}, 65))
+      process.stdin.once('data', () => {
+        process.stdin.destroy()
+        process.stdout.end(key.slice(5) + 'end')
+        process.stderr.end('tail')
+      })
+    `] })
+  let received = 0
+  while (received < size) received += Buffer.byteLength((await peer.wait('data')).data, 'base64')
+  peer.send({ type: 'input', id, generation: peer.generation, inputSeq: 1, data: base64('go') })
+  const exit = await peer.wait('exit')
+  expect(exit.code).toBe(0)
+  expect(output(peer.messages, 'stdout').toString()).toBe('start' + '*'.repeat(secret.length) + 'end')
+  expect(output(peer.messages, 'stderr').equals(Buffer.concat([Buffer.alloc(size, 65), Buffer.from('tail')]))).toBe(true)
+})
+
 it('freezes in-flight pipe input, replays the bounded tail and idles only after exit delivery', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   host = await startHost(dir, clock)
@@ -179,22 +206,26 @@ it('freezes in-flight pipe input, replays the bounded tail and idles only after 
   expect(await next.wait('error')).toMatchObject({ reason: 'inactive' })
   await next.confirm()
   next.send({ type: 'closeInput', id, inputSeq: 2, generation: next.generation })
-  const exit = await next.wait('exit')
-  expect(exit.code).toBe(0)
+  let received = 0
+  while (received < 3 * 1024 * 1024) {
+    const event = await next.wait('data')
+    received = event.offset + Buffer.byteLength(event.data, 'base64')
+  }
   expect(output(next.messages, 'stdout').subarray(0, 8).toString()).toBe('got=一,')
   expect(output(next.messages, 'stderr').toString()).toBe('err')
-  expect(exit.offset).toBe(limit + 123 + 8 + 3)
+  expect(registry.sample().residualProcesses).toBe(1)
+  next.socket.destroy()
+  await vi.waitFor(() => expect(registry.sample().residualProcesses).toBe(0))
   vi.advanceTimersByTime(30_000)
-  next.send({ type: 'freeze', generation: next.generation })
-  await next.wait('frozen')
 
   const last = await claim(host.path)
   await last.confirm()
+  const exit = last.messages.find(event => event.type === 'exit') ?? await last.wait('exit')
+  expect(exit).toMatchObject({ code: 0, offset: limit + 123 + 8 + 3 })
   const dropped = last.messages.reduce((n, event) => n + (event.type === 'gap' ? event.droppedBytes : 0), 0)
   expect(dropped).toBe(exit.offset - limit)
   expect(output(last.messages, 'stdout').equals(Buffer.alloc(limit, 254))).toBe(true)
   expect(last.messages.filter(event => event.type === 'inputClosed')).toHaveLength(1)
-  expect(last.messages.find(event => event.type === 'exit')).toEqual({ ...exit, generation: last.generation })
   last.send({ type: 'ack', id, generation: last.generation, seq: exit.seq, offset: exit.offset },
     { type: 'freeze', generation: last.generation })
   expect((await last.wait('frozen')).watermarks).toEqual([])

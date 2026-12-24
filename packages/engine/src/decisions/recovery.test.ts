@@ -118,7 +118,8 @@ async function handoff(root: string, path: string, mode: string) {
       socket.write(encodeFrame({ type: 'spawn', generation, id: 'turn', mode: 'pipe', file: process.execPath,
         cwd: root, env: { HOME: root }, args: ['-e', `
           const send = value => console.log(JSON.stringify(value))
-          if (${mode === 'gap'}) process.stdout.write(Buffer.alloc(4 * 1024 * 1024 + 1))
+          if (${mode === 'gap'}) process.stdout.write(Buffer.alloc(6 * 1024 * 1024), () =>
+            require('node:fs').writeFileSync('burst', 'done'))
           require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
             require('node:fs').appendFileSync('responses', line + '\\n')
             const { id } = JSON.parse(line)
@@ -132,15 +133,10 @@ async function handoff(root: string, path: string, mode: string) {
     }
     if (message.type === 'spawned') {
       pid = message.pid
-      if (mode === 'gap') return
       if (mode === 'written') socket.write(encodeFrame({
         type: 'input', generation, id: 'turn', inputSeq: 1,
         data: Buffer.from('{"id":0,"result":{"decision":"accept"}}\n').toString('base64'),
       }))
-      socket.write(encodeFrame({ type: 'freeze', generation }))
-    }
-    if (mode === 'gap' && message.type === 'data' &&
-      message.offset + Buffer.byteLength(message.data, 'base64') === 4 * 1024 * 1024 + 1) {
       socket.write(encodeFrame({ type: 'freeze', generation }))
     }
     if (message.type === 'frozen') {
@@ -255,6 +251,7 @@ it.each(['running', 'stop', 'gap', 'agy', 'pi'])('reconciles %s on the original 
   const registry = new ProcessRegistry('recover-' + mode)
   try {
     registry.registerGroup(await handoff(root, host.path, mode))
+    if (mode === 'gap') await vi.waitFor(() => expect(readFileSync(join(root, 'burst'), 'utf8')).toBe('done'))
     await seed(data, host.path, mode)
     const ledger = await openLedger(data)
     try {

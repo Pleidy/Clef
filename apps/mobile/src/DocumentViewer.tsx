@@ -1,3 +1,4 @@
+import { useEffects } from './Motion'
 import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -117,7 +118,8 @@ export function DocumentViewer({ uri, name, size, close }: { uri: string, name: 
     } catch { report('无法打开文件，请重新下载后再试。') }
   }
   const modeLabel = doc?.kind === 'md' ? raw ? '返回阅读模式' : '查看原文' : '查看原件'
-  return <Modal visible presentationStyle="fullScreen" animationType="slide" onRequestClose={close}>
+  const {motion}=useEffects()
+  return <Modal visible presentationStyle="fullScreen" animationType={motion?'slide':'fade'} onRequestClose={close}>
     <SafeAreaView style={s.root}>
       <View style={[s.top, { paddingHorizontal: 6, gap: 8 }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭文件" onPress={close} style={s.tap}><Icon name="xmark" size={18}/></Pressable>

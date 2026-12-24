@@ -5,7 +5,9 @@ import type { Picture } from './attachments'
 export { remotePicture, type Picture } from './attachments'
 import type { Client } from './client'
 import { preview } from './storage'
-import { colors } from './theme'
+import { colors, sizes } from './theme'
+import { imageRow } from './layout'
+import { messageActions, type MessageMenu } from './MessageTools'
 import { Icon, s } from './ui'
 
 export const PictureConnection=createContext<Client['device']>(undefined)
@@ -17,6 +19,7 @@ function usePicture(picture:Picture,small:boolean,loaded?:(uri:string)=>void){
   useEffect(()=>{
     let active=true
     set(undefined)
+    if (small && picture.manual && !request) return
     void picture.load(small).then(url=>{if(active){set(url);loaded?.(url)}},()=>{if(active)set('')})
     return ()=>{active=false}
   },[picture,request])
@@ -68,20 +71,42 @@ export function Gallery({pictures,start,close}:{pictures:Picture[],start:number,
   </Modal>
 }
 
-export function PictureView({pictures,index}:{pictures:Picture[],index:number}) {
+export function PictureRow({pictures,left,onMenu}:{pictures:Picture[],left?:boolean,onMenu?:MessageMenu}) {
+  const {width}=useWindowDimensions()
+  const [available,measure]=useState(width-2*sizes.margin)
+  const {visible,side,extra}=imageRow(pictures.length,available)
+  return <View style={{flexDirection:'row',justifyContent:left?'flex-start':'flex-end',gap:sizes.imageGap}} onLayout={e=>measure(e.nativeEvent.layout.width)}>
+    {pictures.slice(0,visible).map((p,index)=><PictureView key={index} pictures={pictures} index={index}
+      side={side} left={left} extra={index===3?extra:0} onMenu={onMenu}/>)}
+  </View>
+}
+
+export function PictureView({pictures,index,side,left,extra=0,onMenu}:{
+  pictures:Picture[],index:number,side?:number,left?:boolean,extra?:number,onMenu?:MessageMenu
+}) {
   const [open,show] = useState(false)
-  const [ratio,size] = useState(1.5)
-  const picture = pictures[index]
+  const picture=pictures[index]
+  const [ratio,size]=useState(picture.ratio ?? 1.5)
   const {uri,retry,failed}=usePicture(picture,true)
+  const single=!!side && pictures.length===1
+  // Unknown dimensions reserve a square. Fit the image inside without reflowing the message.
+  const frame=side ? {width:side,height:single && picture.ratio ? side/Math.max(1,picture.ratio) : side} :
+    {width:'100%' as const,maxHeight:sizes.bodyImage,aspectRatio:ratio}
+  const label=(uri===''?'重新加载图片，':'查看图片，')+picture.name+(extra?'，另有'+extra+'张':'')
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel={(uri===''?'重新加载图片，':'查看图片，')+picture.name}
-      onPress={()=>uri===''?retry():show(true)}
-      style={{minHeight:44,alignItems:'center',justifyContent:'center',width:'100%',aspectRatio:ratio,backgroundColor:colors.rail,borderRadius:12}}>
-      {uri ? <Image source={{uri}} resizeMode="contain" style={{width:'100%',height:'100%',borderRadius:12}}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={2}
+      {...(onMenu && messageActions(e=>onMenu('',e)))}
+      onPress={()=>uri==='' && !extra ? retry() : show(true)}
+      style={[s.picture,frame,single && {alignSelf:'flex-end',width:side*Math.min(1,picture.ratio ?? 1)},
+        single && !!uri && {backgroundColor:'transparent',alignItems:left?'flex-start':'flex-end',justifyContent:'flex-end'}]}>
+      {uri ? <Image source={{uri}} resizeMode={side && !single?'cover':'contain'}
+        style={[s.picture,single ? {width:side*Math.min(1,ratio),height:side/Math.max(1,ratio)} : {width:'100%',height:'100%'}]}
         onLoad={e=>size(e.nativeEvent.source.width/e.nativeEvent.source.height)} onError={failed}/> :
-        uri==='' ? <Text style={s.caption}>图片无法读取，点按重试</Text> : <ActivityIndicator color={colors.blue}/>}
+        uri==='' ? side ? <Icon name="arrow.clockwise" color={colors.muted}/> : <Text style={s.muted}>无法读取图片，点按重试</Text> :
+        picture.manual ? <Icon name="photo" color={colors.muted}/> : <ActivityIndicator color={colors.blue}/>}
+      {extra>0 && <View pointerEvents="none" style={s.morePictures}><Text style={[s.title,{color:colors.onPrimary}]}>+{extra}</Text></View>}
     </Pressable>
-    {uri==='' && picture.path && <Pressable style={s.tap} accessibilityRole="button" onPress={()=>void preview().copyText(picture.path)}>
+    {!side && uri==='' && picture.path && <Pressable style={s.tap} accessibilityRole="button" onPress={()=>void preview().copyText(picture.path)}>
       <Text style={s.kicker}>复制路径</Text></Pressable>}
     {open && <Gallery pictures={pictures} start={index} close={()=>show(false)}/>}
   </>

@@ -60,7 +60,6 @@ function sparkline(values: number[]) {
   el('line').setAttribute('d', path)
   el('fill').setAttribute('d', path + 'V34H2Z')
   el('tip').setAttribute('cy', String(points[39].y))
-  el('chart').style.opacity = values.some(v => v > 0) ? '1' : '.4'
 }
 
 function clone(id:string) {
@@ -120,9 +119,148 @@ function renderCard(row:HTMLElement, a:Card, detail:boolean) {
   if (!body.hasAttribute('data-paused')) body.scrollTop=body.scrollHeight
 }
 
+function renderSections(view:PanelModel) {
+  const {stats:{en},requests,more,quotas,finished,count,usage,expanded}=view
+  const t=(zh:string,english:string)=>en?english:zh
+  const labels= en ? ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] : ['周日','周一','周二','周三','周四','周五','周六']
+  const period=(id:string)=>id==='weekly'?t('每周','Weekly'):id==='5h'?t('5 小时','5h'):id==='pool'?t('共享','Pool'):id
+  const actions=el('requests')
+  while (actions.childElementCount>requests.length) actions.lastElementChild!.remove()
+  for (const [i,r] of requests.entries()) {
+    if (!actions.children[i]) actions.append(clone('request'))
+    const item=actions.children[i] as HTMLElement
+    item.onclick=()=>ipcRenderer.send('openSession',r.key)
+    text(item.querySelector('b')!,'●　'+(r.approve?t('等你批准','Approval needed'):t('等你回答','Awaiting reply')))
+    const wait=r.seconds<60?r.seconds+t(' 秒','s'):Math.floor(r.seconds/60)+t(' 分钟','m')
+    text(item.querySelector('small')!,r.source+' · '+t('已等 ','Waiting ')+wait)
+    text(item.querySelector('h3')!,r.title)
+    text(item.querySelector('.question')!,r.question)
+    text(item.querySelector('.line:last-child small')!,r.impact)
+    text(item.querySelector('.go')!,t('去处理 ↗','Review ↗'))
+    item.title=[r.title,r.question,r.impact].filter(Boolean).join('\n')
+  }
+  el('more').hidden=!more
+  text(el('more'),t('还有 '+more+' 条',more+' more'))
+  const table=el('quotas')
+  const after=requests.length && !count ? el('finished') : el('more')
+  if (table.previousElementSibling!==after) after.after(table)
+  table.hidden=!!count || !quotas.length
+  const windows=[...new Set(quotas.flatMap(q=>q.windows.map(w=>w.period)))].sort()
+  if (!table.hidden) {
+    table.style.setProperty('--cols',String(windows.length+1))
+    const head=document.createElement('div')
+    head.className='bill'
+    const title=document.createElement('h3')
+    text(title,t('剩余额度','Quota left'))
+    head.append(title)
+    for (const id of windows) {
+      const label=document.createElement('small')
+      text(label,period(id))
+      head.append(label)
+    }
+    table.replaceChildren(head)
+    for (const q of quotas) {
+      const line=document.createElement('div')
+      line.className='bill'
+      const label=document.createElement('b')
+      label.className='clip'
+      text(label,label.title=q.name)
+      line.append(label)
+      for (const id of windows) {
+        const w=q.windows.find(w=>w.period===id)
+        if (!w) {line.append(document.createElement('div'));continue}
+        const cell=clone('window')
+        text(cell.querySelector('b')!,w.left+'%')
+        cell.querySelector('i')!.style.width=w.left+'%'
+        if (w.reset) {
+          const d=new Date(w.reset)
+          const when=(id==='weekly'?labels[d.getDay()]+' ':'')+d.toTimeString().slice(0,5)
+          text(cell.querySelector('small')!,t(when+' 重置','Resets '+when))
+        }
+        line.append(cell)
+      }
+      table.append(line)
+    }
+  }
+  el('bottom').hidden=!count || !quotas.length && !finished.length
+  const q=quotas[0]
+  const balance=count && q?q.name+t(' 剩余',' left')+q.windows.map(w=>'　'+period(w.period)+' '+w.left+'%').join(''):''
+  text(el('balance'),el('balance').title=balance)
+  const fold=el('fold')
+  fold.hidden=!finished.length
+  fold.setAttribute('aria-expanded',String(expanded))
+  text(fold,t('最近完成 ','Recent ')+finished.length+(expanded?'　⌃':'　⌄'))
+  const recent=el('finished')
+  recent.hidden=!finished.length || !!count && !expanded
+  text(recent.querySelector('h3')!,t('最近完成','Recent sessions'))
+  while (recent.childElementCount>finished.length+1) recent.lastElementChild!.remove()
+  for (const [i,r] of finished.entries()) {
+    if (!recent.children[i+1]) recent.append(clone('event'))
+    const item=recent.children[i+1] as HTMLElement
+    item.onclick=()=>ipcRenderer.send('openSession',r.key)
+    item.dataset.state=r.state
+    item.title=[r.title,r.result].filter(Boolean).join('\n')
+    text(item.querySelector('b')!,r.title)
+    text(item.querySelector('em')!,r.state==='failed'?t('失败','Failed'):r.state==='stopped'?t('已停止','Stopped'):t('完成','Done'))
+    text(item.querySelector('time')!,r.age)
+    const result=item.querySelector('small')!
+    result.hidden=!r.result
+    text(result,r.result)
+  }
+  const dist=el('usage')
+  dist.hidden=!view.distribution
+  if (view.distribution && usage) {
+    text(dist.querySelector('h3')!,t('今日用量','Usage today'))
+    text(dist.querySelector('small')!,t('输入 + 输出　','Input + output　')+usage.total+' tokens')
+    const segments=dist.querySelector('.segments')!
+    const legends=el('legends')
+    segments.replaceChildren()
+    legends.replaceChildren()
+    const colors=['var(--accent)','var(--green)','#9491c8','var(--amber)']
+    for (const [i,p] of usage.providers.entries()) {
+      const bar=document.createElement('i')
+      bar.style.flex=String(p.share)
+      bar.style.background=colors[i%colors.length]
+      segments.append(bar)
+      const legend=document.createElement('div')
+      legend.className='legend'
+      const dot=document.createElement('i')
+      dot.className='dot'
+      dot.style.color=bar.style.background
+      const name=document.createElement('span')
+      name.className='clip'
+      text(name,name.title=p.name)
+      legend.append(dot,name,p.share+'%')
+      legends.append(legend)
+    }
+  }
+  const week=el('week')
+  week.hidden=!view.week
+  if (view.week && usage) {
+    text(week.querySelector('h3')!,t('近 7 天','Last 7 days'))
+    const max=Math.max(...usage.days.map(d=>d.value))
+    const unit=max>=1e6?1e6:max>=1000?1000:1
+    text(week.querySelector('small')!,unit===1e6?t('单位　百万 tokens','Million tokens'):unit===1000?t('单位　千 tokens','Thousand tokens'):'tokens')
+    el('bars').replaceChildren(...usage.days.map(({day,value},i)=>{
+      const col=document.createElement('div')
+      const bar=document.createElement('i')
+      bar.style.height=Math.round(value*44/max)+'px'
+      const number=document.createElement('small'), label=document.createElement('small')
+      text(number,String(Math.round(value*10/unit)/10))
+      text(label,i===6?t('今天','Today'):i===5?t('昨天','Yest.'):labels[day])
+      col.append(number,bar,label)
+      return col
+    }))
+  }
+}
+
 function bindPanel() {
   const panel=el('details')
   const list=el('sessions')
+  const content=el('content')
+  const pin=el('pin')
+  pin.onclick=()=>ipcRenderer.send('pin')
+  el('fold').onclick=()=>ipcRenderer.send('finished')
   const prev=el('prev') as HTMLButtonElement, next=el('next') as HTMLButtonElement
   prev.onclick=()=>ipcRenderer.send('page',false)
   next.onclick=()=>ipcRenderer.send('page',true)
@@ -133,25 +271,32 @@ function bindPanel() {
   function briefRows() {
     const height=list.firstElementChild?.clientHeight
     if (!height || panel.classList.contains('detailed')) return
-    const from=Math.floor(list.scrollTop/height)
-    const to=Math.ceil((list.scrollTop+list.clientHeight)/height)
+    const top=content.scrollTop-list.offsetTop
+    const from=Math.max(0,Math.floor(top/height))
+    const to=Math.max(0,Math.ceil((top+content.clientHeight)/height))
     if (from===first && to===end) return
     first=from
     end=to
     ipcRenderer.send('briefRows',first,end)
   }
-  list.onscroll=briefRows
-  new ResizeObserver(briefRows).observe(list)
+  content.onscroll=briefRows
+  new ResizeObserver(briefRows).observe(content)
   const resize = new ResizeObserver(entries => {
     for (const {target} of entries) if (!target.hasAttribute('data-paused')) target.scrollTop=target.scrollHeight
   })
   const rendered=new WeakMap<Element,string>()
-  let trend=''
+  let trend='',sections=''
   ipcRenderer.on('panel',(_,view:PanelModel)=>{
     const {stats:s,columns,count,start,end}=view
     const t=(zh:string,en:string)=>s.en?en:zh
     document.documentElement.lang=t('zh-CN','en')
     panel.hidden=false
+    pin.setAttribute('aria-label',pin.title=view.pinned?t('取消固定','Unpin panel'):t('固定面板','Pin panel'))
+    pin.setAttribute('aria-pressed',String(view.pinned))
+    const reveal=view.expanded && el('fold').getAttribute('aria-expanded')!=='true'
+    const signature=JSON.stringify([s.en,count,view.requests,view.more,view.quotas,view.finished,view.expanded,view.usage,view.distribution,view.week])
+    if (sections!==signature) {sections=signature;renderSections(view)}
+    list.style.height=view.sessions+'px'
     panel.classList.toggle('detailed',!!columns)
     panel.classList.toggle('wide',columns>1)
     el('modes').hidden=!count
@@ -166,10 +311,8 @@ function bindPanel() {
     prev.setAttribute('aria-label',t('上一页','Previous page'))
     next.setAttribute('aria-label',t('下一页','Next page'))
     text(el('detailRAM'),t('内存','RAM'))
-    text(el('detailQuota'),s.quotaLabel)
     meter('detailCPU',s.cpu)
     meter('detailMemory',s.memory)
-    meter('detailLeft',s.remaining)
     el('network').hidden=!s.traffic
     if (s.traffic) {
       text(el('rx'),s.traffic[0])
@@ -178,7 +321,7 @@ function bindPanel() {
     if (trend!==s.trend.join()) { trend=s.trend.join(); sparkline(s.trend) }
     text(el('recent'),t('近 40 秒','Last 40 s'))
     text(el('today'),t('今日','Today'))
-    text(el('source'),s.source?t('额度 · ','Quota · ')+s.source:'')
+    text(el('source'),s.remaining!==null && s.source?t('额度 · ','Quota · ')+s.source:'')
     el('source').title=s.source
     text(el('inputLabel'),t('输入','Input'))
     text(el('outputLabel'),t('输出','Output'))
@@ -213,6 +356,7 @@ function bindPanel() {
       }
       rendered.set(row,key)
     }
+    if (reveal) el('finished').scrollIntoView({block:'nearest'})
     if (!columns) briefRows()
   })
 }

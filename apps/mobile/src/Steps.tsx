@@ -3,7 +3,7 @@ import type { PhoneActivity, ExternalTurn, ExternalImage } from '@clef/contracts
 import { describe, groups, type ProcessAction } from '@clef/product/process'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { Client } from './client'
-import { PictureView, remotePicture } from './Pictures'
+import { PictureRow, remotePicture } from './Pictures'
 import { Entry, Prompt, SteerLabel } from './MessageTools'
 import { colors } from './theme'
 import { Icon, s } from './ui'
@@ -32,7 +32,7 @@ function StepGroup({items}:{items:Row[]}) {
   if(items.length===1)return <Step item={items[0]}/>
   const {label,repeat}=describe(items)
   return <View>
-    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>show(!open)} style={[s.row,{minHeight:52,gap:12}]}>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>show(!open)} style={[s.row,s.step]}>
       <Text style={[s.text,{flex:1}]}>{label}{repeat?' × '+repeat:''}</Text>
       <Icon name={open?'chevron.down':'chevron.right'} size={12} color={colors.muted}/>
     </Pressable>
@@ -48,7 +48,7 @@ function Step({item:a}:{item:Row}) {
   const done=a.status==='done'||a.status==='completed'
   const state=failed?'失败':pending?'进行中':a.status==='stopped'?'已中断':a.status==='skipped'?'已跳过':done?'已完成':'待处理'
   return <View>
-    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>show(!open)} style={[s.row,{minHeight:52,gap:12}]}>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>show(!open)} style={[s.row,s.step]}>
       <Icon name={failed?'exclamationmark.circle':done?'checkmark.circle.fill':pending?'waveform':'circle'}
         color={failed?colors.red:done?colors.green:colors.muted} size={16}/>
       <Text numberOfLines={2} style={[s.text,{flex:1}]}>{label}{examples?' '+examples:''}{!done?' · '+state:''}</Text>
@@ -80,10 +80,10 @@ export function RecordedPrompt({text,images,length,client,session,steer}:{
   const pictures=useMemo(()=>images?.map(i=>({...remotePicture(client,session,i.file,true),name:i.name}))??[],[images,client,session])
   if(!text && !pictures.length)return null
   return <View style={{gap:8}}>
+    {!!pictures.length && (client.contentEnabled ? <PictureRow pictures={pictures}/> :
+      <Text style={s.caption}>{pictures.length} 张图片</Text>)}
     {!!text && <Prompt text={text}/>}
     <Truncated text={text} length={length}/>
-    {client.contentEnabled ? pictures.map((_,index)=><PictureView key={index} pictures={pictures} index={index}/>) :
-      !!pictures.length && <Text style={s.caption}>{pictures.length} 张图片</Text>}
     {steer && <SteerLabel/>}
   </View>
 }

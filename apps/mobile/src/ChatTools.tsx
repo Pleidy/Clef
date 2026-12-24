@@ -16,7 +16,7 @@ import { Copy } from './MessageTools'
 import { duration } from './reading'
 import { compactTokens } from './dispatch'
 import { Sheet, Option, MenuItem, MenuBreak, type Anchor } from './Sheet'
-import { s, Button } from './ui'
+import { s, Button, muted } from './ui'
 import { randomId } from './crypto'
 
 export type ToolsPage = {kind:'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:Anchor,hasFiles?:boolean}
@@ -32,7 +32,7 @@ export function Lookup({client,session,project,initial='',files=false,choose}:{
   const [text,type]=useState(initial)
   const {hits,note,more,loadMore}=useLookup(client,text,session?.session,files,project)
   return <View style={{gap:8}}>
-    <TextInput autoFocus autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={s.input} maxLength={512}
+    <TextInput placeholderTextColor={muted} autoFocus autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={s.input} maxLength={512}
       placeholder={files?'输入文件名或路径':'搜索标题、消息、工具或路径'} value={text} onChangeText={type}/>
     {files ? hits.map((h,i)=><Option key={i} title={h.path || '文件'} detail={h.line?'第 '+h.line+' 行':''} onPress={()=>choose(h)}/>) :
       [...groupHits(hits)].map(([id,items])=><SearchHits key={text+'/'+id} hits={items} choose={choose}
@@ -57,7 +57,7 @@ function Assign({client,session,send,initial}:{client:Client,session:Session,sen
     <Text style={s.caption}>{session.title} · 分别选择执行端和前置任务，确认后才开始派发。</Text>
     {jobs.map((j,i)=><View key={i} style={[s.inset,{gap:7}]}>
       <Option title={(i+1)+' · '+routeName(client.local.catalog,j.routeId)} detail={j.profile||'执行端配置'} onPress={()=>open(i)}/>
-      <TextInput multiline maxLength={32000} style={[s.input,{minHeight:72}]} value={j.prompt} placeholder="任务说明" onChangeText={prompt=>edit(i,{prompt})}/>
+      <TextInput placeholderTextColor={muted} multiline maxLength={32000} style={[s.input,{minHeight:72}]} value={j.prompt} placeholder="任务说明" onChangeText={prompt=>edit(i,{prompt})}/>
       {jobs.slice(0,i).map((_,k)=><Option key={k} title={'等待任务 '+(k+1)} selected={j.after.includes(k)}
         onPress={()=>edit(i,{after:j.after.includes(k)?j.after.filter(n=>n!==k):[...j.after,k]})}/>)}
     </View>)}
@@ -152,7 +152,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
     anchor={menu?page.anchor:undefined} back={section||diff||preview||merge||convert?back:undefined}>
     {!!error&&<Text style={[s.muted,{padding:12}]}>{error}</Text>}
     {busy&&<Text style={s.muted}>正在处理…</Text>}
-    <View pointerEvents={busy?'none':'auto'} style={{opacity:busy?0.5:1}}>
+    <View pointerEvents={busy?'none':'auto'}>
       {page.kind==='search'||section==='搜索当前会话'?<Lookup client={client} session={row} initial={page.text} choose={h=>go(h.sessionId,h.turnId)}/>:
       row && (merge?<View style={{gap:12}}>
         {pending.map(d=>d.decision.prompt.kind==='worktree'&&<View key={d.sessionId} style={s.inset}>
@@ -170,7 +170,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
         <Text selectable style={s.mono}>{preview.files?.join('\n')}</Text>
         <Button quiet title="取消" onPress={back}/>
         <Button danger disabled={!can||active(row)||!!row.closed||!preview.ref} title={preview.action.kind==='undo'?'确认撤销文件改动':'确认回退会话'} onPress={()=>action({...preview.action,previewRef:preview.ref})}/>
-      </View>:convert?<View style={{gap:8}}><TextInput autoFocus maxLength={80} placeholder="项目名称" value={name} onChangeText={rename} style={s.input}/>
+      </View>:convert?<View style={{gap:8}}><TextInput placeholderTextColor={muted} autoFocus maxLength={80} placeholder="项目名称" value={name} onChangeText={rename} style={s.input}/>
         <Button title="确认转为项目" disabled={!name.trim()} onPress={()=>action({kind:'convertProject',session:id,name:name.trim()})}/></View>:
       page.kind==='delegate'||section==='派发子会话'?<Assign client={client} session={row} initial={page.text} send={jobs=>action({kind:'delegate',session:id,attempt:row.attempt,jobs})}/>:
       section==='选择文字'?<View style={{gap:14}}><Copy text={text} label="复制全文"/><Text selectable style={s.text}>{text}</Text></View>:

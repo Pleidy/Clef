@@ -100,6 +100,29 @@ const launch = (projectId: string, routeId: string) => request('start', {
   isolation: routeId === 'codex' ? 'worktree' : 'shared',
 })
 
+it.each([0, 200])('archives a 7 MiB burst byte for byte with a %i ms engine pause', async stall => {
+  using dir = mkdtempDisposableSync('/tmp/cf-burst-')
+  writeFileSync(join(dir.path, 'settings.json'), JSON.stringify({ providerPaths: { codex: process.execPath } }))
+  const output = new OutputStore(join(dir.path, 'outputs'), 1024)
+  const host = await connectHost(output, dir.path)
+  const expected = '0123456789abcdef'.repeat(7 * 65536)
+  try {
+    const port = await host.start('burst', { bin: 'codex', cwd: dir.path, env: {},
+      args: ['-e', "process.stdout.write('0123456789abcdef'.repeat(7 * 65536))"] })
+    if (stall) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, stall)
+    let raw = ''
+    for await (const chunk of port.stdout) raw += chunk
+    expect(await port.exit).toBe(0)
+    expect(raw === expected).toBe(true)
+    const length = await output.open('burst')
+    const archive = await output.read('burst', 0, length)
+    await output.close('burst')
+    expect(Buffer.from(archive.data, 'base64').equals(Buffer.from(expected))).toBe(true)
+  } finally {
+    await host.close()
+  }
+})
+
 it('masks injected secrets in stdout, stderr tail and the parser input', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-mask-')
   const root = dir.path

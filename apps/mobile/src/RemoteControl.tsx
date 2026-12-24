@@ -28,7 +28,7 @@ import {
 } from '../modules/clef-remote'
 import type { Computer } from './transport'
 import { connectRemote } from './remote'
-import { useDismissal } from './Motion'
+import { useDismissal, useEffects } from './Motion'
 import { RemoteTransferSheet } from './RemoteTransferSheet'
 import { RemoteKeyboardBar } from './RemoteKeyboardBar'
 
@@ -80,6 +80,7 @@ export function RemoteControl({
   const [keyboard, toggle] = useState(false)
   const [activity, change] = useState<Activity>({})
   const [items, files] = useState<FileItem[]>([])
+  const {motion}=useEffects()
   const { modal, dismiss } = useDismissal()
   const [sheet, show] = useState(false)
   const listening = activity.phase === 'listening' || activity.phase === 'preparing'
@@ -324,7 +325,7 @@ export function RemoteControl({
     </View>
   )
   return (
-    <Modal {...modal} animationType="slide" supportedOrientations={['portrait', 'landscape']} onRequestClose={close}>
+    <Modal {...modal} animationType={motion?'slide':'fade'} supportedOrientations={['portrait', 'landscape']} onRequestClose={close}>
       <StatusBar hidden />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: viewing ? '#090a0c' : c.rail }}>
         <View style={{ flex: 1 }}>
@@ -437,7 +438,7 @@ export function RemoteControl({
               <SafeAreaView style={{ flex: 1 }}>
                 <ScrollView contentContainerStyle={[styles.center, { flexGrow: 1, padding: 20 }]}>
                   <View
-                    style={[s.panel, { width: '100%', maxWidth: 388, padding: 24, borderRadius: 26, gap: 16 }]}
+                    style={[s.panel, { width: '100%', maxWidth: 388, padding: 24, gap: 16 }]}
                   >
                     <View style={s.row}>
                       <View style={[s.circle, { backgroundColor: c.selection }]}>

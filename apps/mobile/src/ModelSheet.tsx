@@ -7,7 +7,7 @@ import { effortLevels, modelProviders, modelSelection, providerDefault, selectMo
 import { PermissionChoices } from './PermissionChoices'
 import { permissionLabel, type ApprovalMode } from './permissions'
 import { routeName } from './tasks'
-import { colors } from './theme'
+import { colors, shadow } from './theme'
 import { Icon, s } from './ui'
 import { Sheet, Option } from './Sheet'
 
@@ -20,17 +20,17 @@ function EffortSlider({levels,value,change}:{levels:string[],value?:string,chang
     const i=Math.max(0,Math.min(levels.length-1,Math.round((x-14)/track*(levels.length-1))))
     if(levels[i]!==value) change(levels[i])
   }
-  return <View style={{height:48,justifyContent:'center'}} accessibilityRole="adjustable" accessibilityLabel="思考强度"
+  return <View style={{height:44,marginHorizontal:12,justifyContent:'center'}} accessibilityRole="adjustable" accessibilityLabel="思考强度"
     accessibilityValue={{min:0,max:levels.length-1,now:index,text:levels[index]}}
     accessibilityActions={[{name:'increment'},{name:'decrement'}]}
     onAccessibilityAction={e=>change(levels[Math.max(0,Math.min(levels.length-1,index+(e.nativeEvent.actionName==='increment'?1:-1)))])}
     onLayout={e=>measure(e.nativeEvent.layout.width)}
     onStartShouldSetResponder={()=>true} onResponderTerminationRequest={()=>false}
     onResponderGrant={e=>select(e.nativeEvent.locationX)} onResponderMove={e=>select(e.nativeEvent.locationX)}>
-    <View pointerEvents="none" style={{height:8,borderRadius:4,marginHorizontal:14,backgroundColor:colors.line,justifyContent:'center'}}>
-      <View style={{height:8,width:track*index/(levels.length-1),backgroundColor:'#4585ea',borderRadius:4}}/>
-      {levels.map((l,i)=><View key={i} style={{position:'absolute',left:track*i/(levels.length-1)-2,height:4,width:4,borderRadius:2,backgroundColor:colors.dim}}/>)}
-      <View style={{position:'absolute',left:track*index/(levels.length-1)-13,height:26,width:26,borderRadius:13,backgroundColor:colors.surface,borderWidth:2,borderColor:'#4585ea'}}/>
+    <View pointerEvents="none" style={{height:5,borderRadius:4,marginHorizontal:14,backgroundColor:colors.line,justifyContent:'center'}}>
+      <View style={{height:5,width:track*index/(levels.length-1),backgroundColor:colors.send,borderRadius:4}}/>
+      {levels.map((l,i)=><View key={i} style={{position:'absolute',left:track*i/(levels.length-1)-4.5,height:9,width:9,borderRadius:4.5,backgroundColor:i<=index?colors.send:colors.dim}}/>)}
+      <View style={{position:'absolute',left:track*index/(levels.length-1)-14,height:28,width:28,borderRadius:14,backgroundColor:colors.onPrimary,boxShadow:shadow.thumb}}/>
     </View>
   </View>
 }
@@ -81,6 +81,7 @@ export function ModelSheet({ client, initial, close, apply, session }: {
   const fresh=health&&!health.paused&&Date.now()-health.generated<35*60000
   const status = !client.online ? '已离线，显示缓存的模型' : loading ? '正在刷新模型目录…' :
     route?.failed ? '模型目录刷新失败' : !route?.models?.length ? '暂无可用模型' : ''
+  const permissions=!!id && (!session || !!catalog.routes)
   const modelTitle = model?.serviceName ? model.serviceName + ' · ' + model.id :
     model?.label || execution.model || route?.defaultModel || (loading ? '正在读取…' : '选择模型')
   return <Sheet modal={modal} title={page ?? '选择模型'} close={close} back={page ? back : undefined}
@@ -90,7 +91,7 @@ export function ModelSheet({ client, initial, close, apply, session }: {
     page === '执行端' ? providers.map(key => <Option key={key} selected={key === id} title={routeName(catalog,key)}
       onPress={() => { if(key !== id) {setPermission(undefined);setDraft(key === initial?.routeId ? initial : providerDefault(catalog,key))} back() }}/>) :
     page === '模型' ? <>
-      <TextInput style={s.input} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing"
+      <TextInput placeholderTextColor={colors.muted} style={s.input} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing"
         placeholder="搜索模型或服务" value={query} onChangeText={search}/>
       {!!status && <Text style={[s.caption,{marginVertical:10}]}>{status}</Text>}
       {!filtered.length && !!route?.models?.length && <Text style={[s.muted,{padding:12}]}>没有匹配的模型</Text>}
@@ -103,6 +104,7 @@ export function ModelSheet({ client, initial, close, apply, session }: {
       </View>)}
       {client.online && !!id && <Option title="刷新模型" icon="arrow.clockwise" onPress={retry}/>}
     </> : <>
+      <View style={s.group}>
       <Option next icon="terminal" title="执行端" detail={id ? routeName(catalog,id) : '暂无执行端'} onPress={()=>open('执行端')}/>
       <View style={s.line}/>
       <Option next icon="cube" title="模型" detail={modelTitle} onPress={()=>open('模型')}/>
@@ -111,8 +113,8 @@ export function ModelSheet({ client, initial, close, apply, session }: {
         onPress={()=>void Linking.openURL('https://modeldial.com/leaderboard/coding')}>ModelDial ↗</Text></Text>}
       {platform&&fresh&&<Text style={s.caption}>官方{platform.stale?'已过期':platform.official==='operational'?'正常':platform.official==='unknown'?'未知':'异常'} · 群体实测{health.stale||Date.now()-health.observed>45*60000?'已过期':platform.full==null?(platform.calibrating?'校准中':'样本不足'):platform.full+'%'} · <Text
         accessibilityRole="link" style={{color:colors.blue}} onPress={()=>void Linking.openURL('https://modeldial.com/status')}>ModelDial ↗</Text></Text>}
-      {!!levels.length && <>
-        <View style={s.line}/>
+      </View>
+      {!!levels.length && <View style={s.group}>
         <View style={[s.option,{paddingHorizontal:7}]}><Icon name="speedometer" size={17}/>
           <Text style={[s.text,{flex:1}]}>思考强度</Text><Text style={[s.text,{color:colors.blue}]}>{level}</Text>
         </View>
@@ -123,18 +125,18 @@ export function ModelSheet({ client, initial, close, apply, session }: {
               onPress={()=>setDraft({...execution,effort:l})} style={{fontSize:12,paddingVertical:6,color:l===level ? colors.blue : colors.soft}}>{l}</Text>)}
           </View>
         </>}
-      </>}
-      {!!id && (!session || catalog.routes) && <><View style={s.line}/>
-        <Option next icon="checkmark.shield" title="执行权限" detail={permissionLabel(execution.permissionMode)} onPress={()=>open('执行权限')}/>
-      </>}
-      {model?.fast && <><View style={s.line}/>
+      </View>}
+      {(permissions || model?.fast) && <View style={s.group}>
+        {permissions && <Option next icon="checkmark.shield" title="执行权限" detail={permissionLabel(execution.permissionMode)} onPress={()=>open('执行权限')}/>}
+        {model?.fast && <>{permissions && <View style={s.line}/>}
         <View style={[s.option,{paddingHorizontal:7}]}><Icon name="bolt" size={17}/><Text style={[s.text,{flex:1}]}>快速模式</Text>
-          <Switch accessibilityLabel="快速模式" value={!!execution.fast} onValueChange={fast => setDraft({...execution,fast})}/>
+          <Switch trackColor={{true:colors.send}} accessibilityLabel="快速模式" value={!!execution.fast} onValueChange={fast => setDraft({...execution,fast})}/>
         </View></>}
-      {!!id && <><View style={s.line}/><View style={[s.row,{justifyContent:'space-between'}]}>
+      </View>}
+      {!!id && <View style={[s.row,{justifyContent:'space-between'}]}>
         <View style={{flex:1}}><Option compact title="恢复默认" icon="arrow.counterclockwise" onPress={()=>{setPermission(undefined);setDraft(providerDefault(catalog,id))}}/></View>
         {client.online && <View style={{width:110}}><Option compact title="刷新模型" icon="arrow.clockwise" onPress={retry}/></View>}
-      </View></>}
+      </View>}
     </>}
   </Sheet>
 }

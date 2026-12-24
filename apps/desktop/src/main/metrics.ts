@@ -359,7 +359,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   start()
   invalidate()
   return {
-    command,invalidate,sample,reporting,
+    command,invalidate,sample,reporting,usage:()=>report,
     network:()=>settings.enabled&&settings.network,all:()=>settings.all,
     running(n:number){
       if(n===s.running)return

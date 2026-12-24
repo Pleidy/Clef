@@ -1,3 +1,4 @@
+import { easeLayout } from './Motion'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { Client } from './client'
@@ -45,7 +46,7 @@ export function Queue({entries,online}:{entries: Entry[],online:boolean}) {
             onPress={e=>open({id:row.id,anchor:anchorAt(e)})}><Icon name="ellipsis" size={17}/></Pressable>
         </>}
       </View>)}
-    {many && <Pressable accessibilityRole="button" style={s.tap} accessibilityState={{expanded}} onPress={()=>expand(!expanded)}>
+    {many && <Pressable accessibilityRole="button" style={s.tap} accessibilityState={{expanded}} onPress={()=>{easeLayout();expand(!expanded)}}>
       <Text style={s.caption}>{expanded?'收起':'还有 '+(entries.length-1)+' 条'}</Text>
     </Pressable>}
     {menu && current?.enabled && <Sheet title="消息操作" anchor={menu.anchor} close={()=>open(undefined)}>

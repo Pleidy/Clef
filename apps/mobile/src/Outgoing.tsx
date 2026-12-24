@@ -7,33 +7,53 @@ import { Prompt } from './MessageTools'
 import { image, preview } from './storage'
 import { sizeLabel } from './documents'
 import type { Message, Photo, Session } from './tasks'
-import { colors } from './theme'
+import { draftRow } from './layout'
+import { Sent } from './Motion'
+import { colors, sizes } from './theme'
 import { anchorAt, MenuItem, Sheet, type Anchor } from './Sheet'
-import { Icon, s } from './ui'
+import { Icon, s, Tap } from './ui'
 
-export function DraftFile({ photo, photos, remove, client }: { photo: Photo, photos: Photo[], remove?():void, client:Client }) {
+const isPhoto=(photo:Photo)=>/^(png|jpe?g|heic|webp|gif)$/i.test(photo.extension)
+export function DraftFiles({photos,remove,client,available}:{
+  photos:Photo[],remove?(photo:Photo):void,client:Client,available:number
+}) {
+  const [all,showAll]=useState(false)
   const [gallery,show]=useState<{pictures:Picture[],start:number}>()
   const {fontScale}=useWindowDimensions()
-  const name = photo.name ?? '照片.' + photo.extension
-  const uri = image(photo).uri
-  return <View style={[s.row, { backgroundColor:colors.rail, borderRadius:12, paddingLeft:6, gap:0 }]}>
-    <Pressable style={[s.row, { minHeight:52, width:176 }]} accessibilityRole="button" accessibilityLabel={'预览' + name}
-      onPress={async () => {
-        const images=photos.filter(p=>/^(png|jpe?g|heic|webp|gif)$/i.test(p.extension))
-        if(images.includes(photo))show({start:images.indexOf(photo),pictures:images.map(p=>({name:p.name??'照片.'+p.extension,load:async()=>image(p).uri}))})
-        else if (!await preview().open(uri, false)) client.issue('无法预览此文件。')
-      }}>
-      {/^(png|jpe?g|heic|webp|gif)$/i.test(photo.extension) ?
-        <Image source={{uri}} style={{width:44,height:44,borderRadius:8}}/> : <Icon name="doc.text" size={24}/>}
-      <View style={{flex:1}}>
-        <Text numberOfLines={fontScale>1?2:1} ellipsizeMode="middle" style={s.text}>{name}</Text>
-        <Text style={s.caption}>{sizeLabel(photo.size)}</Text>
-      </View>
-    </Pressable>
-    {gallery && <Gallery {...gallery} close={()=>show(undefined)}/>}
-    {remove && <Pressable accessibilityLabel={'移除' + name} accessibilityRole="button" style={s.tap} onPress={remove}>
-      <Icon name="xmark.circle.fill"/>
-    </Pressable>}
+  const widths=photos.map(p=>isPhoto(p)?sizes.draft:sizes.document)
+  const {visible,extra}=draftRow(widths,available)
+  function tile(photo:Photo,i:number,list=false) {
+    const name=photo.name ?? '照片.'+photo.extension
+    const uri=image(photo).uri
+    async function open(){
+      if(isPhoto(photo)){
+        const images=photos.filter(isPhoto)
+        show({start:images.indexOf(photo),pictures:images.map(p=>({name:p.name??'照片.'+p.extension,load:async()=>image(p).uri}))})
+      }else if(!await preview().open(uri,false))client.issue('无法预览此文件。')
+    }
+    return <View key={photo.file} style={list?s.row:{width:widths[i]}}>
+      <Tap accessibilityLabel={'预览'+name} onPress={open}
+        style={[s.row,s.draft,list?{flex:1,justifyContent:'flex-start'}:{gap:6,paddingHorizontal:isPhoto(photo)?0:8}]}>
+        {isPhoto(photo) ? <Image source={{uri}} style={[s.draft,{width:sizes.draft}]}/> : <Icon name="doc.text" size={18}/>}
+        {(list || !isPhoto(photo)) && <View style={{flex:1}}>
+          <Text numberOfLines={list||fontScale>1?2:1} ellipsizeMode="middle" style={s.fileName}>{name}</Text>
+          <Text style={s.caption}>{sizeLabel(photo.size)}</Text>
+        </View>}
+      </Tap>
+      {remove && <Tap accessibilityLabel={'移除'+name} style={list?s.tap:s.draftRemove} onPress={()=>remove(photo)}>
+        <View style={{backgroundColor:colors.surface,borderRadius:12}}><Icon name="xmark.circle.fill" size={20} color={colors.soft}/></View>
+      </Tap>}
+    </View>
+  }
+  const viewer=gallery && <Gallery {...gallery} close={()=>show(undefined)}/>
+  return <View style={[s.row,{gap:sizes.draftGap,marginBottom:12}]}>
+    {photos.slice(0,visible).map((photo,i)=>tile(photo,i))}
+    {extra>0 && <Tap style={[s.draft,{width:sizes.draft}]} onPress={()=>showAll(true)}
+      accessibilityLabel={'查看全部附件，另有'+extra+'个'}><Text style={s.text}>+{extra}</Text></Tap>}
+    {all ? <Sheet title={'附件 · '+photos.length} close={()=>showAll(false)}>
+      <View style={{gap:8}}>{photos.map((photo,i)=>tile(photo,i,true))}</View>
+      {viewer}
+    </Sheet> : viewer}
   </View>
 }
 
@@ -58,9 +78,9 @@ function Delivery({ client, m, session }: { client: Client, m: Message, session?
   const control = client.device?.access !== 'readOnly'
   const clickable = m.failure || transfer ? control : unconfirmed && client.online && !client.checking(m.id)
   function choose(fn:()=>void) { open(undefined); fn() }
-  return <View style={{gap:4,marginTop:12}}>
-    {!!m.draft.text && <Prompt text={m.draft.text}/>}
+  return <Sent><View style={{gap:8,marginTop:12}}>
     <Attachments input client={client} photos={m.draft.photos ?? []}/>
+    {!!m.draft.text && <Prompt text={m.draft.text}/>}
     <Pressable accessibilityRole={clickable?'button':'text'} accessibilityLabel={transfer && !m.failure ?
       '上传中 '+percent+'%，'+(transfer.current?.name ?? '附件')+'，取消上传' : label}
       disabled={!clickable} hitSlop={12} style={{alignSelf:'flex-end',minWidth:44,minHeight:20,alignItems:'flex-end'}}
@@ -75,7 +95,7 @@ function Delivery({ client, m, session }: { client: Client, m: Message, session?
         m.failedFile != null ? client.retryFile(m,true) : client.edit(m))}/>
       <MenuItem title="放回输入框" icon="pencil" onPress={()=>choose(()=>client.cancelUpload(m))}/>
     </Sheet>}
-  </View>
+  </View></Sent>
 }
 
 export function Outgoing({client, session, id}: {client:Client, session?:Session, id:string}) {
@@ -86,8 +106,8 @@ export function Outgoing({client, session, id}: {client:Client, session?:Session
   return <>
     {history && [...client.confirmed].map(([turn, item]) => !history.rows.has(turn) && !seen.has(turn) &&
       <View key={turn} style={{gap:8}}>
-        {!!item.text && <Prompt text={item.text}/>}
         <Attachments input client={client} activity={item.activity}/>
+        {!!item.text && <Prompt text={item.text}/>}
       </View>)}
     {client.local.messages.filter(m => m.key === id && !waiting(client,m)).map(m =>
       <Delivery key={m.id} client={client} session={session} m={m}/>)}

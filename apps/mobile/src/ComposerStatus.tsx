@@ -13,8 +13,8 @@ import { Queue, queueEntries } from './Queue'
 import { Receipt } from './Outgoing'
 import { Sheet } from './Sheet'
 import { active, type Session } from './tasks'
-import { colors } from './theme'
-import { Icon, s } from './ui'
+import { colors, sizes } from './theme'
+import { Glass, Icon, s } from './ui'
 
 function Running({client,session,stop}:{client:Client,session:Session,stop?:ReactNode}) {
   const history = client.timeline
@@ -23,7 +23,7 @@ function Running({client,session,stop}:{client:Client,session:Session,stop?:Reac
   const current = value?.steps.findLast(step=>step.state==='running' && step.title!=='思考摘要')
   const detail = current && describe([action(current)])
   const title = detail ? [detail.label,detail.examples].join(' ') : session.state==='queued' ? '排队中' : '正在处理'
-  return <View style={[s.row,{gap:4,paddingLeft:12,paddingRight:stop?0:12}]}>
+  return <View style={[s.row,{gap:4}]}>
     <Process client={client} session={session.session} turn={turn} activity={value} startedAt={session.startedAt} running={title}>
       {stop}
     </Process>
@@ -79,10 +79,10 @@ export function ComposerStatus({client,session,id,quick,stop,external,connection
   const readOnly = client.device?.access==='readOnly'
   const waiting = !!requests.length || !!quick
   const rows:ReactElement[]=[]
-  if (!client.online && !external) rows.push(<Pressable key="offline" style={[s.row,{paddingHorizontal:12,gap:8,minHeight:44}]}
+  if (!client.online && !external) rows.push(<Pressable key="offline" style={[s.row,{gap:8,minHeight:44}]}
     accessibilityRole="button" accessibilityHint="查看连接状态或重试" onPress={connection}>
     <Icon name="wifi.slash" size={16} color={colors.muted}/>
-    <Text style={s.caption}>{readOnly?'连接中断':'连接中断，连上后发送'}</Text>
+    <Text style={[s.caption,{flex:1}]}>{readOnly?'连接中断':'连接中断，连上后发送'}</Text><Icon name="chevron.right" size={12} color={colors.muted}/>
   </Pressable>)
   if (external) rows.push(external)
   else if (readOnly) rows.push(<Text key="access" style={[s.caption,{padding:12}]}>这台手机仅可查看</Text>)
@@ -106,8 +106,9 @@ export function ComposerStatus({client,session,id,quick,stop,external,connection
   }
   if (queue.length) rows.push(<Queue key="queue" entries={queue} online={client.online}/>)
   if (!rows.length) return null
-  return <ScrollView style={{flexGrow:0,flexShrink:1,maxHeight:height/2}} keyboardShouldPersistTaps="handled"
+  return <Glass style={{flexShrink:1,maxHeight:height/2,marginBottom:standalone?0:10}}>
+    <ScrollView style={{flexGrow:0,flexShrink:1,borderRadius:sizes.status}} contentContainerStyle={s.statusBar} keyboardShouldPersistTaps="handled"
     keyboardDismissMode="interactive" nestedScrollEnabled>
-    {rows.map((row,i)=><View key={row.key ?? i}>{row}{(!standalone || i<rows.length-1) && <View style={s.line}/>}</View>)}
-  </ScrollView>
+    {rows.map((row,i)=><View key={row.key ?? i}>{row}{i<rows.length-1 && <View style={s.line}/>}</View>)}
+  </ScrollView></Glass>
 }

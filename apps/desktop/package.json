@@ -8,7 +8,7 @@
     "build": "electron-vite build && node native/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
-    "test:e2e": "node tests/e2e.mjs && node tests/content.e2e.mjs && node tests/management.e2e.mjs && node tests/shell.e2e.mjs && node tests/external.e2e.mjs && node tests/quit.e2e.mjs",
+    "test:e2e": "node tests/e2e.mjs && node tests/content.e2e.mjs && node tests/management.e2e.mjs && node tests/shell.e2e.mjs && node tests/gauge.e2e.mjs && node tests/external.e2e.mjs && node tests/quit.e2e.mjs",
     "package": "electron-builder --mac --config electron-builder.config.ts"
   },
   "dependencies": {

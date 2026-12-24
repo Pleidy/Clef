@@ -1,5 +1,5 @@
 import { MessageBoundary, Recorded } from './Recorded'
-import { useEffect, useRef, useState, useSyncExternalStore, useMemo } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, useMemo, type ReactNode } from 'react'
 import { Keyboard, Pressable, Text, View } from 'react-native'
 import { externalStatus, historyTurns, mergeLatest } from './reading'
 import type { PhoneExternal } from '@clef/contracts'
@@ -7,19 +7,23 @@ import type { Client } from './client'
 import type { Session } from './tasks'
 import { ComposerCard, confirmStop } from './ComposerCard'
 import { ComposerStatus } from './ComposerStatus'
+import { Dock } from './Reader'
 import { Sheet } from './Sheet'
 import { colors } from './theme'
 import { Button, Icon, s } from './ui'
 
-type Props = { own?:Session; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
+type Props = { top:number, own?:Session; parentButton:ReactNode; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
 
 export function ExternalChat(props: Props) {
   return <MessageBoundary text="原会话显示失败，请重新打开。未接管原会话。"><ExternalBody {...props}/></MessageBoundary>
 }
-function ExternalBody({ client, session, onLink, own, connection }: Props) {
+function ExternalBody({ top, client, session, onLink, own, parentButton, connection }: Props) {
   const id = session.session
+  const [bottom,measure]=useState(0)
   const key = 'external/' + id
-  const [history, setHistory] = useState<PhoneExternal|undefined>(()=>client.recentExternal.get(id))
+  const recent=client.recentExternal.get(id)
+  const position=useRef<import('./reading').ReadingPosition>(recent?.position ?? {}).current
+  const [history, setHistory] = useState<PhoneExternal|undefined>(recent)
   const [revision, refresh] = useState(0)
   const [confirmation, ask] = useState<{ticket:string,draft:string}>()
   const [failed, failure] = useState('')
@@ -31,8 +35,8 @@ function ExternalBody({ client, session, onLink, own, connection }: Props) {
     if(!history?.revision || !client.summary.sessions.some(r=>r.session===id))return
     // Recheck the writer and live activity on entry.
     client.recentExternal.delete(id)
-    const drop=Math.max(0,history.turns ? history.turns.length-10 : history.messages.length-48)
-    client.recentExternal.set(id,{...history,live:undefined,ticket:undefined,state:'readonly',
+    const drop=position.offset!=null ? 0 : Math.max(0,history.turns ? history.turns.length-10 : history.messages.length-48)
+    client.recentExternal.set(id,{...history,position,live:undefined,ticket:undefined,state:'readonly',
       turns:history.turns?.slice(drop),messages:drop?history.messages.slice(drop):history.messages,next:drop?(history.next??0)+drop:history.next})
     if(client.recentExternal.size>4)client.recentExternal.delete(client.recentExternal.keys().next().value!)
   },[client,id,history])
@@ -96,7 +100,7 @@ function ExternalBody({ client, session, onLink, own, connection }: Props) {
   const retry=()=>{version.current=undefined; refresh(r=>r+1)}
   const action = status.action==='connect' ? connection : status.action==='retry' ? retry :
     status.action==='stop' && own && client.canDecide ? () => confirmStop(client,own) : undefined
-  const bar = <View key="external" style={[s.row,{paddingHorizontal:8,paddingVertical:3,minHeight:50,gap:8}]}>
+  const bar = <View key="external" style={[s.row,{paddingVertical:3,minHeight:52,gap:8}]}>
     <Icon name={status.icon} size={17} color={problem ? colors.red : colors.muted}/>
     <View style={[s.row,{flex:1,flexWrap:'wrap',gap:6}]}>
       <Text style={[s.caption,{fontWeight:'500',color:colors.ink}]}>{status.label}</Text>
@@ -107,22 +111,25 @@ function ExternalBody({ client, session, onLink, own, connection }: Props) {
     </Pressable>}
   </View>
   return <View style={{ flex: 1 }}>
-    {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
-    <Recorded client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
+    <Recorded bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
       note={!turns.length && history?'暂无可显示的对话':undefined}
       more={history?.next!=null?earlier:undefined}
       process={(processTurn,before)=>client.history(id,0,undefined,undefined,{processTurn,before})}
       replace={turn=>setHistory(last=>last && last.revision===history?.revision ?
         {...last,turns:last.turns?.map(t=>t.number===turn.number?turn:t)}:last)}/>
+    <Dock top={top} measure={measure} readOnly={blocked}>
+    {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
     {!!failed && <Text style={[s.caption,{color:colors.red}]}>{failed}</Text>}
-    {blocked ? <View style={s.composerCard}>
+    {blocked ? <>
       <ComposerStatus client={client} id={key} session={own} connection={connection} standalone external={bar}/>
-    </View> :
+    </> :
       <ComposerCard client={client} id={key} disabled={!draft.trim()} send={confirm} connection={connection}
         field={{placeholder:'继续外部会话…',value:draft,maxLength:32000,onChangeText:change}}
         external={bar}>
-        <Text style={[s.caption,{flex:1,paddingLeft:12}]}>{driverName} · 外部会话</Text>
+        <Text style={[s.caption,{paddingLeft:20,lineHeight:44}]}>{driverName} · 外部会话</Text>
       </ComposerCard>}
+    {parentButton}
+    </Dock>
     {confirmation&&<Sheet title="在 Clef 中继续对话？" close={()=>ask(undefined)}>
       <View style={{gap:12}}>
         <Text style={s.text}>{session.title} · {session.provider}</Text>

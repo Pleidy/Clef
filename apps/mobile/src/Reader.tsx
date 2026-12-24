@@ -1,9 +1,37 @@
-import { Children, isValidElement, useEffect, useMemo, createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { Children, isValidElement, useLayoutEffect, useEffect, useMemo, createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
-import { Pressable, View } from 'react-native'
+import { Keyboard, useWindowDimensions, View } from 'react-native'
 import type { ReadingPosition } from './reading'
-import { colors } from './theme'
-import { Icon, s } from './ui'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { anchorOffset, readingSpace } from './layout'
+import { useEffects } from './Motion'
+import { colors, sizes } from './theme'
+import { Fade, Glass, Icon, s, Tap } from './ui'
+
+export type Bars = {top:number,bottom:number}
+
+export function Dock({children,top,measure,readOnly=false}:{
+  children:ReactNode,top:number,measure(height:number):void,readOnly?:boolean
+}) {
+  const safe=useSafeAreaInsets()
+  const {height}=useWindowDimensions()
+  const [keyboard,setKeyboard]=useState(Keyboard.metrics()?.height ?? 0)
+  const [content,setContent]=useState(0)
+  useEffect(()=>{
+    const subscription=Keyboard.addListener('keyboardWillChangeFrame',event=>{
+      Keyboard.scheduleLayoutAnimation(event)
+      setKeyboard(Math.max(0,height-event.endCoordinates.screenY))
+    })
+    return ()=>subscription.remove()
+  },[height])
+  useLayoutEffect(()=>measure(content+keyboard),[content,keyboard,measure])
+  return <View pointerEvents="box-none" onLayout={e=>setContent(e.nativeEvent.layout.height)}
+    style={[s.dock,{bottom:keyboard,maxHeight:height-top-keyboard,
+      paddingBottom:keyboard?0:Math.max(8,safe.bottom-4)+(readOnly?12:0)}]}>
+    <Fade/>
+    {children}
+  </View>
+}
 
 const Hold = createContext(() => {})
 export function useDisclosure() {
@@ -20,10 +48,16 @@ function cellBody({item}:{item:Cell}) {
   // Recycled cells must not carry local disclosure, media or selection state across messages.
   return <View key={item.id} style={{paddingBottom:12}}>{item.node}</View>
 }
-export function Reader({ children, position, latest, jump, stream }: {
+export function Reader({ children, position, latest, jump, stream, bars }: {
+  bars?:Bars
   stream?:import('./timeline').Timeline
   children: ReactNode, position: ReadingPosition, latest: string, jump?:string
 }) {
+  const {motion}=useEffects()
+  const {top,bottom}=bars ?? {top:0,bottom:0}
+  // Shrinking the footer below the current viewport would force iOS to clamp the scroll offset.
+  const retained=useRef(0)
+  const space=readingSpace(top,bottom,retained.current)
   const data = useMemo(()=>{
     const rows:Cell[]=[]
     Children.forEach(children,(node,index)=>{
@@ -55,9 +89,11 @@ export function Reader({ children, position, latest, jump, stream }: {
     offset.current=y
     if(!data.length||following.current||restoring.current)return
     position.offset=y
+    retained.current=Math.max(0,space.end-Math.max(0,end.current-y))
     const list=scroll.current
-    const i=list?.getFirstVisibleIndex()??-1
-    const layout=i>=0?list?.getLayout(i):undefined
+    let i=list?.getFirstVisibleIndex()??-1
+    let layout=i>=0?list?.getLayout(i):undefined
+    while(layout && layout.y+layout.height<=y && i+1<data.length) layout=list?.getLayout(++i)
     if(layout&&data[i]){
       position.anchor=data[i].id
       position.inset=y-layout.y
@@ -65,13 +101,14 @@ export function Reader({ children, position, latest, jump, stream }: {
     setAway(end.current-y>48)
   }
   function follow(animated?:boolean){
+    retained.current=0
     following.current=true
     restoring.current=false
     position.offset=position.inset=position.anchor=undefined
     position.last=latest
     setSeen(latest)
     setAway(false)
-    if(animated!=null)scroll.current?.scrollToEnd({animated})
+    if(animated!=null)scroll.current?.scrollToEnd({animated:animated && motion})
   }
   function resize(){
     if(following.current) return layout()
@@ -81,6 +118,7 @@ export function Reader({ children, position, latest, jump, stream }: {
     const top=index>=0 ? scroll.current?.getLayout(index)?.y : undefined
     if(top!=null)scroll.current?.scrollToOffset({offset:top+(position.inset??0),animated:false})
   }
+  useLayoutEffect(layout,[bottom,top])
   function layout(){
     if(!data.length||!ready.current||!following.current||frame.current!=null)return
     frame.current=requestAnimationFrame(()=>{
@@ -95,8 +133,16 @@ export function Reader({ children, position, latest, jump, stream }: {
       restoring.current=false
       if(target>=0) {
         position.anchor=data[target].id
-        if(jump)position.inset=0
-        void scroll.current?.scrollToIndex({index:target,viewOffset:-(position.inset??0),animated:false})
+        if(jump){position.inset=0;position.offset=0}
+        const inset=position.inset ?? 0
+        void scroll.current?.scrollToIndex({index:target,viewOffset:anchorOffset(space.start,inset),animated:false}).then(()=>{
+          // FlashList's index clamp excludes the footer. Restore the exact offset near the end.
+          const layout=scroll.current?.getLayout(target)
+          if(layout && !following.current){
+            position.offset=layout.y+inset
+            scroll.current?.scrollToOffset({offset:position.offset,animated:false})
+          }
+        })
       } else scroll.current?.scrollToOffset({offset:position.offset??0,animated:false})
       setAway(true)
     }else if(following.current){
@@ -112,9 +158,14 @@ export function Reader({ children, position, latest, jump, stream }: {
   return <Hold.Provider value={hold}>
     <View style={{ flex: 1 }}>
       <FlashList ref={scroll} data={data} keyExtractor={cellKey} renderItem={cellBody}
-        contentContainerStyle={{paddingHorizontal:16,paddingTop:8}} keyboardDismissMode="interactive"
+        contentContainerStyle={{paddingHorizontal:sizes.margin}}
+        ListHeaderComponent={<View style={{height:space.start}}/>}
+        ListFooterComponent={<View style={{height:space.end}}/>}
+        automaticallyAdjustsScrollIndicatorInsets={false} scrollIndicatorInsets={{top,bottom}}
+        contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled" scrollEventThrottle={48} drawDistance={320}
         initialScrollIndex={target>=0?target:undefined}
+        initialScrollIndexParams={{viewOffset:anchorOffset(space.start,jump?0:position.inset)}}
         maintainVisibleContentPosition={{animateAutoScrollToBottom:false}}
         onLoad={()=>{ready.current=true;markLoaded(true)}}
         onScrollBeginDrag={hold}
@@ -130,17 +181,17 @@ export function Reader({ children, position, latest, jump, stream }: {
           if(e.contentSize.height-e.layoutMeasurement.height-e.contentOffset.y<28)follow()
         }}
         onLayout={resize} onContentSizeChange={layout}/>
-      {away && <BottomArrow unread={unread} onPress={()=>follow(true)}/>}
+      {away && <BottomArrow bottom={space.arrow} unread={unread} onPress={()=>follow(true)}/>}
     </View>
   </Hold.Provider>
 }
 
-export function BottomArrow({unread,onPress}:{unread:boolean,onPress():void}) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={unread?'有新消息，回到底部':'回到底部'}
-        hitSlop={4} onPress={onPress}
-        style={[s.circle,{position:'absolute',right:12,bottom:12,width:36,height:36,backgroundColor:colors.surface,
-          borderWidth:1,borderColor:colors.line,boxShadow:'0 2px 10px rgba(0,0,0,0.09)'}]}>
+export function BottomArrow({unread,onPress,bottom=12}:{bottom?:number,unread:boolean,onPress():void}) {
+  return <Glass style={{position:'absolute',right:sizes.margin,bottom}}>
+    <Tap accessibilityLabel={unread?'有新消息，回到底部':'回到底部'}
+        onPress={onPress} style={s.navButton}>
         <Icon name="arrow.down" size={17}/>
         {unread && <View style={{position:'absolute',right:0,top:0,width:8,height:8,borderRadius:4,backgroundColor:colors.blue}}/>}
-      </Pressable>
+      </Tap>
+  </Glass>
 }

@@ -69,14 +69,20 @@ function buildLaunch(options: CodexOptions): LaunchSpec {
   };
 }
 
-function openThread(options: CodexOptions) {
+function threadParams(options: CodexOptions) {
   const { cwd, profile, resumeSessionId } = options;
   const { approvalPolicy, sandbox } = permission(options);
-  const method = resumeSessionId ? "thread/resume" : "thread/start";
-  return { id: method, method, params: {
+  return {
     cwd, approvalPolicy, sandbox, approvalsReviewer: "user",
     ...(resumeSessionId && { threadId: resumeSessionId }),
     ...(profile?.model && { model: profile.model }),
+  };
+}
+
+function openThread(options: CodexOptions) {
+  const method = options.resumeSessionId ? "thread/resume" : "thread/start";
+  return { id: method, method, params: {
+    ...threadParams(options), ...(options.resumeSessionId && { excludeTurns: true }),
   } };
 }
 
@@ -108,7 +114,7 @@ export const codex = {
     clientInfo: { name: cliName, version: productVersion }, capabilities: { experimentalApi: true },
   } }),
   initialized: () => ({ method: "initialized" }),
-  openThread, startTurn,
+  threadParams, openThread, startTurn,
   interrupt: (sessionId: string, turnId: string) => ({
     id: `turn/interrupt:${turnId}`, method: "turn/interrupt", params: { threadId: sessionId, turnId },
   }),

@@ -62,7 +62,7 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
       for (const question of m.questions ?? []) turn.process.push({kind:'question',question})
       for (const file of meta?.files ?? []) mergeChange(files,file)
       if (!user && !note && m.text && !m.questions && !m.error) {
-        final = m.commentary || meta?.tools?.length ? -1 : turn.process.length
+        final = (m.commentary ?? meta?.tools?.length) ? -1 : turn.process.length
         turn.process.push({kind:'commentary',text:m.text})
       }
     }

@@ -3,7 +3,7 @@ import { GaugeFeed } from '../src/main/gauge-feed'
 import { hash } from '../src/main/metrics-index'
 import { activity } from '../src/main/task-activity'
 import { readInfo } from '../src/main/task-ipc'
-import { panelContains, panelLayout, gaugeBounds, gaugeModel, gaugeSize } from '../src/main/gauge-model'
+import { panelContains, panelLayout, panelHeight, panelUsage, panelQuotas, gaugeBounds, gaugeModel, gaugeSize } from '../src/main/gauge-model'
 import { defaults, mergeSettings } from '../src/main/source-defaults'
 import { quotaKey } from '../src/metric-sources'
 import { displayModel, coordination, type MetricSnapshot, type SessionRow } from '../src/ports'
@@ -104,26 +104,72 @@ it('keeps the dial round at all sizes with or without traffic and leaves headroo
   expect(sweep(500)).toBeLessThan(1)
 })
 
+const empty={quotas:0,expanded:false,lines:0,results:0,requests:0,providers:0,week:false}
+it('fits only populated sections and drops the week before the provider distribution',()=>{
+  const idle=(room:number,parts:Partial<typeof empty>)=>panelHeight(room,0,0,{...empty,...parts})
+  expect(idle(900,{}).height).toBe(122)
+  const weekly=sample()
+  weekly.quotas[0].window='weekly'
+  const quotas=panelQuotas(weekly,false)
+  expect(quotas).toMatchObject([{windows:[{period:'weekly',left:0.4}]}])
+  expect(idle(900,{quotas:quotas.length}).height).toBe(219)
+  expect(idle(900,{lines:1}).height).toBe(204)
+  expect(idle(900,{lines:3,results:3}).height).toBe(353)
+  expect(idle(900,{requests:3}).height).toBe(402)
+  expect(idle(900,{requests:5}).height).toBe(402)
+  const all={quotas:2,lines:3,results:3,providers:3,week:true}
+  expect(idle(900,all)).toMatchObject({height:710,week:true,distribution:true})
+  expect(idle(640,all)).toMatchObject({height:587,week:false,distribution:true})
+  expect(idle(480,all)).toMatchObject({height:480,week:false,distribution:false})
+  expect(panelHeight(640,1,0,{...empty,...all})).toMatchObject({height:234,week:false,distribution:false})
+  expect(panelHeight(640,1,0,{...empty,...all,expanded:true}).height).toBe(465)
+})
+
+it('combines today’s Clef and local usage and keeps missing calendar days at zero',()=>{
+  const now=new Date(2026,11,24,13).getTime()
+  const s={...sample(),today:{input:90,output:10},history:{'2026-12-24':{input:90,output:10},'2026-12-22':{input:20,output:0}},
+    data:{daily:{'2026-12-24':{Codex:{input:40,output:10},Antigravity:{input:10,output:0}}}}} as unknown as MetricSnapshot
+  const report={turns:[{routeId:'codex',updatedAt:now,input:40},{routeId:'claude',updatedAt:now-86400000,input:200}]}
+  const result=panelUsage(s,report as unknown as Parameters<typeof panelUsage>[1],now)
+  expect(result.providers).toEqual([{name:'Codex',share:90},{name:'Antigravity',share:10}])
+  expect(result.days.map(d=>d.value)).toEqual([0,0,0,0,20,0,100])
+})
+
+it('routes only current Clef results, using cached first sentences without reading history',()=>{
+  const rows=new Map<string,SessionRow>()
+  for (const [i,state] of ['completed','stopped','failed','completed','completed'].entries()) {
+    rows.set(String(i),{session:String(i),turnId:'t'+i,run:'r',updatedAt:i+1,title:state,state,reused:i===4?true:undefined} as SessionRow)
+  }
+  const query=vi.fn()
+  const feed=new GaugeFeed(rows,query,vi.fn(),()=>({turnResult:(id:string)=>id==='3'?'保存成功。第二句。':undefined} as unknown as import('../src/main/sessions').Sessions),vi.fn())
+  feed.update({...sample(),agents:[]},false,100)
+  const {finished}=feed.sections(false,100)
+  expect(finished.map(r=>[r.state,r.result])).toEqual([['completed','保存成功。'],['failed',''],['stopped','']])
+  expect(feed.route(finished[0].key)).toEqual({panel:'session',runId:'r',sessionId:'3',turnId:'t3'})
+  expect(query).not.toHaveBeenCalled()
+  feed.close()
+})
+
 const area={x:0,y:0,width:1440,height:900}
 const dial={x:1296,y:750,width:116,height:116}
 it('sizes both modes from the visible count and clamps the last page',()=>{
-  for (const [n,width,height] of [[0,420,134],[1,444,644],[2,782,604],[3,1102,604],[4,1310,604],[7,1310,604]]) {
-    expect(panelLayout(area,dial,n,false,0).bounds).toMatchObject({width:n?500:420,height:134+72*n})
-    expect(panelLayout(area,dial,n,true,0)).toMatchObject({bounds:{width,height},columns:Math.min(4,n),end:Math.min(4,n)})
+  for (const [n,width,height] of [[0,420,122],[1,444,638],[2,782,562],[3,1102,562],[4,1310,562],[7,1310,562]]) {
+    expect(panelLayout(area,dial,n,false,0,empty).bounds).toMatchObject({width:n?500:420,height:122+72*n})
+    expect(panelLayout(area,dial,n,true,0,empty)).toMatchObject({bounds:{width,height},columns:Math.min(4,n),end:Math.min(4,n)})
   }
-  expect(panelLayout(area,dial,7,true,1)).toMatchObject({start:4,end:7})
-  expect(panelLayout(area,dial,4,true,1)).toMatchObject({start:0,end:4})
+  expect(panelLayout(area,dial,7,true,1,empty)).toMatchObject({start:4,end:7})
+  expect(panelLayout(area,dial,4,true,1,empty)).toMatchObject({start:0,end:4})
 })
 
 it('fits four corners and reduces the number of columns before shrinking the body',()=>{
   for (const x of [0,1324]) for (const y of [0,784]) {
-    const b=panelLayout(area,{...dial,x,y},4,true,0).bounds
+    const b=panelLayout(area,{...dial,x,y},4,true,0,empty).bounds
     expect(x ? b.x+b.width : b.x).toBe(x ? 1428 : 12)
     expect(y ? b.y+b.height : b.y).toBe(y ? 788 : 112)
   }
   const left={x:-860,y:24,width:860,height:540}
-  expect(panelLayout(left,{...dial,x:-860,y:24},7,true,2)).toMatchObject({columns:2,start:4,end:6,bounds:{x:-848,y:136,width:782,height:428}})
-  expect(panelLayout({...left,width:400},{...dial,x:-860,y:24},4,true,0).bounds.width).toBe(388)
+  expect(panelLayout(left,{...dial,x:-860,y:24},7,true,2,empty)).toMatchObject({columns:2,start:4,end:6,bounds:{x:-848,y:136,width:782,height:428}})
+  expect(panelLayout({...left,width:400},{...dial,x:-860,y:24},4,true,0,empty).bounds.width).toBe(388)
 })
 
 it('orders pending first, ignores rate changes and holds results eight seconds and through hover',()=>{
@@ -148,7 +194,7 @@ it('orders pending first, ignores rate changes and holds results eight seconds a
   expect(titles(8699)).toHaveLength(3)
   set('d',8500,'running')
   const pointer={x:400,y:200}
-  const hovered=(detail:boolean)=>panelContains(panelLayout(area,dial,3,detail,0).bounds,pointer)
+  const hovered=(detail:boolean)=>panelContains(panelLayout(area,dial,3,detail,0,empty).bounds,pointer)
   expect(titles(8700,hovered(true))).toEqual(['c','a','b'])
   expect(titles(8701,hovered(false))).toEqual(['c','d'])
   feed.close()
@@ -192,16 +238,19 @@ it('uses engine approval and form payloads and displays the delegated request wi
   for (const [prompt,text] of [[approval,command],[form,'选择范围 · 选择分支']] as const) {
     feed.notices=[{turnId:'t',decision:{state:{status:'pending'},prompt}} as DesktopNotice]
     feed.update(s,false,100)
-    feed.select(0,1,false)
-    expect(feed.cards(false,100)[0].progress).toBe(text)
+    const {requests}=feed.sections(false,100)
+    expect(requests[0].question).toBe(text)
+    expect(feed.route(requests[0].key)).toMatchObject({sessionId:'s',turnId:'t'})
+    expect(feed.cards(false,100)).toHaveLength(0)
   }
+  row.pending=0
+  row.state='running'
+  feed.update(s,false,100)
   vi.mocked(readInfo).mockResolvedValueOnce({turns:[{turnId:'t',input:coordination.zh+'\n检查布局\n附件 · '+path}]})
   feed.select(0,1,true)
   expect(feed.cards(false,100)[0].answer).toBe('正在读取…')
   await Promise.resolve()
-  expect(feed.cards(false,100)[0]).toMatchObject({user:'检查布局',note:'选择范围 · 选择分支'})
-  feed.notices[0].decision!.prompt=approval
-  expect(feed.cards(false,100)[0].note).toBe(command)
+  expect(feed.cards(false,100)[0].user).toBe('检查布局')
   feed.select(0,1,false)
   vi.mocked(readInfo).mockRejectedValueOnce(Error())
   feed.select(0,1,true)

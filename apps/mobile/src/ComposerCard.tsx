@@ -1,24 +1,28 @@
-import { useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native'
 import type { Client } from './client'
 import { primaryAction, sendMode } from './conversation'
 import { active, type Session } from './tasks'
 import { ComposerStatus, type Quick } from './ComposerStatus'
-import { colors } from './theme'
-import { Icon, s } from './ui'
+import { easeLayout } from './Motion'
+import { colors, shadow, sizes } from './theme'
+import { Glass, Icon, s, Tap } from './ui'
 
 export function confirmStop(client:Client,session?:Session) {
   if (!session || Date.now()-client.lastSend < 600) return
   Alert.alert('停止当前任务？',session.title,[{text:'取消'},{text:'停止',style:'destructive',onPress:()=>client.stop(session)}])
 }
 
-export function ComposerCard({client,session,id,field,input,attachments,children,quick,external,connection,
+export function ComposerCard({client,session,id,field,input,attachments,add,children,quick,external,connection,
   disabled,send,steer,hint}:{
   client:Client,session?:Session,id:string,field:TextInputProps,input?:Ref<React.ComponentRef<typeof TextInput>>,attachments?:ReactNode,
-  children:ReactNode,quick?:Quick,external?:ReactElement,connection():void,
+  add?:ReactNode,children:ReactNode,quick?:Quick,external?:ReactElement,connection():void,
   disabled:boolean,send():void,steer?():void,hint?:string
 }) {
   const {height,fontScale} = useWindowDimensions()
+  const [lines,setLines]=useState(1)
+  useLayoutEffect(()=>{if(!field.value)setLines(1)},[field.value])
+  const line=24*fontScale
   const card = useRef<React.ComponentRef<typeof View>>(null)
   const [menu,position] = useState<number>()
   const action = primaryAction(!!session && active(session) && client.canDecide, !disabled, !!session && client.stopping(session))
@@ -32,33 +36,43 @@ export function ComposerCard({client,session,id,field,input,attachments,children
   function choose() {
     card.current?.measureInWindow((_x,y)=>position(y))
   }
-  return <View ref={card} collapsable={false} style={[s.composerCard,{paddingBottom:8}]}>
+  return <View style={{flexShrink:1}}>
     <ComposerStatus client={client} session={session} id={id} quick={quick} external={external} connection={connection}
-      stop={longPress ? <Pressable accessibilityRole="button" accessibilityLabel="停止当前任务" style={s.tap} onPress={stop}>
+      stop={longPress ? <Tap accessibilityLabel="停止当前任务" style={s.tap} onPress={stop}>
         <Icon name="stop.fill" size={16}/>
-      </Pressable> : undefined}/>
+      </Tap> : undefined}/>
     {attachments}
-    <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.muted} {...field}
-      style={[s.text,{paddingHorizontal:12,paddingTop:12,paddingBottom:4,minHeight:44,maxHeight:112,flexShrink:0}]}/>
-    <View style={[s.row,{gap:4,flexWrap:'wrap',flexShrink:0}]}>
-      {children}
-      {!stopping && !stopPrimary && !!caption && <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{color:colors.blue,maxWidth:'42%'}]}>{caption}</Text>}
-      <Pressable accessibilityRole="button" accessibilityLabel={label} style={s.tap} disabled={stopping || action==='disabled'}
+    <View ref={card} collapsable={false}>
+    <Glass style={s.capsule} radius={sizes.capsule/2}>
+      {add ?? <View style={s.navButton}/>}
+      <View style={{flex:1,height:line*lines+20}}>
+        <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.muted} {...field}
+          onContentSizeChange={({nativeEvent:{contentSize}})=>{
+            const next=Math.min(4,Math.max(1,Math.round(contentSize.height/line)))
+            if(next!==lines){easeLayout(160);setLines(next)}
+          }}
+          scrollEnabled={lines===4}
+          style={[s.field,{minHeight:line,maxHeight:line*4,textAlign:field.value?'left':'center'}]}/>
+      </View>
+      {!stopping && !stopPrimary && !!caption && <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{color:colors.blue,maxWidth:'38%',marginBottom:12}]}>{caption}</Text>}
+      <Tap accessibilityLabel={label} style={s.tap} disabled={stopping || action==='disabled'}
         onPress={stopPrimary ? stop : immediate ? steer : send} onLongPress={longPress ? choose : undefined}
         accessibilityHint={longPress ? '长按选择发送方式' : undefined}
         accessibilityActions={longPress ? [{name:'menu',label:'选择发送方式'}] : undefined}
         onAccessibilityAction={longPress ? choose : undefined}>
-        <View style={[s.circle,{width:36,height:36,backgroundColor:stopping ? colors.active : stopPrimary ? colors.ink : disabled ? colors.active : colors.send}]}>
+        <View style={[s.send,{backgroundColor:stopping ? colors.disabled : stopPrimary ? colors.ink : disabled ? colors.disabled : colors.send}]}>
           <Icon name={stopping?'circle':stopPrimary?'stop.fill':'arrow.up'} size={stopPrimary||stopping?16:20}
-            color={stopping?colors.muted:stopPrimary?colors.surface:disabled?colors.muted:'#fff'}/>
+            color={stopping?colors.muted:stopPrimary?colors.surface:disabled?colors.soft:colors.onPrimary}/>
         </View>
-      </Pressable>
+      </Tap>
+    </Glass>
     </View>
+    {children}
     {menu != null && <Modal transparent animationType="fade" onRequestClose={()=>position(undefined)}>
       <View style={{flex:1}} onAccessibilityEscape={()=>position(undefined)}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起发送方式" onPress={()=>position(undefined)}/>
         <View accessibilityViewIsModal style={{position:'absolute',right:12,bottom:Math.min(height-menu+8,height-180),width:224,
-          backgroundColor:colors.surface,borderRadius:20,boxShadow:'0 4px 24px rgba(0,0,0,.16)',padding:4}}>
+          backgroundColor:colors.surface,borderRadius:20,boxShadow:shadow.menu,padding:4}}>
           {steer && <><Pressable accessibilityRole="button" style={[s.row,{gap:12,paddingHorizontal:8,minHeight:56}]}
             accessibilityState={{selected:immediate}} onPress={()=>{position(undefined);steer()}}>
             <Icon name="arrowshape.turn.up.right" size={18}/>

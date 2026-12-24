@@ -1,3 +1,4 @@
+import { easeLayout } from './Motion'
 import type { ReactNode } from 'react'
 import { FileChanges } from './FileChanges'
 import { Questions } from './Questions'
@@ -30,7 +31,7 @@ export function Decide({ client, request, children }: { client: Client, request:
   }
   const riskLabel = risk === 'high' ? '高风险' : '普通风险'
   const detailsButton = <Pressable accessibilityRole="button" accessibilityState={{expanded:details}} hitSlop={4}
-    style={[s.row,{minHeight:36,gap:8}]} onPress={showDetails}>
+    style={[s.row,{minHeight:44,gap:8}]} onPress={()=>{easeLayout();showDetails()}}>
     <Text style={s.caption}>查看原始请求</Text><Icon name={details ? 'chevron.up' : 'chevron.right'} size={12}/>
   </Pressable>
   const original = details && <View style={s.inset}>
@@ -39,7 +40,7 @@ export function Decide({ client, request, children }: { client: Client, request:
     {children}
   </View>
   const status = disabled && <Text style={s.caption}>{client.busy(request) ? '等待电脑确认' : client.online ? '此设备为只读' : '离线 · 决定未送达'}</Text>
-  const reject = <Pressable accessibilityRole="button" disabled={disabled} style={[s.tap,{flexGrow:1,paddingHorizontal:8,backgroundColor:colors.rail,borderRadius:12}]}
+  const reject = <Pressable accessibilityRole="button" disabled={disabled} style={[s.tap,s.decision]}
     onPress={()=>client.decide(request,{kind:'reject'})}><Text style={s.text}>拒绝</Text></Pressable>
   if (prompt.kind === 'question' || form) {
     const fields = form ? form.fields.map(f=>({label:f.label+(f.required?' *':''), required:f.required,
@@ -84,9 +85,9 @@ export function Decide({ client, request, children }: { client: Client, request:
         <View style={s.row}>{reject}</View>
       </> : <View style={[s.row,{gap:8,flexWrap:'wrap'}]}>
         {reject}
-        <Pressable accessibilityRole="button" disabled={disabled} style={[s.tap,{flexGrow:1,paddingHorizontal:8,backgroundColor:colors.ink,borderRadius:12}]}
+        <Pressable accessibilityRole="button" disabled={disabled} style={[s.tap,s.decision,{backgroundColor:colors.send}]}
           onPress={()=>client.decide(request,{kind:'approve',scope:'once'})}>
-          <Text style={[s.text,{color:colors.surface}]}>批准一次</Text>
+          <Text style={[s.text,{color:colors.onPrimary}]}>批准一次</Text>
         </Pressable>
       </View>}
       {prompt.sessionApproval && <Pressable accessibilityRole="button" style={s.tap} disabled={disabled}

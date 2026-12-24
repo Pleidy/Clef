@@ -96,7 +96,7 @@ export class Client {
     this.histories.delete(id)
     if(this.selected===id)this.view(id,undefined,true)
   }
-  readonly recentExternal=new Map<string,PhoneExternal>()
+  readonly recentExternal=new Map<string,PhoneExternal & {position:import('./reading').ReadingPosition}>()
   private histories = new Map<string, Timeline>()
   private activityDirty = false
   private subscription?: string

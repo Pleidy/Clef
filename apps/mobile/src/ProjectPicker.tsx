@@ -79,7 +79,7 @@ export function ProjectPicker({ client, project, labels, close }: {
     {!!projects.length && <View style={[s.row, { gap: 7, paddingHorizontal: 10, backgroundColor: colors.rail,
       borderRadius: 12, marginBottom: 8 }]}>
       <Icon name="magnifyingglass" size={15} color={colors.muted}/>
-      <TextInput style={[s.text,{flex:1,fontSize:15,paddingVertical:8}]} placeholder="搜索项目"
+      <TextInput placeholderTextColor={colors.muted} style={[s.text,{flex:1,fontSize:15,paddingVertical:8}]} placeholder="搜索项目"
         accessibilityLabel="搜索项目" clearButtonMode="while-editing" autoCapitalize="none" autoCorrect={false}
         returnKeyType="search" value={search} onChangeText={value => {
           setSearch(value)

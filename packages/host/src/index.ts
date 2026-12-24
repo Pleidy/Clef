@@ -90,7 +90,10 @@ export async function startHost(directory: string, clock = systemClock) {
     }
     if (!peer || peer.socket !== socket || request.generation !== peer.generation) return fail('stale')
     if (request.type === 'confirm' && peer.phase === 'offered') {
-      for (const child of children.values()) child.backlog.rewind()
+      for (const child of children.values()) {
+        child.backlog.rewind()
+        child.flow?.(true)
+      }
       peer.phase = 'active'
       send(socket, { generation, type: 'ready' })
       flush()
@@ -100,6 +103,7 @@ export async function startHost(directory: string, clock = systemClock) {
     switch (request.type) {
       case 'freeze':
         peer.phase = 'freezing'
+        for (const child of children.values()) child.flow?.(false)
         void transition(peer, 'frozen')
         return
       case 'spawn': {
@@ -147,6 +151,7 @@ export async function startHost(directory: string, clock = systemClock) {
         const child = children.get(request.id)
         if (!child) return fail('unknownProcess')
         child.backlog.acknowledge(request.seq, request.offset, request.outputId, request.stdoutOffset)
+        child.flow?.(true)
         if (child.exited && child.backlog.finished) {
           children.delete(request.id)
           if (!children.size) cancelIdle = clock.after(15_000, close)
@@ -170,7 +175,10 @@ export async function startHost(directory: string, clock = systemClock) {
     socket.on('error', () => socket.destroy())
     socket.on('close', () => {
       sockets.delete(socket)
-      if (controller?.socket === socket) controller = undefined
+      if (controller?.socket === socket) {
+        controller = undefined
+        for (const child of children.values()) child.flow?.(false)
+      }
     })
   }
 

@@ -10,7 +10,7 @@ import type { ToolsPage } from './ChatTools'
 import { Response } from './Markdown'
 import { Entry, Failure, Turn, Prompt, ReplyFooter, SteerLabel, type MessageMenu } from './MessageTools'
 import { groupFiles, stopReceipt } from './reading'
-import { Reader } from './Reader'
+import { Reader, type Bars } from './Reader'
 import { Attachments } from './Activity'
 import { useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
@@ -63,8 +63,8 @@ function Answer({client,turn,body,menu,onLink,bubbles,headings}:{
     const text=prompt.replace(/^(?:照片附件|附件) · .*$/gm,'').trim()
     return [messageId,<View key={messageId} style={{gap:8}}>
       {headings.has(messageId) && <Text style={s.text}>{headings.get(messageId)}</Text>}
-      {!!text && <Prompt text={bubbles.get(messageId) ?? text} onMenu={menu}/>}
       <Attachments client={client} activity={client.inputs(messageId)} onMenu={menu} input/>
+      {!!text && <Prompt text={bubbles.get(messageId) ?? text} onMenu={menu}/>}
       <SteerLabel/>
     </View>]
   }))
@@ -74,7 +74,7 @@ function Answer({client,turn,body,menu,onLink,bubbles,headings}:{
   return body===undefined ? <LiveAnswer history={history} turn={turn} render={render}/> : <>{render()}</>
 }
 
-export function Task({ client, session, tools, onLink, tasks }: { tasks:Dispatch[], client: Client, session: Session, tools(page:ToolsPage):void, onLink(id:string,turn?:string):void }) {
+export function Task({ client, session, tools, onLink, tasks, bars }: { bars:Bars, tasks:Dispatch[], client: Client, session: Session, tools(page:ToolsPage):void, onLink(id:string,turn?:string):void }) {
   const history = client.timeline!
   const {rows,files,passed,latest,completed,status,lastReply}=useMemo(()=>{
     const rows=[...history.rows.values()]
@@ -126,8 +126,8 @@ export function Task({ client, session, tools, onLink, tasks }: { tasks:Dispatch
             {session.parentSessionId && !client.local.prompts[row.id] && <Text style={[s.caption, { alignSelf: 'flex-end' }]}>主会话派发</Text>}
             {!prompt && row.text === undefined && <MissingBody client={client} id={row.id}/>}
             {headings.has(row.id) && <Text style={s.text}>{headings.get(row.id)}</Text>}
-            {!!prompt && <Prompt text={bubbles.get(row.id) ?? prompt} onMenu={menu}/>}
             <Attachments client={client} activity={client.inputs(row.id)} onMenu={menu} input/>
+            {!!prompt && <Prompt text={bubbles.get(row.id) ?? prompt} onMenu={menu}/>}
             {row.id!==streaming && <Process client={client} session={session.session} turn={row.id}
               activity={activity} paths={changes} status={phase} passed={passed.has(row.id)}/>}
             {row.id!==streaming && !completed.has(row.id) && answer(row.id,'')}
@@ -164,7 +164,7 @@ export function Task({ client, session, tools, onLink, tasks }: { tasks:Dispatch
         </View>
     })
   },[rows,completed,answer,headings,bubbles,tasks,tree,streaming,history.queue,client.listRevision,history.activityVersion,session,client.jump,client.online,client.enhanced,lastReply,status,menuFor,client,history,latest,files,passed,onLink])
-  return <Reader key={client.jump} jump={client.jump} position={history.position} stream={streaming?history:undefined} latest={[rows.at(-1)?.id, rows.at(-1)?.text?.length, latest && history.steers.get(latest)?.at(-1)?.messageId, client.local.messages.findLast(m=>m.key===session.session)?.id].join('/')}>
+  return <Reader bars={bars} key={client.jump} jump={client.jump} position={history.position} stream={streaming?history:undefined} latest={[rows.at(-1)?.id, rows.at(-1)?.text?.length, latest && history.steers.get(latest)?.at(-1)?.messageId, client.local.messages.findLast(m=>m.key===session.session)?.id].join('/')}>
       {files.has('') && <Process client={client} paths={files.get('')}/>}
       {cells}
       {history.more && <Text style={s.caption}>{client.online ? '正在加载记录…' : '等待重新连接…'}</Text>}

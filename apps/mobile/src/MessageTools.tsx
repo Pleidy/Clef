@@ -2,9 +2,10 @@ import { type ReactNode, useEffect, useState, useRef, useCallback } from 'react'
 import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { Sheet, anchorAt, MenuItem, type Anchor } from './Sheet'
-import { colors } from './theme'
+import { colors, sizes } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 import { fileLabels, promptText } from './reading'
+import { fileSections } from './layout'
 import { useDisclosure } from './Reader'
 
 export function useCopy() {
@@ -24,7 +25,7 @@ export function useCopy() {
 export function Copy({ text, label }: { text: string, label: string }) {
   const { notice, copy } = useCopy()
   return <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6}
-    style={[s.row, { minWidth: 32, minHeight: 32, gap: 4 }]} onPress={() => copy(text)}>
+    style={[s.row, { minWidth: 44, minHeight: 44, gap: 4 }]} onPress={() => copy(text)}>
     <Icon name={notice === '已复制' ? 'checkmark' : 'doc.on.doc'} size={15} color={colors.muted}/>
     {!!notice && <Text accessibilityLiveRegion="polite" style={s.caption}>{notice}</Text>}
   </Pressable>
@@ -62,9 +63,9 @@ export function messageActions(menu?:(e?:GestureResponderEvent)=>void) {
 
 export function ReplyFooter({text,onMenu}:{text:string,onMenu?:MessageMenu}) {
   const {menu,panel}=useMessageMenu(text,onMenu)
-  return <View style={[s.row,{gap:12}]}>
+  return <View style={[s.row,{gap:2}]}>
     <Copy text={text} label="复制回复"/>
-    <Pressable hitSlop={6} accessibilityLabel="更多消息选项" accessibilityRole="button" style={[s.circle,{width:32,height:32,backgroundColor:'transparent'}]} onPress={menu}>
+    <Pressable hitSlop={6} accessibilityLabel="更多消息选项" accessibilityRole="button" style={s.tap} onPress={menu}>
       <Icon name="ellipsis" color={colors.muted} size={16}/>
     </Pressable>
     {panel}
@@ -75,15 +76,50 @@ export function SteerLabel() {
   return <Text style={[s.caption,{alignSelf:'flex-end'}]}>插话</Text>
 }
 
+export function fileIcon(path:string):SymbolName {
+  if (/\.(mp4|mov|avi|mkv|m4v|webm)$/i.test(path)) return 'video'
+  if (/\.(xlsx?|csv|numbers)$/i.test(path)) return 'tablecells'
+  if (/\.(jpe?g|png|gif|webp|heic)$/i.test(path)) return 'photo'
+  if (/\.(zip|gz|tar|7z)$/i.test(path)) return 'archivebox'
+  if (/\.(mp3|wav|m4a)$/i.test(path)) return 'waveform'
+  return 'doc.text'
+}
+
+export function LocalFile({path,menu,input}:{path:string,menu?():void,input?:boolean}) {
+  const [open,toggle]=useDisclosure()
+  const {notice,copy}=useCopy()
+  return <Pressable accessibilityRole="button" accessibilityState={{expanded:open}}
+    accessibilityHint="点按查看路径，长按复制完整路径"
+    accessibilityActions={[{name:'copy',label:'复制路径'},{name:'menu',label:'原文选项'}]}
+    onAccessibilityAction={e=>e.nativeEvent.actionName==='copy'?copy(path):menu?.()}
+    onPress={toggle} onLongPress={()=>copy(path)}
+    style={[s.file,{alignSelf:input?'flex-end':'flex-start',maxWidth:sizes.bubble}]}>
+    <View style={s.row}>
+      <Icon name={fileIcon(path)} size={17} color={colors.soft}/>
+      <View style={{flexShrink:1}}>
+        <Text style={s.fileName} numberOfLines={2} ellipsizeMode="middle">{path.split('/').at(-1)}</Text>
+        <Text style={s.caption} accessibilityLiveRegion="polite">{notice || '电脑本地文件 · 查看路径'}</Text>
+      </View>
+      <Icon name={open?'chevron.down':'chevron.right'} size={12} color={colors.muted}/>
+    </View>
+    {open && <View><Text selectable style={s.mono}>{path}</Text>
+      {menu && <Pressable style={s.tap} accessibilityRole="button" onPress={menu}><Text style={s.kicker}>原文选项</Text></Pressable>}
+    </View>}
+  </Pressable>
+}
+
 export function Prompt({ text, onMenu }: { text: string, onMenu?:MessageMenu }) {
   const {menu,panel}=useMessageMenu(text,onMenu)
+  return <>{panel}{fileSections(text).map(({path,text},i)=>path ? <LocalFile key={i} path={path} input menu={menu}/> :
+    <Bubble key={i} text={text} menu={menu}/>)}</>
+}
+function Bubble({text,menu}:{text:string,menu:ReturnType<typeof useMessageMenu>['menu']}) {
   const [open, toggle] = useDisclosure()
   const [long, setLong] = useState(false)
   return <View style={s.prompt}>
-    {panel}
-    <Text {...messageActions(menu)} style={[s.promptText, { color: colors.promptInk }]} numberOfLines={long && !open ? 5 : undefined}
+    <Text {...messageActions(menu)} style={s.promptText} numberOfLines={long && !open ? 5 : undefined}
       onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 5) setLong(true) }}>{promptText(text)}</Text>
-    {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4, opacity: 0.8 }]} onPress={toggle}>
+    {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4 }]} onPress={toggle}>
       <Text style={[s.caption, { color: colors.promptInk }]}>{open ? '收起' : '展开全文'}</Text>
       <Icon name={open ? 'chevron.up' : 'chevron.down'} size={11} color={colors.promptInk}/>
     </Pressable>}
@@ -113,7 +149,7 @@ export function Changes({ paths }: { paths: Set<string> }) {
 
 export function Turn({divider,spaced,children}:{divider?:string|false,spaced:boolean,children:ReactNode}) {
   return <View style={{gap:8,marginTop:spaced?12:0}}>
-    {divider && <Text style={[s.caption,{alignSelf:'center'}]}>{divider}</Text>}
+    {divider && <Text style={s.time}>{divider}</Text>}
     {children}
   </View>
 }

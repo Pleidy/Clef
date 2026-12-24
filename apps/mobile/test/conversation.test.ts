@@ -120,6 +120,7 @@ it('uses one main action for blank, ready, running and stopping states', () => {
   expect(primaryAction(false, true, false)).toBe('send')
   expect(primaryAction(true, false, false)).toBe('stop')
   expect(primaryAction(true, true, false)).toBe('queue')
+  expect(primaryAction(true, false, true)).toBe('stopping')
   expect(primaryAction(true, true, true)).toBe('stopping')
 })
 

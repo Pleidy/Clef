@@ -362,13 +362,12 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         commands = channel.commands
         if (isCodex) {
           await send(codex.initialized())
-          const open = codex.openThread(options as CodexOptions)
           const source = sessionData.nativeHistory
           // Fork the archived rollout once. Confirmation journals the new native thread for later resumes.
           const archive = typeof source === 'object' && source.nativeId === resumeSessionId ? source.path : undefined
           await send(archive || fork
-            ? { method: 'thread/fork', id: 'thread/fork', params: { ...open.params, path: archive, excludeTurns: true } }
-            : open)
+            ? { method: 'thread/fork', id: 'thread/fork', params: { ...codex.threadParams(options as CodexOptions), path: archive, excludeTurns: true } }
+            : codex.openThread(options as CodexOptions))
         } else {
           cancelHandshake?.()
           deliveryAttempted = true
