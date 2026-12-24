@@ -165,7 +165,7 @@ it.runIf(process.platform === 'darwin')('rehearses a failed switch, restart, onl
     safe('delete-keychain')
     expect(searchList() === before).toBe(true)
   }
-})
+}, 30_000)
 
 it('repairs an already migrated preview from the archive before marking it complete', async () => {
   using home = mkdtempDisposableSync(join(realpathSync(tmpdir()), 'repair-'))

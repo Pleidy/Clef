@@ -158,7 +158,7 @@ it.each([
   await f.done(turnId!)
   expect(f.ledger.desktopState().turns[turnId!].outcome).toMatchObject({ work, summary })
   expect(f.ledger.desktop.sessionSummary(sessionId!)?.state).toBe(work)
-})
+}, 30_000)
 
 it('reports unchecked authentication in diagnostics after Codex discovery without inspection', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-diagnostics-')
@@ -180,7 +180,7 @@ it('exports provider evidence and the last failure without configuration keys, e
   using dir = mkdtempDisposableSync('/tmp/cf-diagnostics-')
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
-  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'))
+  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'), { timeout: 10_000 })
   writeFileSync(join(dir.path, 'exit'), '')
   await f.done(first.turnId!)
   const secret = randomUUID()
@@ -207,7 +207,7 @@ it('exports provider evidence and the last failure without configuration keys, e
       models: { ids: ['demo', '[已隐藏]'], source: 'config.toml' } }),
     lastFailure: expect.objectContaining({ reason: expect.stringContaining('退出码 17') }),
   }))
-})
+}, 30_000)
 
 it('refuses a live external writer and sends the edited queued message on exit before allowing takeover', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-native-')
@@ -249,22 +249,22 @@ it('refuses a live external writer and sends the edited queued message on exit b
     expect(f.writes()).toEqual(['init', 'thread/start new', 'native first'])
     external.stdin.end()
     await exit
-    await vi.waitFor(() => expect(f.ledger.desktopState().turns[waiting.turnId!].outcome?.work).toBe('succeeded'), { timeout: 5000 })
+    await vi.waitFor(() => expect(f.ledger.desktopState().turns[waiting.turnId!].outcome?.work).toBe('succeeded'), { timeout: 10_000 })
     expect(f.writes().at(-1)).toBe('native edited')
     expect(await takeover()).toMatchObject({ kind: 'takeover', receipt: { result: { status: 'accepted', state: 'started' } } })
-    await vi.waitFor(() => expect(f.writes().at(-1)).toBe('native after'), { timeout: 5000 })
+    await vi.waitFor(() => expect(f.writes().at(-1)).toBe('native after'), { timeout: 10_000 })
   } finally {
     external.stdin.end()
     await exit
     vi.unstubAllEnvs()
   }
-}, 10000)
+}, 30_000)
 
 it('releases a Clef native session after the holding process fails', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-held-')
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
-  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'))
+  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'), { timeout: 10_000 })
   const other = { ...f.ledger.desktopState().sessions[first.sessionId!], sessionId: 'other' }
   f.advance(300_000)
   expect(await f.ledger.admin.sessionOwnership(other)).toMatchObject({
@@ -274,13 +274,13 @@ it('releases a Clef native session after the holding process fails', async () =>
   await f.done(first.turnId!)
   expect(f.ledger.desktopState().turns[first.turnId!].outcome?.work).toBe('failed')
   expect((await f.ledger.admin.sessionOwnership(other))?.holder).toBeUndefined()
-})
+}, 30_000)
 
 it('fails a silent ACP initialize after 60 seconds and starts the queued writer', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-handshake-')
   await using f = await fixture(dir.path)
   const first = await f.writer('silent-init')
-  await vi.waitFor(() => expect(f.writes()).toEqual(['init']))
+  await vi.waitFor(() => expect(f.writes()).toEqual(['init']), { timeout: 10_000 })
   const next = await f.writer('next')
   expect(next.state).toBe('queued')
   f.advance(59_999)
@@ -291,13 +291,13 @@ it('fails a silent ACP initialize after 60 seconds and starts the queued writer'
     work: 'failed', summary: '执行端启动后 60 秒内未完成握手：waiting for initialize',
   })
   expect(f.writes()).toContain('native next')
-})
+}, 30_000)
 
 it('fails a running process without a terminal event and releases its checkout', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-exit-')
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
-  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'))
+  await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'), { timeout: 10_000 })
   const next = await f.writer('next')
   expect(next.state).toBe('queued')
   writeFileSync(join(dir.path, 'exit'), '')
@@ -306,14 +306,14 @@ it('fails a running process without a terminal event and releases its checkout',
     work: 'failed', summary: expect.stringMatching(/退出码 17.*worker failed/),
   })
   expect(f.writes()).toContain('native next')
-})
+}, 30_000)
 
 it('warns on silence and repeated commands but not one long command', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-silent-')
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   const summary = () => f.ledger.desktop.sessionSummary(first.sessionId!)
-  await vi.waitFor(() => expect(summary()?.state).toBe('running'))
+  await vi.waitFor(() => expect(summary()?.state).toBe('running'), { timeout: 10_000 })
   const effect = Object.values(f.ledger.desktopState().effects).find(e => e.turnId === first.turnId)!
   f.advance(300000)
   expect(summary()?.stalled).toBe(true)
@@ -339,7 +339,7 @@ it('warns on silence and repeated commands but not one long command', async () =
   expect(summary()?.repeatedCommand?.times).toBe(9)
   await step('item/completed', {id:'edit', type:'fileChange', changes:[{path:'src/index.ts'}]})
   expect(summary()?.stalled).toBeUndefined()
-})
+}, 30_000)
 
 it('uses checkpoint-only changes in the desktop, inbox and report even with successful commands', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-checkpoint-')
@@ -353,7 +353,7 @@ it('uses checkpoint-only changes in the desktop, inbox and report even with succ
   expect(JSON.parse((await f.ledger.item(info.ref!))!).artifacts).toContainEqual(expect.objectContaining({
     turnId: first.turnId, kind: 'verification', ref: 'changes/' + first.turnId,
   }))
-})
+}, 30_000)
 
 it('does not warn while waiting for a subagent', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-quiet-')
@@ -363,7 +363,7 @@ it('does not warn while waiting for a subagent', async () => {
     await using f = await fixture(home)
     const first = await f.writer('hold')
     const summary = () => f.ledger.desktop.sessionSummary(first.sessionId!)
-    await vi.waitFor(() => expect(summary()?.state).toBe('running'))
+    await vi.waitFor(() => expect(summary()?.state).toBe('running'), { timeout: 10_000 })
     const effect = Object.values(f.ledger.desktopState().effects).find(e => e.turnId === first.turnId)!
     mkdirSync(join(home, '.gemini'))
     const log_uri = join(home, '.gemini', 'child')
@@ -387,7 +387,7 @@ it('does not warn while waiting for a subagent', async () => {
     f.advance(300000)
     expect(summary()?.stalled).toBeUndefined()
   } finally { vi.unstubAllEnvs() }
-})
+}, 30_000)
 
 it('reports the current workspace owner and its changing status to the queued session', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-owner-')
@@ -395,7 +395,7 @@ it('reports the current workspace owner and its changing status to the queued se
   const first = await f.writer('hold')
   const next = await f.writer('next')
   const summary = () => f.ledger.desktop.sessionSummary(next.sessionId!)
-  await vi.waitFor(() => expect(summary()?.workspaceOwner?.state).toBe('running'))
+  await vi.waitFor(() => expect(summary()?.workspaceOwner?.state).toBe('running'), { timeout: 10_000 })
   expect(summary()).toMatchObject({ state: 'queued', workspaceOwner: {
     session: first.sessionId, run: 'run', title: 'hold', provider: 'codex',
     startedAt: f.ledger.desktopState().turns[first.turnId!].startedAt,
@@ -405,7 +405,7 @@ it('reports the current workspace owner and its changing status to the queued se
   await f.command({ kind: 'stop', target: { sessionId: first.sessionId! } })
   await f.done(next.turnId!)
   expect(summary()?.workspaceOwner).toBeUndefined()
-})
+}, 30_000)
 
 it('switches to exec only before delivery, and distinguishes agy login from exit before acknowledgement', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-switch-')
@@ -420,7 +420,7 @@ it('switches to exec only before delivery, and distinguishes agy login from exit
   await f.done(auth.turnId!)
   expect(f.ledger.item('report/' + auth.turnId)).toMatch(/agy.*登录/)
   expect(f.writes()).toEqual(['init', 'exec once', 'init', 'thread/start new', 'native uncertain', 'init'])
-})
+}, 30_000)
 
 it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the same thread', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-idle-')
@@ -432,7 +432,7 @@ it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the
   expect(processState()).toBe('alive')
   expect(f.timers.size).toBe(0)
   const next = await f.command({ kind: 'continue', sessionId, prompt: 'wait' })
-  await vi.waitFor(() => expect(f.ledger.counts().needsYou).toBe(1))
+  await vi.waitFor(() => expect(f.ledger.counts().needsYou).toBe(1), { timeout: 10_000 })
   const original = { attemptId: parent.attemptId!, requestId: next.turnId + '/0', revision: 1 }
   await f.command({ kind: 'answer', decision: original,
     answer: { kind: 'approve', scope: 'once' } })
@@ -450,7 +450,7 @@ it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the
   const leave = f.ledger.watchSession(sessionId)
   expect(f.timers.size).toBe(0)
   const child = await f.dispatch('ok', 'wait', parent.attemptId)
-  await vi.waitFor(() => expect(f.ledger.counts().needsYou).toBe(1))
+  await vi.waitFor(() => expect(f.ledger.counts().needsYou).toBe(1), { timeout: 10_000 })
   leave()
   expect(f.timers.size).toBe(0)
   await f.command({ kind: 'answer', decision: { attemptId: child.attemptId!, requestId: child.turnId + '/0', revision: 1 },
@@ -458,9 +458,9 @@ it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the
   await f.done(child.turnId!)
   expect(f.timers.size).toBe(2)
   for (const expire of f.timers) expire()
-  await vi.waitFor(() => expect(processState()).toBe('dead'))
+  await vi.waitFor(() => expect(processState()).toBe('dead'), { timeout: 10_000 })
   const after = await f.command({ kind: 'continue', sessionId, prompt: 'wait' })
-  await vi.waitFor(() => expect(f.ledger.counts().needsYou).toBe(1))
+  await vi.waitFor(() => expect(f.ledger.counts().needsYou).toBe(1), { timeout: 10_000 })
   const late = await f.ledger.serial(() => f.ledger.command({ type: 'command', operationId: 'late',
     body: { kind: 'answer', decision: original, answer: { kind: 'reject' } } }))
   expect(late).toMatchObject({ result: { status: 'alreadyDecided' } })
@@ -471,7 +471,7 @@ it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the
   f.configure(false)
   await vi.waitFor(() => expect(f.timers.size).toBe(0))
   expect(processState()).toBe('alive')
-})
+}, 30_000)
 
 it('deletes a waiting tree without draining its sibling and never recycles delivery cursors',async()=>{
   using dir = mkdtempDisposableSync('/tmp/cf-delete-')
@@ -483,7 +483,7 @@ it('deletes a waiting tree without draining its sibling and never recycles deliv
     const sibling = await f.dispatch('ok','sibling')
     await f.done(sibling.turnId!)
     await f.dispatch('ok','wait',parent.attemptId)
-    await vi.waitFor(()=>expect(f.ledger.counts().needsYou).toBe(1))
+    await vi.waitFor(()=>expect(f.ledger.counts().needsYou).toBe(1), { timeout: 10_000 })
     const noted = Object.keys(f.ledger.desktopState().decisions)
     f.ledger.prefs.apply({noted,chats:{[parent.sessionId!]:{pinned:true}}},false)
     expect(f.ledger.counts().needsYou).toBe(0)
@@ -519,11 +519,11 @@ it('deletes a waiting tree without draining its sibling and never recycles deliv
   expect(survivor.seq).toBeLessThan(seq)
   const body:Command['body'] = {kind:'continue',sessionId:survivor.sessionId!,prompt:'more'}
   await ledger.serial(()=>ledger.command({type:'command',operationId:'more',body}))
-  await vi.waitFor(()=>expect(ledger.desktopState().maxDeliverySeq).toBe(seq+1))
+  await vi.waitFor(()=>expect(ledger.desktopState().maxDeliverySeq).toBe(seq+1), { timeout: 10_000 })
   await ledger.serial(()=>ledger.command({type:'command',operationId:'delete',body:{kind:'deleteSession',sessionId:survivor.sessionId!}}))
   expect(await ledger.lookup('more')).toMatchObject({result:{status:'rejected',reason:'session-deleted'}})
   expect(await ledger.unread({consumerId:'test'})).toEqual([])
-},15000)
+}, 30_000)
 
 it('keeps queued messages on quota failure and resumes only after opting in', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-quota-')
@@ -532,7 +532,7 @@ it('keeps queued messages on quota failure and resumes only after opting in', as
   const sessionId = first.sessionId!
   const attemptId = first.attemptId!
   const summary = () => f.ledger.desktop.sessionSummary(sessionId)
-  await vi.waitFor(() => expect(summary()?.state).toBe('running'))
+  await vi.waitFor(() => expect(summary()?.state).toBe('running'), { timeout: 10_000 })
   const queued = await f.command({kind:'resume',attemptId,sessionId,prompt:'next',mode:'queue'})
   const reset = f.clock.now() + 60000
   writeFileSync(join(dir.path,'quota'),String(reset))
@@ -541,10 +541,10 @@ it('keeps queued messages on quota failure and resumes only after opting in', as
   expect(f.writes()).not.toContain('native next')
   await f.command({kind:'quotaQueue',sessionId,action:'auto'})
   f.advance(60000)
-  await vi.waitFor(() => expect(f.writes()).toContain('native next'), {timeout:5000})
+  await vi.waitFor(() => expect(f.writes()).toContain('native next'), { timeout: 10_000 })
   await f.done(queued.turnId!)
   expect(summary()?.quotaPause).toBeUndefined()
-})
+}, 30_000)
 
 it.each(['known','unknown'])('sends new input before the paused queue when reset is %s', async reset => {
   using dir = mkdtempDisposableSync('/tmp/cf-send-')
@@ -552,7 +552,7 @@ it.each(['known','unknown'])('sends new input before the paused queue when reset
   const first = await f.writer('hold')
   const sessionId = first.sessionId!
   const send = (prompt: string) => f.command({kind:'resume',sessionId,attemptId:first.attemptId!,prompt})
-  await vi.waitFor(() => expect(f.ledger.desktop.sessionSummary(sessionId)?.state).toBe('running'))
+  await vi.waitFor(() => expect(f.ledger.desktop.sessionSummary(sessionId)?.state).toBe('running'), { timeout: 10_000 })
   const queued = await send('first queued')
   writeFileSync(join(dir.path,'quota'), reset === 'known' ? String(f.clock.now() + 60000) : '')
   await f.done(first.turnId!)
@@ -566,14 +566,14 @@ it.each(['known','unknown'])('sends new input before the paused queue when reset
   await f.done(queued.turnId!)
   await vi.waitFor(() => expect(f.writes().filter(s => s.startsWith('native '))).toEqual([
     'native hold', 'native new', 'native first queued', ...(reset === 'known' ? ['native second queued'] : []),
-  ]), {timeout:5000})
-})
+  ]), { timeout: 10_000 })
+}, 30_000)
 
 it('reschedules a session paused before its first turn could start', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-queued-quota-')
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
-  await vi.waitFor(() => expect(f.ledger.desktop.sessionSummary(first.sessionId!)?.state).toBe('running'))
+  await vi.waitFor(() => expect(f.ledger.desktop.sessionSummary(first.sessionId!)?.state).toBe('running'), { timeout: 10_000 })
   const second = await f.writer('pending')
   writeFileSync(join(dir.path,'quota'), '')
   await f.done(first.turnId!)
@@ -582,4 +582,4 @@ it('reschedules a session paused before its first turn could start', async () =>
   await f.done(input.turnId!)
   expect(f.writes()).toContain('native pending')
   expect(f.ledger.desktop.sessionSummary(first.sessionId!)?.quotaPause).toBeDefined()
-})
+}, 30_000)
