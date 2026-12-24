@@ -1,11 +1,9 @@
-import { isHiddenUserEnvelope } from '@clef/contracts'
+export { dialogue, type Dialogue } from '../ports'
 import { t } from './language'
 import type { AdminResult, NativeHistorySession, ProviderAdminCommand, SessionOwnership } from '@clef/contracts'
 import type { Master } from './model'
 import { chatRun } from './child-model'
 type Query = (command: ProviderAdminCommand) => Promise<AdminResult>
-type History = Extract<AdminResult, { kind: 'detail' }>
-export type Dialogue = History['messages']
 
 export function ownershipText(info?: SessionOwnership) {
   const holder = info?.holder
@@ -33,25 +31,6 @@ export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: 
   if ((master.source === 'Antigravity' && session.driver !== 'agy') || (master.source === 'Codex' && session.driver !== 'codex') ||
       (master.source === 'Claude Code' && session.driver !== 'claude')) throw Error('ambiguous')
   return session
-}
-
-export async function dialogue({ nativeId, driver }: NativeHistorySession, query: Query, prior?: Pick<History, 'revision' | 'messages'>): Promise<Pick<History, 'messages' | 'live' | 'files' | 'clearedAt' | 'priorIds' | 'copyAt' | 'revision' | 'tokens'>> {
-  let messages: Dialogue = []
-  let offset = 0
-  for (;;) {
-    const result = await query({ kind: 'detail', driver, nativeId, dialogue:true, offset, limit: 4096, ...(!offset && prior?.revision && { revision: prior.revision }) })
-    if (result.kind !== 'detail' || result.session.nativeId !== nativeId || result.session.driver !== driver) throw Error('unverified')
-    if (!offset && prior && result.replaceFrom != null) messages = prior.messages.slice(0, result.replaceFrom)
-    for (const message of result.messages) {
-      if (message.role === 'tool' || (!message.text.trim() && !message.meta?.tools?.length && !message.meta?.thinking && !(message.role === 'user' && message.meta?.images?.length))) continue
-      // Codex records environment and instruction envelopes as user messages.
-      if (!message.human && message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
-      messages.push(message)
-    }
-    if (result.next === null) return { messages, tokens: result.tokens, live: result.live, files: result.files, clearedAt: result.clearedAt, priorIds: result.priorIds, copyAt: result.copyAt, revision: result.revision }
-    if (result.next <= offset) throw Error('invalid-cursor')
-    offset = result.next
-  }
 }
 
 export async function sendExternal(master: Pick<Master, 'id' | 'source'>, expected: NativeHistorySession, prompt: string, query: Query, mode?: 'queue' | 'fork') {

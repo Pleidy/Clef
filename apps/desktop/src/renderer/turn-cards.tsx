@@ -9,7 +9,7 @@ import type { SessionTurn, TurnChanges } from '@clef/contracts'
 import type { CommandOutput, SessionRow, TaskInfo, TurnActivity } from '../ports'
 import { turnFile } from './turn-files'
 import { perform, useTask } from './actions'
-import { t, summary as cleanSummary } from './language'
+import { t } from './language'
 import { checkLabel, mergeLabel, turnStatus } from './model'
 import type { Selection } from './shell'
 import { MergeTag } from './tree'
@@ -85,7 +85,7 @@ export function Command({ step, output, visible, expanded, load, live = false }:
   const [error, fail] = useState('')
   const status = !live && step?.status === 'running' ? 'stopped' : step?.status
   return <div className={'du-step ' + (status ?? '')}>
-    <CommandCard title={step?.changes && !step.title.startsWith('write_file') ? t('修改文件', 'Edit files') : step?.title ?? t('终端输出', 'Terminal output')} open={open} onToggle={e => {
+    <CommandCard title={step?.title ?? t('终端输出', 'Terminal output')} open={open} onToggle={e => {
         set(e.currentTarget.open)
         if (e.currentTarget.open && load) {
           fail('')
@@ -94,13 +94,10 @@ export function Command({ step, output, visible, expanded, load, live = false }:
       }}
       meta={step && status && <><Duration step={step} live={live}/>{status === 'success' ? <CircleCheck size={14} className="completed" aria-label={t('完成', 'Done')}/> :
         status === 'failed' ? <CircleX size={14} className="failed" aria-label={t('失败', 'Failed')}/> : <StatusDot state={status}/>}</>}>
-      {open && step?.command && step.command !== step.title && <pre>{step.command}</pre>}
+      {open && step?.command && <pre>{step.command}</pre>}
       {open && error && <span role="alert">{error}</span>}
       {open && (output ? visible && <Suspense><Terminal output={output} offset={output.offset}/></Suspense> : step?.output ?? step?.changes?.map(f => f.path).join('\n'))}
     </CommandCard>
-    {step?.status === 'failed' && <div role="alert" className="du-step-error">
-      {step.error ? <span title={step.error}>{cleanSummary(step.error)}</span> : (step.exitCode != null ? t('退出码 ', 'Exit code ') + step.exitCode : t('调用失败', 'Call failed'))}
-    </div>}
   </div>
 }
 

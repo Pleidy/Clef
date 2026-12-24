@@ -12,3 +12,7 @@ export function liveGrid(count: number, maxColumns: number) {
   if (count === 5 && columns === 4) return { columns, rows: 2, tall: 1, span: 2 }
   return { columns, rows: 2, tall: 2 * columns - count, span: 1 }
 }
+
+export function liveText(columns: number, width: number) {
+  return columns <= 3 ? 15 - columns : width >= 360 ? 11 : 10.5
+}

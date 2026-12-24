@@ -109,7 +109,7 @@ async function request(body: Command['body'], operationId: string = crypto.rando
   return receipt.result
 }
 
-async function readInfo(body: Extract<Command['body'], { kind: 'projectList' | 'sessionInfo' }>) {
+export async function readInfo(body: Extract<Command['body'], { kind: 'projectList' | 'sessionInfo' }>) {
   const result = await request(body)
   if (result.status !== 'accepted') throw new Error('无法读取会话')
   return readItem(result.ref!)

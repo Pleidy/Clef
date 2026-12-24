@@ -24,10 +24,11 @@ type Notification<Method, Params> = {
   params: { threadId?: string; turnId?: string } & Params;
 };
 
-type Request = { id: Id } & (
+type Request = { id: Id; params?: { itemId?: unknown } } & (
+  | { method: string; params?: undefined }
   | Notification<"item/tool/requestUserInput", { questions: Question[] }>
   | Notification<"item/commandExecution/requestApproval", { command?: string; cwd?: string; reason?: string }>
-  | Notification<"item/fileChange/requestApproval", { itemId: string; grantRoot?: string; reason?: string }>
+  | Notification<"item/fileChange/requestApproval", { grantRoot?: string; reason?: string }>
   | Notification<"item/permissions/requestApproval", { permissions: JsonObject }>
   | Notification<"mcpServer/elicitation/request", {
       message: string; requestedSchema: JsonObject;
@@ -53,35 +54,36 @@ type Frame =
     }>;
 
 function decision(turn: Turn, request: Request, edits: Map<string, string[]>): ProviderEvent[] {
-  const key = { ...turn, requestId: request.id, revision: 1, type: "decision.requested" } as const;
-  const { method, params: p } = request;
-  switch (method) {
-    case "item/tool/requestUserInput":
-      return [{ ...key, kind: "question", questions: p.questions }];
-    case "item/commandExecution/requestApproval":
-      return [{ ...key, kind: "approval", tool: "commandExecution",
-        ...(Object.keys(p).every(k => ["threadId", "turnId", "itemId", "command", "cwd", "reason"].includes(k)) &&
-          p.command === "/bin/pwd" && !p.reason && { simpleCommand: true as const }), input: {
-        command: p.command ?? "", cwd: p.cwd ?? "", reason: p.reason ?? "",
-      } }];
-    case "item/fileChange/requestApproval":
-      return [{ ...key, kind: "approval", tool: "fileChange", ...(edits.has(p.itemId) && { writePaths: edits.get(p.itemId) }), input: {
-        grantRoot: p.grantRoot ?? "", reason: p.reason ?? "",
-      } }];
-    case "item/permissions/requestApproval":
-      return [{ ...key, kind: "approval", tool: "permissions", input: p.permissions }];
-    case "mcpServer/elicitation/request":
-      if (p._meta?.codex_approval_kind === "mcp_tool_call" &&
-          !Object.keys(p.requestedSchema?.properties ?? {}).length) {
-        return [{ ...key, kind: "approval", tool: p._meta.tool_name, input: p._meta.tool_params }];
-      }
-      return [{ ...key, kind: "form", message: p.message, schema: p.requestedSchema }];
-    default: {
-      const message = "Unsupported Codex request: " + method;
-      return [{ type: "request.unsupported", message,
-        response: { id: key.requestId, error: { code: -32601, message } } }];
+  if (request.params) {
+    const { method, params: p } = request;
+    const stepId = typeof p.itemId === "string" && p.itemId;
+    const key = { ...turn, requestId: request.id, ...(stepId && { stepId }), revision: 1, type: "decision.requested" } as const;
+    switch (method) {
+      case "item/tool/requestUserInput":
+        return [{ ...key, kind: "question", questions: p.questions }];
+      case "item/commandExecution/requestApproval":
+        return [{ ...key, kind: "approval", tool: "commandExecution",
+          ...(Object.keys(p).every(k => ["threadId", "turnId", "itemId", "command", "cwd", "reason"].includes(k)) &&
+            p.command === "/bin/pwd" && !p.reason && { simpleCommand: true as const }), input: {
+          command: p.command ?? "", cwd: p.cwd ?? "", reason: p.reason ?? "",
+        } }];
+      case "item/fileChange/requestApproval":
+        return [{ ...key, kind: "approval", tool: "fileChange", ...(stepId && edits.has(stepId) && { writePaths: edits.get(stepId) }), input: {
+          grantRoot: p.grantRoot ?? "", reason: p.reason ?? "",
+        } }];
+      case "item/permissions/requestApproval":
+        return [{ ...key, kind: "approval", tool: "permissions", input: p.permissions }];
+      case "mcpServer/elicitation/request":
+        if (p._meta?.codex_approval_kind === "mcp_tool_call" &&
+            !Object.keys(p.requestedSchema?.properties ?? {}).length) {
+          return [{ ...key, kind: "approval", tool: p._meta.tool_name, input: p._meta.tool_params }];
+        }
+        return [{ ...key, kind: "form", message: p.message, schema: p.requestedSchema }];
     }
   }
+  const message = "Unsupported Codex request: " + request.method;
+  return [{ type: "request.unsupported", message,
+    response: { id: request.id, error: { code: -32601, message } } }];
 }
 
 export function createCodexParser(context: ParserContext) {

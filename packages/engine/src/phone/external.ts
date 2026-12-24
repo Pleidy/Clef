@@ -136,7 +136,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
       }
     } catch {
       result.state = 'error'
-      result.error = submit ? '未确认发送，已保留草稿。请刷新并检查占用状态。' : '无法确认原会话来源或占用状态，可查看所属子会话。'
+      result.error = submit ? '未确认发送，已保留草稿。请检查占用状态。' : '无法确认原会话来源或占用状态，可查看所属子会话。'
     }
     send(result)
   }

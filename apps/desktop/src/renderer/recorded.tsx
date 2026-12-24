@@ -53,7 +53,8 @@ const RecordedTurn = memo(function RecordedTurn({ id, turn, rows, navigate, open
       if (item.kind==='tool') {
         if (!show && item.tool.status!=='failed' && !item.output) continue
         const op=recordedAction(item.tool)
-        op.output=[item.exitCode ? t('退出码 ','Exit code ')+item.exitCode : '',item.output].filter(Boolean).join('\n')
+        op.exitCode=item.exitCode
+        op.output=[op.status !== 'failed' && item.exitCode ? t('退出码 ','Exit code ')+item.exitCode : '',item.output].filter(Boolean).join('\n')
         const tasks=dispatched(op,rows)
         if (tasks.length) {
           flush()

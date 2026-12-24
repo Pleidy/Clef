@@ -75,3 +75,18 @@
 .approval-marks mark { background: light-dark(#ffe4b4, #62451f); color: inherit; padding: 2px 4px; margin-inline: 2px; border-radius: 4px }
 .plan-body { font-size: 14px; line-height: 1.6 }
 .plan-body + textarea { margin-top: 12px; width: 100%; padding: 8px; color: inherit; background: var(--clef-rail); border: 1px solid var(--clef-line); border-radius: 8px }
+
+.decision-history,.approval-log { font-size:var(--pane-text,13px); line-height:1.65; overflow-wrap:anywhere; color:var(--clef-soft) }
+.decision-history p,.approval-log p { margin:2px 0; font-size:.93em }
+.decision-history code,.approval-log code { white-space:pre-wrap }
+.requests .decision-history { border:1px solid var(--clef-line); padding:10px 14px; border-radius:10px }
+.approval-log summary { list-style:none; display:flex; flex-wrap:wrap; gap:5px; align-items:center; cursor:pointer }
+.approval-log summary span { display:flex; align-items:center; gap:5px; color:var(--clef-green); margin-right:auto }
+.approval-log summary time { font-size:inherit }
+.approval-log[open] summary svg:last-child { transform:rotate(90deg) }
+.decision-history:has(> code),.approval-log > div { display:flex; flex-wrap:wrap; gap:3px 14px; align-items:center; justify-content:space-between }
+.decision-history code,.approval-log code { min-width:0; overflow-wrap:anywhere }
+.decision .cf-approval header { flex-wrap:wrap }
+.approval-log > div { border-top:1px solid var(--clef-line); padding:6px 0 }
+.quick-history { font-size:var(--pane-text,13px); overflow-wrap:anywhere; line-height:1.6; color:var(--clef-soft) }
+.quick-history ul { margin:4px 0; padding-left:18px }

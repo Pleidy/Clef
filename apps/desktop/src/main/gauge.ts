@@ -1,74 +1,167 @@
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { join } from 'node:path'
-import type { MetricSnapshot } from '../ports'
-import { gaugeBounds, gaugeModel, gaugeSize } from './gauge-model'
+import type { MetricSnapshot, Route } from '../ports'
+import type { GaugeFeed } from './gauge-feed'
+import { gaugeBounds, gaugeModel, gaugeSize, panelContains, panelLayout, type PanelModel } from './gauge-model'
 import markup from './gauge.html?raw'
 
-export function floating(close: () => void) {
-  let win: BrowserWindow | undefined
-  let ready = false, hidden = false, expanded = false, english = false
-  let alert=false
-  let latest: MetricSnapshot
-  let width = 0, height = 0
-  let anchor: { above: boolean; alignRight: boolean } | undefined
+function surface(bounds:Rectangle, panel:boolean) {
+  const w=new BrowserWindow({
+    ...bounds, type:process.platform==='darwin'?'panel':undefined,
+    frame:false, transparent:true, hasShadow:panel, resizable:false, alwaysOnTop:true, skipTaskbar:true,
+    show:false, acceptFirstMouse:true,
+    webPreferences:{preload:join(import.meta.dirname,'../preload/gauge.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false},
+  })
+  w.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true,skipTransformProcessType:true})
+  w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  w.webContents.on('will-navigate',e=>e.preventDefault())
+  w.webContents.ipc.on('passThrough',(_,pass)=>w.setIgnoreMouseEvents(pass===true,{forward:true}))
+  return w
+}
+
+function fit(w:BrowserWindow,b:Rectangle) {
+  const old=w.getBounds()
+  if (old.width!==b.width || old.height!==b.height || old.x!==b.x || old.y!==b.y) w.setBounds(b)
+}
+
+export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key:'floating'|'gaugeDetail',value:boolean)=>void) {
+  let dial:BrowserWindow|undefined, panel:BrowserWindow|undefined
+  let ready=false, loaded=false, hidden=false, disposed=false
+  let latest:MetricSnapshot, en=false, alarm=false
+  let first=0, end=0
+  let page=0, lastDial='', lastPanel=''
+  let pending:ReturnType<typeof setTimeout>|undefined
+  const url='data:text/html;charset=UTF-8,'+encodeURIComponent(markup)
+
   function present() {
-    if (!win || !ready || hidden) return
-    const model = gaugeModel(latest, english, expanded,alert)
-    const size = gaugeSize(model)
-    if (size.width !== width || size.height !== height) {
-      const bounds = win.getBounds()
-      // Preserve the dial's position even if the detail panel crosses the display midpoint.
-      const { above, alignRight, ...next } = gaugeBounds(screen.getDisplayMatching(bounds).workArea, size, bounds, anchor)
-      anchor = expanded ? { above, alignRight } : undefined
-      win.setBounds(next)
-      ;({width, height} = size)
+    clearTimeout(pending)
+    pending=undefined
+    if (!dial || !ready || hidden) return
+    const model=gaugeModel(latest,en,!!panel,alarm)
+    const bounds=dial.getBounds()
+    const area=screen.getDisplayMatching(bounds).workArea
+    const fixed=gaugeBounds(area,gaugeSize(model),bounds)
+    fit(dial,fixed)
+    const text=JSON.stringify(model)
+    if (lastDial!==text) {
+      dial.webContents.send('gauge',model)
+      lastDial=text
     }
-    win.webContents.send('gauge', model, anchor)
-    if (!win.isVisible()) win.showInactive()
+    if (!dial.isVisible()) dial.showInactive()
+    if (!panel) return
+    const now=Date.now()
+    const pointer=screen.getCursorScreenPoint()
+    const hover=panel.isVisible() && panelContains(panel.getBounds(),pointer)
+    const count=feed.update(latest,hover,now)
+    const {bounds:frame,...layout}=panelLayout(area,fixed,count,latest.settings.gaugeDetail,page)
+    page=layout.columns ? layout.start/layout.columns : 0
+    if (layout.columns) feed.select(layout.start,layout.end,true)
+    else feed.select(first,end,false)
+    fit(panel,frame)
+    if (hover && !panelContains(frame,pointer)) changed()
+    if (!loaded) return
+    const view:PanelModel={...layout,stats:model,cards:feed.cards(en,now)}
+    const key=JSON.stringify(view)
+    if (lastPanel!==key) {
+      panel.webContents.send('panel',view)
+      lastPanel=key
+    }
+    if (!panel.isVisible()) panel.showInactive()
   }
-  return (s: MetricSnapshot, en: boolean, hide: boolean, alarm=false) => {
-    alert=alarm
-    hidden = hide
-    if (!s.settings.enabled || !s.settings.floating) {
-      win?.destroy()
-      win = undefined
-      anchor = undefined
-      expanded = false
-      return
-    }
-    if (hide) { expanded = false; win?.hide(); return }
-    latest = s
-    english = en
-    if (win) return present()
-    ready = false
-    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-    const size = gaugeSize(gaugeModel(s, en, expanded))
-    ;({width, height} = size)
-    const {x, y} = gaugeBounds(area, size)
-    const w = win = new BrowserWindow({
-      x, y, ...size,
-      frame:false, transparent:true, hasShadow:false, resizable:false, alwaysOnTop:true, skipTaskbar:true, show:false,
-      acceptFirstMouse:true,
-      webPreferences:{preload:join(import.meta.dirname,'../preload/gauge.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false},
+
+  function changed() {
+    if (panel && !pending) pending=setTimeout(present,250)
+  }
+  function collapse() {
+    if (!panel) return
+    const w=panel
+    panel=undefined
+    loaded=false
+    first=end=0
+    lastPanel=''
+    page=0
+    feed.close()
+    if (!w.isDestroyed()) w.destroy()
+    present()
+  }
+  function toggle() {
+    if (panel) return collapse()
+    if (!dial || hidden) return
+    const w=panel=surface(dial.getBounds(),true)
+    const ipc=w.webContents.ipc
+    ipc.on('collapse',collapse)
+    ipc.on('leave',changed)
+    ipc.on('briefRows',(_,from:number,to:number)=>{
+      first=from
+      end=to
+      changed()
     })
-    w.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true,skipTransformProcessType:true})
-    w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
-    w.webContents.on('will-navigate', e=>e.preventDefault())
-    w.webContents.ipc.on('hideGauge', close)
-    w.webContents.ipc.on('moveGauge', (_, x: number, y: number) => {
-      if (w !== win || hidden || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return
-      const target = {x, y, width, height}
-      const area = screen.getDisplayMatching(target).workArea
-      const next = gaugeBounds(area, {width, height}, target)
-      w.setPosition(next.x, next.y)
-    })
-    w.webContents.ipc.on('toggleGauge', () => {
-      if (w !== win || hidden) return
-      expanded = !expanded
+    ipc.on('mode',(_,detail)=>{
+      if (typeof detail!=='boolean' || detail===latest.settings.gaugeDetail) return
+      page=0
+      save('gaugeDetail',detail)
       present()
     })
-    w.on('closed', () => { if(win === w) win = undefined })
-    w.webContents.once('did-finish-load', () => { if(w === win) { ready = true; present() } })
-    void w.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(markup))
+    ipc.on('page',(_,forward)=>{
+      page=Math.max(0,page+(forward===true?1:-1))
+      present()
+    })
+    ipc.on('openSession',(_,key)=>{
+      const route=feed.route(key)
+      if (route) { collapse(); navigate(route) }
+    })
+    w.on('closed',()=>{ if (panel===w) collapse() })
+    w.webContents.once('did-finish-load',()=>{loaded=true;present()})
+    void w.loadURL(url+'#panel')
+    present()
   }
+  function destroy() {
+    hidden=true
+    collapse()
+    clearTimeout(pending)
+    pending=undefined
+    dial?.destroy()
+    dial=undefined
+    ready=false
+    lastDial=''
+  }
+  function update(snapshot:MetricSnapshot, english:boolean, hide:boolean, alert=false) {
+    if (disposed) return
+    latest=snapshot
+    en=english
+    alarm=alert
+    if (!latest.settings.enabled || !latest.settings.floating) return destroy()
+    hidden=hide
+    if (hide) { collapse(); dial?.hide(); return }
+    if (dial) {
+      if (!dial.isVisible() || dial.getBounds().width!==latest.settings.gaugeSize+24) present()
+      else pending ??= setTimeout(present,250)
+      return
+    }
+    const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const size=gaugeSize(gaugeModel(latest,en,false))
+    const w=dial=surface(gaugeBounds(area,size),false)
+    screen.on('display-metrics-changed',present)
+    screen.on('display-removed',present)
+    screen.on('display-added',present)
+    w.webContents.ipc.on('hideGauge',()=>save('floating',false))
+    w.webContents.ipc.on('toggleGauge',toggle)
+    w.webContents.ipc.on('collapse',collapse)
+    w.webContents.ipc.on('moveGauge',(_,x:number,y:number)=>{
+      if (w!==dial || hidden || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return
+      const target={...w.getBounds(),x,y}
+      const next=gaugeBounds(screen.getDisplayMatching(target).workArea,target,target)
+      w.setPosition(next.x,next.y)
+      if (panel) present()
+    })
+    w.on('closed',()=>{
+      screen.off('display-metrics-changed',present)
+      screen.off('display-removed',present)
+      screen.off('display-added',present)
+      if (w===dial) {dial=undefined;collapse()}
+    })
+    w.webContents.once('did-finish-load',()=>{ready=true;present()})
+    void w.loadURL(url)
+  }
+  return {update,changed,collapse,expanded:()=>!!panel,dispose(){disposed=true;destroy()}}
 }

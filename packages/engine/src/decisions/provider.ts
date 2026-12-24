@@ -15,7 +15,7 @@ function fields(schema: JsonObject): Field[] {
 
 export function providerRequest(event: DecisionRequest, host: string, businessTurnId: string): Request {
   const { requestId: id, attemptId, revision, sessionId, turnId } = event
-  const key = { requestId: businessTurnId + '/' + JSON.stringify(id), attemptId, revision,
+  const key = { ...(event.stepId && { stepId: event.stepId }), requestId: businessTurnId + '/' + JSON.stringify(id), attemptId, revision,
     provider: { id, host, sessionId, turnId, ...('method' in event && { method: event.method }) } }
   if (event.kind === 'approval') {
     const prompt = JSON.stringify({ tool: event.tool, input: event.input })

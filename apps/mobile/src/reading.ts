@@ -118,6 +118,22 @@ export function refreshTurns<T extends TurnPage>(last:T|undefined,page:T):T {
   return {...page,turns:[...prefix,...turns],next:prefix.length?last.next:page.next}
 }
 
+export function externalStatus(page: PhoneExternal | undefined, online: boolean, control: boolean,
+  processing: boolean, stopping: boolean, error: string) {
+  const view = '仅可查看'
+  if (!online) return {icon:'wifi.slash' as const, label:'连接中断', action:'connect', title:'查看连接'}
+  if (error) return {icon:'exclamationmark.circle' as const, label:'读取失败', reason:error, action:'retry', title:'重试'}
+  if (stopping) return {icon:'stop.circle' as const, label:'正在停止', reason:'请稍候'}
+  if (processing || page?.state==='running') return {icon:'waveform' as const, label:'Clef 处理中', action:'stop', title:'停止'}
+  if (!page) return {icon:'clock' as const, label:'正在读取', reason:'正在载入会话记录'}
+  if (page.driver==='agy') return {icon:'eye' as const, label:view, reason:'Antigravity 会话不支持续发'}
+  if (page.error) return {icon:'eye' as const, label:view, reason:page.error.includes('缺少更早') ? '缺少更早的记录，无法续发' : page.error}
+  if (!control) return {icon:'eye' as const, label:view, reason:'这台手机没有发送权限'}
+  if (page.state==='busy') return {icon:'desktopcomputer' as const, label:'正在电脑上使用', reason:'仅可查看，电脑空闲后可续发'}
+  if (page.state!=='available' || !page.ticket) return {icon:'eye' as const, label:view, reason:'没有发送凭证'}
+  return {canSend:true, icon:'checkmark.circle' as const, label:'可以继续发送', reason:'发送前需确认'}
+}
+
 // The recent-history cursor counts messages before this page, not a page number.
 // Only retain the previous prefix if the overlap proves this was an append.
 export function mergeLatest(last:PhoneExternal|undefined,page:PhoneExternal):PhoneExternal {

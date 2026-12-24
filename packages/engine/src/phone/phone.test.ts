@@ -258,7 +258,7 @@ it('uses the original history cursor after filtering and keeps the latest output
   expect(Buffer.byteLength(JSON.stringify(page.messages.map((m:{outputs:unknown})=>m.outputs)))).toBeLessThanOrEqual(65536)
 })
 
-it('negotiates v21 through v30 per peer while keeping Gemini child sessions visible', async () => {
+it('negotiates v21 through v31 per peer while keeping Gemini child sessions visible', async () => {
   using dir = mkdtempDisposableSync('/tmp/clef-phone-')
   const ledger = await openLedger(dir.path)
   const state = ledger.desktopState()
@@ -270,6 +270,10 @@ it('negotiates v21 through v30 per peer while keeping Gemini child sessions visi
   const child = transition(state, { type: 'dispatch', operationId: 'start', taskId: 'task', runId: 'run',
     attemptId: 'a', sessionId: 'child', turnId: 'turn', input: 'test', workspaceId: dir.path, execution: { routeId: 'gemini' },
     name: taskLabel({ title: 'Child', master_session_id: 'master', master_source: 'CLI' })! }, 1)
+  child.state.decisions.ask = { status:'pending', turnId:'turn', requestedAt:2, request:{
+    requestId:'ask', attemptId:'a', revision:1, stepId:'tool', kind:'approval', prompt:'pwd',
+    detail:{kind:'approval',text:'pwd',sessionApproval:false}
+  } }
   vi.spyOn(ledger, 'desktopState').mockReturnValue(child.state)
   try {
     vi.spyOn(ledger.desktop, 'sessionSummary').mockReturnValue({
@@ -278,7 +282,7 @@ it('negotiates v21 through v30 per peer while keeping Gemini child sessions visi
       activity:'commandExecution', stoppedBy:'master', repeatedCommand:{command:'pwd',times:8}, quotaPause:{auto:true,resetsAt:1000},
     })
     expect(versions).toEqual({ min: PROTOCOL_VERSION, max: PROTOCOL_VERSION })
-    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30]) {
+    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
@@ -297,6 +301,7 @@ it('negotiates v21 through v30 per peer while keeping Gemini child sessions visi
       for (const frame of summaries) {
         const summary = PhoneFrame.parse(frame)
         if (summary.type !== 'phone.summary') throw Error(summary.type)
+        if (!summary.more) expect(summary.decisions[0].decision.stepId).toBe(max >= 31 ? 'tool' : undefined)
         for (const row of summary.sessions) {
           if(row.session==='master' && max===30) expect(row.state).toBeUndefined()
           if(row.session==='child')expect(row.activity).toBe(max>=28?'commandExecution':undefined)

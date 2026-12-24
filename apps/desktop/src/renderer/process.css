@@ -4,20 +4,23 @@
 }
 .chat-actions > summary,.thought > summary,.round-summary {cursor:pointer;list-style:none;border-radius:5px}
 .chat-actions > summary:hover,.thought > summary:hover,.round-summary:hover,.dispatch-list button:hover {background:var(--clef-panel)}
-.chat-actions > summary {display:grid;grid-template-columns:16px minmax(0,1fr) auto 36px 74px 15px}
-.op-status {grid-column:3;display:flex;gap:8px}
+.chat-actions > summary {display:grid;row-gap:2px;grid-template-columns:16px minmax(0,1fr) auto auto auto 15px auto}
+.chat-actions .op-status {grid-column:3;display:flex;gap:5px;flex-wrap:wrap;font-size:.92em}
 .chat-actions > summary button {color:inherit;text-decoration:underline}
 .chat-actions > summary small {grid-column:4}
 .chat-actions > summary :is(time,small) {font-size:12px;text-align:right;color:var(--clef-muted)}
 .chat-actions > summary > span span,.thought svg,.chat-actions svg:first-child,.round-summary,.running-line {color:var(--clef-muted)}
-.chat-actions > summary > svg:last-child {color:var(--clef-green)}
-.chat-actions[data-stopped=true] > summary > svg:last-child {color:var(--clef-muted)}
+.chat-actions > summary .completed {color:var(--clef-green)}
+.chat-actions > summary .stopped,.chat-actions > summary .op-chevron {color:var(--clef-muted)}
+.chat-actions[open] > summary .op-chevron,.round-summary[aria-expanded=true] svg {transform:rotate(90deg)}
+.op-status b {display:inline-flex;align-items:center;gap:4px}
+.chat-actions .command-failure {display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:var(--op-gap,9px);align-items:center;color:var(--clef-red);overflow-wrap:anywhere}
+.chat-actions > summary .command-failure {grid-column:1/-1}
+.command-failure svg {justify-self:center}
 .chat-actions[data-error=true] > summary,.chat-actions[data-error=true] > summary :is(span,svg),.op-detail[data-failed=true] {color:var(--clef-red)}
 .op-detail pre,.thought pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--clef-panel);border-radius:7px;padding:10px;margin:4px 0;font:12px/1.65 var(--mono)}
 .thought pre {max-height:240px;overflow:auto;font-family:inherit;font-size:13px}
 .turn-process .op-detail .cf-card {border:0;background:none}
-.round-summary span {font-size:18px}
-.round-summary[aria-expanded=true] span {transform:rotate(90deg)}
 .running-line {height:32px;flex:none;font-size:12px;white-space:nowrap;overflow:hidden}
 .running-line i,.dispatch-list i,.agent-tree i,.child-title i {display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--clef-blue);flex:none}
 :is(.dispatch-list,.agent-tree,.child-title) i[data-state=completed]{background:var(--clef-green)}

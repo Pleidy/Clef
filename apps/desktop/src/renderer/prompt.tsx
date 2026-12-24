@@ -1,6 +1,6 @@
 import { Reveal } from './reading'
 import { useContext, Suspense, useLayoutEffect, useRef, useState } from 'react'
-import { Attachments, Check, Copy, Markdown, Undo2, type Attachment, type Preview } from '@clef/desktop-ui'
+import { Attachments, Check, ChevronDown, Copy, Markdown, Undo2, type Attachment, type Preview } from '@clef/desktop-ui'
 import { t } from './language'
 
 export function looksLikeMarkdown(text: string) {
@@ -19,30 +19,42 @@ type TextProps = {
   locale?: 'zh-CN' | 'en'
 }
 
-export function RichText({ text, prefix, markdown = true, onLink = window.clef.openLink, resolveFile, locale }: TextProps & { markdown?: boolean }) {
+export function RichText({ text, actions, prefix, markdown = true, onLink = window.clef.openLink, resolveFile, locale }: TextProps & { markdown?: boolean; actions?: boolean }) {
   const body = useRef<HTMLDivElement>(null)
+  const [pane, setPane] = useState(false)
   const [long, setLong] = useState(false)
   const [open, setOpen] = useState(false)
   const reveal = useContext(Reveal)
   useLayoutEffect(() => { if (reveal) setOpen(true) }, [reveal])
   useLayoutEffect(() => {
     const element = body.current!
-    const measure = () => setLong(element.offsetHeight > 160)
+    const pane = !!element.closest('.pane .turn-input')
+    setPane(pane)
+    const measure = () => setLong(element.scrollHeight > (pane ? parseFloat(getComputedStyle(element).lineHeight) * 2 : 160))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
+  const heading = pane && !prefix && /^(?:#{1,6} )?([^。！？；，,.!?;\n\r]{1,24})\r?\n(?=\s*\S)/.exec(text)
+  const title = heading && !/^([-*+] |\d+[、)]|\x60\x60\x60)/.test(heading[1]) ? heading : null
+  const content = title ? text.slice(title[0].length).trimStart() : text
+  const controls = long && <div className="rich-actions">
+    <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('收起', 'Collapse') : t('展开全文', 'Show full text')}
+      {pane && <ChevronDown size={13}/>}
+    </button>
+    {!actions && <button onClick={() => navigator.clipboard.writeText(text)}>{t('复制', 'Copy')}</button>}
+  </div>
   return <div className="rich-text">
+    {pane && (title || long) && <div className="prompt-heading">
+      {title && <strong>{title[1].replace(/^\*\*(.+)\*\*$/, '$1')}</strong>}{controls}
+    </div>}
     <div className={long && !open ? 'rich-fold' : undefined}>
       <div ref={body}>{prefix}{markdown ? <div className="du">
-        <Suspense fallback={text}><Markdown {...{ text, onLink, resolveFile, locale }}/></Suspense>
-      </div> : text}</div>
+        <Suspense fallback={content}><Markdown text={content} {...{ onLink, resolveFile, locale }}/></Suspense>
+      </div> : content}</div>
     </div>
-    {long && <div className="rich-actions">
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('收起', 'Collapse') : t('展开全部', 'Show all')}</button>
-      <button onClick={() => navigator.clipboard.writeText(text)}>{t('复制', 'Copy')}</button>
-    </div>}
+    {!pane && controls}
   </div>
 }
 
@@ -72,7 +84,7 @@ export function UserPrompt({ attachments, preview, actions, rewind, ...props }: 
   return <>
     <div className="turn-input">
       {attachments && <Attachments files={attachments} preview={preview}/>}
-      {props.text && <RichText {...props} markdown={looksLikeMarkdown(props.text)}/>}
+      {props.text && <RichText {...props} actions={actions} markdown={looksLikeMarkdown(props.text)}/>}
     </div>
     {actions && <PromptActions text={props.text} rewind={rewind}/>}
   </>

@@ -98,6 +98,8 @@ export function activityLabel(row: Pick<SessionRow, 'state' | 'activity' | 'agen
   const steps: Record<string, string> = {
     run_command: t('执行命令', 'Executing command'), write_file: t('修改文件', 'Editing files'),
     read_file: t('读取文件', 'Reading files'), search_web: t('搜索网页', 'Searching the web'), manage_task: t('管理任务', 'Managing tasks'),
+    mcpToolCall: t('正在调用工具', 'Using a tool'), dynamicToolCall: t('正在调用工具', 'Using a tool'),
+    collabAgentToolCall: t('正在协作', 'Collaborating'), webSearchCall: t('搜索网页','Searching the web'),
     commandExecution: t('执行命令', 'Executing command'), fileChange: t('修改文件', 'Editing files'),
     reasoning: t('思考中', 'Reasoning'), agentMessage: t('生成回复', 'Writing reply'),
     webSearch: t('搜索网页', 'Searching the web'), plan: t('更新计划', 'Updating plan'),

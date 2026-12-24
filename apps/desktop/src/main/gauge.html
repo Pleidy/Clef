@@ -30,9 +30,6 @@
   [hidden]{display:none!important}
   body{display:flex;align-items:center;justify-content:center;margin:0;height:100vh;overflow:hidden;user-select:none;
     font:500 11px/1.25 -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
-  main{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
-  main.above{flex-direction:column-reverse}
-  main.right{align-items:flex-end}
   .gauge{position:relative;width:var(--diameter);height:var(--diameter)}
   .dial{width:144px;height:144px;transform-origin:top left;transform:scale(var(--scale));position:relative;text-align:center;isolation:isolate;border-radius:50%;
     background:var(--rim);box-shadow:0 4px 9px var(--shadow),0 1px 3px var(--edge),inset 0 0 0 .5px var(--edge),inset 0 1px 1px var(--shine);
@@ -58,7 +55,7 @@
     .glow #arc{transition:stroke-dashoffset .45s ease-out}
     .glow #bead{transition:transform .45s ease-out}
   }
-  .label,.speed,.network span,.summary,.session,.history{display:flex;align-items:center}
+  .label,.speed{display:flex;align-items:center}
   .label,.speed,.vitals,.traffic{position:absolute;left:0;right:0;justify-content:center}
   .label{top:28px;height:14px;gap:5px;font-size:9.5px;white-space:nowrap;color:var(--green);font-weight:620}
   [data-phase=tool]{--phase:var(--accent)}
@@ -80,7 +77,7 @@
   #quotaName{font-weight:600}
   .vitals small{font-size:9px;line-height:11px;letter-spacing:.1px}
   .vitals b{display:block;font-size:11px;line-height:14px;font-weight:650;letter-spacing:-.2px}
-  #quota.low b,.session[data-phase=waiting] .phase{color:var(--amber)}
+  #quota.low b{color:var(--amber)}
   :lang(en) .label{font-size:9px;gap:4px}
   .traffic{display:flex;gap:6px;top:91px;font-size:8.5px;line-height:11px;font-weight:600}
   .traffic b{font-weight:600;color:var(--muted)}
@@ -101,8 +98,6 @@
   .tiny .unit{font-size:13px}
   .tiny .vitals small{font-size:12px;line-height:14px}
   .tiny .vitals b{font-size:12.5px;line-height:15px;letter-spacing:-.45px}
-  #system{display:grid;grid-template-columns:1fr 1.3fr .8fr;height:36px;align-items:center;border-top:1px solid var(--rule)}
-  #system b{font-size:12px;line-height:16px}
   button{display:grid;place-items:center;cursor:pointer;background:none;border:none;color:var(--muted);
     padding:0;position:absolute;outline-offset:-1px;-webkit-app-region:no-drag}
   button:hover,button:focus-visible{color:var(--ink)}
@@ -111,32 +106,103 @@
     box-shadow:0 1px 5px var(--shadow),inset 0 0 0 .5px var(--edge)}
   .gauge:hover #close,#close:focus-visible{opacity:1}
   .minimal #close{top:-4px;right:-4px}
-  .details{width:232px;border-radius:16px;padding:10px 13px;background:var(--paper);
-    box-shadow:0 3px 9px var(--shadow),inset 0 0 0 .7px var(--edge);-webkit-app-region:drag}
-  .summary,.history,.network{justify-content:space-between;gap:8px}
-  .summary{height:18px;color:var(--muted);font-size:10px}
-  .summary b{font-size:11px;flex:none;color:var(--ink)}
-  #status,.clip{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-  .history{height:34px;color:var(--muted);font-size:10px}
-  #chart{width:132px;height:28px;color:var(--accent)}
-  .stats{height:38px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding-top:3px}
-  .stat{min-width:0}
-  small{display:block;font-size:10px;font-weight:500;color:var(--muted);line-height:13px}
-  .stats b{font-size:13px;letter-spacing:-.25px;line-height:18px;font-weight:630}
-  .network{display:flex;height:23px;font-size:10px;border-top:1px solid var(--rule)}
-  .network span{gap:3px}
+  small{display:block;font-size:12px;font-weight:500;color:var(--muted)}
+  #status,.clip{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
   .down{color:var(--green)}.up{color:var(--accent)}
-  #sessions{overflow:auto;overscroll-behavior:contain;-webkit-app-region:no-drag;margin-right:-8px;padding-right:4px}
-  #sessions::-webkit-scrollbar{width:4px}
-  #sessions::-webkit-scrollbar-thumb{background:var(--rule);border-radius:4px}
-  .session{gap:6px;height:35px;border-top:1px solid var(--rule)}
-  .session div{min-width:0;flex:1}
-  .session b{font-weight:600}
-  .session .phase{font-size:10px;color:var(--muted)}
+  #details{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;--wash:light-dark(#f0f4fa,#141c29);
+    border-radius:19px;background:linear-gradient(var(--paper),var(--wash) 130px);box-shadow:inset 0 0 0 1px var(--rule);
+    font-size:12px;line-height:1.45;font-weight:450}
+  #details button{position:static;font:inherit;font-weight:600}
+  #details button:disabled{opacity:.5;cursor:default}
+  #details button:focus-visible,#sessions :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  header,.trend,.stats,.options,#pages,#modes,.row,.phase,footer,.step{display:flex;align-items:center}
+  header{flex:none;height:134px;padding:0 20px;flex-wrap:wrap;overflow:auto}
+  .trend{flex:1;gap:12px;min-width:74px;height:60px;white-space:nowrap}
+  #today{font-size:15px}#chart{width:114px;min-width:18px;height:34px;color:var(--accent)}
+  .options{gap:14px;max-width:72%;color:var(--muted)}
+  #origin{max-width:148px;min-width:0;text-align:center}
+  #pages{white-space:nowrap;justify-content:center;color:var(--ink);font-weight:650}
+  #pages button{width:28px;height:24px;font-size:20px;line-height:1}
+  #modes{padding:3px;background:var(--rule);border-radius:9px}
+  #modes button{min-width:46px;height:24px;padding:0 7px;border-radius:6px}
+  #modes [aria-pressed=true]{color:var(--ink);background:var(--paper);box-shadow:0 1px 4px var(--edge)}
+  .stats{order:1;flex:1 0 100%;height:74px;justify-content:space-between;border-top:1px solid var(--rule);gap:6px}
+  .stats>div{white-space:nowrap}.stats b{font-size:16px;font-weight:640}
+  #network{font-size:11px;line-height:1.7}
+  .wide header{padding:0 24px;gap:24px;height:94px;flex-wrap:nowrap}
+  .wide .trend{flex:none;border-right:1px solid var(--rule);padding-right:28px;height:46px;gap:24px}
+  .wide #chart{width:160px}
+  .wide .options{order:1;min-width:0}.wide .stats{order:0;flex:1;border:0}.wide .stats b{font-size:19px}
+  #sessions{overflow:auto;overscroll-behavior:contain;flex:1;min-height:0}
+  .detailed #sessions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+    padding:0 14px 14px;gap:14px}
+  article{--tint:var(--phase,var(--green));display:flex;flex-direction:column;background:var(--paper);overflow:hidden}
+  article[data-phase=failed]{--phase:light-dark(#bd3544,#ff9898)}
+  article[data-phase=stopped]{--phase:var(--muted)}
+  article[role=button]{cursor:pointer}
+  article[role=button]:hover .head{background:color-mix(in srgb,var(--accent) 5%,var(--paper))}
+  article[role=button] .meta::after{content:'↗';font-size:16px;line-height:16px}
+  .detailed article{border-radius:13px;border:1px solid var(--rule);box-shadow:0 2px 5px #00000005}
+  .head{height:72px;flex:none;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:5px;padding:0 18px;border-top:1px solid var(--rule)}
+  .detailed .head{padding:0 15px;border-top:0;border-bottom:1px solid var(--rule)}
+  article[data-phase=waiting] .head{background:light-dark(#fff8e9,#3b3022)}
+  .detailed article[data-phase=waiting],article[data-phase=waiting] .head{border-color:color-mix(in srgb,var(--amber) 52%,var(--paper))}
+  .row,footer{gap:12px;color:var(--muted);white-space:nowrap}
+  .row>*:first-child{margin-right:auto}
+  .title{font-size:14px;font-weight:640;color:var(--ink)}
+  .phase{gap:5px;color:var(--tint);font-weight:630}
+  .short{max-width:38%}.phase{flex:none}.meta{gap:20px}
+  #details:not(.detailed) .meta::after,.detailed .brief,#details:not(.detailed) .body,#details:not(.detailed) footer{display:none}
+  .body{flex:auto;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;white-space:pre-wrap;
+    display:flex;flex-direction:column;gap:15px;padding:15px;font-size:14px;line-height:1.58;overflow-anchor:none}
+  .body>*{flex:none}.body div:empty,.row :empty:not(i){display:none}
+  .user:has(span:empty){display:none}.user{align-self:end;max-width:94%;padding:9px 12px;border-radius:10px 10px 2px 10px;background:var(--wash)}
+  .user span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .step{color:var(--muted);font-size:12px;gap:8px;min-height:26px}
+  .step svg{width:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linejoin:round}
+  .step b{margin-left:auto;color:var(--green)}.step .error{color:light-dark(#bd3544,#ff9898)}
+  .note{margin-top:auto;background:color-mix(in srgb,var(--tint) 7%,transparent);border-radius:9px;padding:10px 11px}
+  .note b{display:block;color:var(--tint);font-size:12px}.note div{font-size:13px;margin-top:4px}
+  footer{justify-content:space-between;flex:none;border-top:1px solid var(--rule);padding:0 14px;height:41px}
+  footer strong{color:var(--ink);font-weight:600}
+  @media(max-width:1150px){
+    .wide header{gap:14px;padding:0 15px}.wide .trend{gap:8px;padding-right:12px}.wide #chart{width:80px}
+    .wide .stats b{font-size:16px}.wide #origin{max-width:108px}.wide .options{gap:8px}
+  }
+  @media(max-width:870px){
+    .wide #chart{width:74px}.wide .stats b{font-size:14px}
+    .wide:has(#network:not([hidden])) #chart{display:none}
+  }
+  @media(max-width:464px){
+    header{padding:0 14px}.trend{gap:7px}.options{gap:7px}#origin{max-width:116px}
+    :has(#network:not([hidden])) .stats b{font-size:14px}
+    .stats{gap:4px}.stats small{font-size:11px}
+  }
+  @media(max-width:400px){
+    .stats{overflow:auto}.body,.head,.detailed .head,footer{padding-inline:9px}
+    #origin{max-width:90px}.row,footer{gap:6px}
+  }
+  .body::-webkit-scrollbar,#sessions::-webkit-scrollbar{width:5px}
+  .body::-webkit-scrollbar-thumb,#sessions::-webkit-scrollbar-thumb{background:var(--edge);border-radius:6px}
+  .body{font-weight:400}
+  .short{flex-shrink:2}.brief.clip{min-width:0}
+  @media(max-width:380px){
+    .trend{min-width:45px}.trend #chart{display:none}
+    .options{max-width:80%}.stats{flex-wrap:wrap;justify-content:space-around}
+    #details:has(#network:not([hidden])) .stats>div{flex-basis:19%}
+    .stats b{font-size:13px}.stats small{font-size:10px}
+  }
+  .step span{min-width:0}.step b{flex:none}
+  #details:not(.detailed) header{max-height:100%}
+  #details:not(.detailed):has(article) header{max-height:70%}
+  @media(max-height:290px){
+    .detailed header{height:46vh}.detailed .trend,.detailed .stats{height:48%}
+    .detailed .head{height:48px;gap:0}footer{height:28px}.detailed #sessions{padding-bottom:4px}
+  }
 </style>
 <main hidden>
   <div class="gauge">
-    <button type="button" class="dial" id="dial" aria-expanded="false" aria-controls="details" aria-describedby="status speed vitals">
+    <button type="button" class="dial" id="dial" aria-expanded="false" aria-describedby="status speed vitals">
       <svg class="ring" viewBox="0 0 144 144" aria-hidden="true">
         <defs>
           <linearGradient id="spectrum" gradientUnits="userSpaceOnUse" x1="12" x2="130" y1="98" y2="30">
@@ -169,9 +235,10 @@
     </button>
     <button id="close"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"><path d="M4 4l8 8M4 12l8-8" /></svg></button>
   </div>
-  <section class="details" id="details" hidden>
-    <div class="summary"><b id="today"></b><span id="source" class="clip"></span></div>
-    <div class="history"><span id="recent"></span>
+</main>
+<section id="details" hidden>
+  <header>
+    <div class="trend"><div><b id="today"></b><small id="recent"></small></div>
       <svg id="chart" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
         <defs><linearGradient id="wash" x1="0" x2="0" y1="0" y2="1"><stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
         <path id="fill" fill="url(#wash)"/>
@@ -179,23 +246,41 @@
         <circle id="tip" cx="96" r="2.5" fill="currentColor"/>
       </svg>
     </div>
-    <div class="stats">
-      <div class="stat"><small id="inputLabel"></small><b id="input"></b></div>
-      <div class="stat"><small id="outputLabel"></small><b id="output"></b></div>
-      <div class="stat"><small id="peakLabel"></small><b id="peak"></b></div>
+    <div class="options">
+      <div id="origin"><div id="source" class="clip"></div>
+        <div id="pages"><button id="prev">‹</button><span id="range"></span><button id="next">›</button></div>
+      </div>
+      <div id="modes"><button id="brief"></button><button id="detail"></button></div>
     </div>
-    <div id="system" hidden>
+    <div class="stats">
+      <div><small id="inputLabel"></small><b id="input"></b></div>
+      <div><small id="outputLabel"></small><b id="output"></b></div>
+      <div><small id="peakLabel"></small><b id="peak"></b></div>
       <div><small>CPU</small><b id="detailCPU"></b></div>
       <div><small id="detailRAM"></small><b id="detailMemory"></b></div>
       <div><small id="detailQuota"></small><b id="detailLeft"></b></div>
+      <div id="network"><div><b class="down">↓</b> <span id="rx"></span></div><div><b class="up">↑</b> <span id="tx"></span></div></div>
     </div>
-    <div class="network" id="network" hidden>
-      <span><b class="down">↓</b><span id="rx"></span></span><span><b class="up">↑</b><span id="tx"></span></span>
-    </div>
-    <div id="sessions"></div>
-  </section>
-</main>
+  </header>
+  <div id="sessions"></div>
+</section>
 <template id="session">
-  <div class="session"><i class="dot"></i><div><div class="clip"></div><small class="clip"></small></div><span class="phase"></span><b></b></div>
+  <article>
+    <div class="head">
+      <div class="row"><b class="clip title"></b><span class="phase"><i class="dot"></i><span></span></span><span class="brief clip short"></span></div>
+      <div class="row meta"><span class="clip"></span><span class="brief"></span><span class="brief"></span></div>
+    </div>
+    <div class="body">
+      <div class="user"><span></span></div>
+      <div class="earlier"></div>
+      <div class="steps"></div>
+      <div class="answer"></div>
+      <div class="note"><b></b><div></div></div>
+    </div>
+    <footer><span class="clip"></span><strong></strong><span></span></footer>
+  </article>
+</template>
+<template id="step">
+  <div class="step"><svg viewBox="0 0 24 24"><path/></svg><span></span><b></b></div>
 </template>
 </html>

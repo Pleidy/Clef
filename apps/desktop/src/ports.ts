@@ -1,3 +1,4 @@
+import { isHiddenUserEnvelope, type NativeHistorySession } from '@clef/contracts'
 import type { TriggerConfig } from '@clef/engine/src/triggers/schema.ts'
 import type { WorkflowPreset } from '@clef/engine/src/workflows/schema.ts'
 export type { WorkflowPreset, WorkflowStep, WorkflowSummary } from '@clef/engine/src/workflows/schema.ts'
@@ -7,7 +8,7 @@ export type TriggerItem = {
   summary: Record<string, unknown> | null; error: string | null
 }
 import type {
-  ProviderNetwork, QuickNotice, QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
+  Decision, ProviderNetwork, QuickNotice, QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
   AdminResult, Driver, FeatureProgress, FileAction, FilePage, FileQuery, GitAction, PairedDevice, PhoneNotice, ProjectList,
   ProviderAdminCommand, Receipt, SessionInfo, AgentPage, Answer, Counts, LocalCatalog, StorageUsage, DesktopActivity, DesktopNotice, ProviderHealth, ServiceStatus, TerminalCommand, TerminalEvent, TerminalTab,
 } from '@clef/contracts'
@@ -79,7 +80,31 @@ export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remot
 export type WorkerDraft = {routeId:string;model:string;effort:string}
 export { actionKind, category, groups, describe as describeProcess, type ProcessAction } from '@clef/product/process'
 export { checkLabel, handoffStatus, checkReason } from '@clef/product/checks'
-export type Route = { claudeNetwork?: boolean; worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
+type Query = (command: ProviderAdminCommand) => Promise<AdminResult>
+type History = Extract<AdminResult, { kind: 'detail' }>
+export type Dialogue = History['messages']
+
+export async function dialogue({ nativeId, driver }: NativeHistorySession, query: Query, prior?: Pick<History, 'revision' | 'messages'>, active = () => true): Promise<Pick<History, 'messages' | 'live' | 'files' | 'clearedAt' | 'priorIds' | 'copyAt' | 'revision' | 'tokens'>> {
+  let messages: Dialogue = []
+  let offset = 0
+  for (;;) {
+    if (!active()) throw Error('cancelled')
+    const result = await query({ kind: 'detail', driver, nativeId, dialogue:true, offset, limit: 4096, ...(!offset && prior?.revision && { revision: prior.revision }) })
+    if (result.kind !== 'detail' || result.session.nativeId !== nativeId || result.session.driver !== driver) throw Error('unverified')
+    if (!offset && prior && result.replaceFrom != null) messages = prior.messages.slice(0, result.replaceFrom)
+    for (const message of result.messages) {
+      if (message.role === 'tool' || (!message.text.trim() && !message.meta?.tools?.length && !message.meta?.thinking && !(message.role === 'user' && message.meta?.images?.length))) continue
+      // Codex records environment and instruction envelopes as user messages.
+      if (!message.human && message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
+      messages.push(message)
+    }
+    if (result.next === null) return { messages, tokens: result.tokens, live: result.live, files: result.files, clearedAt: result.clearedAt, priorIds: result.priorIds, copyAt: result.copyAt, revision: result.revision }
+    if (result.next <= offset) throw Error('invalid-cursor')
+    offset = result.next
+  }
+}
+
+export type Route = { externalTitle?: string; claudeNetwork?: boolean; worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
 export const quickKey = (id: string) => JSON.stringify(['quick', id])
 export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {
   return { panel: 'session', sessionId, runId, turnId }
@@ -101,6 +126,60 @@ export function failureAction(reason: string) {
   if (/^(overloaded|server_error|API error|network_error|connection_error)$/.test(code) ||
     /network error|fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|网络错误/i.test(reason)) return 'continue'
   return 'retry'
+}
+
+export function requestData(text: string) {
+  try { return JSON.parse(text) } catch { return undefined }
+}
+
+export function requestText({ prompt }: Pick<Decision, 'prompt'>) {
+  if (prompt.kind === 'form' && prompt.text.startsWith('[')) return prompt.fields.map(f => f.label).join(' · ')
+  if (prompt.kind !== 'approval') return prompt.text
+  const detail = requestData(prompt.text)
+  return String(detail?.input?.command ?? detail?.input?.CommandLine ?? detail?.input?.rawInput?.command ?? detail?.input?.reason ?? detail?.input?.file_path ?? detail?.tool ?? prompt.text)
+}
+
+export const coordination = {
+  zh: '用户已在 Clef 中指定了子会话，派发由应用处理。请仅确认收到，不重复派发或执行。',
+  en: 'Clef handles this delegation. Acknowledge only, without starting additional work.',
+}
+
+export function displayedRequest(input: string, title: string) {
+  const [lead, ...body] = input.split('\n')
+  const lines = Object.values(coordination).includes(lead) && body[0]?.trim().slice(0, 48) === title
+    ? body : [lead, ...body]
+  const attachments = []
+  while (lines.length) {
+    const match = /^附件 · \/.+\/attachments\/([a-f\d-]{36}\/([^/]+))$/i.exec(lines.at(-1)!)
+    if (!match) break
+    attachments.unshift({ id: match[1], name: match[2], image: /\.(png|jpe?g|gif|webp)$/i.test(match[2]) })
+    lines.pop()
+  }
+  return { text:lines.join('\n'), attachments }
+}
+
+export function plainText(raw:string) {
+  return raw.replace(/^```.*$|^\s*\|?[:| -]+\|\s*$/gm, '')
+    .replace(/^[ \t]*#{1,6}[ \t]*/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*|`/g, '').trim()
+}
+
+function toolLabel(raw: string, t: (zh: string, en: string) => string) {
+  const match = /^(commandExecution|fileChange|mcpToolCall|dynamicToolCall|collabAgentToolCall|webSearch|read_file|write_file|run_command|manage_task|search_web)(?: · exit (-?\d+))?$/.exec(raw)
+  if (match) {
+    const [,kind, code] = match
+    if (code) return t('命令失败，退出码 ', 'Command failed, exit code ') + code
+    if (kind === 'commandExecution' || kind === 'run_command') return t('运行命令','Run command')
+    if (kind === 'fileChange' || kind === 'write_file') return t('修改文件','Edit files')
+    if (kind === 'read_file') return t('读取文件','Read file')
+    if (kind === 'manage_task') return t('管理任务','Manage task')
+    if (kind === 'webSearch' || kind === 'search_web') return t('搜索网页','Search the web')
+    return t('调用工具','Call tool')
+  }
+}
+
+export function describeAction(raw: string, t: (zh: string, en: string) => string) {
+  return toolLabel(raw, t) ?? startupHint(raw, t)?.split('\n')[0] ?? (/^[a-z]+(?:[-_][a-z]+)+$/.test(raw) ? t('执行失败，请查看详情。','Execution failed. Review the details.') : raw)
 }
 
 export function startupHint(reason: string, t: (zh: string, en: string) => string) {
@@ -177,6 +256,7 @@ export type MetricSource = import('./metric-sources').SourceId
 export type MetricSettings = {
   enabled: boolean; cpu: boolean; memory: boolean; speed: boolean; weekly: boolean; running: boolean
   network: boolean; floating: boolean; animate: boolean; manual: boolean; all: boolean
+  gaugeDetail: boolean
   gaugeSize: number
   codexQuota: boolean; desktopQuota: boolean; agyQuota: boolean; pin: string
   sources: Record<MetricSource, boolean>; folders: Record<MetricSource, string[]>
@@ -196,7 +276,8 @@ export type MetricPhase = 'generating'|'tool'|'waiting'
 export type NativeStats = {
   daily: Record<string, Record<string, MetricTotal>>
   nativeTiming?:Record<string,{ms:number;timed:number}>
-  quotas: MeterQuota[]; current: {sid?:string; name:string; estimated?:boolean; rate:number; at:number; model?:string; effort?:string; phase?:MetricPhase; until?:number}[]
+  quotas: MeterQuota[]; finished?: {sid:string; state:'completed'|'failed'|'stopped'}[]
+  current: {sid?:string; start?:number; name:string; estimated?:boolean; rate:number; at:number; model?:string; effort?:string; phase?:MetricPhase; until?:number}[]
   paths?:Partial<Record<MetricSource,boolean[]>>; failures?:MetricSource[]
   files: Partial<Record<MetricSource,number>>; busy:boolean; errors:number
 }
@@ -204,7 +285,7 @@ export type MetricSnapshot = {
   settings:MetricSettings; data:NativeStats; quotas:MeterQuota[]
   today: MetricTotal; total:MetricTotal; history:Record<string,MetricTotal>
   rate:number; estimated?:boolean; peak:number; cpu:number|null; memory:number|null; trend:number[]
-  agents:{title:string; model?:string; effort?:string; provider:string; rate:number; estimated?:boolean; at:number; phase?:MetricPhase}[]
+  agents:{sid?:string; session?:string; turnId?:string; start?:number; title:string; model?:string; effort?:string; provider:string; rate:number; estimated?:boolean; at:number; phase?:MetricPhase}[]
   traffic:{name:string; rx:number; tx:number}[]; networkError:boolean; networkReady:boolean
   cooldown:number; message:string; running:number; updated:number
 }
@@ -328,13 +409,30 @@ export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' |
 export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' | 'undo' | 'convertProject' | 'cleanupWorktree' }>
 export interface TurnActivity {
   verification?: import('@clef/product').Verification
-  steps: { id: string; kind: 'tool' | 'plan' | 'agent'; title: string; status: 'success' | 'failed' | 'running'
+  steps: { id: string; current?: string; kind: 'tool' | 'plan' | 'agent'; title: string; status: 'success' | 'failed' | 'running'
     startedAt?: number; endedAt?: number; durationMs?: number; launched?: boolean; error?: string; exitCode?: number; command?: string; output?: string
     prompt?: string; tokens?: number; model?: string; effort?: string; reads?: { path: string; text: string }[]
     changes?: { path: string; diff?: string }[] }[]
-  messages: { id: string; index: number; at?: number; questions?: QuickQuestion[] }[]
+  messages: { id: string; index: number; at?: number; questions?: QuickQuestion[]; answered?: boolean; answerId?: string }[]
   images: { artifactId: string; ref: string; localPath?: string; src: string; summary?: string }[]
 }
+export function stepTitle(step: TurnActivity['steps'][number], t: (zh: string, en: string) => string) {
+  return step.kind === 'tool' && step.title !== step.command
+    ? step.title.replace(/^\w+(?= · |$)/, name => toolLabel(name, t) ?? name) : step.title
+}
+
+export function currentProgress(activity: TurnActivity | undefined, progress: string | undefined, action: string | undefined, en: boolean) {
+  const planned = activity?.steps.find(s => s.kind === 'plan' && s.current)?.current
+  if (planned) return planned
+  const sentence = progress?.trim().split(/(?<=[。！？!?])|(?<=\.)\s|\n/)[0]
+  if (sentence) return sentence
+  const step = activity?.steps.findLast(s => s.status === 'running')
+  if (step?.command || action === 'commandExecution' || action === 'run_command') return en ? 'Running a command' : '正在运行命令'
+  if (step?.changes || action === 'fileChange' || action === 'write_file') return en ? 'Editing files' : '正在修改文件'
+  if (action === 'reasoning') return en ? 'Thinking' : '正在思考'
+  return en ? 'Working' : '正在处理'
+}
+
 export interface SessionApi {
   turnActivity(turn: string, live: boolean, listener: (activity: TurnActivity) => void): () => void
   taskSetup(recent?: string[]): Promise<TaskSetup>

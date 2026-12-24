@@ -2,7 +2,10 @@ import { Operations, Process, Thinking, operationLabel, type Action } from './pr
 export { actionKind } from './process'
 import { FindText } from './reading'
 import { useContext, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { QuickReply } from './quick-reply'
+import { DecisionHistory, approved } from './decision'
+import type { PaneProgress } from './home/pane'
+import { reminderId, type Decision } from '@clef/contracts'
+import { QuickReply, latestQuestion } from './quick-reply'
 import type { MessageBlock, SessionTurn, TurnChanges } from '@clef/contracts'
 import { PromptActions, UserPrompt } from './prompt'
 import { draftFor, Layers, MessageBlocks, patchRows, Usage, type ToolDetail } from '@clef/desktop-ui'
@@ -11,10 +14,9 @@ import { fileResolver, turnFile } from './turn-files'
 import { admin, perform, useTask } from './actions'
 import type { TurnAction } from './diff'
 import { act, type OpenTask } from './task'
-import { t } from './language'
-import { displayedRequest } from './delegation'
+import { t, summary } from './language'
 import { blockKey } from '@clef/desktop-ui/blocks'
-import { failureAction, type Route, type CommandOutput, type SessionRow, type TaskInfo, type TurnActivity } from '../ports'
+import { displayedRequest, currentProgress, stepTitle, failureAction, type Route, type CommandOutput, type SessionRow, type TaskInfo, type TurnActivity } from '../ports'
 
 const locale = () => document.documentElement.lang === 'en' ? 'en' : 'zh-CN'
 
@@ -66,7 +68,8 @@ export function FailureActions({ row, turn, detail, open, navigate }: {
   </>
 }
 
-export const TurnContent = memo(function TurnContent({ targeted, onLink, master, handoff, agentId, row, turn, messages, outputs, detail, visible, open, inspect, onExpand, onFiles, onOperation }: {
+export const TurnContent = memo(function TurnContent({ records, onProgress, targeted, onLink, master, handoff, agentId, row, turn, messages, outputs, detail, visible, open, inspect, onExpand, onFiles, onOperation }: {
+  records?: Decision[]; onProgress?(progress: PaneProgress): void
   targeted?: boolean; onLink(href: string): void; master?: string; handoff?: (activity?: TurnActivity) => ReactNode; compact: boolean
   outputs: Map<string, CommandOutput | undefined>; onExpand?(open: boolean): void
   onOperation?(label?: string): void; onFiles?(files: TurnChanges['files']): void; agentId?: string; open: OpenTask; inspect?(action: TurnAction): void
@@ -77,15 +80,7 @@ export const TurnContent = memo(function TurnContent({ targeted, onLink, master,
   const [activity, update] = useState<TurnActivity>()
   const entry = detail?.info.turns.find(t => t.turnId === turnId)
   const preview = useMemo(() => (ref: string, original: boolean) => window.clef.previewAttachment(ref, original, undefined, sessionId, turnId), [sessionId, turnId])
-  const input = displayedRequest(entry?.input ?? '', row.title).split('\n')
-  const attachments = []
-  while (input.length) {
-    const match = /^附件 · \/.+\/attachments\/([a-f\d-]{36}\/([^/]+))$/i.exec(input.at(-1)!)
-    if (!match) break
-    attachments.unshift({ id: match[1], name: match[2], image: /\.(png|jpe?g|gif|webp)$/i.test(match[2]) })
-    input.pop()
-  }
-  const cleanUserText = input.join('\n')
+  const {text:cleanUserText, attachments} = displayedRequest(entry?.input ?? '', row.title)
   const data = detail?.usage?.turns.find(t => t.turnId === turnId)
   const quota = detail?.usage?.quotas.find(q => q.routeId === (row.bindingRoute ?? row.provider) && !q.stale)
   const watch = !!entry && visible && entry.status !== 'queued' && entry.status !== 'starting'
@@ -128,24 +123,29 @@ export const TurnContent = memo(function TurnContent({ targeted, onLink, master,
     expanded={false} files={files} workspace={workspace} root={root}
     review={inspect && turn.changes ? () => inspect({ kind: 'diff', turn, restored: entry?.restored }) : undefined}
     undo={inspect && entry?.canUndo && turn.changes ? () => inspect({ kind: 'undo', turn }) : undefined}/>
+  const plan = onProgress && steps.find(s => s.kind === 'plan' && s.current)
   for (const [i, step] of steps.entries()) {
     blocks.push(...replies.get(i) ?? [])
-    if (step.kind === 'agent' && step !== agents[0]) continue
+    if (step === plan || step.kind === 'agent' && step !== agents[0]) continue
     const status = !live && step.status === 'running' ? 'stopped' : step.status
+    const title = stepTitle(step,t)
     const block: MessageBlock = { turnId, sessionId, kind: step.kind === 'plan' ? 'plan' : 'tool', messageId: 'activity', blockId: step.id,
-      text: step.title, version: 1, mode: status === 'running' ? 'replace' : 'final' }
+      text: title, version: 1, mode: status === 'running' ? 'replace' : 'final' }
     if (step.kind === 'agent') {
       tools.set(blockKey(block), { ...step, status, card: <Agents onLink={onLink} live={live} agentId={agentId} agents={agents} onExpand={onExpand}/> })
     } else if (step.kind === 'tool') {
       const id = JSON.stringify([turnId, step.id])
       const output = outputs.get(id)
       remaining.delete(id)
-      const card = <Command step={step} live={live} output={output} visible={visible}
-        load={outputs.has(id) ? () => window.clef.readOutput(sessionId, id) : undefined} expanded={status === 'failed' || !!query && [step.title, step.command, step.output].some(s => s?.toLowerCase().includes(query))}/>
-      const [name, value] = step.title.split(' · ')
-      commands.set(blockKey(block), { card, name: step.changes?.length ? 'Edit' : name, value: step.changes?.[0]?.path ?? value ?? step.title,
+      const card = (single:boolean) => <Command step={{...step, title}} live={live} output={output} visible={visible}
+        load={outputs.has(id) ? () => window.clef.readOutput(sessionId, id) : undefined}
+        expanded={single && status === 'failed' || !!query && [title, step.command, step.output].some(s => s?.toLowerCase().includes(query))}/>
+      tools.set(blockKey(block), { ...step, status })
+      const [tool, value] = step.title.split(' · ')
+      const name = tool === 'read_file' || tool === 'search_web' ? tool : title.split(' · ')[0]
+      commands.set(blockKey(block), { card, title, name: step.changes?.length || tool === 'write_file' ? 'Edit' : name, value: step.changes?.[0]?.path ?? value ?? title,
+        description: step.command && title !== step.command ? title : undefined, error:step.error, exitCode:step.exitCode,
         command: step.command, output: step.output, status, ms: step.durationMs ?? (step.startedAt != null && step.endedAt != null ? step.endedAt - step.startedAt : undefined) })
-      tools.set(blockKey(block), { ...step, status, card })
     }
     blocks.push(block)
   }
@@ -159,16 +159,48 @@ export const TurnContent = memo(function TurnContent({ targeted, onLink, master,
   blocks.push(...replies.get(steps.length) ?? [])
   for (const [id, output] of remaining) {
     const block: MessageBlock = { turnId, sessionId, kind: 'tool', messageId: 'output', blockId: id, text: t('终端输出','Terminal output'), version: 1, mode: 'final' }
-    tools.set(blockKey(block), { status: 'success', card: <Command output={output} load={() => window.clef.readOutput(sessionId, id)} visible={visible} expanded={false}/> })
-    commands.set(blockKey(block), { card: tools.get(blockKey(block))!.card, name: 'command', value: block.text, command: block.text, status: 'success' })
+    tools.set(blockKey(block), {status:'success'})
+    commands.set(blockKey(block), { name: 'command', value: block.text, command: block.text, status: 'success',
+      card: () => <Command output={output} load={() => window.clef.readOutput(sessionId, id)} visible={visible} expanded={false}/> })
     blocks.push(block)
+  }
+  const count = commands.size
+  const changed = turn.changes?.files.length ?? (new Set(steps.flatMap(s => s.status === 'success' ? s.changes?.map(f => f.path) ?? [] : [])).size || undefined)
+  const latest = messages.findLast(m => m.kind === 'text' && m.text.trim())
+  const text = onProgress ? currentProgress(activity, latest && summary(latest.text), row.activity, locale() === 'en') : ''
+  useEffect(() => {
+    onProgress?.({turnId, text, count, files: changed, plan:plan?.title})
+  }, [onProgress, turnId, text, count, changed, plan?.title])
+  if (records?.length) {
+    const byStep = new Map(blocks.filter(b => b.messageId === 'activity').map(b => [b.blockId,commands.get(blockKey(b))]))
+    const times = new Map(steps.map(s => [s.id, s.startedAt]))
+    const sent = new Map(activity?.messages.map(m => [m.id, m.at]))
+    const history: {index: number, items: Decision[]}[] = []
+    for (const d of records.toSorted((a,b) => a.requestedAt - b.requestedAt)) {
+      const match = d.stepId && byStep.get(d.stepId)
+      if (match && approved(d)) {
+        (match.approvals ??= []).push(d)
+        continue
+      }
+      const next = blocks.findIndex(b => ((b.messageId === 'activity' ? times.get(b.blockId) : sent.get(b.messageId)) ?? 0) > d.requestedAt)
+      const index = next < 0 ? blocks.length : next
+      const last = history.at(-1)
+      if (last?.index === index && approved(last.items[0]) && approved(d)) last.items.push(d)
+      else history.push({index, items:[d]})
+    }
+    for (const {index, items} of history.reverse()) {
+      const block: MessageBlock = { turnId, sessionId, kind:'tool', messageId:'decision', blockId:reminderId(items[0]), text:'', version:1, mode:'final' }
+      tools.set(blockKey(block), {status:'success', card:<DecisionHistory items={items}/>})
+      blocks.splice(index, 0, block)
+    }
   }
   const questions = new Map(activity?.messages.filter(m => m.questions?.length).map(m => [m.id, m.questions!]))
   const enabled = visible && !!entry && detail?.info.status !== 'archived' && row.session === sessionId &&
     !agentId && row.origin !== 'provider'
   function repliesFor(id: string, body: string) {
     return questions.get(id)?.map((question, index) =>
-      <QuickReply key={JSON.stringify([turnId, id, index])} question={question} row={row} enabled={enabled}
+      <QuickReply key={JSON.stringify([turnId, id, index])} question={question} row={row} enabled={enabled && row.turnId === turnId &&
+        !!activity && latestQuestion(activity, id, entry?.steers) && (!latest || latest.messageId === id)}
         live={row.state === 'running' || (live && row.turnId === turnId)} body={body}/>)
   }
   function render(show: boolean, final: boolean) {
@@ -244,7 +276,7 @@ export const TurnContent = memo(function TurnContent({ targeted, onLink, master,
       {handoff?.(activity)}
     </div>
   </>
-}, (a, b) => a.row.turnId !== a.turn.turnId && a.turn === b.turn && a.detail === b.detail &&
+}, (a, b) => a.row.turnId !== a.turn.turnId && a.turn === b.turn && a.records === b.records && a.detail === b.detail &&
   a.visible === b.visible && a.targeted === b.targeted && a.messages.length === b.messages.length &&
   a.messages.every((m,i) => m === b.messages[i]) && a.outputs.size === b.outputs.size &&
   [...a.outputs].every(([key, value]) => b.outputs.get(key) === value))

@@ -13,6 +13,18 @@ it("reports Claude retries and preserves the final assistant error text", () => 
     .toMatchObject([{ type: "error", retryable: false, message: "server_error: HTTP 526\nInvalid certificate" }]);
 });
 
+it("answers Codex requests without params and omits invalid approval step IDs", () => {
+  const parse = codex.createParser({ attemptId: "a", turnId: "t" });
+  expect(parse({ method: "future/request", id: 0 })).toMatchObject([
+    { type: "request.unsupported", response: { id: 0, error: { code: -32601 } } },
+  ]);
+  for (const itemId of [42, ""]) {
+    const [event] = parse({ method: "item/commandExecution/requestApproval", id: 1, params: { command: "pwd", itemId } });
+    expect(event).toMatchObject({ type: "decision.requested", kind: "approval", input: { command: "pwd" } });
+    expect(event).not.toHaveProperty("stepId");
+  }
+});
+
 it("binds child questions and resolution to the parent transport", () => {
   const parent = { attemptId: "a", sessionId: "parent", turnId: "t" };
   const parse = codex.createParser({ ...parent, resumeSessionId: parent.sessionId });

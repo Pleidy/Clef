@@ -43,7 +43,7 @@ type Frame = { session_id?: string; parent_tool_use_id?: string | null } & (
   | { type: "stream_event"; api_message_id?: string; event: StreamEvent }
   | { type: "assistant"; message: { id: string; content: Content[] }; error?: string; isApiErrorMessage?: boolean }
   | { type: "user"; message: { content: Content[] | string } }
-  | { type: "control_request"; request_id: string; request: { subtype: string; tool_name: string; input: JsonObject } }
+  | { type: "control_request"; request_id: string; request: { subtype: string; tool_use_id?: string; tool_name: string; input: JsonObject } }
   | { type: "control_response"; response: { subtype: string; request_id: string; error?: string } }
   | { type: "control_cancel_request"; request_id: string }
   | Result
@@ -131,13 +131,13 @@ export function createClaudeParser(context: ParserContext) {
       case "control_cancel_request":
         return [{ ...turn, type: "decision.closed", requestId: frame.request_id, revision: 1 }];
       case "control_request": {
-        const { subtype, tool_name, input } = frame.request;
+        const { subtype, tool_name, input, tool_use_id } = frame.request;
         if (subtype !== "can_use_tool") {
           const message = "Unsupported Claude request: " + subtype;
           return [{ type: "request.unsupported", message, response: { type: "control_response",
             response: { subtype: "error", request_id: frame.request_id, error: message } } }];
         }
-        const key = { ...turn, type: "decision.requested", requestId: frame.request_id, revision: 1 } as const;
+        const key = { ...turn, type: "decision.requested", ...(typeof tool_use_id === "string" && tool_use_id && { stepId: tool_use_id }), requestId: frame.request_id, revision: 1 } as const;
         if (tool_name === "AskUserQuestion") {
           const questions = (input.questions as Omit<Question, "id">[]).map(q => ({ ...q, id: q.question }));
           return [{ ...key, kind: "question", questions }];

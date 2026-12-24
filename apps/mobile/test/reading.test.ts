@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { Tokens } from 'marked'
 import type { PhoneExternal } from '@clef/contracts'
 import { routeName } from '../src/tasks'
-import { historyTurns, prependProcess, turnAssets, messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
+import { externalStatus, historyTurns, prependProcess, turnAssets, messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
 
 it('collects each turn separately even with interleaved checks, duplicate files and paging', () => {
   const paths = groupFiles([
@@ -151,4 +151,24 @@ it('keeps earlier loaded turns and process items when refreshing the latest page
   expect(fresh.turns).toEqual([first,{...last,answer:'done'}])
   expect(fresh.next).toBeNull()
   expect(mergeLatest(fresh,{...page,turns:undefined,unchanged:true}).turns).toBe(fresh.turns)
+})
+
+it('offers only the available external session action and explains all nine states', () => {
+  const page: PhoneExternal = { type:'phone.external', session:'s', request:'r', state:'available', driver:'codex', messages:[], next:null }
+  const status = (p?: PhoneExternal, online=true, control=true, running=false, stopping=false, error='') =>
+    externalStatus(p,online,control,running,stopping,error)
+  expect(status({...page,state:'busy'})).toMatchObject({label:'正在电脑上使用',reason:'仅可查看，电脑空闲后可续发'})
+  expect(status({...page,live:{active:true},ticket:'test'}).canSend).toBe(true)
+  expect(status({...page,state:'busy'},true,false).reason).toBe('这台手机没有发送权限')
+  expect(status({...page,state:'busy'}).action).toBeUndefined()
+  expect(status(page,true,true,true)).toMatchObject({label:'Clef 处理中',action:'stop'})
+  expect(status(page,true,true,true,true).label).toBe('正在停止')
+  expect(status({...page,driver:'agy'}).reason).toContain('Antigravity')
+  expect(status({...page,error:'缺少更早的记录'}).reason).toContain('无法续发')
+  expect(status(page,false)).toMatchObject({label:'连接中断',action:'connect'})
+  expect(status(page,true,true,false,false,'读取出错')).toMatchObject({label:'读取失败',action:'retry'})
+  expect(status().label).toBe('正在读取')
+  expect(status({...page,ticket:'test'}).label).toBe('可以继续发送')
+  expect(status(page).reason).toBe('没有发送凭证')
+  expect(status(page,true,false).reason).toContain('没有发送权限')
 })

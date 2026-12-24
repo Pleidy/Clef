@@ -5,6 +5,7 @@ import { monitor } from './metrics'
 import { titleFor } from './meter'
 import { trayImage } from './tray-metrics'
 import { pinnedQuota, quotaName } from '../metric-sources'
+import { GaugeFeed } from './gauge-feed'
 import { floating } from './gauge'
 import { randomUUID } from 'node:crypto'
 import { LocalEngine } from '@clef/client-runtime/local'
@@ -82,6 +83,8 @@ const triggers = triggerClient(directory, event => {
 const summaries = new Map<string, SessionRow>()
 const runs = new Map<string, Set<string>>()
 const center = notificationCenter(directory, store, local, navigate, (items, quickItems, needsYou) => {
+  feed.notices=items
+  gauge.changed()
   publish('notices', items)
   publish('quickNotices', quickItems)
   if (counts.needsYou !== needsYou) publishCounts({ ...counts, needsYou })
@@ -125,11 +128,24 @@ let popup: BrowserWindow | undefined
 let reporting:ReturnType<typeof liveReport>
 let dial:ReturnType<typeof modelDial>
 let metrics: ReturnType<typeof monitor> | undefined
-let gauge=floating(()=>{void metrics?.command({action:'toggle',key:'floating',value:false})})
+const feed = new GaugeFeed(summaries, command=>link.query({type:'provider.admin',requestId:randomUUID(),command}),
+  ids=>{
+    if (ids && !sessions) {
+      startOverview()
+      initial = undefined
+      sessions!.showTree(null)
+    }
+    sessions?.showGauge(ids)
+    if (!window && !ids) {
+      sessions?.close()
+      sessions=undefined
+    }
+  }, ()=>sessions, ():void=>gauge.changed())
+const gauge = floating(feed, navigate, (key,value)=>{ void metrics?.command({action:'toggle',key,value}) })
 let quitting = false
 app.once('before-quit', () => {
   quitting = true
-  gauge = () => {}
+  gauge.dispose()
 })
 let lastTitle=''
 function popupHeight(){return Math.min(screen.getDisplayMatching(tray.getBounds()).workArea.height-12,remote.status().active?774:706)}
@@ -251,6 +267,7 @@ function startOverview() {
         }
       }
     }
+    if (event.kind==='projection' || event.kind==='block') gauge.changed()
     if (initial) initial.push(event)
     else if (window) send(window, 'sessions', event)
   })
@@ -300,7 +317,7 @@ function createWindow(menu: boolean) {
       }
       if(cmd.action==='gaugeSize' && cmd.preview){
         const snapshot=await metrics?.command(cmd)
-        if(snapshot)gauge(snapshot,language==='en',locked,warning(dial.command('read')))
+        if(snapshot)gauge.update(snapshot,language==='en',locked,warning(dial.command('read')))
         return
       }
       if(cmd.action==='settings')setImmediate(()=>navigate({panel:'settings',settingsPage:'usage'}))
@@ -368,11 +385,16 @@ function createWindow(menu: boolean) {
   }
   win.on('closed', () => {
     ready.delete(win)
-    view.close()
-    if (menu) popup = undefined
+    if (menu) { view.close(); popup = undefined }
     else {
       window = undefined
-      sessions = undefined
+      if (gauge.expanded()) {
+        view.show(null)
+        view.showTree(null)
+      } else {
+        view.close()
+        sessions = undefined
+      }
       void phone.cancel()
       link.unwatch()
     }
@@ -429,7 +451,7 @@ if (!app.requestSingleInstanceLock()) {
       if(popup)send(popup,'metrics',{...snapshot,data:{...snapshot.data,daily:{}},
         history:Object.fromEntries(Object.entries(snapshot.history).sort(([a],[b])=>b.localeCompare(a)).slice(0,7))})
       if(window&&detail)send(window,'metrics',snapshot)
-      gauge(snapshot,language==='en',locked,warning(dial.command('read')))
+      gauge.update(snapshot,language==='en',locked,warning(dial.command('read')))
     })
     reporting=liveReport({directory,keychain,metrics,change:s=>publish('report',s)})
     tray.on('click', toggleTray)
@@ -478,11 +500,11 @@ if (!app.requestSingleInstanceLock()) {
       metrics?.suspend(true)
       tray.setTitle('');tray.setImage(trayIcon);tray.setToolTip(productName);lastTitle=''
       popup?.close()
-      void metrics?.command({action:'read'}).then(s=>gauge(s,false,true))
+      void metrics?.command({action:'read'}).then(s=>gauge.update(s,false,true))
       leave()
     })
     powerMonitor.on('suspend',()=>void reporting.suspend(true))
-    powerMonitor.on('suspend',()=>{dial.suspend(true);metrics?.suspend(true)})
+    powerMonitor.on('suspend',()=>{gauge.collapse();dial.suspend(true);metrics?.suspend(true)})
     powerMonitor.on('resume',()=>{if(!locked){dial.suspend(false);metrics?.suspend(false)}})
     powerMonitor.on('unlock-screen', () => { locked = false; dial.suspend(false); metrics?.suspend(false); returned() })
     powerMonitor.on('resume',()=>{if(!locked)void reporting.suspend(false)})

@@ -5,10 +5,11 @@ import type { Decision, MessageBlock, SessionSummary, WireFrame } from '@clef/co
 import * as wire from '@clef/wire'
 import { expect, it, vi } from 'vitest'
 import { Sessions } from '../src/main/sessions'
-import { DecisionCard } from '../src/renderer/decision'
+import { latestQuestion } from '../src/renderer/quick-reply'
+import { DecisionCard, DecisionHistory, deliveryLabel } from '../src/renderer/decision'
 import { quotaRecovery, activityLabel, sessionStateLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, stateCount, status } from '../src/renderer/model'
 import { Badge, Elapsed } from '../src/renderer/ui'
-import { startupHint, type SessionEvent } from '../src/ports'
+import { currentProgress, type TurnActivity, startupHint, type SessionEvent } from '../src/ports'
 
 const row: SessionSummary = {
   run: '发布', provider: 'codex', state: 'running', title: '主任务', session: 'main', attempt: 'a1',
@@ -26,7 +27,8 @@ it('labels stalled commands, subagents and unknown activities without leaking wi
   expect(sessionStateLabel(command)).toBe('可能在原地打转')
   expect(activityLabel(command)).toBe('执行命令')
   expect(activityLabel({ ...row, activity: 'waitingForAgents' })).toBe('等待子代理')
-  expect(activityLabel({ ...row, activity: 'dynamicToolCall' })).toBe('正在执行')
+  expect(activityLabel({ ...row, activity: 'dynamicToolCall' })).toBe('正在调用工具')
+  expect(activityLabel({ ...row, activity: 'unknownOperation' })).toBe('正在执行')
   expect(activityLabel({ ...row, activity: 'write_file' })).toBe('修改文件')
 })
 
@@ -199,6 +201,13 @@ it('subscribes only to the visible detail and resumes the last complete watermar
     receive({ type: 'welcome', versions: wire.versions, version: wire.versions.max, host: wire.localHost })
     const subscriptions = () => frames.flatMap(f => f.type === 'command' && f.body.kind === 'subscribe' ? [f.body] : [])
     sessions.show('first')
+    const traffic = frames.length
+    sessions.showGauge(['first'])
+    sessions.show(null)
+    expect(sessions.showing('first')).toBe(false)
+    sessions.show('first')
+    sessions.showGauge(null)
+    expect(frames).toHaveLength(traffic)
     const first = subscriptions()[1]
     expect(first.history).toBeDefined()
     expect(subscriptions()[0].history).toBeUndefined()
@@ -270,8 +279,66 @@ it('subscribes only to the visible detail and resumes the last complete watermar
     expect(frames.at(-1)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: branch.subscriptionId } })
     sessions.showTree(['turn'])
     expect(subscriptions().slice(-2).map(s => s.cursor)).toEqual([overview.cursor, branchCursor])
+
+    sessions.showGauge(['first'])
+    sessions.show('first')
+    sessions.show(null)
+    sessions.showTree(null)
+    for (const version of [1,2]) {
+      const start = subscriptions().length
+      sessions.rendererReady()
+      const active = subscriptions().slice(start).filter(s=>s.cursor.stream==='session/first')
+      expect(active).toHaveLength(1)
+      receive({type:'block', subscriptionId:active[0].subscriptionId, block:{
+        sessionId:'first',turnId:'t',messageId:'m',blockId:'b',kind:'text',mode:'replace',version,text:String(version)
+      }})
+      expect(sessions.recent('first','t')).toEqual([String(version)])
+      const count=subscriptions().length
+      sessions.show('first')
+      expect(subscriptions()).toHaveLength(count)
+    }
+    sessions.showGauge(null)
+    expect(sessions.showing('first')).toBe(true)
   } finally {
     sessions.close()
     connect.mockRestore()
   }
+})
+
+it('keeps unconfirmed replies visible and folds consecutive approvals with their scope and source', () => {
+  const result = {actorId:'cli',decidedAt:200,choice:{kind:'approve',scope:'once'}} as const
+  expect(deliveryLabel(result,10199)).toBe('已批准，正在送达')
+  expect(deliveryLabel(result,10200)).toBe('送达待确认')
+  const items:Decision[] = ['cli','phone','mcp'].map((actorId,i) => ({
+    requestId:String(i),attemptId:'a',turnId:'t',revision:1,requestedAt:1,risk:'normal',impact:'',
+    prompt:{kind:'approval',text:'test '+i,sessionApproval:true},
+    state:{status:'delivered',deliveredAt:210,result:{...result,actorId,choice:{kind:'approve',scope:i?'once':'session'}}}
+  }))
+  const html = () => renderToStaticMarkup(createElement(DecisionHistory,{items}))
+  for(const part of ['批准了 3 次','命令行','手机','MCP','批准一次','批准本会话','test 2']) expect(html()).toContain(part)
+  items.splice(1)
+  expect(html()).toContain('已批准')
+  items[0].state = {status:'void',reason:'expired'}
+  expect(html()).toContain('请求已失效')
+  items[0].prompt = {kind:'question',text:'继续？'}
+  items[0].state = {status:'delivered',deliveredAt:211,result:{actorId:'desktop',decidedAt:210,choice:{kind:'reply',text:'继续测试'}}}
+  for(const part of ['已回答','继续？','继续测试','本机桌面']) expect(html()).toContain(part)
+})
+
+it('expires quick replies after an answer, another message or a new operation and prefers the active plan', () => {
+  const activity: TurnActivity = {steps:[],images:[],messages:[{id:'q',index:0,questions:[{options:['a','b']}]}]}
+  expect(latestQuestion(activity,'q')).toBe(true)
+  activity.messages[0].answered = true
+  expect(latestQuestion(activity,'q')).toBe(false)
+  activity.messages[0].answered = false
+  activity.messages.push({id:'later',index:0})
+  expect(latestQuestion(activity,'q')).toBe(false)
+  activity.messages.pop()
+  activity.steps.push({id:'c',kind:'tool',title:'pwd',status:'running',command:'pwd'})
+  expect(latestQuestion(activity,'q')).toBe(false)
+  expect(currentProgress(activity,undefined,undefined,false)).toBe('正在运行命令')
+  expect(currentProgress(activity,'正在检查。下一步。',undefined,false)).toBe('正在检查。')
+  activity.steps.push({id:'p',kind:'plan',title:'plan',current:'核对',status:'success'})
+  expect(currentProgress(activity,'正在检查。',undefined,false)).toBe('核对')
+  expect(activityLabel({...row,activity:undefined,failure:'commandExecution · exit 1'})).toBe('命令失败，退出码 1')
 })

@@ -2,6 +2,7 @@ import { createContext, useLayoutEffect, useMemo, useRef, useState, type RefObje
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronRight, ListTree, Search, X } from '@clef/desktop-ui'
 import { t } from './language'
+import { stepTitle } from '../ports'
 import type { ListItem } from './ui'
 
 export const Reveal = createContext(false)
@@ -75,7 +76,7 @@ export function useReading(items: ListItem[], container: RefObject<HTMLDivElemen
       const group = ids.splice(0, 8)
       let pending = group.length
       stops = group.map(id => window.clef.turnActivity(id, false, ({ steps }) => {
-        entries.set(id, steps.flatMap(step => [step.title, step.command !== step.title ? step.command ?? '' : '', step.output ?? '']))
+        entries.set(id, steps.flatMap(step => [stepTitle(step, t), step.command !== step.title ? step.command ?? '' : '', step.output ?? '']))
         if (--pending === 0) frame = requestAnimationFrame(() => {
           update(new Map(entries))
           batch()

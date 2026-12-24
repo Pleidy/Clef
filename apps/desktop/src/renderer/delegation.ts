@@ -51,14 +51,3 @@ export function resolveDelegation(input: string, routes: readonly TaskRoute[], t
   }
   return { ...request, route, profile, preset: presets.find(p => p.id === 'default') }
 }
-
-export const coordination = {
-  zh: '用户已在 Clef 中指定了子会话，派发由应用处理。请仅确认收到，不重复派发或执行。',
-  en: 'Clef handles this delegation. Acknowledge only, without starting additional work.',
-}
-
-export function displayedRequest(input: string, title: string) {
-  const [lead, ...body] = input.split('\n')
-  return Object.values(coordination).includes(lead) && body[0]?.trim().slice(0, 48) === title
-    ? body.join('\n') : input
-}

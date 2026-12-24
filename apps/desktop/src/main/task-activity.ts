@@ -89,17 +89,19 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
   const pendingImages = new Map(extraImages.map(path => [path, 'changes/' + path]))
   function changedImages(step: Step) {
     for (const { path } of step.changes ?? []) {
-      if (formats[extname(path).toLowerCase()]) pendingImages.set(resolve(root, path), step.id + '/' + path)
+      if (root && formats[extname(path).toLowerCase()]) pendingImages.set(resolve(root, path), step.id + '/' + path)
     }
   }
   function plan(items: Plan[]) {
     const title = items.map(item => (item.status === 'completed' ? '- [x] ' :
       item.status === 'pending' ? '- [ ] ' : '- **进行中** ') + (item.step ?? item.content)).join('\n')
-    steps.set('plan', { id: 'plan', kind: 'plan', title, status: 'success' })
+    const current = items.find(i => i.status === 'in_progress' || i.status === 'inProgress')
+    steps.set('plan', { id: 'plan', kind: 'plan', title, status: 'success', current: current?.step ?? current?.content })
   }
   function accept(line: string) {
     let frame
     try { frame = JSON.parse(line) } catch { return }
+    const at = frame?.emittedAtMs
     if (!Array.isArray(frame?.message?.content)) {
       const updates = tools(frame)
       const [item] = updates
@@ -126,13 +128,21 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
       } else return
       return true
     }
+    if (p?.item?.type === 'userMessage' || frame?.result?.turnId && frame.id) {
+      const last = [...messages.values()].at(-1)
+      if (last?.questions) {
+        if (p?.item?.type === 'userMessage') last.answered = true
+        else last.answerId = frame.id
+        return true
+      }
+    }
     if (frame?.method === 'turn/plan/updated' && Array.isArray(p?.plan)) plan(p.plan)
     else if (['item/started', 'item/completed'].includes(frame?.method) && p?.item) {
       const item = p.item
       const { type, id, startedAtMs, completedAtMs } = item
       const done = frame.method === 'item/completed'
       if (type === 'agentMessage' || type === 'reasoning') {
-        const message = messages.get(id) ?? { id, index: steps.size, at: startedAtMs ?? frame.emittedAtMs }
+        const message = messages.get(id) ?? { id, index: steps.size, at: startedAtMs ?? at }
         const questions = type === 'agentMessage' ? normalizeQuestions(item.questions) : []
         messages.set(id, questions.length ? { ...message, questions } : message)
       } else if (type === 'subAgentActivity') {
@@ -144,21 +154,22 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
           model: typeof item.model === 'string' ? item.model : prior?.model,
           effort: typeof item.reasoningEffort === 'string' ? item.reasoningEffort : prior?.effort,
           startedAt: prior?.startedAt ?? startedAtMs, endedAt: status === 'running' ? undefined : completedAtMs })
-      } else if (type === 'imageView' && done && item.path) {
+      } else if (type === 'imageView' && root && done && item.path) {
         pendingImages.set(resolve(root, item.path), id)
-      } else if (type === 'imageGeneration' && done && item.result) {
+      } else if (type === 'imageGeneration' && root && done && item.result) {
         images.set(id, { artifactId: id, ref: id, summary: '生成图片', src: 'data:image/png;base64,' + item.result })
       } else if (type === 'plan' && done) {
         steps.set(id, { id, kind: 'plan', title: item.text, status: 'success' })
       } else if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'webSearch'].includes(type)) {
         const agent = type === 'collabAgentToolCall'
         const command = item.command ? shellBody(item.command) : undefined
-        const title = command ?? item.title ?? (type === 'fileChange' ? '修改文件' : [item.server, item.tool].filter(Boolean).join(' · ') || type)
+        const title = item.description || item.arguments?.description || item.title || command ||
+          [item.server, item.tool].filter(Boolean).join(' · ') || type
         const failed = item.status === 'failed' || item.status === 'declined'
         const endedAt = completedAtMs ?? undefined
         steps.set(id, { id, title: agent ? '协作工具 · ' + (item.tool ?? '调用') : title, command, kind: 'tool',
           durationMs: item.durationMs, status: !done ? 'running' : failed ? 'failed' : 'success', endedAt,
-          startedAt: startedAtMs ?? steps.get(id)?.startedAt ?? (endedAt && item.durationMs != null ? endedAt - item.durationMs : undefined),
+          startedAt: startedAtMs ?? steps.get(id)?.startedAt ?? at ?? (endedAt && item.durationMs != null ? endedAt - item.durationMs : undefined),
           error: failed ? item.error?.message : undefined, exitCode: item.exitCode,
           prompt: agent ? item.prompt : undefined,
           output: typeof item.result === 'string' ? item.result : type === 'mcpToolCall' && item.result?.content ? textContent(item.result.content) : undefined,
@@ -170,12 +181,12 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
       for (const b of frame.message.content) {
         if (b.type === 'text' && frame.type === 'assistant') {
           const id = frame.message.id
-          if (!messages.has(id)) messages.set(id, { id, index: steps.size })
+          if (!messages.has(id)) messages.set(id, { id, index: steps.size, at })
         } else if (b.type === 'tool_use' && b.name === 'TodoWrite') plan(b.input.todos)
         else if (b.type === 'tool_use') {
           const agent = ['Task', 'Agent'].includes(b.name)
           const command = b.input?.command ? shellBody(b.input.command) : undefined
-          steps.set(b.id, { id: b.id, command, title: b.input?.description ?? command ?? b.name,
+          steps.set(b.id, { id: b.id, startedAt: at, command, title: b.input?.description ?? command ?? b.name,
             changes: ['Write', 'Edit', 'MultiEdit'].includes(b.name) && b.input?.file_path ? [{ path: b.input.file_path }] : undefined,
             kind: agent ? 'agent' : 'tool', model: agent && typeof b.input?.model === 'string' ? b.input.model : undefined, status: 'running', prompt: agent ? b.input?.prompt : undefined })
           if (!live) changedImages(steps.get(b.id)!)

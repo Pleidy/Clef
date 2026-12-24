@@ -6,7 +6,7 @@ import {
   CommandCard, CornerUpLeft, FileCode, Folder, FolderOpen, GitBranch, GitMerge, Layers, Rows2, SquarePen,
   SquareTerminal, StatusDot, Tag, TriangleAlert, X,
 } from '@clef/desktop-ui'
-import type { DesktopApi, TurnActivity, WorkAction } from '../ports'
+import { stepTitle, type DesktopApi, type TurnActivity, type WorkAction } from '../ports'
 import { perform, useTask } from './actions'
 import { saveNotes, reviewNotes, reviewPrompt, staleNotes, type Note } from './review-notes'
 import { Patch, type TurnAction } from './diff'
@@ -300,7 +300,7 @@ export default function Merge({ row, view, action, selection, notices = [], righ
           <div className="panel-row"><b>{t('工作树检查', 'Worktree checks')}</b>{status}</div>
           {commands.map(step => <div className="panel-row" key={step.id}>
             {step.status === 'success' ? <CircleCheck size={14} className="completed"/> : <StatusDot state={step.status}/>}
-            <span className="clip" title={step.title}>{step.title}</span><small>{duration(step)}</small>
+            <span className="clip" title={stepTitle(step,t)}>{stepTitle(step,t)}</span><small>{duration(step)}</small>
           </div>)}
         </section>
       </aside>

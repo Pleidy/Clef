@@ -114,7 +114,7 @@ function createSession(options: DriverOptions & SessionOptions, send: Send) {
     }
     if (type === "extension_ui_request" && id && method && ["select", "confirm", "input", "editor"].includes(method)) {
       const title = frame.title ?? "";
-      let input: { clefApproval?: boolean; toolName: string; input: JsonObject } | undefined;
+      let input: { clefApproval?: boolean; toolCallId?: string; toolName: string; input: JsonObject } | undefined;
       if (method === "select" && title.startsWith('{"clefApproval":true,')) input = JSON.parse(title);
       const key = { ...turn, type: "decision.requested", requestId: id, revision: 1 } as const;
       requests.set(id, { method, approval: !!input?.clefApproval });
@@ -122,7 +122,7 @@ function createSession(options: DriverOptions & SessionOptions, send: Send) {
         features.add("approval");
         const readPath = input.toolName === "read" && input.input && Object.keys(input.input).length === 1 && input.input.path;
         const file = (input.toolName === "edit" || input.toolName === "write") && input.input.path;
-        return [{ ...key, kind: "approval", tool: input.toolName, input: input.input,
+        return [{ ...key, kind: "approval", ...(typeof input.toolCallId === "string" && input.toolCallId && { stepId: input.toolCallId }), tool: input.toolName, input: input.input,
           ...(typeof file === "string" && { writePaths: [file] }),
           ...(typeof readPath === "string" && { readPath }) }];
       }

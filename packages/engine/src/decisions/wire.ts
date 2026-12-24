@@ -40,7 +40,7 @@ export function decisionItem(decision: Decision): WireDecision {
   const { requestId, attemptId, revision, expiresAt } = request
   const result = resolution && resultOf(resolution)
   return {
-    requestId, attemptId, revision, turnId, requestedAt, expiresAt,
+    requestId, attemptId, revision, turnId, requestedAt, expiresAt, ...(request.stepId && { stepId: request.stepId }),
     prompt: request.detail!, risk: request.kind === 'worktree' || request.kind === 'approval' ? 'high' : 'normal', impact: request.prompt,
     state: status === 'pending' ? { status } : status === 'void' ? { status, reason: reason!, result }
       : status === 'delivered' ? { status, result: result!, deliveredAt: deliveredAt! } : { status, result: result! },

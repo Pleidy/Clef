@@ -8,11 +8,10 @@ import {
   Smartphone, SquareTerminal, StatusDot, Tabs, Tag
 } from '@clef/desktop-ui'
 import type { DesktopActivity } from '@clef/contracts'
-import { noticeRoute, type Route, type SessionRow } from '../../ports'
+import { requestText, noticeRoute, type Route, type SessionRow } from '../../ports'
 import { useActivity } from './activity'
 import type { Overview, View } from '../model'
 import { t } from '../language'
-import { requestText } from '../request'
 import { MergeTag, runName, Source } from '../tree'
 import { type Away, AwayCounts, awayRequests, ClockTime, type HomeData, Path, RunStatus, State, time } from './parts'
 import './away.css'

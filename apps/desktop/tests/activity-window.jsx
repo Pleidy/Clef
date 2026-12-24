@@ -1,3 +1,5 @@
+import Live from '../src/renderer/home/live'
+import '../src/renderer/home/home.css'
 import { createRoot } from 'react-dom/client'
 import { SessionPage } from '../src/renderer/session'
 import { View } from '../src/renderer/model'
@@ -16,10 +18,10 @@ const agents = ['调用分析', '测试审查'].map((title, i) => ({ kind: 'agen
 const agy = [success('read_file · src/search.ts:1-24', { output: 'export function search(entries, query) { … }' }),
   success('search_web · Array.prototype.toSorted'), success('pnpm test', { command: 'pnpm test', output: '12 tests passed', durationMs: 2480 }),
   success('write_file · src/search.ts', { changes: [{ path: 'src/search.ts' }], output: 'Updated src/search.ts' }), ...agents]
-const actions = [success('cat src/search.ts', { command: 'cat src/search.ts' }), success('rg query src', { command: 'rg query src' }),
+const actions = [success('cat src/search.ts', { command: 'cat src/search.ts' }), success('rg query src', { command: 'rg query src', status:'failed', exitCode:1 }),
   ...['npm test', 'npm run lint'].map((title, i) => success(title, { command: title, status: 'failed', exitCode: 1,
     output: i ? 'src/search.ts  14:7  error  Unused variable “index”' : 'Expected 2 results' })),
-  success('manage_task · list'), success('git commit -m "调整搜索排序"', { command: 'git commit' })]
+  success('fileChange', { changes:[{path:'src/search.ts'}] }), success('manage_task · list'), success('git commit -m "调整搜索排序"', { command: 'git commit' })]
 const summaries = ['已更新搜索排序。', '验证后调整了提示语。', '状态：等外部 · 等待索引服务恢复', '状态：等决定 · 确认默认排序', '测试未通过。']
 const test = { command: 'pnpm test', exitCode: 0, durationMs: 1240 }
 const reports = [['edit', test], ['edit', test, 'edit'], [], [], ['edit', { ...test, exitCode: 1 }]]
@@ -83,4 +85,34 @@ window.show = (name, index = 0) => {
     history(6)
   } else if (name === 'stream') window.append('start', 30)
   else render()
+}
+
+window.liveGrid = () => {
+  const position = {left:0,manualUntil:0}
+  const rows = Array.from({length:9},(_,i)=>({session:'live'+i,turnId:'t'+i,attempt:'a',state:'running',origin:'main',activity:'fileChange',
+    projectId:'Atlas',provider:'codex',title:'搜索排序',run:'run'+i}))
+  const views = rows.map(({session,turnId})=>{
+    const view = new View()
+    view.turns.set(turnId,{sessionId:session,turnId,attemptId:'a',progress:['running']})
+    view.blocks.set('m',{sessionId:session,turnId,messageId:'m',blockId:'text',kind:'text',mode:'final',text:'检查排序。',version:1})
+    return view
+  })
+  const ids = ['cmd','bash','acp']
+  const steps = ids.map((id,i)=>success('test '+id,{id,command:'test '+id,startedAt:20+i}))
+  for (const [i,stepId] of [...ids,undefined,undefined,undefined].entries()) {
+    views[0].requests.set(String(i),{requestId:String(i),turnId:'t0',attemptId:'a',revision:1,stepId,requestedAt:i,
+      prompt:{kind:'approval',text:'test '+(stepId ?? i)},state:{status:'delivered',result:{actorId:'cli',decidedAt:i,choice:{kind:'approve',scope:'once'}}}})
+  }
+  window.clef.showSession = async () => {}
+  window.clef.turnActivity = (_,__,send) => {
+    send({steps,images:[],messages:[{id:'m',index:0,at:10,questions:[{options:['继续','取消']}]}]})
+    return () => {}
+  }
+  window.resizeGrid = (count,lines) => {
+    if (lines) views[0].blocks.get('m').text = '检查排序。\n\n'.repeat(lines)
+    root.render(<Live rows={rows.slice(0,count)} position={position} subscriptions={{current:null}} render={(row,visible) =>
+      <SessionPage pane visible={visible} row={row} view={views[rows.indexOf(row)]} open={()=>{}} selection={{navigate}}
+        detail={{info:{turns:[{turnId:row.turnId,status:'running',input:'核对目录排序。'}],queue:[],artifacts:[],capabilities:{commands:[]},status:'open',workspaceId:'Atlas'}}}/>}/>)
+  }
+  window.resizeGrid(1)
 }

@@ -6,14 +6,14 @@ import {
 } from '@clef/desktop-ui'
 import type { Answer } from '@clef/contracts'
 import type { PendingNotice } from '../../needs'
-import { noticeRoute, type Route, type SessionRow } from '../../ports'
+import { requestText, noticeRoute, stepTitle, type Route, type SessionRow } from '../../ports'
 import { useReply } from '../reply-drafts'
 import { useActivity } from './activity'
 import { t } from '../language'
 import type { Overview } from '../model'
 import { SessionPanel } from '../panel'
 import { Icon } from '../ui'
-import { Request, requestText } from '../request'
+import { Request } from '../request'
 import { Question } from './question'
 import { type Away, ClockTime, QuickRequests, type HomeData, Path, State } from './parts'
 import './inbox.css'
@@ -30,7 +30,7 @@ function Source({ item, row, open, visible }: { item: PendingNotice; row: Sessio
     <section>
       <h3 className="panel-row">{t('最近操作', 'Recent activity')}</h3>
       <div className="home-line"><ClockTime at={item.decision.requestedAt}/><span className="clip">{requestText(item.decision)}</span></div>
-      {activity?.steps.slice(-3).reverse().map(step => <div className="home-line" key={step.id}><ClockTime at={step.endedAt ?? step.startedAt}/><span className="clip" title={step.title}>{step.title}</span></div>)}
+      {activity?.steps.slice(-3).reverse().map(step => <div className="home-line" key={step.id}><ClockTime at={step.endedAt ?? step.startedAt}/><span className="clip" title={stepTitle(step,t)}>{stepTitle(step,t)}</span></div>)}
     </section>
   </>
 }

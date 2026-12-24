@@ -89,7 +89,7 @@ function PreviousTasks({ rows, navigate }: { rows: SessionRow[]; navigate(route:
 type Props = {
   masters?: Map<string,Master>
   externalActivity(id: string, active: boolean): void
-  master: Master; run: TreeRun; records: SessionRow[]; notices: DesktopNotice[]
+  master: Master; run?: TreeRun; records: SessionRow[]; notices: DesktopNotice[]
   visible: boolean; right: boolean; offline: boolean; navigate(route: Route): void; panel(show: boolean): void
 }
 
@@ -249,8 +249,8 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
             }}><option value="">{t('自动识别','Automatic')}</option>
               {others.map(m => <option key={m.id} value={m.id}>{m.title} · {m.id.slice(-8)}</option>)}
             </select></label>}
-          <button onClick={() => navigate({ panel:'master', masterSessionId:id, runId:run.run, summary:true })}>
-          {t('任务管理', 'Manage tasks')}</button></div></details>
+          {run && <button onClick={() => navigate({ panel:'master', masterSessionId:id, runId:run.run, summary:true })}>
+          {t('任务管理', 'Manage tasks')}</button>}</div></details>
     </div>, actions)}
     <div className="split">
       <div className="session-column"><section className="live">

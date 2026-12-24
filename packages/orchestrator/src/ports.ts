@@ -38,6 +38,7 @@ export type Outcome = {
 export type Request = DecisionKey & {
   kind: Decision['prompt']['kind']
   prompt: string
+  stepId?: string
   detail?: Decision['prompt']
   writePaths?: string[]
   provider?: { host: string; channelId?: string; id: string | number; sessionId: string; turnId: string; method?: string }

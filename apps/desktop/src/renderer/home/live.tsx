@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight } from '@clef/desktop-ui'
 import type { SessionRow } from '../../ports'
 import { rowKey } from '../model'
 import { t } from '../language'
 import { HomeEmpty, type HomeData } from './parts'
-import { liveCapacity, liveGrid } from './live-layout'
+import { liveCapacity, liveGrid, liveText } from './live-layout'
 import './live.css'
 
 export default function Live({ rows, position, subscriptions, render, create, navigate }: Pick<HomeData, 'navigate'> & {
@@ -117,11 +117,12 @@ export default function Live({ rows, position, subscriptions, render, create, na
         const start = index * capacity
         const entries = rows.slice(start, start + capacity)
         const grid = liveGrid(entries.length, columns)
-        return <div className="pane-page" key={index + packing.shift} inert={index !== current}
+        return <div className="pane-page" data-count={grid.columns} key={index + packing.shift} inert={index !== current}
           style={{ gridTemplateColumns: 'repeat(' + grid.columns + ', minmax(0,1fr))', gridTemplateRows: 'repeat(' + grid.rows + ', minmax(0,1fr))' }}>
           {(current === index || neighbor === index) && entries.map((row, slot) =>
             <div className="pane-slot" key={rowKey(row)} data-current={selected === row}
-              style={slot < grid.tall ? { gridRow: 'span 2', gridColumn: 'span ' + grid.span } : undefined}
+              style={{ '--pane-text': liveText(grid.columns, (size.width - grid.columns + 1) / grid.columns * (slot < grid.tall ? grid.span : 1)) + 'px',
+                ...(slot < grid.tall && { gridRow: 'span 2', gridColumn: 'span ' + grid.span }) } as CSSProperties}
               onFocus={() => select(rowKey(row))} onPointerDown={() => select(rowKey(row))}>
               {render(row, current === index)}
             </div>)}

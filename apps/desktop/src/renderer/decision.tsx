@@ -1,24 +1,104 @@
 import { Acknowledgement } from './Acknowledgement'
 import { reminderId } from '@clef/contracts'
 import type { Answer, Decision, DecisionResult } from '@clef/contracts'
-import { useId, useState, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { t } from './language'
 import { useReply } from './reply-drafts'
 import { Question } from './home/question'
 import { requestDetails } from './request'
-import { ApprovalCard, ArrowUp, Button, ChevronDown, Input, MessageCircleQuestion, StatusDot } from '@clef/desktop-ui'
-import type { SessionRow } from '../ports'
+import { ApprovalCard, ArrowUp, Button, ChevronDown, ChevronRight, CircleCheck, Input, MessageCircleQuestion, StatusDot } from '@clef/desktop-ui'
+import { requestText, type SessionRow } from '../ports'
+
+function decisionSource({actorId, handledBy}: DecisionResult) {
+  if (actorId === 'Clef · assisted') return t('Clef 自动批准','Clef automatic approval')
+  switch (handledBy ?? actorId) {
+    case 'phone': case 'mobile': return t('手机', 'Phone')
+    case 'desktop': return t('本机桌面', 'Desktop')
+    case 'mcp': return 'MCP'
+    case 'cli': return t('命令行', 'Command line')
+    default: return t('来源未知', 'Unknown source')
+  }
+}
+
+export function approved(d: Decision) {
+  return d.state.status === 'delivered' && d.state.result.choice.kind === 'approve'
+}
+
+export function approvalLabel(n: number) {
+  return n === 1 ? t('已批准','Approved') : t('批准了 ' + n + ' 次', n + ' approvals')
+}
+
+function decisionTime(at: number) {
+  const date = new Date(at)
+  return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString([], {hour12:false}) :
+    date.toLocaleString(t('zh-CN','en'), {hour12:false})
+}
+
+export function DecisionHistory({items}: {items: Decision[]}) {
+  const first = items[0]
+  const {state} = first
+  if (state.status === 'pending') return null
+  const choice = state.result?.choice
+  if (approved(first)) {
+    const source = state.result && decisionSource(state.result)
+    const last = items.at(-1)!.state
+    return <details className="approval-log">
+      <summary><span><CircleCheck size={14}/>{approvalLabel(items.length)}<ChevronRight size={13}/></span>
+        {items.every(d => d.state.status === 'delivered' && decisionSource(d.state.result) === source) && source}
+        {state.result && <time>{decisionTime(state.result.decidedAt)}
+          {items.length > 1 && last.status === 'delivered' && ' – ' + decisionTime(last.result.decidedAt)}</time>}
+      </summary>
+      {items.map(d => d.state.status === 'delivered' && <div key={reminderId(d)}>
+        <code>{requestText(d)}</code><Result result={d.state.result}/>
+      </div>)}
+    </details>
+  }
+  const expired = state.status === 'void'
+  const reasons: Record<string,string> = {
+    'next-turn':t('已开始下一轮','Next turn started'), isolated:t('已转为独立工作树','Moved to a worktree'),
+    'provider-exited':t('执行端已退出','Provider exited'), completed:t('任务已完成','Task completed'),
+    failed:t('任务失败','Task failed'), expired:t('请求已过期','Expired'), revoked:t('执行端已撤回','Withdrawn by provider'),
+    superseded:t('已被新请求替代','Replaced by a new request'), stopped:t('任务已停止','Task stopped'),
+    archived:t('会话已归档','Session archived'), interrupted:t('执行中断','Interrupted')
+  }
+  return <div className="decision-history">
+    <b className={expired ? 'amber' : choice?.kind === 'reject' ? 'failed' : 'completed'}>
+      {expired ? t('请求已失效','Request expired') + ' · ' + (reasons[state.reason] ?? state.reason) :
+        choice?.kind === 'reject' ? t('已拒绝','Denied') : t('已回答','Answered')}
+    </b>　{requestText(first)}
+    {state.result && <Result result={state.result}/>}
+  </div>
+}
+
+export function deliveryLabel(result: DecisionResult, now: number) {
+  if (now - result.decidedAt >= 10000) return t('送达待确认','Delivery unconfirmed')
+  return result.choice.kind === 'approve' ? t('已批准，正在送达','Approved, sending') :
+    result.choice.kind === 'reject' ? t('已拒绝，正在送达','Denied, sending') : t('已回答，正在送达','Answered, sending')
+}
+
+function Delivering({decision, result}: {decision:Decision; result:DecisionResult}) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const ms = result.decidedAt + 10000 - Date.now()
+    if (ms <= 0) { setNow(Date.now()); return }
+    const timer = setTimeout(() => setNow(Date.now()), ms)
+    return () => clearTimeout(timer)
+  }, [result.decidedAt])
+  return <div className="decision-history" role="status">
+    <b className="amber">{deliveryLabel(result, now)}</b>　{requestText(decision)}
+    <Result result={result}/>
+  </div>
+}
 
 export function Result({ result }: { result: DecisionResult }) {
-  const { actorId, choice, decidedAt } = result
-  const actor = result.handledBy === 'phone' || actorId === 'mobile' ? t('手机', 'Phone') :
-    actorId === 'desktop' ? t('本机桌面', 'Desktop') : actorId === 'mcp' ? 'MCP' : actorId === 'cli' ? 'CLI' : actorId
+  const { choice, decidedAt } = result
+  const actor = decisionSource(result)
   const text = choice.kind === 'approve' && choice.conflict === 'wait' ? t('等对方本轮结束后写入', 'Write after the other turn ends')
     : choice.kind === 'approve' && choice.conflict === 'overwrite' ? t('覆盖', 'Overwrite')
     : choice.kind === 'approve' ? (choice.scope === 'session' ? t('批准本会话', 'Approve for session') : t('批准一次', 'Approve once'))
     : choice.kind === 'reply' ? choice.text : choice.kind === 'form' ? Object.entries(choice.values).map(([key, value]) => key + ' · ' + value).join(t('，', ', '))
     : choice.kind === 'reject' ? t('拒绝 ', 'Reject ') + (choice.reason ?? '') : choice.kind === 'merge' ? t('合并', 'Merge') : t('放弃', 'Discard')
-  return <p>{actor} · {new Date(decidedAt).toLocaleString(t('zh-CN', 'en'))} · {text}</p>
+  return <p>{actor} · {decisionTime(decidedAt)} · {text}</p>
 }
 
 export function Requests({ pending, children }: { pending: Decision[]; children: ReactNode }) {
@@ -32,8 +112,7 @@ export function Requests({ pending, children }: { pending: Decision[]; children:
 }
 
 export function DecisionCard(props: { decision: Decision; row: SessionRow; pane?: boolean }) {
-  return <div><DecisionBody key={reminderId(props.decision)} {...props}/>{props.decision.state.status === 'pending' &&
-    <Acknowledgement id={reminderId(props.decision)}/>}</div>
+  return <DecisionBody key={reminderId(props.decision)} {...props}/>
 }
 
 function DecisionBody({ decision, row, pane }: { decision: Decision; row: SessionRow; pane?: boolean }) {
@@ -57,16 +136,11 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
       } else setMessage(reply.decided ? t('已由其他端处理', 'Handled elsewhere') : t('引擎已接收 · 等待送达', 'Received · Waiting for delivery'))
     } catch { setMessage(t('待核对 · 尚未收到引擎回执', 'Unconfirmed · Waiting for engine receipt')) }
   }
-  if (state.status !== 'pending' || winner) {
-    const result = state.status !== 'pending' ? state.result : winner
-    return <div className="handled">
-      <strong>{state.status === 'void' ? t('请求已失效 · ', 'Expired · ') + state.reason :
-        state.status === 'delivered' ? t('已送达', 'Delivered') : winner ? t('已由其他端处理', 'Handled elsewhere') : t('已决定 · 等待送达', 'Decided · Pending delivery')}</strong>
-      {result && <Result result={result}/>}
-    </div>
-  }
+  if (state.status === 'decided') return <Delivering decision={decision} result={state.result}/>
+  if (state.status !== 'pending') return <DecisionHistory items={[decision]}/>
+  if (winner) return <Delivering decision={decision} result={winner}/>
   if (pane && prompt.kind === 'question') return <>
-    <Question decision={decision} send={submit} busy={busy}/>
+    <Question decision={decision} send={submit} busy={busy} acknowledgement={<Acknowledgement id={reminderId(decision)}/>}/>
     {message && <p role="status">{message}</p>}
   </>
   const content = requestDetails(decision)
@@ -77,8 +151,8 @@ function DecisionBody({ decision, row, pane }: { decision: Decision; row: Sessio
   return <article className={'decision ' + prompt.kind}>
     <fieldset disabled={busy}>
       <ApprovalCard title={content.title} icon={approval ? undefined : <MessageCircleQuestion size={16}/>}
-        meta={<span className="amber" title={risk === 'high' ? t('高影响', 'High impact') : t('一般影响', 'Normal impact')}>
-          <StatusDot state="waiting"/>{t('等待你', 'Needs you')}</span>}
+        meta={<><Acknowledgement id={reminderId(decision)}/><span className="amber" title={risk === 'high' ? t('高影响', 'High impact') : t('一般影响', 'Normal impact')}>
+          <StatusDot state="waiting"/>{t('等待你', 'Needs you')}</span></>}
         source={<>
           <time>{new Date(requestedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
           {content.raw ? <details><summary title={t('原始 JSON', 'Raw JSON')}>{source}<ChevronDown size={11}/></summary>{content.raw}</details> : source}

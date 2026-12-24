@@ -1,15 +1,18 @@
+import type { Decision } from '@clef/contracts'
+import { approvalLabel, Result } from './decision'
 import { OpenBeside } from './alongside'
 import { FindText, FinalOnly, Reveal } from './reading'
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, FileText, GitBranch, Pencil, Search, Sparkles, SquareTerminal, X, ArrowUpRight, displayModel, useVisibleClock } from '@clef/desktop-ui'
-import { groups, describeProcess, type ProcessAction, type Route, type SessionRow } from '../ports'
+import { Check, ChevronRight, CircleAlert, CircleCheck, FileText, GitBranch, Pencil, Search, Sparkles, SquareTerminal, X, ArrowUpRight, displayModel, useVisibleClock } from '@clef/desktop-ui'
+import { requestText, groups, describeProcess, type ProcessAction, type Route, type SessionRow } from '../ports'
 import { compactTokens, childState } from './child-model'
 import { sessionRoute } from './tree'
 import { t, summary, explanation } from './language'
 import './process.css'
 
 export { actionKind, category, groups } from '../ports'
-export type Action = ProcessAction & { card?: ReactNode }
+export type Action = ProcessAction & { card?: (single: boolean) => ReactNode; title?: string; description?: string; approvals?: Decision[]
+  error?: string; exitCode?: number }
 export const describe = (items: Action[]) => describeProcess(items, t)
 
 export function operationLabel(action: Action) {
@@ -25,13 +28,26 @@ export function elapsed(ms: number) {
 export function Operations({ items }: { items: Action[] }) {
   return groups(items).map((list, i) => <Operation key={i} items={list}/>)
 }
+function CommandFailure({ action }: { action: Action }) {
+  const { error, exitCode } = action
+  return <span className="command-failure" role="alert"><CircleAlert size={14}/>
+    <span title={error}>{exitCode != null ? t('命令失败，退出码 ', 'Command failed, exit code ') + exitCode :
+      error ? summary(error) : t('调用失败', 'Call failed')}</span>
+  </span>
+}
+
 function Operation({ items }: { items: Action[] }) {
   const [open, set] = useState(false)
   const query = useContext(FindText).toLowerCase()
-  const reveal = !!query && items.some(item => [item.value, item.command, item.output].some(text => text?.toLowerCase().includes(query)))
+  const reveal = !!query && items.some(item => [item.title, item.value, item.command, item.output].some(text => text?.toLowerCase().includes(query)))
   const group = useRef<HTMLDetailsElement>(null)
   const [jump, request] = useState(0)
   const { kind, label, examples, repeat } = describe(items)
+  const approvals = items.flatMap(a => a.approvals ?? [])
+  const single = items.length === 1 && items[0].command ? items[0] : undefined
+  const common = items[0].description && items.every(a => a.description === items[0].description) ? items[0].description : undefined
+  const total = items.length > 1 && !repeat && (items.some(a => a.status === 'running') ||
+    (kind === 'read' || kind === 'edit') && new Set(items.map(a => a.command || a.value)).size !== items.length)
   const failed = items.filter(a => a.status === 'failed').length
   const stopped = items.filter(a => a.status === 'stopped').length
   const noResult = t('没有返回结果', 'No result returned')
@@ -47,16 +63,24 @@ function Operation({ items }: { items: Action[] }) {
     target?.scrollIntoView({ block: 'nearest' })
   }, [jump])
   return <details open={reveal || open} ref={group} className="chat-actions" data-error={!!failed} data-stopped={!!stopped} onToggle={e => set(e.currentTarget.open)}>
-    <summary title={stopped ? noResult : undefined}><Icon size={15}/><span className="clip">{label} <span>{examples}</span></span>
-      <span className="op-status">{!!stopped && <span className="stopped">{items.length > 1 && stopped + ' '}{t('已中断','Interrupted')}</span>}
+    <summary title={stopped ? noResult : undefined}><Icon size={15}/><span className="clip">
+        {single ? single.description ?? (single.status === 'running' ? t('正在运行 ', 'Running ') : t('运行了 ', 'Ran ')) + single.command!.split('\n')[0] :
+          <>{label} <span>{common ?? examples}</span></>}</span>
+      <span className="op-status">{!!approvals.length && <b className="completed"><CircleCheck size={13}/>{approvalLabel(approvals.length)}</b>}{!!stopped && <span className="stopped">{items.length > 1 && stopped + ' '}{t('已中断','Interrupted')}</span>}
       {failed > 0 && items.length > 1 && <button onClick={e => { e.preventDefault(); group.current!.open = true; set(true); request(n => n + 1) }}>
         {failed}{t(' 项失败', ' failed')}</button>}</span>
-      <small>{repeat ? '×' + repeat : ''}</small><time>{ms >= 1000 && elapsed(ms)}</time>
-      {failed ? <X aria-label={t('失败','Failed')} size={14}/> : running ? <i className="rail-spinner"/> : stopped ? <X size={14}/> : <Check size={14}/>}
+      <small>{repeat ? '×' + repeat : total ? t(items.length + ' 项操作', items.length + ' actions') : ''}</small><time>{ms >= 1000 && elapsed(ms)}</time>
+      {failed ? <X aria-label={t('失败','Failed')} size={14}/> : running ? <i className="rail-spinner"/> : stopped ? <X className="stopped" size={14}/> : <Check className="completed" size={14}/>}
+      <ChevronRight size={14} className="op-chevron"/>
+      {items.length === 1 && !!failed && !reveal && !open && <CommandFailure action={items[0]}/>}
     </summary>
-    {(reveal || open) && items.map((a, i) => <div className="op-detail" key={i} tabIndex={-1} data-failed={a.status === 'failed'}>
+    {(reveal || open) && items.map((a, i) => <div className="op-detail" data-single={!!single} key={i} tabIndex={-1} data-failed={a.status === 'failed'}>
+      {a.approvals?.map(d => d.state.status === 'delivered' && <div className="decision-history" key={d.requestId}>
+        <code>{requestText(d)}</code><Result result={d.state.result}/>
+      </div>)}
       {a.status === 'stopped' && <small>{noResult}</small>}
-      {a.card ?? <><pre>{a.command || a.value}</pre>{a.output && <pre title={a.output}>{explanation(a.output)}</pre>}</>}
+      {a.card?.(!!single) ?? <><pre>{a.command || a.value}</pre>{a.output && <pre title={a.output}>{explanation(a.output)}</pre>}</>}
+      {a.status === 'failed' && <CommandFailure action={a}/>}
     </div>)}
   </details>
 }
@@ -89,7 +113,7 @@ export function Process({ count, live, ms, reveal = false, children }: {
   }, [live])
   return <div className="turn-process" ref={ref}>
     {!live && count > 0 && <button className="round-summary" aria-expanded={show} onClick={() => toggle(!show)}>
-      {ms != null && t('用时 ', 'Took ') + elapsed(ms) + ' · '}{count}{t(' 项操作', ' actions')}<span>›</span>
+      {ms != null && t('用时 ', 'Took ') + elapsed(ms) + ' · '}{count}{t(' 项操作', ' actions')}<ChevronRight size={14}/>
     </button>}
     {children(show, final && !show)}
   </div>
@@ -102,7 +126,7 @@ export function Dispatch({ rows, navigate }: { rows: SessionRow[], navigate(rout
     {rows.map(r => <div className="flex" key={r.session}><button onClick={() => navigate(sessionRoute(r))}>
       <i data-state={childState(r)}/><strong className="clip">{summary(r.title)}</strong>
       <span className="stretch clip">{[r.provider, r.model && displayModel(r.model), r.effort].filter(Boolean).join(' · ')}</span>
-      {labels[childState(r)]} ›
+      {labels[childState(r)]} <ChevronRight size={14}/>
     </button><OpenBeside row={r}/></div>)}</section>
 }
 export function Running({ active, start, label, operation, waiting, tokens }: {

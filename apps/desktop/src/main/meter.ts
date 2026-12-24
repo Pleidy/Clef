@@ -43,7 +43,7 @@ export function externalAgents(current:NativeStats['current'],now:number,speeds?
   return current.filter(a=>now<(a.until??a.at+windowMs)).map(a=>{
     const trace=a.sid&&speeds?.get(a.sid)
     const rate=trace?windowRate(trace,now):{rate:now-a.at<windowMs?a.rate:0,estimated:a.estimated}
-    return {title:a.name,provider:'',model:a.model,effort:a.effort,phase:a.phase??'generating',at:a.at,...rate}
+    return {sid:a.sid,start:a.start,title:a.name,provider:'',model:a.model,effort:a.effort,phase:a.phase??'generating',at:a.at,...rate}
   })
 }
 export function trayFields(snapshot:MetricSnapshot,english=false){

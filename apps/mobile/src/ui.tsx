@@ -8,6 +8,9 @@ export const { ink, accent, amber: orange, muted } = c
 export const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.surface },
   content: { paddingHorizontal: 18, paddingBottom: 28, gap: 16 },
+  composerCard: {marginHorizontal:12,marginTop:4,marginBottom:8,flexShrink:1,maxHeight:'100%',
+    borderRadius:28,borderWidth:1,borderColor:c.line,backgroundColor:c.surface,
+    boxShadow:'0 3px 15px rgba(0,0,0,.07)',paddingHorizontal:8},
   chatContent: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
   prompt: { alignSelf: 'flex-end', borderRadius: 16, backgroundColor: c.promptBackground,
     maxWidth: '89%', paddingVertical: 8, paddingHorizontal: 12 },

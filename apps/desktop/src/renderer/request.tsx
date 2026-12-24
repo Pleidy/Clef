@@ -6,18 +6,8 @@ import {
   ArrowDownToLine, ArrowUpFromLine, Copy, DiffCard, FileCode, FlaskConical, Folder, Globe, Pencil, Tag, Terminal,
 } from '@clef/desktop-ui'
 import { t } from './language'
+import { requestData } from '../ports'
 import './request.css'
-
-function parse(text: string) {
-  try { return JSON.parse(text) } catch { return undefined }
-}
-
-export function requestText({ prompt }: Decision) {
-  if (prompt.kind === 'form' && prompt.text.startsWith('[')) return prompt.fields.map(f => f.label).join(' · ')
-  if (prompt.kind !== 'approval') return prompt.text
-  const detail = parse(prompt.text)
-  return String(detail?.input?.command ?? detail?.input?.reason ?? detail?.tool ?? prompt.text)
-}
 
 function Fields({ values }: { values: Record<string, unknown> }) {
   const labels: Record<string, string> = {
@@ -101,13 +91,13 @@ function approval(tool: string, values: Record<string, unknown>) {
 }
 
 export function requestDetails({ prompt, impact }: Pick<Decision, 'prompt' | 'impact'>) {
-  const detail = parse(prompt.text)
+  const detail = requestData(prompt.text)
   if (prompt.kind === 'approval' && detail?.tool === 'ExitPlanMode') {
     return { plan: true, title: t('审阅方案','Review plan'), body: <div className="du plan-body">
       <Suspense fallback={detail.input.plan}><Markdown text={detail.input.plan || t('未提供方案正文','No plan text provided')}/></Suspense>
     </div>, raw: null }
   }
-  const parsedImpact = parse(impact)
+  const parsedImpact = requestData(impact)
   const raw = parsedImpact ?? detail
   const { title, body } = prompt.kind === 'approval' && detail?.tool ?
     approval(detail.tool, detail.input.rawInput ?? detail.input) :

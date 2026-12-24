@@ -3,7 +3,7 @@ import { eventTime } from './source-records'
 import { createHash } from 'node:crypto'
 
 // Keep only state transitions and a one-way turn key. Never persist message/tool bodies.
-export type Activity={phase:MetricPhase|'done'; at:number; source:MetricSource; turn?:string}
+export type Activity={phase:MetricPhase|'done'; at:number; start?:number; result?:'completed'|'failed'|'stopped'; source:MetricSource; turn?:string}
 export const activitySource=(s:MetricSource)=>s==='codex'||s==='claude'||s==='desktop'||s==='agy'
 export const activityLife=6*3600000
 export function expires(a:Activity){
@@ -23,15 +23,18 @@ const resume=new Set(['function_call_output','custom_tool_call_output','exec_com
 export function transition(previous:Activity|undefined,r:any,source:MetricSource):Activity|undefined{
   const at=eventTime(r.timestamp??r.created_at??r.createdAt)
   if(!at||at>Date.now()+60000||at<(previous?.at??0))return previous
-  const next=(phase:Activity['phase'],turn=previous?.turn):Activity=>({phase,at,source,turn})
+  const next=(phase:Activity['phase'],turn=previous?.turn):Activity=>({
+    phase,at,source,turn,start:previous?.phase==='done'?at:previous?.start,
+  })
+  const finish=(result:Activity['result'],turn?:string):Activity=>({...next('done',turn),result})
   if(source==='codex'){
     const p=r.payload
     if(!p||!['event_msg','response_item'].includes(r.type))return previous
     const kind=p.type
     const turn=typeof p.turn_id==='string'?createHash('sha256').update(p.turn_id).digest('hex').slice(0,24):undefined
-    if(begin.has(kind))return {phase:'generating',at,source,turn}
+    if(begin.has(kind))return {phase:'generating',at,start:at,source,turn}
     if(turn&&previous?.turn&&turn!==previous.turn)return previous
-    if(end.has(kind))return next('done',turn)
+    if(end.has(kind))return finish(kind.endsWith('failed')?'failed':/complete/.test(kind)?'completed':'stopped',turn)
     // Delayed results/usage must not reopen a closed turn.
     if(previous?.phase==='done')return previous
     if(waiting.has(kind))return next('waiting')
@@ -39,26 +42,26 @@ export function transition(previous:Activity|undefined,r:any,source:MetricSource
     if(resume.has(kind))return next('generating')
     if(previous&&(kind==='token_count'||kind==='agent_message'||kind==='reasoning'))return next(previous.phase)
   }else if(source==='claude'||source==='desktop'){
-    if(r.type==='system'&&['turn_duration','turn_complete','interrupted','turn_aborted'].includes(r.subtype))return next('done')
+    if(r.type==='system'&&['turn_duration','turn_complete','interrupted','turn_aborted'].includes(r.subtype))return finish(/interrupted|aborted/.test(r.subtype)?'stopped':'completed')
     if(r.type==='permission_request')return next('waiting')
     if(r.type==='call-started')return next(asks(r.name)?'waiting':'tool')
-    if(r.type==='user'&&!r.isMeta)return next('generating')
+    if(r.type==='user'&&!r.isMeta)return {...next('generating'),start:r.message?.content?.[0]?.type==='tool_result'?previous?.start:at}
     if(r.type==='assistant'){
       const msg=r.message
-      if(['end_turn','stop_sequence','max_tokens','refusal'].includes(msg?.stop_reason)||r.isApiErrorMessage)return next('done')
+      if(['end_turn','stop_sequence','max_tokens','refusal'].includes(msg?.stop_reason)||r.isApiErrorMessage)return finish(r.isApiErrorMessage?'failed':'completed')
       const calls=Array.isArray(msg?.content)?msg.content.filter((x:any)=>x?.type==='tool_use'):[]
       if(calls.some((x:any)=>asks(x.name)))return next('waiting')
       if(calls.length||msg?.stop_reason==='tool_use')return next('tool')
       if(msg&&'stop_reason' in msg)return next('generating')
     }
   }else if(source==='agy'){
-    if(r.type==='USER_INPUT')return next('generating')
-    if(r.type==='ERROR_MESSAGE'||['CANCELLED','CANCELED','ABORTED'].includes(r.status))return next('done')
+    if(r.type==='USER_INPUT')return {...next('generating'),start:at}
+    if(r.type==='ERROR_MESSAGE'||['CANCELLED','CANCELED','ABORTED'].includes(r.status))return finish(r.type==='ERROR_MESSAGE'?'failed':'stopped')
     if(['WAITING_FOR_USER','PENDING_APPROVAL','AWAITING_USER_INPUT'].includes(r.status))return next('waiting')
     if(r.type==='PLANNER_RESPONSE'){
-      if(r.status==='ERROR')return next('done')
+      if(r.status==='ERROR')return finish('failed')
       if(Array.isArray(r.tool_calls)&&r.tool_calls.length)return next(r.tool_calls.some((c:any)=>asks(c?.name??c?.function?.name))?'waiting':'tool')
-      if(r.status==='DONE'&&r.content)return next('done')
+      if(r.status==='DONE'&&r.content)return finish('completed')
       if(r.status==='RUNNING')return next('generating')
     }
     if(r.type==='GENERIC'&&previous&&previous.phase!=='done'){

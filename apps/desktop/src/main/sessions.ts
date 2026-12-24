@@ -1,10 +1,10 @@
 import {
   WireFrame, type Answer, type Cursor,
-  type DecisionKey, type MergePreview, type ItemPage, type OutputPage, type Projection, type Snapshot
+  type DecisionKey, type MergePreview, type ItemPage, type MessageBlock, type Decision, type OutputPage, type Projection, type Snapshot
 } from '@clef/contracts'
 import type { LocalEngine } from '@clef/client-runtime/local'
 import { connectUnix, localHost, desktopSocketPath, versions, type WireSession } from '@clef/wire'
-import type { SessionEvent, WorkAction } from '../ports'
+import { blockId, mergeBlock, type SessionEvent, type WorkAction } from '../ports'
 
 type Publish = (event: SessionEvent) => void
 type Channel = {
@@ -22,6 +22,10 @@ export class Sessions {
   private link?: WireSession
   private connected = false
   private visible = new Set<string>()
+  private gauge: Set<string> | null = null
+  private results = new Map<string,Map<string,string>>()
+  private decisions = new Map<string,Map<string,Decision>>()
+  private messages = new Map<string, Map<string, MessageBlock>>()
   private tree: Set<string> | null = new Set()
   private branches = new Map<string, Channel>()
   private summary?: Channel
@@ -46,6 +50,11 @@ export class Sessions {
   rendererReady() {
     this.loaded.clear()
     this.show(null)
+    for (const channel of this.active.values()) this.unsubscribe(channel)
+    if (this.summary) {
+      this.unsubscribe(this.summary)
+      this.summary = undefined
+    }
     this.cursors.clear()
     this.historyFrom.clear()
     this.outputOffsets.clear()
@@ -53,6 +62,7 @@ export class Sessions {
     this.diffRefs.clear()
     this.showTree(null)
     this.showTree([])
+    this.reconcile()
   }
 
   private delay = 1000
@@ -127,12 +137,12 @@ export class Sessions {
       if (frame.type !== 'welcome' || frame.host !== localHost || frame.version !== versions.max) return this.link!.close()
       this.delay = 1000
       this.connected = true
-      if (this.tree) {
+      if (this.tree || this.gauge) {
         this.summary = this.subscribe(null)
-        for (const turn of this.tree) this.subscribe(null, false, turn)
+        for (const turn of this.tree ?? []) this.subscribe(null, false, turn)
       }
       if (this.cursors.has('overview')) this.send({ kind: 'online' })
-      for (const session of this.visible) this.subscribe(session)
+      this.reconcile()
       return
     }
     if ('requestId' in frame) {
@@ -145,6 +155,7 @@ export class Sessions {
     if (!channel) return
     const { session, stream } = channel
     if (frame.type === 'block' && session && frame.block.sessionId === session) {
+      this.remember(frame.block)
       return this.send({ kind: 'block', session, block: frame.block })
     }
     if (frame.type === 'output' && session) {
@@ -174,6 +185,9 @@ export class Sessions {
       items = page.items
       channel.page = undefined
       if (session) {
+        this.messages.delete(session)
+        this.results.delete(session)
+        this.decisions.delete(session)
         for (const id of this.commands.get(session) ?? []) {
           this.outputOffsets.delete(id)
           this.loaded.delete(id)
@@ -193,6 +207,15 @@ export class Sessions {
       items = [frame.projection]
     }
     if (session) for (const { item } of items) {
+      if (item.kind === 'block') this.remember(item.value)
+      if (item.kind === 'sessionTurn' && item.value.result) {
+        const values=this.results.get(session) ?? new Map<string,string>()
+        this.results.set(session,values.set(item.value.turnId,item.value.result))
+      }
+      if (item.kind === 'decision') {
+        const values=this.decisions.get(session) ?? new Map<string,Decision>()
+        this.decisions.set(session,values.set(item.value.requestId,item.value))
+      }
       if (item.kind === 'sessionTurn' && item.value.changes) {
         this.diffRefs.set(JSON.stringify([session, item.value.turnId]), item.value.changes.diffRef)
       }
@@ -271,11 +294,11 @@ export class Sessions {
   showTree(turns: string[] | null) {
     this.tree = turns && new Set(turns)
     if (!this.connected) return
-    if (!this.tree && this.summary) {
+    if (!this.tree && !this.gauge && this.summary) {
       this.unsubscribe(this.summary)
       this.summary = undefined
     }
-    if (this.tree && !this.summary) this.summary = this.subscribe(null)
+    if ((this.tree || this.gauge) && !this.summary) this.summary = this.subscribe(null)
     for (const [turn, channel] of this.branches) {
       if (!this.tree?.has(turn)) this.unsubscribe(channel)
     }
@@ -288,13 +311,49 @@ export class Sessions {
 
   show(session: string | string[] | null, reset?: string) {
     this.visible = new Set(Array.isArray(session) ? session : session ? [session] : [])
+    this.reconcile(reset)
+  }
+
+  showGauge(ids: string[] | null) {
+    this.gauge = ids && new Set(ids)
+    this.showTree(this.tree && [...this.tree])
+    this.reconcile()
+  }
+
+  private reconcile(reset?: string) {
+    const wanted = new Set([...this.visible, ...this.gauge ?? []])
+    for (const cache of [this.messages,this.results,this.decisions]) {
+      for (const id of cache.keys()) if (!wanted.has(id)) cache.delete(id)
+    }
     if (!this.connected) return
     for (const [id, channel] of this.active) {
-      if (!this.visible.has(id) || id === reset) this.unsubscribe(channel)
+      if (!wanted.has(id) || id === reset) this.unsubscribe(channel)
     }
-    for (const id of this.visible) {
-      if (!this.active.has(id)) this.subscribe(id, id === reset)
+    for (const id of wanted) {
+      if (!this.active.has(id)) this.subscribe(id, id === reset || !!this.gauge?.has(id) && !this.messages.has(id))
     }
+  }
+
+  // A panel joining an already visible stream needs the current text without a second subscription.
+  private remember(block: MessageBlock) {
+    if (block.kind !== 'text') return
+    const blocks = this.messages.get(block.sessionId) ?? new Map<string, MessageBlock>()
+    const key = blockId(block)
+    const next = mergeBlock(blocks.get(key), block)
+    if (!next) return
+    blocks.set(key, next)
+    if (blocks.size > 2) blocks.delete(blocks.keys().next().value!)
+    this.messages.set(block.sessionId, blocks)
+  }
+
+  turnResult(session:string, turnId:string) { return this.results.get(session)?.get(turnId) }
+
+  turnDecisions(session:string, turnId:string) {
+    return [...this.decisions.get(session)?.values() ?? []].filter(d=>d.turnId===turnId)
+  }
+
+  recent(session: string, turnId: string) {
+    return [...this.messages.get(session)?.values() ?? []].filter(b => b.turnId === turnId).map(b => b.text)
   }
 
   async answer(session: string, decision: DecisionKey, answer: Answer) {

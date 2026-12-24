@@ -106,6 +106,7 @@ export function Virtual({ reading, load, items, className, position, follow, tar
     const el = container.current!
     if (!follow) return
     el.style.paddingBottom = ''
+    if (position.scroll === 0 && el.scrollHeight <= el.clientHeight) position.scroll = position.cursor = undefined
     if (position.scroll !== undefined && position.scroll + el.clientHeight > el.scrollHeight) {
       const bottom = parseFloat(getComputedStyle(el).paddingBottom)
       el.style.paddingBottom = bottom + position.scroll + el.clientHeight - el.scrollHeight + 'px'
@@ -159,7 +160,7 @@ export function Virtual({ reading, load, items, className, position, follow, tar
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight
       const down = el.scrollTop > previous.current
       previous.current = el.scrollTop
-      if ((gap <= 0 && position.scroll === undefined) || (down && gap <= 40)) {
+      if ((gap < 1 && position.scroll === undefined) || (down && gap <= 40)) {
         el.style.paddingBottom = ''
         position.scroll = position.cursor = undefined
         show(false)

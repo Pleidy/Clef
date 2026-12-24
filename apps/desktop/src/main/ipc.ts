@@ -22,7 +22,7 @@ const metricSource = z.enum(sourceIds)
 const metricRequest = z.discriminatedUnion('action', [
   z.strictObject({action:z.enum(['read','reload','quota','settings','home'])}),
   z.strictObject({action:z.literal('toggle'),key:z.enum(['enabled','cpu','memory','speed','weekly','running',
-    'network','floating','animate','manual','all','codexQuota','desktopQuota','agyQuota', ...metricSource.options]),value:z.boolean()}),
+    'network','floating','gaugeDetail','animate','manual','all','codexQuota','desktopQuota','agyQuota', ...metricSource.options]),value:z.boolean()}),
   z.strictObject({action:z.literal('pin'),key:z.string().max(512)}),
   z.strictObject({action:z.literal('gaugeSize'),size:z.int().min(gaugeDiameter.min).max(gaugeDiameter.max),preview:z.boolean().optional()}),
   z.strictObject({action:z.literal('reveal'),source:metricSource,index:z.int().nonnegative()}),

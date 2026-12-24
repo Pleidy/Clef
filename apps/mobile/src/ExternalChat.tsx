@@ -1,7 +1,7 @@
 import { MessageBoundary, Recorded } from './Recorded'
 import { useEffect, useRef, useState, useSyncExternalStore, useMemo } from 'react'
 import { Keyboard, Pressable, Text, View } from 'react-native'
-import { historyTurns, mergeLatest } from './reading'
+import { externalStatus, historyTurns, mergeLatest } from './reading'
 import type { PhoneExternal } from '@clef/contracts'
 import type { Client } from './client'
 import type { Session } from './tasks'
@@ -12,6 +12,7 @@ import { colors } from './theme'
 import { Button, Icon, s } from './ui'
 
 type Props = { own?:Session; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
+
 export function ExternalChat(props: Props) {
   return <MessageBoundary text="原会话显示失败，请重新打开。未接管原会话。"><ExternalBody {...props}/></MessageBoundary>
 }
@@ -37,7 +38,8 @@ function ExternalBody({ client, session, onLink, own, connection }: Props) {
   },[client,id,history])
   const draft = useSyncExternalStore(client.subscribeDraft,()=>client.local.drafts[key]?.text || '')
   const agy = history?.driver === 'agy'
-  const blocked = agy || !client.canDecide || sending || !!own || !!problem || history?.state !== 'available' || !history.ticket
+  const status = externalStatus(history,client.online,client.canDecide,!!own || sending,!!own && client.stopping(own),problem)
+  const blocked = !status.canSend
   useEffect(() => {
     if (!client.online || sending) return
     if(client.contentEnabled)version.current=undefined
@@ -90,10 +92,20 @@ function ExternalBody({ client, session, onLink, own, connection }: Props) {
   }
   const stale = blocked || history?.ticket!==confirmation?.ticket || draft!==confirmation?.draft
   const driverName = agy ? 'Antigravity' : history?.driver === 'gemini' ? 'Gemini CLI' : history?.driver === 'claude' ? 'Claude Code' : 'Codex'
-  const busy = history?.state === 'busy' || history?.live?.active
   const turns=useMemo(()=>history?historyTurns(history):[],[history])
   const retry=()=>{version.current=undefined; refresh(r=>r+1)}
-  const label=!client.online?'连接中断':problem || history?.error || (own || sending?'Clef 处理中':busy?'正在电脑上使用':history?'仅可查看':'正在读取…')
+  const action = status.action==='connect' ? connection : status.action==='retry' ? retry :
+    status.action==='stop' && own && client.canDecide ? () => confirmStop(client,own) : undefined
+  const bar = <View key="external" style={[s.row,{paddingHorizontal:8,paddingVertical:3,minHeight:50,gap:8}]}>
+    <Icon name={status.icon} size={17} color={problem ? colors.red : colors.muted}/>
+    <View style={[s.row,{flex:1,flexWrap:'wrap',gap:6}]}>
+      <Text style={[s.caption,{fontWeight:'500',color:colors.ink}]}>{status.label}</Text>
+      {!!status.reason && <Text style={[s.caption,{borderLeftWidth:1,borderColor:colors.line,paddingLeft:8,flexShrink:1}]}>{status.reason}</Text>}
+    </View>
+    {action && <Pressable accessibilityRole="button" style={s.tap} onPress={action}>
+      <Text style={[s.caption,{fontWeight:'600',color:status.action==='stop'?colors.red:colors.blue}]}>{status.title}</Text>
+    </Pressable>}
+  </View>
   return <View style={{ flex: 1 }}>
     {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
     <Recorded client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
@@ -103,21 +115,12 @@ function ExternalBody({ client, session, onLink, own, connection }: Props) {
       replace={turn=>setHistory(last=>last && last.revision===history?.revision ?
         {...last,turns:last.turns?.map(t=>t.number===turn.number?turn:t)}:last)}/>
     {!!failed && <Text style={[s.caption,{color:colors.red}]}>{failed}</Text>}
-    {blocked ? <ComposerStatus client={client} id={key} session={own} connection={connection}
-      external={<View key="external" style={[s.row,{paddingHorizontal:12,minHeight:48,gap:8}]}>
-        <Text style={[s.caption,{flex:1}]}>{label}</Text>
-        {!client.online ? <Button quiet title="查看连接" onPress={connection}/> :
-          own && client.canDecide ? <Button quiet title={client.stopping(own)?'停止中…':'停止'} disabled={client.stopping(own)}
-            onPress={()=>confirmStop(client,own)}/> :
-          !!(problem || busy && !agy && client.canDecide) && <Button quiet title="刷新" onPress={retry}/>}
-      </View>}/> :
+    {blocked ? <View style={s.composerCard}>
+      <ComposerStatus client={client} id={key} session={own} connection={connection} standalone external={bar}/>
+    </View> :
       <ComposerCard client={client} id={key} disabled={!draft.trim()} send={confirm} connection={connection}
         field={{placeholder:'继续外部会话…',value:draft,maxLength:32000,onChangeText:change}}
-        external={<View key="external" style={[s.row,{paddingLeft:12,gap:8}]}>
-          <Text style={[s.caption,{flex:1}]}>发送前需确认</Text>
-          <Pressable accessibilityLabel="刷新原会话" accessibilityRole="button" style={s.tap}
-            onPress={retry}><Icon name="arrow.clockwise" size={17}/></Pressable>
-        </View>}>
+        external={bar}>
         <Text style={[s.caption,{flex:1,paddingLeft:12}]}>{driverName} · 外部会话</Text>
       </ComposerCard>}
     {confirmation&&<Sheet title="在 Clef 中继续对话？" close={()=>ask(undefined)}>

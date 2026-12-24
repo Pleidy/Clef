@@ -291,6 +291,7 @@ function App() {
   }
   const reconcile = useEffectEvent(()=>{
     const valid = new Set(records.flatMap(r=>r.masterSessionId?[r.session,r.masterSessionId]:[r.session]))
+    if (route.externalTitle && route.masterSessionId) valid.add(route.masterSessionId)
     const stored = Object.keys(localStorage).filter(k=>k.startsWith('desktop-ui.draft.')).map(k=>k.slice(17))
     const missing = new Set([...Object.keys(flags),...queuedChats(),...externalDrafts.keys(),...reviewNotes.keys(),...stored.filter(id=>!id.startsWith('new/')),
       ...[route.sessionId,route.masterSessionId].filter((id):id is string=>!!id)].filter(id=>!valid.has(id)))
@@ -324,7 +325,8 @@ function App() {
     return showArchived || !f?.archived || attentionFor(row,noted).phase==='waiting' || row.session === current?.session
   })), [model, records, flags, current?.session, noted, showArchived])
   const children = current ? descendants(tree, current.session) : []
-  const selectedMaster = tree.masters.get(route.masterSessionId ?? current?.masterSessionId ?? current?.session ?? '')
+  const selectedMaster: import('./model').Master | undefined = tree.masters.get(route.masterSessionId ?? current?.masterSessionId ?? current?.session ?? '') ??
+    (route.externalTitle && route.masterSessionId ? { id:route.masterSessionId, title:route.externalTitle, runs:[] } : undefined)
   const master = selectedMaster && !selectedMaster.row && flags[selectedMaster.id]?.name ?
     { ...selectedMaster, title: flags[selectedMaster.id].name! } : selectedMaster
   const run = master?.runs.find(r => r.run === (route.runId ?? current?.run)) ?? (creating ? undefined : master?.runs[0])
@@ -437,7 +439,7 @@ function App() {
         records={records} masters={tree.masters} last={last} notices={notices} visible={visible}
         previous={history.entries.slice(0, history.index).findLast(r => r.panel === 'master' || r.panel === 'session')}
         online={model.online} counts={counts} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense></div> :
-      route.panel === 'master' && master && run && external(master) && !route.summary ?
+      route.panel === 'master' && master && external(master) && !route.summary ?
         <Suspense><ExternalChat masters={tree.masters} externalActivity={externalActivity} key={master.id} {...{ master, run, navigate, visible, right, notices, records }} panel={setPanel} offline={model.online === false}/></Suspense> :
       route.panel === 'master' && master && run ? MasterPage && <MasterPage key={JSON.stringify([master.id, run.run])}
         {...{ master, run, navigate, notices, right, visible }} showPanel={() => setPanel(true)} open={openTask}

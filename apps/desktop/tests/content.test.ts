@@ -30,7 +30,7 @@ it('shows question text and keeps structured option details collapsed', () => {
   expect(html.split('<details>')[1]).toContain('branch')
 })
 
-it('renders inline choices with a compact label and disables unavailable sessions', () => {
+it('renders compact quick replies and lists unavailable choices only when missing from the body', () => {
   const props = { question: { title: '选择版本', options: ['稳定版', '预览版'] }, live: true,
     row: { session: 's', attempt: 'a' }, body: '请选择版本\n- 稳定版\n- 预览版' }
   const html = renderToStaticMarkup(createElement(QuickReply, { ...props, enabled: true }))
@@ -39,7 +39,10 @@ it('renders inline choices with a compact label and disables unavailable session
   expect(html).not.toContain('disabled')
   expect(html).toContain('稳定版')
   expect(html).toContain('预览版')
-  const disabled = renderToStaticMarkup(createElement(QuickReply, { ...props, enabled: false, body: '' }))
-  expect(disabled).toContain('选择版本')
-  expect(disabled.match(/disabled=/g)).toHaveLength(2)
+  const history = renderToStaticMarkup(createElement(QuickReply, { ...props, enabled: false, body: '' }))
+  expect(history).toContain('选择版本')
+  expect(history).toContain('<li>稳定版</li>')
+  expect(history).toContain('<li>预览版</li>')
+  expect(history).not.toContain('<button')
+  expect(renderToStaticMarkup(createElement(QuickReply, { ...props, enabled: false }))).toBe('')
 })

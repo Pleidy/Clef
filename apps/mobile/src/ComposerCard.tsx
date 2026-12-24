@@ -32,9 +32,7 @@ export function ComposerCard({client,session,id,field,input,attachments,children
   function choose() {
     card.current?.measureInWindow((_x,y)=>position(y))
   }
-  return <View ref={card} collapsable={false} style={{marginHorizontal:12,marginTop:4,marginBottom:8,flexShrink:1,maxHeight:'100%',
-    borderRadius:28,borderWidth:1,borderColor:colors.line,backgroundColor:colors.surface,
-    boxShadow:'0 3px 15px rgba(0,0,0,.07)',paddingHorizontal:8,paddingBottom:8}}>
+  return <View ref={card} collapsable={false} style={[s.composerCard,{paddingBottom:8}]}>
     <ComposerStatus client={client} session={session} id={id} quick={quick} external={external} connection={connection}
       stop={longPress ? <Pressable accessibilityRole="button" accessibilityLabel="停止当前任务" style={s.tap} onPress={stop}>
         <Icon name="stop.fill" size={16}/>

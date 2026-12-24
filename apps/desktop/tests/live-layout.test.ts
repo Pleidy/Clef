@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { liveCapacity, liveGrid } from '../src/renderer/home/live-layout'
+import { liveCapacity, liveGrid, liveText } from '../src/renderer/home/live-layout'
 
 it('fills the page with one to eight sessions, giving the leading panes the spare cells', () => {
   const { columns, capacity } = liveCapacity(1185, 814)
@@ -24,4 +24,9 @@ it('repacks narrow, short and partial pages without leaving holes or exceeding e
       expect(grid.tall * 2 * grid.span + count - grid.tall).toBe(grid.columns * grid.rows)
     }
   }
+})
+
+it('uses the visible column count and compact column width for text size', () => {
+  expect([1,2,3,4].map(n => liveText(n,400))).toEqual([14,13,12,11])
+  expect(liveText(4,280)).toBe(10.5)
 })

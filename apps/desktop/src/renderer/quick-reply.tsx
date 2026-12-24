@@ -1,16 +1,26 @@
 import { useRef, useState, type ReactNode } from 'react'
+import type { TurnActivity, SessionRow } from '../ports'
 import type { QuickQuestion } from '@clef/contracts'
-import type { SessionRow } from '../ports'
 import { t } from './language'
 import './quick-reply.css'
+
+export function latestQuestion(activity: TurnActivity, message: string, steers?: {messageId:string}[]) {
+  const last = activity.messages.at(-1)
+  return last?.id === message && !!last.questions?.length && !last.answered &&
+    !steers?.some(s => s.messageId === last.answerId) && last.index === activity.steps.length
+}
 
 function Choices({heading,options,selected,reply,children}:{
   heading?:string,options:string[],selected?:number,reply?:(i:number)=>void,children:ReactNode
 }) {
+  if (!reply) return <div className="quick-history">
+    {heading && heading !== t('快捷回复','Quick reply') && <b>{heading}</b>}
+    <ul>{options.map((option,i) => <li key={i}>{option}</li>)}</ul>{children}
+  </div>
   return <div role="group" aria-label={heading} className="turn-quick">
     <small>{heading}</small>
     {options.map((option,i)=><button key={i} aria-pressed={selected===i}
-      disabled={!reply || selected!=null} onClick={()=>reply?.(i)}>{option}</button>)}
+      disabled={selected!=null} onClick={()=>reply(i)}>{option}</button>)}
     {children}
   </div>
 }
@@ -47,7 +57,8 @@ export function QuickReply({ question, body, row, enabled, live }: {
     locked.current = false
     select(undefined)
   }
-  return <Choices heading={heading} options={question.options} selected={selected} reply={enabled?reply:undefined}>
+  if (!enabled && question.options.every(o => body.includes(o))) return null
+  return <Choices heading={heading} options={question.options} selected={selected} reply={enabled && !sent ? reply : undefined}>
     {selected != null && <small role="status">{sent ? t('已发送', 'Sent') : t('发送中…', 'Sending…')}</small>}
     {error && <small role="alert">{error}</small>}
   </Choices>

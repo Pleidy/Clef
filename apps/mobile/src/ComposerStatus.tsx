@@ -69,8 +69,8 @@ function QuickQuestion({client,session,quick}:{client:Client,session:Session,qui
   </Questions>
 }
 
-export function ComposerStatus({client,session,id,quick,stop,external,connection}:{
-  client:Client,session?:Session,id:string,quick?:Quick,stop?:ReactNode,external?:ReactElement,connection():void
+export function ComposerStatus({client,session,id,quick,stop,external,connection,standalone}:{
+  client:Client,session?:Session,id:string,quick?:Quick,stop?:ReactNode,standalone?:boolean,external?:ReactElement,connection():void
 }) {
   const {height} = useWindowDimensions()
   const requests = client.summary.decisions.filter(r=>session && r.sessionId===session.session &&
@@ -108,6 +108,6 @@ export function ComposerStatus({client,session,id,quick,stop,external,connection
   if (!rows.length) return null
   return <ScrollView style={{flexGrow:0,flexShrink:1,maxHeight:height/2}} keyboardShouldPersistTaps="handled"
     keyboardDismissMode="interactive" nestedScrollEnabled>
-    {rows.map((row,i)=><View key={row.key ?? i}>{row}<View style={s.line}/></View>)}
+    {rows.map((row,i)=><View key={row.key ?? i}>{row}{(!standalone || i<rows.length-1) && <View style={s.line}/>}</View>)}
   </ScrollView>
 }

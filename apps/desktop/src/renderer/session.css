@@ -51,10 +51,11 @@
 .session .du { color-scheme: inherit; --paper: var(--clef-surface); --wash: var(--clef-panel); --line: var(--clef-line); --ink: var(--clef-ink); --muted: var(--clef-muted); --accent: var(--clef-accent); --tint: var(--clef-active) }
 .live .du-usage .du-metrics { grid-template-columns: repeat(auto-fit, minmax(99px, 1fr)) }
 .turn-menu { display: flex; align-items: center; justify-content: end; gap: 8px; color: var(--clef-accent); font-size: 12px; flex-wrap: wrap }
-.turn-input:has(+ .prompt-actions) { margin-bottom:4px }
-.prompt-actions { display:flex; justify-content:flex-end; gap:2px; margin-bottom:10px; color:var(--clef-soft) }
-.prompt-actions button { display:grid; place-items:center; position:relative; width:28px; height:28px; border-radius:9px; opacity:.62; transition:opacity .15s, background .15s }
-.turn-input:hover + .prompt-actions button, .prompt-actions:is(:hover,:focus-within) button { opacity:1 }
+.prompt-actions { display:flex; justify-content:flex-end; align-items:flex-end; height:0; position:relative; bottom:var(--pane-gap, 18px); gap:2px; color:var(--clef-soft) }
+.prompt-actions button { display:grid; place-items:center; position:relative; width:26px; height:26px; border-radius:8px }
+:is(.prompt-actions,.reply-copy) button { background:var(--clef-surface); opacity:0; pointer-events:none }
+.turn-input:hover + .prompt-actions button, .prompt-actions:is(:hover,:focus-within) button,
+:is(.du-block,.record-text):is(:hover,:focus-within) > .reply-copy button { opacity:1; pointer-events:auto }
 .prompt-actions button:is(:hover,:focus-visible) { color:var(--clef-ink); background:var(--clef-panel) }
 .prompt-actions button:is(:hover,:focus-visible)::after { content:attr(aria-label); position:absolute; bottom:calc(100% + 5px); right:0; z-index:2; pointer-events:none; white-space:nowrap; font-size:12px; line-height:18px; padding:4px 8px; border-radius:7px; background:var(--clef-ink); color:var(--clef-surface); box-shadow:0 3px 10px #0002 }
 .turn-menu output { width: 100%; text-align: end }
@@ -283,10 +284,9 @@
 .find-bar button:hover,.reply-copy button:hover,.beside-session header button:hover { background:var(--clef-panel) }
 .find-bar small { font-variant-numeric:tabular-nums }
 ::highlight(chat-match) { background:#ffe28b; color:#392901 }
-.reply-copy { color:var(--clef-muted); margin:4px 0 0 -4px; width:fit-content }
+:is(.du-block,.record-text):has(> .reply-copy) { position:relative }
+.reply-copy { color:var(--clef-soft); position:absolute; right:0; top:0 }
 .reply-copy button { color:inherit }
-.timeline [data-last-reply=false] :is(.du-block,.record-text):not(:hover,:focus-within) > .reply-copy,
-.timeline :is(.du-block,.record-text):has(~ :is(.du-block,.record-text) .reply-copy):not(:hover,:focus-within) > .reply-copy { opacity:0 }
 .pending-count { padding:6px 0; font-size:13px; color:var(--clef-amber) }
 .beside-session { display:flex; flex-direction:column; flex:1; min-width:0; border-left:1px solid var(--clef-line) }
 .beside-session > header { padding:10px 16px; border-bottom:1px solid var(--clef-line); font-weight:550 }

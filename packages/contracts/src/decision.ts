@@ -64,6 +64,7 @@ export const DecisionResult = z.strictObject({
 export type DecisionResult = z.infer<typeof DecisionResult>
 
 export const Decision = DecisionKey.extend({
+  stepId: id.optional(),
   turnId: id,
   prompt,
   risk: z.enum(["normal", "high"]),

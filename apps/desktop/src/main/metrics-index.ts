@@ -427,9 +427,11 @@ export class LocalIndex {
       if(a.at<now-activityLife||a.at<(latest.get(sid)?.activity.at??0)||!included.get(file,a.source))continue
       latest.set(sid,{activity:a,request})
     }
+    stats.finished=[]
     for(const [sid,{activity:a,request}] of latest){
       const trace=speeds.get(sid)
       if(a.phase==='done'||expires(a)<=now){
+        if(a.result && a.at>now-8000)stats.finished.push({sid,state:a.result})
         recent.delete(sid)
         continue
       }
@@ -443,7 +445,7 @@ export class LocalIndex {
         continue
       }
       const name=metricSources[a.source][0]+' · '+sid.slice(0,5)
-      recent.set(sid,{...this.models.get(sid),sid,name,phase:a.phase,until:expires(a),rate:0,at:a.at})
+      recent.set(sid,{...this.models.get(sid),sid,name,start:a.start,phase:a.phase,until:expires(a),rate:0,at:a.at})
     }
     for(const [sid,row] of recent){
       const trace=speeds.get(sid)

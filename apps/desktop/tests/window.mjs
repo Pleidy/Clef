@@ -124,7 +124,7 @@ app.once('browser-window-created', (_, win) => {
       await evaluate(() => document.querySelector('.top-tabs button:nth-child(2)').click())
       await wait(() => document.querySelectorAll('.pane-heading').length === 2 && document.querySelector('.pane .du-compact textarea'))
       assert.ok(await evaluate(() => [...document.querySelectorAll('.pane-slot')].every(slot =>
-        slot.querySelector('.pane-heading').offsetHeight === 56 && slot.querySelector('.pane-model').textContent &&
+        slot.querySelector('.pane-heading').offsetHeight === 74 && slot.querySelector('.pane-progress') && slot.querySelector('.pane-model').textContent &&
         slot.clientWidth >= 280 && slot.offsetHeight === document.querySelector('.pane-strip').clientHeight)))
       await evaluate(() => document.querySelector('.pane .du-settings-toggle').click())
       await wait(() => document.querySelector('.pane .du-settings:popover-open .cf-choice'))
@@ -199,7 +199,7 @@ app.once('browser-window-created', (_, win) => {
       await evaluate(() => document.querySelector('.decision [data-tone=primary]').click())
       await wait(() => document.querySelector('.session[data-status=completed]') &&
         document.querySelector('.timeline')?.innerText.includes('OK') &&
-        document.querySelector('.handled')?.innerText.includes('本机桌面'))
+        !document.querySelector('.requests') && document.querySelector('.approval-log')?.innerText.includes('本机桌面'))
       await evaluate(() => document.querySelector('.right-panel .cf-tabs button:nth-child(2)').click())
       await wait(() => document.querySelector('.ready button'))
       await evaluate(() => document.querySelector('.ready button').click())

@@ -268,6 +268,7 @@ function createSession(driver: Driver, options: Options, send: Send) {
       const readPath = raw && Object.keys(raw).length === 1 && choices.some(c => c.kind === "allow_once" && c.optionId) &&
         (tool.toolName === "read" ? raw.filePath : tool.toolName === "read_file" ? raw.path : undefined);
       return [...begin(), { ...turn, type: "decision.requested", requestId: id, revision: 1, kind: "approval",
+        ...(typeof toolCall.toolCallId === "string" && toolCall.toolCallId && { stepId: toolCall.toolCallId }),
         ...(paths.size && { writePaths: [...paths] }),
         ...(typeof readPath === "string" && { readPath }),
         tool: tool.toolName ?? tool.title ?? "Tool", input: { rawInput: tool.rawInput ?? {}, options: choices } }];

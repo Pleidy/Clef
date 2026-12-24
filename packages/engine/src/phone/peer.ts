@@ -114,6 +114,11 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     detail?.leave()
   })
 
+  function phoneDecision(decision: Decision) {
+    if (version < 31) delete decision.stepId
+    return decision
+  }
+
   async function overview() {
     if (detail && !ledger.desktopState().sessions[detail.sessionId]) {
       detail.stop?.()
@@ -124,7 +129,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     const state = ledger.desktopState()
     for (const entry of Object.values(state.decisions)) {
       if (!isPending(state,entry)) continue
-      const decision = decisionItem(entry)
+      const decision = phoneDecision(decisionItem(entry))
       const turn: TurnData = state.turns[decision.turnId]
       if (turn.hidden) continue
       const changes = decision.prompt.kind === 'worktree'
@@ -359,8 +364,8 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       const text = (await ledger.item(ref))!
       if (previous === text) continue
       changedQuestions.push(ref)
-      results[ref] = text
-      const question = Decision.parse(JSON.parse(text))
+      const question = phoneDecision(Decision.parse(JSON.parse(text)))
+      results[ref] = JSON.stringify(question)
       if (question.state.status === 'pending' || question.state.status === 'decided') view.questions.set(ref, text)
       else view.questions.delete(ref)
       if (question.prompt.kind === 'worktree') {
@@ -622,6 +627,10 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         if (ref.startsWith('steers/')) {
           void steers(directory, turn, version).then(deliver, () => deliver())
           return
+        }
+        if (source?.kind === 'question') {
+          const text = await ledger.item(ref)
+          return deliver(text && JSON.stringify(phoneDecision(JSON.parse(text))))
         }
         return deliver(source ? await ledger.item(ref) : ref.startsWith('outcome/') ? turn.outcome?.summary : turn.input)
       }

@@ -1,5 +1,5 @@
 import { FinalOption } from './reading'
-import { displayedRequest } from './delegation'
+import { displayedRequest } from '../ports'
 import { sections } from '@clef/desktop-ui/blocks'
 import { Running, Dispatch } from './process'
 import { AgentPage } from './subagents'
@@ -32,7 +32,7 @@ import { useCompact, type Selection } from './shell'
 import { Connection, Failure, LastSync, Loading, Unsent, useNetwork } from './states'
 import type { FileLocation } from './files'
 import './session.css'
-import { PaneHeading, PaneModel } from './home/pane'
+import { PaneHeading, PaneModel, type PaneProgress } from './home/pane'
 
 const TerminalPanel = lazy(() => import('./terminal-panel'))
 
@@ -47,7 +47,8 @@ export function stallHint(row: SessionRow) {
   return t('执行端已连续 5 分钟没有返回事件', 'No provider events for 5 minutes')
 }
 
-function Timeline({ reading, pendingChildren, onLink, interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onExpand, onFiles, onOperation }: {
+function Timeline({ reading, onProgress, progress, pendingChildren, onLink, interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onExpand, onFiles, onOperation }: {
+  progress?: PaneProgress; onProgress?(progress: PaneProgress): void
   reading?: boolean; pendingChildren?: SessionRow[]; onLink(href: string): void; interrupted: boolean; disconnected: boolean; browse?(file: FileLocation): void
   onOperation(label?: string): void; selection?: Selection; target?: Route; onExpand(open: boolean): void; onFiles(files: TurnChanges['files']): void
   view: View; row: SessionRow; visible: boolean; detail?: TaskInfo; open: OpenTask; inspect?(action: TurnAction): void
@@ -76,6 +77,8 @@ function Timeline({ reading, pendingChildren, onLink, interrupted, disconnected,
     <button className="link" onClick={() => void window.clef.moreHistory(row.session, from)}>
       {t('加载更早的对话', 'Load earlier messages')}</button> })
   const blocks = Map.groupBy([...view.blocks], ([, block]) => block.turnId)
+  const records = Map.groupBy([...view.requests.values()].filter(d => d.prompt.kind !== 'worktree' &&
+    (d.state.status === 'delivered' || d.state.status === 'void')), d => d.turnId)
   const commands = Map.groupBy([...view.commands], ([, turn]) => turn)
   const history = detail && new Map(detail.info.turns.map(turn => [turn.turnId, turn]))
   const replies = new Set<string>()
@@ -108,8 +111,11 @@ function Timeline({ reading, pendingChildren, onLink, interrupted, disconnected,
       ? (activity?: TurnActivity) => <Handoff onLink={onLink} master={selection.master!} run={selection.run!} navigate={selection.navigate}
           turn={turn} row={row} detail={detail} verification={activity?.verification}/> : undefined
     const entry = history?.get(id)
-    const questions = [displayedRequest(entry?.input ?? '', row.title).split('\n附件 · /')[0], ...entry?.steers?.map(m => m.prompt) ?? []].filter(Boolean)
+    const questions = [displayedRequest(entry?.input ?? '', row.title).text, ...entry?.steers?.map(m => m.prompt) ?? []].filter(Boolean)
+    if (onProgress && id === row.turnId && !first) items.push({key:id + '/current', height:26,
+      content:<div className="clear-line">{t('本轮对话','Current turn')}</div>})
     items.push({ key: id, reply: messages.some(b => b.kind === 'text'), activity: visible && !!detail && !disconnected, questions, search: () => sections(messages).map(m => m.text), height: 185, content: <TurnContent targeted={target?.turnId === id} onLink={onLink} master={inspect && first && selection?.master?.id !== row.session ? selection?.master?.title : undefined}
+      records={records.get(id)} onProgress={id === row.turnId ? onProgress : undefined}
       handoff={handoff} compact={compact} open={open} inspect={inspect} row={row}
       turn={turn} agentId={target?.turnId === id ? target.agentId : undefined} messages={messages} outputs={outputs}
       detail={detail} visible={visible && !disconnected} onExpand={onExpand} onOperation={id === row.turnId ? onOperation : undefined} onFiles={id === row.turnId ? onFiles : undefined}/> })
@@ -130,7 +136,7 @@ function Timeline({ reading, pendingChildren, onLink, interrupted, disconnected,
       step(id + '/summary', t('执行结果', 'Result'), hint ?? turn.result)
     }
     if (phase === 'running' && (selection?.master || !inspect || row.stalled || row.activity === 'waitingForAgents') && !disconnected) items.push({ key: id + '/activity', height: 34,
-      content: <div className="flex turn-activity"><StatusDot state={row.stalled ? "waiting" : "running"}/>{activityLabel(row)}</div> })
+      content: <div className="flex turn-activity"><StatusDot state={row.stalled ? "waiting" : "running"}/>{progress?.plan ? progress.text : activityLabel(row)}</div> })
     if (turn.checks === 'passed' && !handoff) step(id + '/checks', checkLabel(turn.checks))
   }
   const requests = new Set<string>()
@@ -307,6 +313,8 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
     return taskAction({kind:'resume', sessionId:child.session, attemptId:child.attempt}).catch(e => setMessage(String(e)))
   }
   const [inAgent, expand] = useState(false)
+  const [summary, setSummary] = useState<PaneProgress>()
+  const progress = summary?.turnId === row.turnId ? summary : undefined
   const [operation, setOperation] = useState<string>()
   const [liveFiles, setFiles] = useState<TurnChanges['files']>()
   useEffect(() => { setFiles(undefined) }, [row.turnId])
@@ -345,7 +353,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
     return <section className="session"><Suspense><Merge key={action.kind} {...{ row, view, selection, notices, right, visible, action, act, busy, message }}
       close={() => inspect(undefined)} undo={() => 'turn' in action && inspect({ ...action, kind: 'undo' })}/></Suspense></section>
   }
-  const decisions = items.filter(d => d.prompt.kind !== 'worktree')
+  const decisions = items.filter(d => d.prompt.kind !== 'worktree' && (d.state.status === 'pending' || d.state.status === 'decided'))
   const childRequests = notices.filter(n => n.decision?.state.status === 'pending' && pendingChildren?.some(r => r.session === n.delivery.sessionId))
   const pending = [...childRequests.map(n => n.decision!), ...decisions.filter(d => d.state.status === 'pending')]
   const pendingDecision = pane && !!pending.length
@@ -354,7 +362,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
   if (target?.agentId?.startsWith('history/') && selection) return <AgentPage key={target.agentId}
     id={target.agentId.slice(8)} {...{row,master,visible}} right={!!right} navigate={selection.navigate}/>
   return <section data-status={row.state} className={'session' + (pane ? ' pane' : '')}>
-    {pane && <PaneHeading {...{ row, selection, open, tool }}/>}
+    {pane && <PaneHeading {...{ row, selection, open, tool, progress }} pending={pending[0]}/>}
     <div className="split">
       <div className="session-column">
       <section className="live">
@@ -380,7 +388,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
             {t('停止', 'Stop')}</button>
         </div>}
         {!pane && !view.turns.size && !disconnected && !error ? <Loading selection={selection}/> :
-        <Timeline reading={pane || beside ? undefined : final} pendingChildren={pendingChildren} onLink={pane || beside ? window.clef.openLink : viewer.open} interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onExpand={expand} onFiles={setFiles} onOperation={setOperation} target={reviewing && reviewing.turnId === row.turnId ? reviewing : target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
+        <Timeline progress={progress} onProgress={pane ? setSummary : undefined} reading={pane || beside ? undefined : final} pendingChildren={pendingChildren} onLink={pane || beside ? window.clef.openLink : viewer.open} interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onExpand={expand} onFiles={setFiles} onOperation={setOperation} target={reviewing && reviewing.turnId === row.turnId ? reviewing : target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
         {row.origin !== 'provider' && (childRequests.length > 0 || decisions.length > 0) && <Requests pending={pending}>
           {!!pendingChildren?.length && <ChildRequests rows={pendingChildren} items={childRequests} open={open}/>}
           {decisions.map(d => <DecisionCard key={decisionId(d)} decision={d} row={row} pane={pane}/>)}

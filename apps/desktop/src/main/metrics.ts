@@ -128,7 +128,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       const phase=row?.pending||row?.state==='waiting'?'waiting':trace.phase??native?.phase??'generating'
       if(phase!=='generating'&&trace.start)trace={...trace,start:undefined}
       traces.set(sid,trace)
-      return {title:row?.title??r.provider,model:row?.model??r.model,effort:r.effort,provider:row?.provider??r.provider??'Clef',
+      return {session:r.session,turnId:r.turnId,start:r.start,title:row?.title??r.provider,model:row?.model??r.model,effort:r.effort,provider:row?.provider??r.provider??'Clef',
         phase,at:r.at,...windowRate(trace,now)}
     })
     s.agents.push(...externalAgents(s.data.current.filter(a=>!a.sid||!bound.has(a.sid)),now,speeds))

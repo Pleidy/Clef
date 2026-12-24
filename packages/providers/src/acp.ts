@@ -6,7 +6,7 @@ interface AcpFrame {
   params?: {
     sessionId: string;
     update?: { sessionUpdate: string; messageId?: string; content?: { type: string; text: string } };
-    toolCall?: { title: string; rawInput: JsonObject };
+    toolCall?: { toolCallId?: string; title: string; rawInput: JsonObject };
     options?: JsonObject[];
   };
   result?: { stopReason?: string };
@@ -26,7 +26,7 @@ export function createAcpParser(turn: Turn) {
     const { update, toolCall } = params;
     if (method === "session/request_permission" && id !== undefined && toolCall) {
       return [{ ...scope, type: "decision.requested", kind: "approval", requestId: id, revision: 1,
-        tool: toolCall.title, input: { rawInput: toolCall.rawInput, options: params.options ?? [] } }];
+        ...(typeof toolCall.toolCallId === "string" && toolCall.toolCallId && { stepId: toolCall.toolCallId }), tool: toolCall.title, input: { rawInput: toolCall.rawInput, options: params.options ?? [] } }];
     }
     if (method === "session/update" && update?.content?.type === "text" &&
         ["agent_message_chunk", "agent_thought_chunk"].includes(update.sessionUpdate)) {

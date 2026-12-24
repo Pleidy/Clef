@@ -14,43 +14,77 @@
 .pane-slot { container:slot / size; background:var(--home-paper) }
 .pane-slot .pane {
   height:100%; overflow:hidden; --clef-surface:var(--home-paper);
-  --pane-text:10.5px; --pane-leading:14.5px; --pane-pad:9px
+  --pane-leading:calc(var(--pane-text) + 4px); --pane-pad:clamp(9px,4cqw,14px);
+  --pane-height:56px; --pane-title:13px; --pane-gap:6px
 }
-@container slot (min-width:360px) {
-  .pane-slot .pane { --pane-text:11px; --pane-leading:15px; --pane-pad:11px }
+.pane-page[data-count="1"] .pane { --pane-leading:24px; --pane-pad:20px; --pane-height:86px; --pane-title:19px; --pane-gap:18px }
+.pane-page[data-count="2"] .pane { --pane-leading:21px; --pane-pad:22px; --pane-height:74px; --pane-title:16px; --pane-gap:14px }
+.pane-page[data-count="3"] .pane { --pane-leading:18px; --pane-height:64px; --pane-title:15px; --pane-gap:10px }
+.pane-heading {
+  display:grid; grid-template-columns:minmax(0,1fr); align-content:center; flex:none;
+  gap:calc(var(--pane-gap) / 3); min-height:var(--pane-height);
+  padding-inline:max(var(--pane-pad), (100% - 812px) / 2); border-bottom:1px solid var(--clef-line)
+}
+.pane-progress {
+  width:min(812px, 100% - 2 * var(--pane-pad)); align-self:center; display:flex; align-items:center; flex:none;
+  font-size:max(10px, var(--pane-text) - 1px); min-height:calc(28px + 1.2 * var(--pane-gap));
+  gap:clamp(4px,1.5cqw,15px); color:var(--clef-soft); border-bottom:1px solid var(--clef-line)
+}
+.pane-page[data-count="4"] .pane-progress { font-size:var(--pane-text) }
+.pane-progress :is(time,span) { font-size:inherit }
+.pane-progress > span { white-space:nowrap }
+.pane-progress > span:nth-child(n+3) { border-left:1px solid var(--clef-line); padding-left:clamp(4px,1.5cqw,15px) }
+.pane-focus { flex:1; min-width:0 }
+span.pane-focus,.pane-focus summary { display:flex; align-items:center; min-width:0; gap:8px }
+.pane-focus summary { list-style:none; cursor:pointer }
+.pane-focus[open] summary svg:last-child { transform:rotate(90deg) }
+.pane-focus .rich-text { max-height:25cqh; overflow:auto; overflow-wrap:anywhere }
+.pane-focus b { color:var(--clef-ink); font-weight:550 }
+.pane-focus svg { flex:none }
+@container slot (max-width:350px) {
+  .pane-progress { flex-wrap:wrap; padding-block:5px }
+  .pane-progress .pane-focus { flex-basis:100% }
+  .pane-progress > span:nth-child(2) { margin-right:auto }
 }
 
-.pane-heading {
-  display:grid; grid-template:18px 21px / minmax(0,1fr); align-content:center; flex:none;
-  gap:3px; height:56px; padding:0 15px; border-bottom:1px solid var(--clef-line)
-}
 .pane-slot[data-current=true] .pane-heading {
   background:color-mix(in srgb,var(--clef-accent) 5%,transparent);
   box-shadow:inset 0 2px var(--clef-accent)
 }
 .pane-heading button { display:flex; align-items:center; color:var(--clef-soft) }
 .pane-heading button:enabled:hover { color:var(--clef-accent) }
-.pane-heading .home-path { font-size:11.5px; line-height:17px; opacity:1 }
+.pane-heading .home-path { font-size:min(11.5px,var(--pane-text)); line-height:17px; opacity:1 }
 .pane-heading .home-line { gap:6px; white-space:nowrap }
-.pane-heading .home-line b { color:var(--clef-ink); font-size:14px; line-height:21px; font-weight:600 }
+.pane-heading .home-line b { color:var(--clef-ink); font-size:var(--pane-title); line-height:1.4; font-weight:600 }
 .pane-heading .home-line:hover b { color:inherit }
 .pane-heading > div > button:not(.home-path) { width:21px; height:21px; flex:none; justify-content:center; border-radius:5px }
 .pane-heading .home-key.stop-task { padding:0; border:0; background:none; box-shadow:none }
 .pane-heading > div > button:enabled:hover { background:var(--clef-panel) }
-.pane-heading .home-state.pill { height:18px; font-size:10.5px; padding:0 7px; gap:5px }
+.pane-heading .home-state.pill { height:auto; line-height:1.7; font-size:max(10.5px, var(--pane-text) - 2px); padding:0 7px; gap:5px }
 .pane-heading .home-state.running { color:var(--clef-accent) }
 
-.pane-slot .pane .live { max-width:none; padding:0 var(--pane-pad) 8px }
-.pane .live .timeline { padding:6px 2px 4px; min-height:20px; scrollbar-width:none }
-.pane .live .timeline :is(.turn-input,.du-md,.turn-activity,.step,.rich-text,.chat-actions summary,.du-step-title,.du-step-title .du-fill) {
+.pane-slot .pane .live { max-width:calc(812px + 2 * var(--pane-pad)); padding:0 var(--pane-pad) 8px }
+.pane .live .timeline { padding:0 0 4px; min-height:20px; scrollbar-width:none }
+.pane .pane-focus .du-md,
+.pane .live .timeline :is(.turn-input,.du-md,.turn-activity,.step,.rich-text,.round-summary,.thought > summary,
+  .thought pre,.dispatch-list :is(b,button,strong),.chat-actions summary,.du-step-title,.du-step-title .du-fill) {
   font-size:var(--pane-text); line-height:var(--pane-leading)
 }
 .pane .timeline .turn-input {
-  --bubble:light-dark(#f2f2f7,#262733); color:var(--clef-ink); border-radius:7px 7px 2px 7px;
-  padding:2px 7px; margin:6px 0 4px auto; max-width:94%
+  --bubble:light-dark(#f2f2f7,#262733); color:var(--clef-ink);
+  padding:calc(3px + .7 * var(--pane-gap)) var(--pane-gap); margin:var(--pane-gap) 0 var(--pane-gap) auto; max-width:93%;
+  border-radius:var(--pane-gap) var(--pane-gap) 4px var(--pane-gap)
 }
+.pane .turn-input .rich-fold { max-height:none; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
+.pane .turn-input .rich-fold::after { display:none }
+.pane .prompt-heading { display:flex; align-items:center; gap:8px; margin-bottom:4px; font-size:max(10.5px,var(--pane-text) - 1px) }
+.pane .prompt-heading strong { min-width:0; font-weight:600 }
+.pane .prompt-heading .rich-actions { flex:none; margin:0 0 0 auto; font-size:inherit }
+.pane .rich-actions button { display:flex; align-items:center; gap:3px }
+.pane .rich-actions button[aria-expanded=true] svg { transform:rotate(180deg) }
+.pane .timeline .clear-line { font-size:var(--pane-text); padding:4px 0 }
 .pane .timeline .turn-response { padding-bottom:0 }
-.pane .timeline .turn-activity { gap:4px; padding:0; margin-top:3px }
+.pane .timeline .turn-activity { gap:6px; padding:0 3px; margin-top:var(--pane-gap); color:var(--clef-accent); overflow-wrap:anywhere }
 .pane .timeline .step { padding:2px 0 }
 .pane .timeline .step .rich-text { padding:2px 0 }
 .pane .timeline .du-md > *, .pane .timeline .du-md p { margin-block:0 3px }
@@ -59,51 +93,53 @@
 .pane .timeline .du-md :is(table,code,pre) { font-size:inherit; line-height:inherit }
 .pane .timeline .du-md :is(td,th) { padding:2px 5px }
 .pane .timeline .du-md :is(ul,ol) { padding-left:15px }
-.pane .timeline .du-messages .du-block + .du-block { margin-top:3px }
+.pane .timeline .du-messages .du-block + .du-block { margin-top:var(--pane-gap) }
 .pane .timeline .du-step-title { padding:3px 6px }
 .pane .timeline .du-step-body { padding:3px 7px 5px }
 .pane .timeline .du-messages > header { position:static; padding:0; margin:0; max-width:100%; opacity:1 }
-.pane .timeline .du-messages > header select { font-size:11px }
+.pane .timeline .du-messages > header select { font-size:min(11px,var(--pane-text)) }
 .pane .timeline .cf-diff .du-lines { scrollbar-width:none }
-.pane .timeline .cf-review summary { min-height:22px; height:auto; padding:3px 6px; font-size:11px }
-.pane .timeline .native-agents { padding-bottom:4px }
+.pane .timeline .cf-review summary { min-height:22px; height:auto; padding:3px 6px; font-size:min(11px,var(--pane-text)) }
+.pane .timeline .native-agents { padding-bottom:4px; font-size:var(--pane-text) }
 .pane .timeline .chat-actions[open] { margin-bottom:4px }
 
 .pane .live .requests { --card-height:min(62cqh, 460px); margin:5px 0 auto }
 .pane .requests .home-question {
-  background:light-dark(#fffbf4,#30251b); border:1px solid var(--home-line);
-  padding:5px 7px; border-radius:7px; font-size:10.5px; line-height:15px
+  background:light-dark(#fffbf4,#30251b); border:1px solid;
+  padding:var(--pane-gap); border-radius:12px; font-size:var(--pane-text); line-height:var(--pane-leading); border-color:color-mix(in srgb,var(--clef-amber) 45%,transparent)
 }
-.pane .requests .home-question .home-line:first-child { color:var(--clef-amber); margin-bottom:4px; font-size:11px }
+.pane .requests .home-question .home-line { flex-wrap:wrap }
+.pane .requests .home-question .home-line:first-child { color:var(--clef-amber); margin-bottom:8px; font-size:inherit }
 .pane .requests .home-question .home-line:last-child { margin-top:4px }
 .pane .requests .home-question p { margin:3px 0 }
-.pane .requests .home-question label { min-height:23px; padding:3px 6px; gap:5px }
-.pane .requests .home-question .cf-button { min-height:24px; height:auto; font-size:11px; padding:3px 7px }
-.pane .requests .decision .cf-approval { padding:8px; font-size:11px }
+.pane .requests .home-question label { display:inline-flex; min-height:26px; padding:4px 9px; gap:5px; margin:3px 6px 3px 0; background:var(--clef-surface); border:1px solid var(--clef-line) }
+.pane .requests .home-question .cf-button { min-height:24px; height:auto; font-size:inherit; padding:3px 7px }
+.pane .requests .decision .cf-approval { padding:8px; font-size:var(--pane-text) }
 .pane .requests .decision .cf-approval footer { margin-top:6px; gap:4px }
 
-.pane-slot .pane .live .task-editor { padding:5px 4px 0; flex:none }
+.pane-slot .pane .live .task-editor { padding:5px 0 0; flex:none }
 .pane .task-editor .du-composer .du-row.du-toolbar { padding:4px 6px 5px 0 }
 .pane .du-compact .du-settings .task-info > button { display:flex }
 .pane .du-compact .du-settings .task-info button .clip { display:block }
 .pane .du-compact .du-settings .model-trigger { max-width:100% }
 .pane .du-compact .du-queue { max-height:15cqh; padding:5px 7px; margin:0 0 4px }
 .pane .du-compact .du-queue-item .du-row { flex-wrap:wrap; gap:3px }
-.pane .du-compact .du-queue-item button { font-size:11px; padding:2px 4px }
+.pane .du-compact .du-queue-item button { font-size:min(11px,var(--pane-text)); padding:2px 4px }
 .pane .du-compact .du-entry > textarea { max-height:min(115px,25cqh) }
 .pane .du-compact .du-pop { max-height:min(46cqh,300px); overflow:auto }
-.pane .pane-model { flex:none; margin:6px 6px 0; font-size:11.5px; line-height:16px; text-align:left }
-@container slot (min-width:360px) {
-  .pane-heading { padding-inline:20px }
-  .pane .live .timeline { padding-top:7px }
-  .pane-slot .pane .live .task-editor { padding-inline:6px }
-  .pane .pane-model { margin-inline:9px }
+.pane .pane-model { flex:none; margin:6px 6px 0; font-size:min(11.5px,var(--pane-text)); line-height:16px; text-align:left }
+
+.pane .task-editor .du-compact .du-entry textarea { font-size:var(--pane-text); line-height:var(--pane-leading) }
+.pane .turn-process .chat-actions { border:1px solid var(--clef-line); border-radius:10px; overflow:clip }
+.pane .turn-process .chat-actions:has(+ .chat-actions) { border-bottom:0; border-bottom-left-radius:0; border-bottom-right-radius:0; margin:0 }
+.pane .turn-process .chat-actions + .chat-actions { border-top-left-radius:0; border-top-right-radius:0 }
+.pane .turn-process .chat-actions > summary {
+  column-gap:var(--op-gap); min-height:calc(21px + 1.3 * var(--pane-gap)); padding:3px var(--op-pad)
 }
-.pane .timeline .prompt-actions { position:relative; height:0; margin:0 }
-.pane .timeline .prompt-actions button {
-  position:absolute; bottom:3px; width:20px; height:20px; background:var(--clef-surface);
-  opacity:0; pointer-events:none
-}
-.pane .timeline :is(.turn-input:hover + .prompt-actions,.prompt-actions:focus-within,.prompt-actions:hover) button {
-  opacity:1; pointer-events:auto
-}
+.pane .chat-actions { --op-gap:clamp(3px,1cqw,9px); --op-pad:clamp(4px,1.5cqw,14px) }
+.pane .chat-actions > summary .command-failure { font-size:var(--pane-text); line-height:var(--pane-leading) }
+.pane .chat-actions > summary :is(time,small) { font-size:.9em }
+.pane .chat-actions .op-detail { padding:0 var(--op-pad) min(6px,var(--pane-gap)); font-size:var(--pane-text) }
+.pane .op-detail[data-single=true] .cf-review[open] > summary { display:none }
+.pane .op-detail[data-single=true] .cf-review .cf-command { padding:0; border:none }
+.pane .op-detail pre { font-size:max(10px, var(--pane-text) - 1px) }
