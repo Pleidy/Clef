@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, globSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const desktop='apps/desktop/src/extensions'
@@ -18,7 +18,9 @@ function include(id:string) {
   remove.add(id)
   for(const [key,requires] of manifests)if(requires.includes(id))include(key)
 }
-for(const id of process.argv.slice(2))include(id)
+const args=process.argv.slice(2)
+const windows=args.indexOf('--window')
+for(const id of windows<0?args:args.slice(0,windows))include(id)
 if(!remove.size)throw Error('请指定要拿掉的扩展 id')
 
 using temp=mkdtempDisposableSync(join(tmpdir(),'clef-extensions-'))
@@ -57,4 +59,11 @@ for(const registry of [desktop+'/main.ts',desktop+'/renderer.ts',engine+'/index.
 console.log('已拿掉',...remove)
 for(const args of [['typecheck'],['--filter','@clef/engine','build'],['--filter','@clef/desktop','build']]) {
   execFileSync('pnpm',args,{cwd,stdio:'inherit'})
+}
+if(windows>=0)for(const spec of args.slice(windows+1)){
+  const [file,...cases]=spec.split(' ')
+  console.log('窗口测试',spec)
+  const desktopDir=join(cwd,'apps/desktop')
+  const result=spawnSync(process.execPath,[resolve(desktopDir,'tests',file),...cases],{cwd:desktopDir,stdio:'inherit'})
+  if(result.status!==0)process.exitCode=1
 }

@@ -13,7 +13,7 @@ await build({ configFile:false, base:'./', logLevel:'error', build:{ outDir:home
   rolldownOptions:{input:resolve('tests/conversation-window.jsx'),output:{entryFileNames:'session.js',assetFileNames:'[name][extname]'}}} })
 writeFileSync(join(home,'index.html'),`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="style.css">
 <div class="app-shell folded"><header class="top"><nav class="crumbs"><b>改进目录搜索</b></nav><div id="chat-origin"></div>
-<span class="stretch"></span><div id="chat-actions"></div></header><div id="root" class="shell-page"></div></div><script>window.clef={}</script><script type="module" src="session.js"></script></html>`)
+<span class="stretch"></span><div id="chat-actions"></div></header><div id="root" class="shell-page"></div></div><script>window.clef={extensions:async()=>({}),onExtensions:()=>()=>{}}</script><script type="module" src="session.js"></script></html>`)
 writeFileSync(join(home,'main.mjs'),`import {app,BrowserWindow} from 'electron'
 app.setActivationPolicy('prohibited')
 app.whenReady().then(() => {

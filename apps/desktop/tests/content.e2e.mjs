@@ -47,7 +47,7 @@ writeFileSync(join(data, 'providers/codex/models_cache.json'), JSON.stringify({ 
   { slug: 'small', visibility: 'list' }
 ] }))
 
-const service = await supervise(data, resolve('node_modules/@clef/engine/dist/index.js'))
+let service = await supervise(data, resolve('node_modules/@clef/engine/dist/index.js'))
 const errors = []
 let app, page
 const turns = () => readFileSync(join(home, 'turns'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
@@ -73,14 +73,19 @@ async function attach(event, name) {
   await page.locator('.attachment-strip').getByText(name).waitFor()
 }
 
-try {
+async function launch() {
   app = await _electron.launch({ executablePath: electron, args: [resolve('tests/shell-fixture.mjs'), '--use-mock-keychain'], cwd: home,
     env: { ...env, FIXTURE_VERSION: '2.0.0', FIXTURE_MAIN: new URL('../out/main/index.js', import.meta.url).href } })
   registry.registerDetached(app.process().pid)
   page = await app.firstWindow()
   page.on('pageerror', error => errors.push(error.message))
+  page.on('console',message=>{if(message.type()==='error')errors.push(message.text())})
   page.setDefaultTimeout(12000)
+}
+try {
+  await launch()
   await page.locator('.home-overview .home-calm').waitFor()
+  const core=Object.keys(await page.evaluate(()=>window.clef.extensions())).length===0
   assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(item =>
     /\/(composer|usage|messages|highlight|markdown|sessions|diff)-.*\.js/.test(item.name))), false)
   for (const [i, name] of ['趋势.png', '分布.png'].entries()) {
@@ -356,6 +361,14 @@ try {
   await message().fill('等待中止')
   await button('发送').click()
   await page.locator('.session[data-status=running]').waitFor()
+  if(core){
+    await message().fill('核对拒绝')
+    await button('插话').click()
+    await page.locator('.decision [popovertarget]').click()
+    await page.locator('.decision-deny button[type=submit]').click()
+    await page.getByText('已拒绝',{exact:true}).first().waitFor()
+    assert.ok(turns().some(item=>item.declined))
+  }
   await button('停止').click()
   await page.locator('.session[data-status=stopped]').waitFor()
   const completedGroup = page.locator('.phase-completed h3 button[aria-expanded=false]')
@@ -517,6 +530,62 @@ try {
   await page.waitForFunction(() => document.activeElement?.value === '创建回归文件')
   await page.waitForFunction(() => document.querySelectorAll('.timeline .turn-input').length === 0)
   assert.equal(readFileSync(changed, 'utf8'), 'local edit')
+  if(core){
+    await page.locator('.list-search').click()
+    await message().fill('保留这条会话')
+    await button('发送').click()
+    await page.locator('.turn-input',{hasText:'保留这条会话'}).waitFor()
+    await page.locator('.session[data-status=completed]').waitFor()
+    await button('设置').click()
+    const tabs=page.locator('.prefs-sidebar nav button')
+    await tabs.first().waitFor()
+    assert.equal(await tabs.count(),12)
+    const pages=new Set()
+    for(const tab of await tabs.all()){
+      await tab.click()
+      await page.locator('.pref-page > :not(p)').first().waitFor()
+      pages.add(await page.locator('.pref-page').getAttribute('data-page'))
+    }
+    assert.equal(pages.size,12)
+    await button('关闭设置').click()
+    const popup=app.waitForEvent('window')
+    await app.evaluate(()=>globalThis.fixture.tray.emit('click'))
+    const tray=await popup
+    await tray.locator('.sh-tray .sh-metrics').waitFor()
+    assert.equal(await tray.locator('.sh-tray .sh-metrics button').count(),2)
+    await tray.getByRole('button',{name:'设置'}).click()
+    await page.locator('.pref-page[data-page=providers]').waitFor()
+    await button('关闭设置').click()
+    await chats.filter({hasText:'汇总检查结果'}).click({button:'right'})
+    await page.getByRole('menuitem',{name:'置顶',exact:true}).click()
+    await page.locator('.rail-pins .rail-chat').waitFor()
+    const size=await chats.count()
+    await chats.filter({hasText:'调用@Codex'}).click({button:'right'})
+    await page.getByRole('menuitem',{name:'归档',exact:true}).click()
+    await page.waitForFunction(n=>document.querySelectorAll('.rail-chat > button:first-child').length===n-1,size)
+    await page.waitForFunction(()=>localStorage.listOutbox==='[]')
+    const order=await chats.evaluateAll(list=>list.map(el=>el.title))
+    const prefs=()=>page.evaluate(()=>window.clef.listPreferences({},false))
+    const saved=await prefs()
+    assert.equal(saved.sort,'manual')
+    assert.ok(saved.order.length>1)
+    assert.ok(Object.values(saved.chats).some(c=>c.pinned))
+    assert.ok(Object.values(saved.chats).some(c=>c.archived))
+    await app.close()
+    await service.close()
+    service=await supervise(data,resolve('node_modules/@clef/engine/dist/index.js'))
+    await launch()
+    await page.locator('.rail-pins .rail-chat').waitFor()
+    await page.waitForFunction(n=>document.querySelectorAll('.rail-chat > button:first-child').length===n,order.length)
+    assert.deepEqual(await page.locator('.rail-chat > button:first-child').evaluateAll(list=>list.map(el=>el.title)),order)
+    const after=await prefs()
+    assert.deepEqual(after.chats,saved.chats)
+    assert.deepEqual(after.order,saved.order)
+    assert.deepEqual(await page.evaluate(()=>window.clef.extensions()),{})
+    for(const name of ['phones.json','relay-devices.json','local-metrics.json','modeldial.json','live-report.json','com.clef.extensions.v1.sock'])
+      assert.ok(!existsSync(join(data,name)),name)
+    console.log('Passed rejection, all 12 settings pages, tray, archive, pin, order and engine + desktop restart')
+  }
   assert.deepEqual(errors, [])
   console.log('Desktop task, queue, approval, direct delegation, content, drafts, attachment and stop passed')
 } catch (e) {

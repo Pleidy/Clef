@@ -66,5 +66,9 @@ createInterface({ input: process.stdin }).on('line', async line => {
     send({ id, result: { turnId: 't1' } })
     send(tape.approval[4])
   }
+  if (id === 0 && result?.decision === 'decline') {
+    record({declined:true})
+    send(tape.approval[5])
+  }
   if (id === 0 && result?.decision === 'accept') tape.approval.slice(5).forEach(send)
 })

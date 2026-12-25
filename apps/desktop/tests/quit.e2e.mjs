@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { appendFileSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, appendFileSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import electron from 'electron'
 
@@ -50,6 +50,7 @@ if (process.versions.electron) {
     ['navigate', ['open-url handled']],
     ['plain', []],
   ]) {
+    if(scenario==='refresh'&&!existsSync('src/extensions/usage'))continue
     using tmp = mkdtempDisposableSync('/tmp/clef-quit-')
     const home = tmp.path
     const data = join(home, 'data')

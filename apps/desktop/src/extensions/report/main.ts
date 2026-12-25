@@ -533,7 +533,7 @@ export function liveReport({directory,keychain,metrics,change,probe=agentSpeed,w
   async function stop(quitting=true){
     if(stopped)return
     operation++
-    if(!quitting&&saved.enabled){saved.enabled=false;saved.paused=false;save()}
+    if(!quitting&&saved.enabled&&!saved.paused){saved.enabled=false;save()}
     stopped=true
     stopTimer()
     if(!s.enabled||sleep){clear();return}

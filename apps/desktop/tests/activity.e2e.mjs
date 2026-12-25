@@ -1,6 +1,6 @@
 // Run in apps/desktop. The existing shell fixture isolates Electron and the renderer uses stub IPC.
 import assert from 'node:assert/strict'
-import { mkdtempDisposableSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -10,11 +10,14 @@ import { build } from 'vite'
 
 using tmp = mkdtempDisposableSync('/tmp/clef-activity-')
 const home = tmp.path
+const usage=existsSync('src/extensions/usage')
 await build({ configFile: false, base: './', logLevel: 'error', build: { outDir: home, cssCodeSplit: false,
   rolldownOptions: { input: resolve('tests/activity-window.jsx'), output: { entryFileNames: 'session.js', assetFileNames: '[name][extname]' } } } })
 writeFileSync(join(home, 'index.html'), `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="style.css">
 <div id="root" class="shell-page" style="height:100vh"></div><script>
 window.clef = {
+ extensions: async () => (${usage?"{usage:{phase:'running'}}":"{}"}),
+ onExtensions: () => () => {},
  taskSetup: async () => ({routes:['agy','codex','claude'].map(id=>({id,name:id,route:{kind:'native',driver:id},presets:[]}))}),
  taskModels: async () => [{id:'default',label:'Default',efforts:[]}],
  taskAction: async a => {calls.push(a);return {status:'accepted'}},
@@ -161,6 +164,11 @@ try {
     ['invalid_request','重试'],['model_not_found','更换模型']]) {
     await show('error/' + code)
     const first = page.locator('.execution-failure .turn-menu button').first()
+    if(text==='查看额度'&&!usage){
+      assert.equal(await page.getByText(text,{exact:true}).count(),0)
+      assert.equal(await first.innerText(),'重试')
+      continue
+    }
     assert.equal(await first.innerText(), text)
     assert.deepEqual(await page.evaluate(() => calls), [])
     const menu = page.locator('.execution-failure .turn-menu')

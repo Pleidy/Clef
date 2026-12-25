@@ -565,3 +565,13 @@ it('incompatible startup discovery uses the saved service until a report is reje
   expect(f.state.problem).toBe('forbidden')
   expect(f.calls).toEqual(['GET /.well-known/agent-speed-report','POST /api/v1/reports','POST /api/v1/reports'])
 })
+
+it('keeps a paused profile offline across extension disable and re-enable',async()=>{
+  await using f=await fixture()
+  await f.start()
+  await f.cmd({op:'pause'})
+  await f.service.stop(false)
+  await f.restart()
+  expect(f.service.view()).toMatchObject({enabled:true,status:'paused',username:f.name})
+  expect(f.calls).toEqual([])
+})

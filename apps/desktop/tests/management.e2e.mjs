@@ -65,6 +65,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 })
 `)
 const json = file => JSON.parse(readFileSync(join(data, file), 'utf8'))
+const phone = existsSync('src/extensions/phone')
 const catalog = () => json('phones.json').catalog
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ onboarded: true, providerKeys: {}, providerPaths: { codex: join(bin, 'codex') } }))
 writeFileSync(join(home, 'test.mjs'), `
@@ -194,7 +195,7 @@ const tests = {
     await click('设置')
     const prefs = page.locator('.prefs-dialog:modal')
     await prefs.waitFor()
-    assert.equal(await prefs.locator('nav button').count(),17)
+    assert.equal(await prefs.locator('nav button').count(),12 + Object.keys(await page.evaluate(() => window.clef.extensions())).length)
     if (process.argv.includes('--screenshots')) {
       const viewport = page.viewportSize()
       await page.setViewportSize({width:1440,height:900})
@@ -213,7 +214,7 @@ const tests = {
     await click('外观与项目')
     await page.getByLabel('项目名').fill('Atlas UI')
     await click('重命名')
-    await until(() => catalog().projects.some(p => p.name === 'Atlas UI' && p.path === project))
+    if (phone) await until(() => catalog().projects.some(p => p.name === 'Atlas UI' && p.path === project))
     await page.locator('.fields select').last().selectOption('en')
     await page.locator('.fields select').first().selectOption('dark')
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark')
@@ -246,7 +247,7 @@ const tests = {
     assert.equal(await page.getByLabel('别名').inputValue(), '63A')
     await click('保存配置')
     await page.getByText('63A', { exact: true }).waitFor()
-    assert.ok(catalog().profiles.some(p => p.profile === '63A' && p.effort === 'high'))
+    if (phone) assert.ok(catalog().profiles.some(p => p.profile === '63A' && p.effort === 'high'))
     await capture('providers')
     await click('编辑',page.locator('.quick-entry').filter({hasText:'63A'}))
     const assigned = json('settings.json').providers.codex.modelProfiles.find(p => p.alias === '63A').id
@@ -254,7 +255,7 @@ const tests = {
     assert.equal(await page.getByLabel('配置 ID').count(), 0)
     await choose('思考强度', 'medium')
     await click('保存配置')
-    await until(() => catalog().profiles.some(p => p.profile === '63A' && p.effort === 'medium'))
+    if (phone) await until(() => catalog().profiles.some(p => p.profile === '63A' && p.effort === 'medium'))
     assert.equal(json('settings.json').providers.codex.modelProfiles.find(p => p.alias === '63A').id, assigned)
     await click('模型服务',prefs.locator('nav'))
     await click('添加服务')
@@ -289,7 +290,7 @@ const tests = {
     assert.match(await page.locator('.svc-summary.inset').innerText(), /派发my-relay 子会话 完成处理/)
     await click('服务绑定', page.locator('.runner-tabs'))
     assert.deepEqual(json('settings.json').customProviders[0].bindings[0].models,['fixture-model'])
-    await until(() => catalog().profiles.some(p => p.routeId === 'my-relay-runner' && p.model === 'fixture-model'))
+    if (phone) await until(() => catalog().profiles.some(p => p.routeId === 'my-relay-runner' && p.model === 'fixture-model'))
     await click('选择模型')
     await box.uncheck()
     assert.equal(await button('确定选择').isDisabled(),true)
@@ -311,9 +312,11 @@ const tests = {
     page.once('dialog', dialog => dialog.accept())
     await click('删除')
     await click('删除', page.locator('.chat-confirm'))
-    await until(() => !catalog().profiles.some(p => p.profile === '63A'))
-    await click('用量与额度')
-    await page.getByText('额度窗口与重置倒计时').waitFor()
+    if (phone) await until(() => !catalog().profiles.some(p => p.profile === '63A'))
+    if (existsSync('src/extensions/usage')) {
+      await click('用量与额度')
+      await page.getByText('额度窗口与重置倒计时').waitFor()
+    }
     await click('关闭设置')
   },
   async integrations() {
@@ -330,11 +333,13 @@ const tests = {
       await click('撤销变更', section)
       await until(() => !existsSync(join(home, path)))
     }
-    await click('手机与中继')
-    await click('生成配对码')
-    await page.locator('.qr svg').waitFor()
-    await click('取消配对')
-    await page.getByText('未配置', { exact: true }).waitFor()
+    if (phone) {
+      await click('手机与中继')
+      await click('生成配对码')
+      await page.locator('.qr svg').waitFor()
+      await click('取消配对')
+      await page.getByText('未配置', { exact: true }).waitFor()
+    }
     await click('关闭设置')
   },
 }
