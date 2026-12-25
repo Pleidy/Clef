@@ -7,8 +7,6 @@
   .row, label, button { display: flex; align-items: center; gap: 9px }
   .row { flex-wrap: wrap }
   label:not(:has([type=checkbox])) { color: var(--clef-soft) }
-  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px }
-  .fields label:not(.check), form > label:not(.check) { display: grid; grid-template-columns: auto minmax(0, 1fr) }
   fieldset, form { border: 0; padding: 0; margin: 0; min-width: 0 }
   section > * + *, form > * + *, fieldset > * + *, .inset > * + *, &.tools > * + * { margin-top: 13px }
   form > .row { gap: 10px }
@@ -26,7 +24,6 @@
   .wide { width: 100% }
   .row select { max-width: min(50vw, 490px) }
   .row label { min-width: 0 }
-  .entry { padding-top: 12px; border-top: 1px solid var(--clef-line) }
   .inset, pre, .saved { padding: 12px; display: block; background: var(--clef-panel); border-radius: 9px }
   code, pre { font: 12px/1.6 var(--mono); white-space: pre-wrap; user-select: text; color: var(--clef-soft) }
   output { display: block; color: var(--clef-accent) }

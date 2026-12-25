@@ -75,7 +75,7 @@ export default function Providers({ providers,visible,open }: {providers:ReturnT
     window.dispatchEvent(new Event('clef:settings-closed'))
     if(edit.kind!=='model')setList(await admin({kind:'list'},'list'))
   }
-  if(error)return <p role="alert"><button onClick={detect}>{t('重新检测','Refresh')}</button>{t('无法连接引擎，请在诊断中检查连接。','Engine unavailable. Check Diagnostics.')}</p>
+  if(error)return <p role="alert"><button onClick={detect}>{t('重新检测','Refresh')}</button>{t('无法连接引擎，请在维护中检查本机引擎。','Engine unavailable. Check the local engine in Maintenance.')}</p>
   if(!models||!list)return <p>{message||t('正在连接…','Connecting…')}</p>
   const missing=list.providers.filter(p=>health[p.driver]?.installed===false)
   const absent=missing.find(p=>p.driver===row)

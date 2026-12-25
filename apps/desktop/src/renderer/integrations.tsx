@@ -1,31 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { AdminResult, Driver } from '@clef/contracts'
 import { admin, useTask } from './actions'
-import { Button, ChevronDown, ChevronRight, Copy, Layers, Tag, Undo2 } from '@clef/desktop-ui'
-import { names, ProviderIcon } from './models'
+import { Box, Button, Sparkles, SquareTerminal, Undo2 } from '@clef/desktop-ui'
+import { names } from './models'
+import { Cell, Foot, Heading, SettingRow, useExpansion } from './setting-row'
+import type { useProviders } from './onboarding'
+import Triggers from './triggers'
 import { t } from './language'
 import './settings-pages.css'
 
 type Preview = Extract<AdminResult, { kind: 'preview' }> & { driver: Driver; enabled: boolean }
 
-export default function Integrations() {
-  return <>
-    <div className="pref-title"><h1>{t('集成', 'Integrations')}</h1></div>
-    <p className="pref-summary">{t('连接外部主控助手，管理本机执行端的 MCP 配置与技能。',
-      'Connect a lead assistant and manage MCP settings and skills for local providers.')}</p>
-    <div className="pref-head"><h2>{t('外部主控助手', 'External assistant')}</h2></div>
-    <Gemini/>
-    <Mcp/>
-  </>
-}
-
-function reveal(panel: HTMLDivElement | null) {
-  panel?.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-}
-
-function Mcp() {
+export default function Integrations({health}:{health:ReturnType<typeof useProviders>['health']}) {
+  const {row,show}=useExpansion()
   const [targets, set] = useState<Extract<AdminResult, { kind: 'integrations' }>['targets']>([])
-  const [preview, show] = useState<Preview>()
+  const [preview, setPreview] = useState<Preview>()
   const [undo, setUndo] = useState<Record<string, string>>(() => JSON.parse(localStorage.integrationUndo ?? '{}'))
   const { busy, message, run } = useTask()
   async function refresh() { set((await admin({ kind: 'integrations' }, 'integrations')).targets) }
@@ -39,60 +28,67 @@ function Mcp() {
   }
   const labels = { add: t('新增', 'Add'), remove: t('移除', 'Remove'), conflict: t('冲突', 'Conflict'), unchanged: t('不变', 'Unchanged') }
   const entries: Record<string, string> = { mcp: 'MCP', skill: t('技能', 'Skill'), statusLine: t('状态栏', 'Status line'), extension: t('扩展', 'Extension') }
+  const missing=targets.filter(p=>health[p.driver]?.installed===false)
+  const selected=targets.find(p=>row==='connect-'+p.driver)
+  useEffect(()=>{
+    setPreview(undefined)
+    if(!selected)return
+    const {driver,mcp}=selected
+    void run(async()=>setPreview({...await admin({kind:'preview',driver,enabled:!mcp},'preview'),driver,enabled:!mcp}))
+  },[row,selected?.driver])
   return <>
-    <div className="pref-head"><h2>{t('本机执行端 MCP 自动注入', 'Automatic MCP setup')}</h2>
-      <small>{t('配置、技能与扩展在重新打开执行端后生效。', 'Restart the provider to activate settings, skills and extensions.')}</small>
-    </div>
-    <fieldset disabled={busy} className="pref-rows mcp-targets">
-      {targets.map(({ driver, mcp, ...features }) => {
-        const active = Object.entries({ mcp, ...features }).filter(([, on]) => on)
-        const open = preview?.driver === driver
-        return <section key={driver}>
-          <div className="pref-row pref-item">
-            <ProviderIcon id={driver}/><strong>{names[driver]}</strong>
-            <div className="pref-row stretch badges">
-              {active.length ? active.map(([key]) => <span className="cf-tag positive" key={key}>{entries[key]}</span>) : <Tag>{t('未启用', 'Off')}</Tag>}
-            </div>
-            {undo[driver] && <button className="pref-bare" onClick={() => run(async () => {
-              await admin({ kind: 'undo', transactionId: undo[driver] }, 'applied')
+    <Heading title={t('外部主控助手','External assistant')}/>
+    <div className="setting-box"><SettingRow id="assistant" icon={<Sparkles size={17}/>} title={t('Gemini 桌面端','Gemini desktop')} hint={t('本地 MCP','Local MCP')}>
+      <Gemini/>
+    </SettingRow></div>
+    <Heading title={t('执行端接入 Clef','Connect providers to Clef')}/>
+    <div className="setting-box">
+      {targets.filter(p=>health[p.driver]?.installed).map(({driver,mcp,...features})=>{
+        const active=Object.entries({mcp,...features}).filter(([,on])=>on).map(([key])=>entries[key])
+        const id='connect-'+driver
+        return <SettingRow key={driver} id={id} title={names[driver]} icon={<SquareTerminal size={17}/>}
+          hint={active.length?active.join(t('、',', ')):t('未接入','Not connected')}
+          actions={<>
+            {undo[driver]&&<button className="quiet" disabled={busy} onClick={()=>run(async()=>{
+              await admin({kind:'undo',transactionId:undo[driver]},'applied')
               remember(driver)
-              show(undefined)
+              if(row===id)show()
               await refresh()
-              return t('已撤销变更。', 'Changes undone.')
-            })}><Undo2 size={14}/>{t('撤销变更', 'Undo changes')}</button>}
-            <Button aria-expanded={open} onClick={() => open ? show(undefined) : run(async () => {
-              const enabled = !mcp
-              show({ ...await admin({ kind: 'preview', driver, enabled }, 'preview'), driver, enabled })
-            })}>{mcp ? t('预览移除', 'Preview removal') : t('预览接入', 'Preview setup')}<ChevronDown size={14}/></Button>
-          </div>
-          {open && <div className="mcp-preview" ref={reveal}>
-            {preview.changes.map(change => <div key={change.path} className="mcp-change">
-              <span className="cf-tag" data-action={change.action}>{labels[change.action]}</span>
-              <b>{entries[change.entry]}</b><code>{change.path}</code>
-            </div>)}
-            <div className="pref-row">
-              <small className="stretch">{preview.changes.some(c => c.action === 'conflict') &&
-                t('冲突项将保留原文件。', 'Conflicting files will be preserved.')}</small>
-              <Button onClick={() => show(undefined)}>{t('取消', 'Cancel')}</Button>
-              <Button tone="primary" onClick={() => run(async () => {
-                const result = await admin({ kind: 'apply', driver, enabled: preview.enabled, revision: preview.revision }, 'applied')
-                if (result.transactionId) remember(driver, result.transactionId)
-                show(undefined)
-                await refresh()
-                return result.transactionId ? t('已应用，请重新打开执行端。', 'Applied. Restart the provider.') : t('没有变更。', 'No changes.')
-              })}>{t('应用变更', 'Apply changes')}</Button>
+              return t('已撤销变更。','Changes undone.')
+            })}><Undo2 size={14}/>{t('撤销变更','Undo changes')}</button>}
+            <button className="pref-link" disabled={busy} aria-expanded={row===id} onClick={()=>show(row===id?undefined:id)}>
+              {mcp?t('移除','Remove'):t('接入','Connect')}</button>
+          </>}
+          detail={preview?.driver===driver&&<>
+            <Heading title={mcp?t('移除预览','Preview removal'):t('接入预览','Preview setup')}/>
+            <div className="setting-card mcp-preview">
+              <div className="setting-cells pair">{preview.changes.map(c=>
+                <Cell key={c.path+c.entry} label={labels[c.action]+t('',' ')+entries[c.entry]}><span className="clip" title={c.path}>{c.path}</span></Cell>)}</div>
+              <Foot note={preview.changes.some(c=>c.action==='conflict')?t('冲突项将保留原文件。','Conflicting files will be preserved.'):
+                t('应用后，重新打开执行端生效。','Restart the provider after applying changes.')}>
+                <Button onClick={()=>show()}>{t('取消','Cancel')}</Button>
+                <Button tone="primary" disabled={busy} onClick={()=>run(async()=>{
+                  const result=await admin({kind:'apply',driver,enabled:preview.enabled,revision:preview.revision},'applied')
+                  if(result.transactionId)remember(driver,result.transactionId)
+                  show()
+                  await refresh()
+                  return result.transactionId?t('已应用，请重新打开执行端。','Applied. Restart the provider.'):t('没有变更。','No changes.')
+                })}>{t('应用变更','Apply changes')}</Button>
+              </Foot>
             </div>
-          </div>}
-        </section>
+          </>}/>
       })}
-    </fieldset>
+      {!!missing.length&&<SettingRow id="uninstalled" icon={<Box size={17}/>} hint={missing.length+t(' 个未安装',' not installed')}>
+        <div className="setting-grid">{missing.map(({driver})=><div className="setting-card" key={driver}>{names[driver]}</div>)}</div>
+      </SettingRow>}
+    </div>
     <output>{message}</output>
+    <Triggers/>
   </>
 }
 
 function Gemini() {
   const [paths, setPaths] = useState<Awaited<ReturnType<typeof window.clef.integrationPaths>>>()
-  const [expanded, setExpanded] = useState(false)
   const { run, message } = useTask()
   useEffect(() => { void run(async () => setPaths(await window.clef.integrationPaths())) }, [])
   if (!paths) return <output>{message}</output>
@@ -127,56 +123,28 @@ If external completion events cannot wake you, call agent_wait in the same turn 
     await navigator.clipboard.writeText(text)
     return t('已复制', 'Copied')
   })
-  const pathBar = (path: string) => <div className="pref-row copy-path">
-    <code className="stretch" title={path}>{path}</code>
-    <button aria-label={t('复制', 'Copy')} onClick={() => copy(path)}><Copy size={15}/></button>
-  </div>
-  return <section className="cf-card gemini">
-    <div className="pref-row gemini-top">
-      <div className="stretch">
-        <div className="pref-row"><strong>{t('Gemini 桌面端 · 本地 MCP', 'Gemini desktop · Local MCP')}</strong>
-          <Tag tone="accent">{t('推荐', 'Recommended')}</Tag></div>
-        <p>{t('在 Gemini 中添加 Clef 连接器，即可派发和管理本机子会话。',
-          'Add the Clef connector to dispatch and manage local sub-sessions in Gemini.')}</p>
-        <div className="pref-row">
-          <Button tone="primary" onClick={() => copy(launch)}><Copy size={14}/>{t('复制启动命令', 'Copy launch command')}</Button>
-          <Button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? t('收起配置步骤', 'Hide setup steps') : t('展开配置步骤', 'Show setup steps')}<ChevronDown size={14}/>
-          </Button>
-        </div>
-      </div>
-      <div className="pref-row gemini-diagram" aria-hidden="true">
-        <ProviderIcon id="gemini"/><i/><span className="pref-icon tinted"><Layers size={23}/></span><i/><ProviderIcon id="codex"/>
-      </div>
+  return <>
+    <Heading title={t('配置步骤','Setup steps')}/>
+    <ol className="setting-card gemini-steps">
+      <li><button className="pref-link" onClick={()=>copy(launch)}>{t('复制启动命令','Copy launch command')}</button>
+        {t('在 Gemini 桌面端打开「连接器 → + 自定义 → 本地 MCP」','Open Connectors → + Custom → Local MCP in Gemini desktop')}
+        <small>{t('名称填 Clef，说明填「编排和管理本机 Clef 子会话」。','Name it Clef and enter “Manage local Clef sub-sessions” as the description.')}</small></li>
+      <li>{t('粘贴启动命令，勾选「授予完整文件访问权限」并保存','Paste the command, enable full file access and save')}
+        <small>{t('允许 MCP 访问引擎套接字所在的目录。','This lets MCP access the engine socket folder.')}</small></li>
+      <li><button className="pref-link" onClick={()=>copy(instructions)}>{t('复制协作指令','Copy instructions')}</button>
+        {t('将协作指令发送给 Gemini','Send the instructions to Gemini')}</li>
+    </ol>
+    <Heading title={t('备用接入方式','Alternative setup')}>{t('目录授权与 CLI 派发','Folder access and CLI dispatch')}</Heading>
+    <div className="setting-card gemini-alt">
+      <div className="setting-cells pair">{[resourcesDir,dataDir].map((path,i)=>
+        <Cell key={path} label={i?t('引擎数据目录','Engine data folder'):t('Clef 程序目录','Clef app folder')}>
+          <span className="clip" title={path}>{path}</span><button className="quiet" onClick={()=>copy(path)}>{t('复制路径','Copy path')}</button>
+        </Cell>)}</div>
+      <div className="pref-row"><span className="stretch">{t('将接入指令发送给 Gemini','Send setup instructions to Gemini')}</span>
+        <button className="pref-link" onClick={()=>copy(prompt)}>{t('复制接入指令','Copy setup instructions')}</button></div>
+      <small>{t('先允许连接上面两个目录，再允许通过本地套接字连接引擎。','Allow access to both folders, then allow local socket connections to the engine.')}</small>
     </div>
-    {expanded && <ol>
-      <li><b>{t('在 Gemini 桌面端打开「连接器 → + 自定义 → 本地 MCP」', 'In Gemini desktop, open Connectors → + Custom → Local MCP')}</b>
-        <small>{t('名称', 'Name')}　<code>Clef</code>　　 {t('说明　编排和管理本机 Clef 子会话', 'Description　Orchestrate and manage local Clef sub-sessions')}</small></li>
-      <li><b>{t('粘贴启动命令，勾选「授予完整文件访问权限」并保存', 'Paste the launch command, select “Grant full file access” and save')}</b>
-        {pathBar(launch)}
-        <small>{t('允许 MCP 进程访问引擎套接字所在目录', 'Allows MCP to access the engine socket in')} <code>{dataDir}</code></small></li>
-      <li><b>{t('复制协作指令并发送给 Gemini', 'Send the collaboration instructions to Gemini')}</b>
-        <pre>{instructions}</pre>
-        <Button onClick={() => copy(instructions)}><Copy size={14}/>{t('复制协作指令', 'Copy instructions')}</Button></li>
-    </ol>}
-    <details>
-      <summary className="pref-row"><ChevronRight className="disclosure" size={14}/>{t('备选方式：目录授权 + CLI 派发', 'Alternative: folder access + CLI dispatch')}</summary>
-      <ol>
-        <li><b>{t('确认本机路径', 'Check local paths')}</b>
-          <small>{t('Clef 程序目录', 'Clef application folder')}</small>{pathBar(resourcesDir)}
-          <small>{t('Clef 引擎数据目录', 'Clef engine data folder')}</small>{pathBar(dataDir)}</li>
-        <li><b>{t('复制接入指令并发送给 Gemini', 'Send setup instructions to Gemini')}</b>
-          <pre>{prompt}</pre>
-          <Button onClick={() => copy(prompt)}><Copy size={14}/>{t('复制接入指令', 'Copy setup instructions')}</Button></li>
-        <li><b>{t('在 Gemini 中确认两次授权', 'Approve both prompts in Gemini')}</b>
-          <small>{t('先允许连接上述两个目录，再允许沙盒通过本地 Unix 套接字连接 clefd。子会话由本机 clefd 启动，沿用本机网络和登录状态。',
-            'First allow access to both folders. Then allow the sandbox to reach clefd through its local Unix socket. The host runs sub-sessions using your existing network and sign-ins.')}
-            {t('只需首次设置。在同一对话中或保存记忆后，直接说“用 Clef 派发 Codex 子会话”即可。',
-              'Set this up once. In the same chat or after saving it to memory, say “Start a Codex sub-session with Clef.”')}
-            {t('遇到 EPERM 时，请允许该命令使用本地套接字通信后重试。',
-              'If you see EPERM, allow local socket communication for the command and retry.')}</small></li>
-      </ol>
-    </details>
+    <Foot note={t('只需首次设置。遇到 EPERM 时，允许使用本地套接字后重试。','One-time setup. For EPERM, allow local socket access and retry.')}/>
     <output>{message}</output>
-  </section>
+  </>
 }

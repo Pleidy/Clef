@@ -32,6 +32,7 @@ export const managementRequests = [
   z.strictObject({ method: z.literal('mergeReview'), turnId: id, targetHead: id, head: id }),
   z.strictObject({ method: z.literal('turnGit'), sessionId: id, turnId: id, git: GitAction }),
   z.strictObject({ method: z.literal('repositories') }),
+  z.strictObject({ method: z.literal('defaultProject'), projectId: id }),
   z.strictObject({ method: z.literal('projects'), edit: project.optional() }),
   z.strictObject({ method: z.literal('modelSettings'), edit: edit.optional() }),
   z.strictObject({ method: z.literal('sleepSettings'), change: z.strictObject({
@@ -61,8 +62,11 @@ export function management(store: SettingsStore, local: LocalEngine, link: Retur
   async function selectProject(path: string) {
     const result = await send({ kind: 'projectAdd', path })
     if (result.status !== 'accepted' || !result.ref || (await progress(result.ref)).state !== 'completed') throw Error('project-add-failed')
+    await defaultProject(path)
+  }
+  async function defaultProject(path: string) {
     await store.write({ ...await store.read(), project: path })
-    await sync()
+    return sync()
   }
   const catalogChanged = new Set<(settings:Settings, projects:ProjectList)=>Promise<void>>()
   async function sync() {
@@ -95,6 +99,7 @@ export function management(store: SettingsStore, local: LocalEngine, link: Retur
       }
       case 'repositories':
         return projectRepositories(ProjectList.parse(await feature({ kind: 'projectList' })))
+      case 'defaultProject': return defaultProject(call.projectId)
       case 'projects': {
         if (call.edit) {
           const result = await send(call.edit)

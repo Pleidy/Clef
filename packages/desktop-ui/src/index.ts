@@ -22,7 +22,7 @@ export type { Appearance } from './ui.tsx'
 export * from './controls.tsx'
 export {
   Activity, Archive, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromLine, ArrowUpRight, BatteryCharging,
-  Bell, BellOff, Box, Boxes, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck,
+  Bell, BellOff, Box, Boxes, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, FolderMinus, Plug,
   CircleX, Clock, CloudOff, Columns2, Command, Copy, CornerUpLeft, Cpu, Database, Download, Ellipsis, Eraser,
   ExternalLink, FileArchive, FileClock, FileCode, FileDiff, FileSearch, FileText, Flag, FlaskConical, Folder,
   FolderOpen, FolderPlus, GitBranch, GitFork, GitMerge, Gauge, Globe, HardDrive, History, Inbox, Info, KeyRound, Laptop,

@@ -96,7 +96,7 @@ it('blocks Anthropic service discovery without exit rules and explains unsent me
   expect(await call({ method: 'testModels', service: { ...service, baseUrl: 'https://other.invalid' } })).toEqual({ value: ['model'] })
   for (const reason of ['exit-required', 'exit-blocked', 'exit-unavailable']) {
     expect(startupHint(reason, zh => zh)).toContain('消息未发出')
-    expect(startupHint(reason, (_, en) => en)).toContain('Settings > Claude > Network')
+    expect(startupHint(reason, (_, en) => en)).toContain('Settings > Providers & models > Claude Code > Sign-in & network')
   }
 })
 

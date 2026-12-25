@@ -2,9 +2,9 @@ import { Acknowledgement } from '../Acknowledgement'
 import { reminderId } from '@clef/contracts'
 import { useEffect, useState } from 'react'
 import {
-  ArrowUpRight, Button, Check, ChevronRight, FolderOpen, GitBranch, ShieldCheck, SquareTerminal, Terminal
+  ArrowUpRight, Button, Check, History, ChevronRight, FolderOpen, GitBranch, ShieldCheck, SquareTerminal, Terminal
 } from '@clef/desktop-ui'
-import type { Answer } from '@clef/contracts'
+import type { Answer, DesktopActivity } from '@clef/contracts'
 import type { PendingNotice } from '../../needs'
 import { requestText, noticeRoute, stepTitle, type Route, type SessionRow } from '../../ports'
 import { useReply } from '../reply-drafts'
@@ -98,7 +98,7 @@ export default function Inbox({ route, needs, notices, navigate, tree, records, 
     try { say(await window.clef.answerNotice(id, answer)) } catch { say(t('未送达，请核对引擎连接和请求状态。', 'Check engine connection and request status.')) }
   }
   function mute(item: PendingNotice) {
-    return <button className="mute" onClick={() => window.clef.mute(item.project, true).then(() => say(t('此项目已静音，可在通用设置恢复。', 'Project muted. Unmute it in General.')))}>{t('静音', 'Mute')}</button>
+    return <button className="mute" onClick={() => window.clef.mute(item.project, true).then(() => say(t('此项目已静音，可在设置 > 项目中恢复。', 'Project muted. Unmute it in Settings > Projects.')))}>{t('静音', 'Mute')}</button>
   }
   const view = row && model.view(row.session)
   const files = current && view?.turns.get(current.turnId)?.changes?.files
@@ -135,6 +135,7 @@ export default function Inbox({ route, needs, notices, navigate, tree, records, 
           </div>
         </section>
       })}
+    <ReadActivity open={navigate}/>
     </div></main>
     {right && current && row && view && <SessionPanel key={current.turnId} {...{ row, view, notices }} selection={{ master, run, navigate }}
       source={<Source item={current} row={row} visible={visible} open={() => navigate(noticeRoute(current))}/>}>
@@ -146,4 +147,24 @@ export default function Inbox({ route, needs, notices, navigate, tree, records, 
       </section></div>
     </SessionPanel>}
   </>
+}
+
+function ReadActivity({open}:{open(route:Route):void}) {
+  const [history,read]=useState<DesktopActivity[]>([])
+  return <details className="read-activity" onToggle={e=>{
+    if(e.currentTarget.open)void window.clef.readActivity().then(read)
+  }}>
+    <summary><History size={14}/>{t('已读动态','Read activity')}<ChevronRight size={14}/></summary>
+    {!history.length&&<p>{t('暂无已读动态','No read activity')}</p>}
+    {history.map(({sessionId,turnId,attemptId,title,kind,at})=>{
+      const date=new Date(at)
+      return <button key={turnId+at} onClick={()=>open({panel:'session',sessionId,turnId,attemptId})}>
+        <span className="clip">{title}</span>
+        {{completed:t('已完成','Completed'),failed:t('失败','Failed'),escalation:t('需要关注','Needs attention'),
+          answered:t('已回答','Answered'),approved:t('已批准','Approved'),merged:t('已合并','Merged')}[kind]}
+        <span>{date.toDateString()===new Date().toDateString()?t('今天','Today'):(date.getMonth()+1)+'/'+date.getDate()} <ClockTime at={at}/></span>
+        <ArrowUpRight size={14}/>
+      </button>
+    })}
+  </details>
 }

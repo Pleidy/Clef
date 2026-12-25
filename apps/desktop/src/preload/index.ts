@@ -58,6 +58,7 @@ const api: DesktopApi = {
   mergeReview: ({ artifactId: turnId, targetHead, head }) => invoke({ method: 'mergeReview', turnId, targetHead, head }),
   turnGit: (sessionId, turnId, git) => invoke({ method: 'turnGit', sessionId, turnId, git }),
   repositories: () => invoke({ method: 'repositories' }),
+  defaultProject: projectId => invoke({ method: 'defaultProject', projectId }),
   projects: edit => invoke({ method: 'projects', edit }),
   testModels: (service, key) => invoke({ method: 'testModels', service, key }),
   modelSettings: edit => invoke({ method: 'modelSettings', edit }),

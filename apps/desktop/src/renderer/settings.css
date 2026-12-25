@@ -38,14 +38,13 @@
 
 .prefs, .settings-location { font-size: 13px; line-height: 20px }
 .prefs { --clef-primary: var(--clef-accent) }
-.prefs .cf-button[data-tone=primary], .prefs .management button.accent { --clef-on-primary: var(--clef-surface) }
+.prefs .cf-button[data-tone=primary] { --clef-on-primary: var(--clef-surface) }
 .prefs svg, .settings-location svg { stroke-width: 1.75 }
 .pref-scroll { min-width: 0; overflow: auto; padding: 30px 24px; scrollbar-width: thin }
 .pref-page { margin: auto; max-width: var(--clef-layout-reading); overflow-wrap: anywhere }
 .pref-page :is(fieldset, form) { margin: 0; border: 0; padding: 0; min-width: 0 }
 .pref-page :is(input,textarea,code,pre) { user-select: text }
 .pref-page code { font: 12px/20px var(--mono) }
-.pref-page .management h1 { margin-bottom: 20px }
 .prefs :is(b,strong) { font-weight: 600 }
 .prefs strong { font-size: 14px; line-height: 22px }
 .prefs h1, .prefs .pref-value { font-size: 24px; line-height: 32px; letter-spacing: -.6px; font-weight: 620 }
@@ -114,48 +113,10 @@ button.pref-item:hover { color: var(--clef-accent) }
   .pref-head { margin: 24px 0 8px }
 }
 
-.power-source, .diagnostic-status { margin-top: 28px }
-.power-source { min-height: 154px; background: var(--clef-rail); padding: 18px 24px }
-.power-source .pref-value { margin: 8px 0 6px }
-.power-diagram { display: flex; align-items: center; justify-content: center; width: 42%; margin-right: 16px; height: 108px; background: radial-gradient(var(--clef-line) 1px,transparent 1.5px) center/12px 12px }
-.power-diagram svg { width: 50px; height: 50px; padding: 13px; background: var(--clef-surface); border: 1px solid var(--clef-dim); border-radius: 12px; box-shadow: var(--clef-shadow-composer) }
-.power-diagram svg:nth-child(3) { background: var(--clef-active); color: var(--clef-accent); border-color: color-mix(in srgb,currentColor 28%,transparent) }
-.power-diagram i { display: grid; place-items: center; width: 54px; height: 1px; background: var(--clef-accent) }
-.power-diagram i::before { content: ''; width: 5px; height: 5px; margin-top: -4px; border: 2px solid var(--clef-active); border-radius: 50%; background: var(--clef-accent) }
-.sleep-options label { min-height: 89px; gap: 16px; cursor: pointer }
-.sleep-options .stretch span { display: block; color: var(--clef-soft); margin-top: 4px }
-.pref-item time { min-width: 52px; text-align: right; font-size: 13px; color: var(--clef-soft) }
-.pref-item > svg, .sleep-options label > svg { color: var(--clef-soft) }
-.storage-chart { margin-top: 26px }
-.storage-chart .pref-row > :last-child { text-align: right }
-.storage-chart .pref-value { margin-top: 4px }
-.storage-bar { display: flex; height: 12px; gap: 3px; margin-top: 18px; background: var(--clef-rail) }
-.storage-bar i, .storage-meter i { display: block; height: 100%; background: var(--clef-accent); border-radius: 2px }
-.storage-meter { width: 23%; height: 5px; background: var(--clef-panel); border-radius: 3px }
-.storage .pref-list > div { height: 39px; gap: 12px; font-variant-numeric: tabular-nums }
-.storage .pref-list svg, .storage .pref-list span:nth-last-child(2) { color: var(--clef-soft) }
-.storage .pref-list span:nth-last-child(2) { width: 64px; text-align: right }
-.storage .pref-list span:last-child { width: 85px; text-align: right; font-weight: 500 }
-.storage .pref-action { margin-top: 26px }
-.mute-projects label { min-height: 77px; padding-inline: 0; color: var(--clef-soft); cursor: pointer }
-.mute-projects strong { color: var(--clef-ink) }
-.mute-projects code { display: block }
-.pref-notices.cf-card { overflow: auto; max-height: 232px; scrollbar-width: thin }
-.pref-notices > div { min-height: 115px; padding-block: 16px; gap: 16px }
-.pref-notices strong { margin: 9px 0 6px }
-.pref-notices code, .pref-history summary, .diagnostic-size { color: var(--clef-soft) }
-.pref-history summary, .pref-history button { width: 100%; list-style: none; height: 50px; cursor: pointer }
-.pref-history button:hover { color: var(--clef-accent) }
 .diagnostic-metrics { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--clef-line); display: grid; grid-template-columns: repeat(3,1fr) .85fr }
 .diagnostic-metrics > div + div { padding-left: 24px; border-left: 1px solid var(--clef-line) }
 .diagnostic-metrics > div { min-height: 60px }
 .diagnostic-metrics small { display: block; padding: 3px 0 7px }
-.diagnostic-list .pref-item { min-height: 84px }
-.diagnostic-list .pref-path { white-space: nowrap; gap: 4px }
-.diagnostic-list code:not(:first-child) { padding-left: 12px; margin-left: 8px; border-left: 1px solid var(--clef-line) }
-.prefs .export-note { margin: 0 20px; border-top: 1px solid var(--clef-line); padding: 16px 0 20px }
-.prefs .export-note + .row button, .prefs .saved { margin: 0 20px 16px; color: var(--clef-accent); display: block }
-.diagnostic-size { margin-top: 22px }
 
 .native-detail { background: var(--clef-rail); max-height: 36vh; overflow: auto; padding: 15px 18px; margin-inline: -18px; border-top: 1px solid var(--clef-line) }
 .native-detail div { display: grid; grid-template-columns: 78px minmax(0,1fr) }
@@ -198,14 +159,6 @@ button.pref-item:hover { color: var(--clef-accent) }
 .example-step .pref-icon { position: absolute; left: 0; top: 0; background: var(--clef-surface); border: 1px solid var(--clef-dim) }
 .example-step p { line-height: 21px; padding: 6px 0 4px }
 .example-step .cf-tag { margin-top: 5px }
-.update-check { margin-top: 28px; display: flex; flex-direction: column; align-items: center; background: var(--clef-rail); padding: 36px 20px }
-.update-check > svg { width: 63px; height: 63px; margin: 0 -5px 12px 0 }
-.update-check > [role=status] { margin-top: 6px }
-.update-check button { margin-top: 22px }
-.update-check small { margin-top: 10px }
-.update-engine > div { min-height: 53px; gap: 12px; font-size: 14px }
-.update-engine svg { color: var(--clef-soft) }
-.updates-page .pref-action { margin-top: 28px }
 @media (max-width: 1080px) {
   .welcome-note, .welcome-providers button:not([data-first=true]):not(:has(.provider-diagnostic)), .welcome-page .welcome-project .pref-row + .pref-row p { display: none }
   .welcome-intro { min-height: 54px; gap: 13px }

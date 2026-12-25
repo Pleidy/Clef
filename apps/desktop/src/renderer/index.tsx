@@ -323,6 +323,12 @@ function App() {
   const target = route.panel === 'session' ? route : undefined
   const current = target && records.findLast(row => row.session === target.sessionId &&
     (!target.runId || row.run === target.runId || (!reading.route && route === history.entries[0] && target.runId === row.masterSessionId)) && (!target.attemptId || row.attempt === target.attemptId))
+  useEffect(() => {
+    if (!current || !visible) return
+    for (const item of notices) {
+      if (!item.decision && item.delivery.sessionId === current.session) void api.markRead(item.delivery.resultId)
+    }
+  }, [current?.session, notices, visible])
   const tree = useMemo(() => model.tree(records.filter(row => {
     const f = flags[row.session]
     return showArchived || !f?.archived || attentionFor(row,noted).phase==='waiting' || row.session === current?.session
@@ -402,8 +408,8 @@ function App() {
   if (route.panel === 'tray') return <Suspense><Tray counts={counts} online={model.online}/></Suspense>
   return <>
     {preferences && <Suspense><Settings key={settingsVersion} route={preferences} open={navigate} close={() => { setPreferences(undefined); syncProjects(); window.dispatchEvent(new Event('clef:settings-closed')) }}
-      records={records} masters={tree.masters} last={last} notices={notices} visible={visible} previous={route}
-      online={model.online} counts={counts} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense>}
+      records={records} masters={tree.masters} visible={visible}
+      online={model.online} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense>}
     {palette && <Suspense><Palette {...{ master, run, current, rows, last, navigate, create }} needs={needs.count}
       collapse={() => collapse(v => !v)} close={() => setPalette(false)}/></Suspense>}
     {tool && <Suspense><Workspace remove={remove} key={tool.row?.session} tool={managed ? { ...tool, row: managed } : tool} rows={records}
@@ -439,9 +445,8 @@ function App() {
       inbox ? <Suspense><Inbox key={history.index} {...homeData} {...{ route, model, right, visible, inspect, away, awayError }}/></Suspense> :
       route.away ? <Suspense><AwaySummary {...homeData} {...{ right, visible, inspect, model, away, awayError }}/></Suspense> :
       settings ? <div className="settings-wrap"><Suspense><Settings key={settingsVersion} route={settings} open={navigate}
-        records={records} masters={tree.masters} last={last} notices={notices} visible={visible}
-        previous={history.entries.slice(0, history.index).findLast(r => r.panel === 'master' || r.panel === 'session')}
-        online={model.online} counts={counts} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense></div> :
+        records={records} masters={tree.masters} visible={visible}
+        online={model.online} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense></div> :
       route.panel === 'master' && master && external(master) && !route.summary ?
         <Suspense><ExternalChat masters={tree.masters} externalActivity={externalActivity} key={master.id} {...{ master, run, navigate, visible, right, notices, records }} panel={setPanel} offline={model.online === false}/></Suspense> :
       route.panel === 'master' && master && run ? MasterPage && <MasterPage key={JSON.stringify([master.id, run.run])}

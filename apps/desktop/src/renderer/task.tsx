@@ -22,7 +22,7 @@ function reason(code: string) {
   const reasons: Record<string, string> = {
     'project-inaccessible': t('工作区不存在或无法访问，请重新选择。','Workspace unavailable. Choose another folder.'),
     'git-required': t('派发独立工作树需要 Git 项目，请先选择已有仓库。','Select a Git repository for worktree delegation.'),
-    'unsafe-worktree-root': t('工作树目录不可用，请检查设置中的根目录。','Check the worktree directory in Settings.'),
+    'unsafe-worktree-root': t('工作树目录不可用，请检查设置 > 项目 > 工作区里的根目录。','Check the worktree directory in Settings > Projects > Workspace.'),
     'stale-dependency': t('依赖状态有变化，请重新核对。','Dependency changed. Review again.'),
     'native-busy': t('会话正被占用，请排队或稍后再发。', 'Session in use. Queue a message or try again later.'),
     'not-queued': t('这条消息已不在队列中', 'This message is no longer queued'), 'workspace-busy': t('工作区正在使用中', 'Workspace busy. Choose a separate worktree.'),

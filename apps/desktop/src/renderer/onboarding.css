@@ -1,11 +1,3 @@
-.clef-shell .sh-group { padding: 18px 20px; margin-block: 14px; border: 1px solid var(--clef-line); border-radius: 14px; background: var(--clef-surface) }
-.clef-shell > * + *, .clef-shell form { margin-top: 14px }
-.clef-shell em { font-style: normal; color: var(--clef-amber) }
-.clef-shell form, .sh-line, .sh-end { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
-.sh-line { justify-content: space-between }
-.sh-line > div { flex: 1; min-width: 150px }
-.sh-group > .sh-line + .sh-line { border-top: 1px solid var(--clef-line); margin-top: 16px; padding-top: 16px }
-.sh-end { justify-content: flex-end }
 .sh-tray { max-height: 100vh; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 16px 10px 0; font-size: 13px; -webkit-font-smoothing: antialiased }
 .sh-tray header, .sh-tray button, .sh-metrics, .sh-tray small { display: flex; align-items: center; gap: 10px }
 .sh-tray header { margin: 0 10px; justify-content: space-between }

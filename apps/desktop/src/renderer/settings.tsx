@@ -1,74 +1,26 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import type { DesktopNotice, ProjectList, ServiceStatus } from '@clef/contracts'
+import type { ProjectList, ServiceStatus } from '@clef/contracts'
 import { extensions } from '../extensions/renderer'
 import { ExtensionPage,phaseText } from './extension-page'
 import { useExtensions } from './extension-state'
 import { ShellPage, useProviders } from './onboarding'
-import type { Counts, Route, SessionRow, SettingsPage } from '../ports'
-import { useTask } from './actions'
+import type { Route, SessionRow, SettingsPage } from '../ports'
 import {
   ArrowUpRight, Folder, Wrench, ChevronDown, ChevronRight,
   Layers, Settings as Gear, Search, X, Sparkles, SquareTerminal,
 } from '@clef/desktop-ui'
 import type { Master } from './model'
-import { Diagnostics, Notifications, Power, Storage } from './settings-data'
+import { General, Projects } from './preferences'
+import Maintenance from './settings-data'
 import { WelcomePanel } from './welcome'
 import { t } from './language'
-import './management.css'
 import './settings.css'
 import './preferences.css'
-import { SettingsRows, SettingRow } from './setting-row'
+import { SettingsRows } from './setting-row'
 import { canLeaveProfile } from './profile-guard'
-
-const api = window.clef
 
 const Providers = lazy(() => import('./providers'))
 const Integrations = lazy(() => import('./integrations'))
-const Triggers = lazy(() => import('./triggers'))
-
-function Projects() {
-  const [projects, set] = useState<ProjectList>([])
-  const { run, busy, message } = useTask()
-  useEffect(() => { void run(async () => set(await api.projects())) }, [])
-  return <section>
-    <div className="row"><h2>{t('项目目录', 'Projects')}</h2><span className="stretch"/>
-      <button disabled={busy} onClick={() => run(async () => { if (await api.selectProject()) set(await api.projects()) })}>
-        {t('添加项目', 'Add project')}</button></div>
-    <p>{t('移出列表会保留项目文件。', 'Removing a project keeps its files.')}</p>
-    {projects.map(p => <form key={p.projectId + p.name} className="entry" onChange={e=>{
-      e.currentTarget.dataset.dirty=String(new FormData(e.currentTarget).get('name')!==p.name)
-    }} onSubmit={event => {
-      event.preventDefault()
-      const name = String(new FormData(event.currentTarget).get('name')).trim()
-      void run(async () => set(await api.projects({ kind: 'projectRename', projectId: p.projectId, name })))
-    }}>
-      <div className="row"><input className="stretch" aria-label={t('项目名', 'Project name')} required name="name" defaultValue={p.name}/>
-        <button disabled={busy}>{t('重命名', 'Rename')}</button>
-        <button disabled={busy} type="button" onClick={() => run(async () => set(await api.projects({ kind: 'projectRemove', projectId: p.projectId })))}>
-          {t('移出列表', 'Remove from list')}</button>
-      </div>
-      <code>{p.projectId}</code>
-    </form>)}
-    <output>{message}</output>
-  </section>
-}
-
-function Appearance({ languageChanged }: { languageChanged(): void }) {
-  return <section>
-      <h2>{t('外观与语言', 'Appearance & language')}</h2>
-      <div className="fields">
-        <label>{t('主题', 'Theme')}<select defaultValue={localStorage.theme ?? 'light dark'} onChange={e => {
-          localStorage.theme = document.documentElement.style.colorScheme = e.target.value
-        }}><option value="light dark">{t('跟随系统', 'System')}</option><option value="light">{t('浅色', 'Light')}</option><option value="dark">{t('深色', 'Dark')}</option></select></label>
-        <label>{t('语言', 'Language')}<select value={document.documentElement.lang} onChange={e => {
-          localStorage.language = document.documentElement.lang = e.target.value
-          void api.setLanguage(e.target.value)
-          languageChanged()
-        }}><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
-      </div>
-    </section>
-}
-
 function directory() {
   return [
     [t('设置','Settings'), [
@@ -105,23 +57,31 @@ export function SettingsLocation({ route, open }: { route: Route; open(route: Ro
 }
 
 const destinations: Partial<Record<SettingsPage, SettingsPage>> = {
-  models:'providers', history:'providers', notifications:'projects', triggers:'integrations',
+  models:'providers', history:'providers', triggers:'integrations',
   power:'general', appearance:'general', updates:'maintenance', storage:'maintenance', diagnostics:'maintenance',
 }
 function sections() {
   return [
-    ['models', t('模型服务','Model services'), '接口 API 地址 密钥 模型目录'],
-    ['history', t('原生历史','Native history'), '接管 导入 takeover'],
-    ['notifications', t('通知','Notifications'), '提醒 静音 mute'],
-    ['workspace', t('工作区','Workspace'), '目录 文件夹 冲突 工作树 worktree'],
-    ['assistant', t('助手接入','Assistant setup'), 'MCP 技能 skills'],
-    ['triggers', t('事件监听','Triggers'), '审批 监听 approval'],
-    ['appearance', t('外观与语言','Appearance & language'), '主题 深色 theme'],
-    ['startup', t('启动与快捷键','Startup & shortcuts'), '编辑器 editor'],
-    ['power', t('电源与休眠','Power & sleep'), '睡眠 唤醒'],
-    ['updates', t('更新','Updates'), '版本 安装包 version'],
-    ['storage', t('存储','Storage'), '清理 缓存 副本 cache'],
-    ['diagnostics', t('诊断','Diagnostics'), '日志 引擎 连接 logs engine'],
+    ['providers','models',t('模型服务','Model services'),'接口 API 地址 密钥 模型目录'],
+    ['providers','history',t('原生历史','Native history'),'接管 导入 takeover'],
+    ['projects','folders',t('项目通知','Project notifications'),'项目目录 默认项目 目录 添加项目 重命名 静音 mute folder rename default MCP'],
+    ['projects','conflict',t('写入冲突','Write conflicts'),'工作区 并行 排队 workspace queue parallel'],
+    ['projects','worktree',t('工作树根目录','Worktree directory'),'工作区 文件夹 workspace folder'],
+    ['integrations','assistant',t('Gemini 桌面端','Gemini desktop'),'外部主控助手 MCP 复制启动命令 接入 setup'],
+    ['integrations','triggers',t('事件监听','Triggers'),'本机文件投递监听 审批 允许的执行端 工作目录 通知 安全边界 approval inbox policy'],
+    ['integrations','uninstalled',t('未安装的执行端','Missing providers'),'接入 MCP install'],
+    ['general','appearance',t('主题','Theme'),'外观 深色 浅色 appearance dark light'],
+    ['general','language',t('语言','Language'),'英文 中文 English'],
+    ['general','startup',t('登录后启动','Open at login'),'启动项'],
+    ['general','shortcut',t('全局快捷键','Global shortcut'),'按键 hotkey'],
+    ['general','editor',t('默认编辑器','Default editor'),'VS Code'],
+    ['general','power',t('保持唤醒','Keep awake'),'电源 供电 睡眠 休眠 sleep battery'],
+    ['general','sleep',t('休眠执行端','Sleep idle providers'),'空闲 手机 连接 睡眠 phone idle'],
+    ['maintenance','updates',t('检查更新','Check for updates'),'Clef 版本 version'],
+    ['maintenance','package',t('安装本地更新包','Install local update'),'选择更新包 package'],
+    ['maintenance','storage',t('存储','Storage'),'清理 缓存 回收 统计 cache reclaim'],
+    ['maintenance','copies',t('主会话副本','Conversation copies'),'保存外部 master'],
+    ['maintenance','diagnostics',t('本机引擎','Local engine'),'诊断 导出 核对 日志 连接 logs export diagnostics'],
   ] as const
 }
 function ExtensionBadge({phase}:{phase:import('../ports').ExtensionStates[string]['phase']}) {
@@ -135,16 +95,20 @@ function present(node: HTMLDialogElement | null) {
   return () => node.close()
 }
 
-export default function Settings({ close, counts, service, online, route, open, languageChanged, records, masters, notices, visible }: {
-  close?(): void; counts: Counts; service?: ServiceStatus; online?: boolean; route: Route; open(route: Route): void; languageChanged(): void
-  records: SessionRow[]; masters: Map<string, Master>; last?: SessionRow; previous?: Route; notices: DesktopNotice[]; visible: boolean
+export default function Settings({ close, service, online, route, open, languageChanged, records, masters, visible }: {
+  close?(): void; service?: ServiceStatus; online?: boolean; route: Route; open(route: Route): void; languageChanged(): void
+  records: SessionRow[]; masters: Map<string, Master>; visible: boolean
 }) {
   const states=useExtensions()
   const entry=extensions.find(e=>e.manifest.id===currentPage(route))
   const [query, search] = useState('')
   const filter = query.trim().toLowerCase()
   const page = currentPage(route)
-  const providers=useProviders(route.panel!=='welcome'&&route.panel!=='terminal'&&(page==='providers'||!!filter))
+  const [folders,list]=useState<ProjectList>([])
+  useEffect(()=>{
+    if(filter)void window.clef.projects().then(list)
+  },[!!filter])
+  const providers=useProviders(route.panel!=='welcome'&&route.panel!=='terminal'&&(page==='providers'||page==='integrations'||!!filter))
   const first = route.panel === 'welcome'
   const legacy = route.panel === 'updates' ? 'updates' : route.settingsPage
   const target = route.settingsTarget ?? (legacy && destinations[legacy] ? legacy : undefined)
@@ -153,27 +117,29 @@ export default function Settings({ close, counts, service, online, route, open, 
   if (route.panel === 'terminal') {
     return <main className="settings terminal-page"><div className="settings-body" key={route.panel}>
       <div className="sh-term">
-        <ShellPage route={route} online={online} service={service} open={open} configure={configure}/>
+        <ShellPage route={route} configure={configure}/>
       </div>
     </div></main>
   }
   const groups = directory()
   const pages = groups.flatMap(([,items])=>[...items])
   const title = pages.find(([id])=>id===page)?.[2]
-  const items = sections()
-  const sectionPage = (id:string):SettingsPage => id==='workspace'?'projects':id==='assistant'?'integrations':
-    id==='startup'?'general':destinations[id as SettingsPage]??'providers'
+  const missing=providers.list?.providers.some(p=>providers.health[p.driver]?.installed===false)
   const results = [
     ...pages.map(([id,,name])=>({id,name,words:extensions.find(e=>e.manifest.id===id)?.manifest.keywords??'',key:''})),
-    ...items.map(([key,name,words])=>({id:sectionPage(key),name,words,key})),
+    ...folders.map(({projectId,name})=>({id:'projects' as const,key:'project-'+encodeURIComponent(projectId),name,words:projectId})),
+    ...(service?.attention??[]).map(({turnId,sessionId})=>({id:'maintenance' as const,key:'review-'+turnId,
+      name:records.find(r=>r.turnId===turnId&&r.session===sessionId)?.title??sessionId,words:'核对 会话 review session'})),
+    ...sections().filter(([,key])=>key!=='uninstalled'||missing).map(([id,key,name,words])=>({id,name,words,key})),
     ...['Codex','Claude','Antigravity','OpenCode','pi','dsh','Gemini'].flatMap(name=>{
       const id = name==='Antigravity'?'agy':name.toLowerCase()
       if (!providers.list?.providers.some(p=>p.driver===id&&providers.health[p.driver]?.installed)) return []
       return [['network',t('网络','network'),'代理 出口 地区 IP proxy exit'],['auth',t('认证','sign-in'),'密钥 登录 OAuth key'],
         ['profiles',t('配置','profiles'),'快捷配置 默认模型 别名 权限 思考强度 行为约束 快速模式 effort model permissions instructions']]
-        .map(([field,label,words])=>({id:'providers' as const,name:name+' '+label,words,key:id+'/'+field}))
+        .map(([field,label,words])=>({id:'providers' as SettingsPage,name:name+' '+label,words,key:id+'/'+field}))
+        .concat({id:'integrations',key:'connect-'+id,name:name+' '+t('接入','integration'),words:'MCP 技能 状态栏 接入 Clef skills'})
     }),
-    {id:'providers' as const,name:t('未安装','Not installed'),words:'安装 install',key:'missing'},
+    ...missing?[{id:'providers' as const,name:t('未安装','Not installed'),words:'安装 install',key:'missing'}]:[],
   ].filter(item=>[item.name,item.words,item.key].join(' ').toLowerCase().includes(filter))
   function result(index:number) {
     const item=results[index]
@@ -202,24 +168,15 @@ export default function Settings({ close, counts, service, online, route, open, 
     <div className="pref-scroll" key={first ? 'welcome' : page}>
       <div className="pref-page" data-page={page}>
         <Suspense fallback={<p>{t('正在载入…', 'Loading…')}</p>}>
-          {first ? <ShellPage route={route} online={online} open={open} configure={configure}/> : <>
+          {first ? <ShellPage route={route} configure={configure}/> : <>
             {entry ? <ExtensionPage entry={entry} entries={extensions} states={states} open={open} visible={visible}/> :
               <SettingsRows route={route} target={target}>
-                <div className="pref-title"><h1>{title}</h1></div>
-                {page==='providers' ? <Providers providers={providers} visible={visible} open={open}/> :
-                  <div className="setting-box">{items.map(([id,label])=>sectionPage(id)===page &&
-                    <SettingRow key={id} id={id} title={label} icon={null}>
-                      {id==='workspace'&&<div className="management"><Projects/><ShellPage route={{panel:'settings',settingsPage:'projects'}} online={online} open={open} configure={configure}/></div>}
-                      {id==='notifications'&&<Notifications records={records} masters={masters} notices={notices} open={open}/>}
-                      {id==='assistant'&&<Integrations/>}
-                      {id==='triggers'&&<Triggers/>}
-                      {id==='appearance'&&<div className="management"><Appearance languageChanged={languageChanged}/></div>}
-                      {id==='startup'&&<div className="management"><ShellPage route={route} online={online} open={open} configure={configure}/></div>}
-                      {id==='power'&&<Power running={counts.running} visible={visible} records={records} masters={masters} open={open}/>}
-                      {id==='storage'&&<Storage/>}
-                      {id==='updates'&&<ShellPage route={{ panel: 'updates' }} online={online} service={service} open={open} configure={configure}/>}
-                      {id==='diagnostics'&&<Diagnostics online={online} counts={counts} service={service} records={records} masters={masters} open={open}/>}
-                    </SettingRow>)}</div>}
+                {page!=='projects'&&<div className="pref-title"><h1>{title}</h1></div>}
+                {page==='providers'&&<Providers providers={providers} visible={visible} open={open}/>}
+                {page==='projects'&&<Projects/>}
+                {page==='integrations'&&<Integrations health={providers.health}/>}
+                {page==='general'&&<General visible={visible} languageChanged={languageChanged}/>}
+                {page==='maintenance'&&<Maintenance online={online} service={service} records={records} masters={masters} open={open}/>}
               </SettingsRows>}
           </>}
         </Suspense>

@@ -41,6 +41,7 @@ git('commit', '-qm', 'initial')
 git('init', '-q', '--bare', remote)
 git('remote', 'add', 'origin', remote)
 const mock = (name, code) => writeFileSync(join(bin, name), code, { mode: 0o700 })
+mock('claude', '#!/bin/sh\nexit 1\n')
 mock('code', '#!/bin/sh\necho "$@" > "$HOME/editor"\n')
 mock('gh', '#!/bin/sh\ncase "$1" in --version) echo test;; repo) echo main;; pr) echo https://example.invalid/atlas/pull/42;; esac\n')
 mock('codex', '#!' + process.execPath + '\n' + `
@@ -67,7 +68,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 const json = file => JSON.parse(readFileSync(join(data, file), 'utf8'))
 const phone = existsSync('src/extensions/phone')
 const catalog = () => json('phones.json').catalog
-writeFileSync(join(data, 'settings.json'), JSON.stringify({ onboarded: true, providerKeys: {}, providerPaths: { codex: join(bin, 'codex') } }))
+writeFileSync(join(data, 'settings.json'), JSON.stringify({ onboarded: true, providerKeys: {}, providerPaths: { codex: join(bin, 'codex'), claude: join(bin, 'claude') } }))
 writeFileSync(join(home, 'test.mjs'), `
 import os from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
@@ -107,7 +108,7 @@ const tests = {
   async sessions() {
     await manage()
     await page.getByLabel('会话名称').fill('适配系统主题')
-    await click('重命名')
+    await click('保存',prefs.locator('.project-list'))
     await page.locator('.rail-chat').getByText('适配系统主题').waitFor()
     await manage()
     await click('置顶')
@@ -186,7 +187,6 @@ const tests = {
     await click('关闭', page.locator('dialog.management'))
     await click('设置')
     await click('维护')
-    await click('诊断')
     await click('导出诊断包')
     await button('在访达中显示').waitFor()
     assert.equal(readFileSync(await page.locator('.saved').textContent()).subarray(0, 2).toString(), 'PK')
@@ -213,17 +213,21 @@ const tests = {
     await prefs.locator('[data-field=profiles]').waitFor()
     await page.getByLabel('搜索设置').fill('')
     await click('项目',prefs.locator('nav'))
-    await click('工作区')
+    await prefs.locator('.project-menu button.cf-choice').first().click()
+    await prefs.getByRole('menuitemradio',{name:'重命名'}).click()
     await page.getByLabel('项目名').fill('Atlas UI')
-    await click('重命名')
+    await click('保存',prefs.locator('.project-list'))
     if (phone) await until(() => catalog().projects.some(p => p.name === 'Atlas UI' && p.path === project))
     await click('通用')
-    await click('外观与语言')
-    await page.locator('.fields select').last().selectOption('en')
-    await page.locator('.fields select').first().selectOption('dark')
+    const appearance = async (name,value) => {
+      await click(name,prefs)
+      await prefs.getByRole('menuitemradio',{name:value,exact:true}).click()
+    }
+    await appearance('语言','English')
+    await appearance('Theme','Dark')
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark')
-    await page.locator('.fields select').first().selectOption('light dark')
-    await page.locator('.fields select').last().selectOption('zh-CN')
+    await appearance('Theme','System')
+    await appearance('Language','简体中文')
     await click('执行端与模型',prefs.locator('nav'))
     const native = page.locator('[data-setting=codex]')
     await native.getByText('已登录', {exact:true}).waitFor()
@@ -320,10 +324,9 @@ const tests = {
   async integrations() {
     await click('设置')
     await click('集成')
-    await click('助手接入')
     for (const [driver, path] of [['Codex', '.codex/config.toml'], ['Claude Code', '.claude.json']]) {
-      const section = page.locator('.mcp-targets section').filter({ hasText: driver })
-      await click('预览接入', section)
+      const section = page.locator('[data-setting^=connect-]').filter({ hasText: driver })
+      await click('接入', section)
       await button('应用变更').waitFor()
       if (driver === 'Codex') await capture('integrations')
       await click('应用变更')

@@ -42,22 +42,7 @@
   .prefs-sidebar .setup-again { gap:6px; padding-inline:8px; white-space:nowrap }
 }
 
-.prefs-dialog .management section,.prefs-dialog .clef-shell .sh-group { border:0; border-radius:0; padding:0; margin:18px 0 24px }
-.prefs-dialog .management section + section,.prefs-dialog .clef-shell .sh-group { border-top:1px solid var(--clef-line); padding-top:18px }
-.prefs-dialog .management { font-size:13px; line-height:1.55 }
-.prefs-dialog .management .fields { grid-template-columns:1fr; gap:0 }
-.prefs-dialog .management .fields label:not(.check) { display:flex; justify-content:space-between; align-items:center; min-height:52px; color:inherit }
-.prefs-dialog .management .fields label + label { border-top:1px solid var(--clef-line) }
-.prefs-dialog .management .fields select { width:min(60%,300px) }
-.prefs-dialog .management :is(select,input:not([type=checkbox]),button:not(.accent,.cf-button)),.prefs-dialog .pref-select select {
-  background:var(--clef-rail); border:1px solid transparent; min-height:32px; border-radius:8px; font:inherit
-}
-.prefs-dialog .management button:hover:enabled { background:var(--clef-panel) }
-.prefs-dialog .management .sh-line { color:var(--clef-ink) }
-.prefs-dialog .management .sh-line strong { font-size:13px; font-weight:500 }
-.prefs-dialog .management input.switch { width:36px; height:21px; border:none; padding:2px; border-radius:15px }
-.prefs-dialog .management input.switch::before { width:17px; height:17px }
-.prefs-dialog .pref-select select { height:34px; font-family:inherit }
+.prefs-dialog .pref-select select { height:34px; font:inherit; background:var(--clef-rail); border:1px solid transparent; border-radius:8px }
 .prefs-dialog .prefs .pref-page button.accent { color:white; background:var(--clef-primary) }
 
 .prefs-sidebar nav h3 { margin:0 0 6px; padding:0 11px; color:var(--clef-muted); font-size:12px; font-weight:500; line-height:20px }
@@ -105,7 +90,7 @@
 .setting-line > button:first-child > svg:first-child { width:17px }
 .setting-line > button:first-child { flex:1; height:100%; text-align:left }
 .setting-line > button:first-child::after { position:absolute; inset:0; content:'' }
-.setting-line > :not(:first-child) { position:relative }
+.setting-line:not(.direct) > :not(:first-child) { position:relative }
 .setting-line > button:first-child > svg:last-child { position:absolute; right:0 }
 .setting-line svg,.setting-heading svg:not(.pref-link svg) { color:var(--clef-soft) }
 .setting-box svg,.setting-box .switch { flex:none }
@@ -146,7 +131,6 @@
 .setting-box .cf-options input { font-size:13px }
 .setting-box .cf-options svg { width:14px; height:14px }
 .setting-box .cf-options button { white-space:normal }
-.setting-box .setting-well:has(> .management) { padding-top:1px }
 
 .prefs-dialog .pref-scroll,.prefs-sidebar nav { scrollbar-width:none }
 .prefs-sidebar nav > button { gap:6px }
@@ -158,3 +142,48 @@
 .setting-focus > small,.setting-focus .cf-choice { animation:setting-focus 1.8s }
 .prefs-dialog .setting-box .cf-button:not([data-tone=primary]) { background:light-dark(#eceef2,#36373c) }
 .setting-box .cf-choice + .cf-options { font-weight:400 }
+
+.setting-box,.pref-page > .pref-title .pref-link { font-size:13px }
+.setting-line.direct { padding:0 }
+.setting-line.direct > :not(.clip),.setting-box .pref-link { flex:none; white-space:nowrap }
+.setting-line.direct > small { display:flex; align-items:center; gap:5px }
+.setting-line.direct > small code { overflow:hidden; text-overflow:ellipsis }
+.setting-line.direct .cf-choice { max-width:45% }
+.setting-line.direct > .cf-choice { color:var(--clef-soft) }
+.pref-page > .pref-title .pref-link { color:light-dark(#1868bc,#82baff); gap:4px }
+.pref-page:has(.setting-box) > .pref-hint { margin:10px 4px; gap:6px }
+.project-note { display:flex; height:34px; justify-content:end; padding-right:45px; color:var(--clef-muted); font-size:12px }
+.project-note span { display:flex; align-items:center; gap:5px }
+.project-list .setting-line { height:63px }
+.project-list .project-menu { width:24px }
+.project-list .project-menu .cf-choice { display:grid; place-items:center; max-width:none; width:24px; height:24px; border-radius:6px }
+.project-menu .cf-choice svg { width:18px }
+.project-menu:has(:popover-open) .cf-choice,.project-menu .cf-choice:hover { background:var(--clef-rail) }
+.project-menu:has(:popover-open) .cf-choice { anchor-name:--project-button }
+.project-list .project-menu .cf-options:popover-open { width:202px; left:auto!important; right:anchor(--project-button right); border-radius:12px; padding:9px }
+.project-menu .cf-options.cf-options .cf-risk { color:var(--clef-red); border-top:1px solid var(--clef-line); margin-top:5px; padding-top:10px; border-radius:0 }
+.project-menu .cf-options .cf-risk small { color:var(--clef-muted) }
+.project-menu .cf-options button svg { color:inherit }
+.project-list .cf-input { max-width:185px }
+.shortcut { background:var(--clef-rail); border:0; border-radius:8px; padding:0 12px; width:200px; height:32px; color:inherit; font:inherit }
+.setting-line:not(:hover,:focus-within) .editor-refresh { opacity:0 }
+.maintenance .setting-line { height:61px }
+.maintenance .setting-line:has(.version-info > small) { height:76px }
+.version-info .pref-row { gap:12px }
+.version-info > small { display:block; margin-top:3px }
+.version-info .failed { color:var(--clef-red) }
+.maintenance .setting-line:has(.review-label) { height:56px }
+.maintenance .review-label,.maintenance .setting-line:has(.review-label) > svg { color:var(--clef-amber) }
+.diagnostic-export { position:relative }
+.diagnostic-export small { position:absolute; bottom:calc(100% + 8px); right:0; background:var(--clef-ink); color:var(--clef-surface); padding:6px 10px; border-radius:7px }
+.diagnostic-export:not(:hover,:focus-within) small { display:none }
+.export-result { padding:0 16px 14px; color:var(--clef-muted) }
+.storage-chart { padding:16px }
+.storage-bar { display:flex; height:9px; gap:3px; margin-bottom:12px }
+.storage-bar i { background:var(--clef-accent); border-radius:2px }
+.storage-items { display:grid; grid-template:repeat(5,32px) / repeat(2,minmax(0,1fr)); grid-auto-flow:column; font-variant-numeric:tabular-nums }
+.storage-items > div:nth-child(-n+5) { padding-right:21px }
+.storage-items > div:nth-child(n+6) { padding-left:21px; border-left:1px solid var(--edge) }
+.storage-items svg { color:var(--clef-muted) }
+.storage-items span:last-child { width:76px; text-align:right }
+.storage-chart + .setting-foot { gap:18px }

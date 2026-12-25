@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Plus } from '@clef/desktop-ui'
 import type { Route } from '../ports'
 import { canLeaveProfile } from './profile-guard'
 
-const Expansion = createContext<{ row?: string; target?: string; route?: Route; show(row?: string, saved?: boolean): void }>({ show() {} })
+const Expansion = createContext<{ row?: string; target?: string; route?: Route; show(row?: string, saved?: boolean): boolean }>({ show() {return false} })
 export const useExpansion = () => useContext(Expansion)
 
 export function SettingsRows({ target, route, children }: { target?:string; route:Route; children:ReactNode }) {
@@ -11,7 +11,9 @@ export function SettingsRows({ target, route, children }: { target?:string; rout
   const manual = selection?.route === route
   const row = manual ? selection.row : target?.split('/')[0]
   return <Expansion value={{ row, route, target:manual?undefined:target, show(next, saved) {
-    if (saved || next !== row && canLeaveProfile()) set({route,row:next})
+    if (!saved && (next===row || !canLeaveProfile()))return false
+    set({route,row:next})
+    return true
   } }}>{children}</Expansion>
 }
 
@@ -32,21 +34,22 @@ export function useSettingTarget(id:string) {
   return ref
 }
 
-export function SettingRow({ id, icon, title, hint, actions, children }: {
-  id: string; icon: ReactNode; title?: string; hint?: string; actions?: ReactNode; children: ReactNode
+export function SettingRow({ id, icon, title, hint, actions, children, detail }: {
+  id: string; icon?: ReactNode; title?: ReactNode; hint?: ReactNode; actions?: ReactNode; children?: ReactNode; detail?: ReactNode
 }) {
   const {row, show} = useExpansion()
   const expanded = row === id
   const ref=useSettingTarget(id)
+  const label=<>{icon}{typeof title==='string'?<b className="clip">{title}</b>:title}
+    <small className="clip stretch" title={typeof hint==='string'?hint:undefined}>{hint}</small></>
   return <div data-setting={id} ref={ref}>
-    <div className="setting-line">
-      <button type="button" aria-expanded={expanded} onClick={()=>show(expanded ? undefined : id)}>
-        {icon}{title && <b className="clip">{title}</b>}<small className="clip" title={hint}>{hint}</small>
-        {expanded ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}
-      </button>
+    <div className={children?'setting-line':'setting-line direct'}>
+      {children?<button type="button" aria-expanded={expanded} onClick={()=>show(expanded ? undefined : id)}>
+        {label}{expanded ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}
+      </button>:label}
       {actions}
     </div>
-    {expanded && <div className="setting-well">{children}</div>}
+    {expanded && (children||detail) && <div className="setting-well">{children||detail}</div>}
   </div>
 }
 

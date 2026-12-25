@@ -65,7 +65,7 @@ const triggers = triggerClient(directory, event => {
   if (event.type === 'changed' || !Notification.isSupported()) return
   const notice = new Notification(event.type === 'notify' ? { title: event.title, body: event.body } :
     { title: t('事件待审批', 'Trigger approval requested'), body: event.event.action + ' · ' + event.event.source })
-  if (event.type === 'pending') notice.on('click', () => navigate({ panel: 'settings', settingsPage: 'triggers' }))
+  if (event.type === 'pending') notice.on('click', () => navigate({ panel: 'settings', settingsPage: 'integrations', settingsTarget: 'triggers' }))
   notice.show()
 })
 const summaries = new Map<string, SessionRow>()

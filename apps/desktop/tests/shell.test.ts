@@ -103,3 +103,17 @@ it('registers MCP once in the selected project and keeps the existing entries', 
   expect(JSON.parse(readFileSync(file, 'utf8')).mcpServers).toMatchObject({ existing, [mcpName]: { args: ['/test/mcp.js'] } })
   expect(readFileSync(join(dir.path, '.codex/config.toml'), 'utf8')).toContain('[mcp_servers.' + mcpName + ']')
 })
+
+it('selects a renamed default project without adding it again', async () => {
+  using dir = mkdtempDisposableSync('/tmp/sh-project-')
+  const store = fileSettings(dir.path)
+  const projects = [{ projectId: dir.path, name: 'Renamed' }]
+  const request = vi.fn(async () => ({ result: { status: 'accepted', ref: 'list' } }))
+  const shell = shellActions(dir.path, store, { request } as unknown as Parameters<typeof shellActions>[2],
+    { item: async () => projects } as unknown as Parameters<typeof shellActions>[3], undefined!, vi.fn(), vi.fn(), zh => zh, undefined!)
+  const changed = vi.fn()
+  shell.catalogChanged.add(changed)
+  await shell.dispatch({ method: 'defaultProject', projectId: dir.path })
+  expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ body: { kind: 'projectList' } }))
+  expect(changed).toHaveBeenCalledWith(expect.objectContaining({ project: dir.path }), projects)
+})

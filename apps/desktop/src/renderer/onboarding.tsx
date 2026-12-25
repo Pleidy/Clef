@@ -2,13 +2,13 @@ import { extensions } from '../extensions/renderer'
 import { useExtensions } from './extension-state'
 import { ExtensionCards } from './extension-slots'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
+import type { Counts, Driver, ProviderHealth, ProviderInspection } from '@clef/contracts'
 import { type Preferences, type Route } from '../ports'
 import { admin, exitHint } from './actions'
 import { t } from './language'
 import {
-  ArrowRight, ArrowUpRight, Button, ChevronRight, CircleCheck, Cpu, FolderOpen, Info, Layers, ListChecks,
-  PackageOpen, RefreshCw, Settings, SquareTerminal, StatusDot, Tag,
+  ArrowRight, Button, ChevronRight, FolderOpen,
+  RefreshCw, Settings, SquareTerminal, StatusDot, Tag,
 } from '@clef/desktop-ui'
 import type { List } from './models'
 import { DispatchExample } from './welcome'
@@ -16,7 +16,6 @@ import { Brand } from './ui'
 import './onboarding.css'
 
 declare const __PRODUCT_NAME__: string
-declare const __PRODUCT_VERSION__: string
 const api = window.clef
 const TerminalPanel = lazy(() => import('./terminal-panel'))
 
@@ -127,7 +126,7 @@ function Providers({ configure }: { configure(id: string): void }) {
       {available && <small>{available.length}{t(' 个可用', ' available')}</small>}
       <Button onClick={detect}><RefreshCw size={14}/>{t('重新检测', 'Refresh')}</Button>
     </div>
-    {error ? <p role="alert">{t('无法连接引擎，请在诊断中检查连接。', 'Engine unavailable. Check Diagnostics.')}</p> :
+    {error ? <p role="alert">{t('无法连接引擎，请在维护中检查本机引擎。', 'Engine unavailable. Check the local engine in Maintenance.')}</p> :
       <div className="welcome-providers">
         {list?.providers.map(({ driver, enabled, hasCredential }) => <button key={driver} className="pref-row"
           data-first={driver === first?.driver} onClick={() => configure(driver)}>
@@ -169,36 +168,23 @@ function Project({ project, select }: { project?: string; select: () => void }) 
   </section>
 }
 
-function General({ first, configure, online, projects }: { first: boolean; projects:boolean; configure(id: string): void; online?: boolean }) {
-  const [editors, setEditors] = useState<Extract<FilePage['result'], { kind: 'editors.list' }>['editors']>([])
-  async function detectEditors() {
-    const result = await api.fileQuery({ kind: 'editors.list' })
-    if (result.kind === 'editors.list') setEditors(result.editors)
-  }
-  useEffect(() => { if (!first) void detectEditors() }, [first])
+function Welcome({ configure }: { configure(id: string): void }) {
   const [prefs, set] = useState<Preferences>()
-  const [shortcut, change] = useState('')
   const [error, warn] = useState('')
-  useEffect(() => { void api.preferences().then(next => { set(next); change(next.shortcut) }, () => warn(t('无法读取本机设置。', 'Could not read local settings.'))) }, [])
+  useEffect(() => { void api.preferences().then(set, () => warn(t('无法读取本机设置。', 'Could not read local settings.'))) }, [])
   if (!prefs) return <p>{error || t('正在读取设置…', 'Loading settings…')}</p>
-  const { project, muted } = prefs
+  const { project } = prefs
   const select = async () => {
     try {
       const chosen = await api.selectProject()
       if (chosen) set({ ...prefs, project: chosen })
     } catch { warn(t('无法选择项目，请检查引擎连接。', 'Could not select the project. Check the engine connection.')) }
   }
-  async function save() {
-    try {
-      if (await api.saveShortcut(shortcut)) { set(current=>current&&({...current,shortcut})); warn(t('快捷键已保存', 'Shortcut saved')); return }
-    } catch { /* Show the same actionable message for invalid shortcuts. */ }
-    warn(t('组合键不可用或已被占用，请换一组。', 'Shortcut unavailable or in use. Try another.'))
-  }
   const folder = <>
     <Project project={project} select={select}/>
     {error && <p role="status">{error}</p>}
   </>
-  if (first) return <div className="welcome-page">
+  return <div className="welcome-page">
     <div className="pref-row welcome-intro"><Brand/><div>
       <h1>{t('欢迎使用 ', 'Welcome to ')}{__PRODUCT_NAME__}</h1>
       <p>{t('选择项目，查看本机可用的执行端。其余设置可以稍后完成。', 'Choose a project and review local providers. You can finish setup later.')}</p>
@@ -211,132 +197,11 @@ function General({ first, configure, online, projects }: { first: boolean; proje
       <Button tone="primary" onClick={() => api.finishWelcome()}>{t('进入工作区', 'Open workspace')}<ArrowRight size={15}/></Button>
     </footer>
   </div>
-  return <>
-    {online === false && <p role="status">{t('本机引擎已断开', 'Local engine disconnected')}</p>}
-    {projects ? folder : error && <p role="status">{error}</p>}
-    <div className="sh-group">
-      {projects ? <>
-      <label className="sh-line">{t('同工作区写入冲突时', 'Concurrent writes in the same workspace')}
-        <select aria-label={t('冲突策略', 'Conflict policy')} value={prefs.workspaceConflictPolicy}
-          onChange={e => void api.preferences(e.target.value as Preferences['workspaceConflictPolicy']).then(set)}>
-          <option value="parallel">{t('并行（默认）', 'Parallel (default)')}</option>
-          <option value="queue">{t('排队', 'Queue')}</option>
-          <option value="worktree">{t('独立工作树', 'Separate worktree')}</option>
-        </select>
-      </label>
-      <div className="sh-line">
-        <div><strong>{t('工作树根目录', 'Worktree directory')}</strong>
-          <p>{prefs.worktreeRoot ?? t('项目内 .clef/worktrees/', 'Project .clef/worktrees/')}</p>
-          <small>{t('自定义目录请选择项目外的文件夹。仅对新工作树生效。', 'Choose an external folder. Existing worktrees stay in place.')}</small></div>
-        <button onClick={() => void api.preferences(undefined, 'choose').then(set)}>{t('选择目录…', 'Choose folder…')}</button>
-        {prefs.worktreeRoot && <button onClick={() => void api.preferences(undefined, 'default').then(set)}>{t('恢复默认', 'Reset')}</button>}
-      </div>
-      {[...new Set(project ? [project, ...muted] : muted)].map(name => <div className="sh-line" key={name}>
-        <div><strong>{t('静音此项目', 'Mute project')}</strong><p>{name}{t(' · 待办仍保留在通知中', ' · Pending decisions stay in Notifications')}</p></div>
-        <input className="switch" type="checkbox" aria-label={t('静音此项目', 'Mute project')} checked={muted.includes(name)} onChange={async event => {
-          await api.mute(name, event.target.checked); set(await api.preferences())
-        }} />
-      </div>)}
-      </> : <>
-      <div className="sh-line">
-        <strong>{t('默认编辑器', 'Default editor')}</strong>
-        <select aria-label={t('默认编辑器', 'Default editor')} key={editors.length} defaultValue={localStorage.editor ?? ''}
-          onChange={e => { localStorage.editor = e.target.value }}>
-          <option value="">{t('未设置', 'Not set')}</option>
-          {editors.map(editor => <option key={editor.id} value={editor.id}>{editor.name}</option>)}
-        </select>
-        <button onClick={detectEditors}>{t('重新检测', 'Refresh')}</button>
-      </div>
-      <div className="sh-line">
-        <div><strong>{t('登录后启动', 'Open at login')}</strong><p>{t('登录 macOS 时自动打开应用。', 'Launch automatically when you sign in to macOS.')}</p></div>
-        <input className="switch" aria-label={t('登录后启动', 'Open at login')} type="checkbox" checked={prefs.login}
-          onChange={async e => set({ ...prefs, login: await api.setLogin(e.target.checked) })} />
-      </div>
-      <div className="sh-line">
-        <div><strong>{t('全局快捷键', 'Global shortcut')}</strong><p>{t('点击后按下组合键，退格可清除。', 'Press a key combination. Backspace clears it.')}</p></div>
-        <input data-dirty={shortcut!==prefs.shortcut} aria-label={t('全局快捷键', 'Global shortcut')} readOnly placeholder={t('未设置', 'Not set')} value={shortcut} onKeyDown={event => {
-          if (event.key === 'Tab') return
-          event.preventDefault()
-          if (event.key === 'Backspace') return change('')
-          const modifiers = [event.metaKey && 'Command', event.ctrlKey && 'Control', event.altKey && 'Alt', event.shiftKey && 'Shift'].filter(Boolean)
-          const key = event.code.replace(/^(Key|Digit)/, '')
-          if (modifiers.length && /^([A-Z0-9]|Space|F\d+)$/.test(key)) change([...modifiers, key].join('+'))
-        }} />
-        <button onClick={save}>{t('保存', 'Save')}</button>
-      </div>
-      </>}
-    </div>
-  </>
 }
 
-function Updates({ service, open }: { service?: ServiceStatus; open(route: Route): void }) {
-  const [message, set] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [checked, stamp] = useState('')
-  const [current, mark] = useState(false)
-  async function update(install: boolean) {
-    setBusy(true)
-    mark(false)
-    try {
-      if (install) { await api.installUpdate(); set(''); return }
-      const result = await api.checkUpdate()
-      stamp(new Date().toTimeString().slice(0, 5))
-      mark(result.state === 'current')
-      set(result.state === 'current' ? t('当前已是最新版本', 'You’re up to date') : result.state === 'available' ? t('发现新版本 ', 'New version available ') + result.latestVersion :
-        result.state === 'unpublished' ? t('暂无已发布的版本', 'No release available') : t('检查失败，请检查网络后重试。', 'Check your connection and try again.'))
-    } catch { set(t('操作失败，请检查引擎连接。', 'Operation failed. Check the engine connection.')) }
-    finally { setBusy(false) }
-  }
-  const disabled = busy || service?.phase === 'trial' || service?.phase === 'waiting'
-  return <div className="updates-page">
-    <div className="pref-title"><h1>{t('更新', 'Updates')}</h1></div>
-    <p className="pref-summary">{t('查看 Clef 桌面版和本机引擎的版本。', 'Check the versions of Clef and the local engine.')}</p>
-    <section className="cf-card update-check">
-      <Brand/><div className="pref-value">{__PRODUCT_NAME__} {__PRODUCT_VERSION__}</div>
-      {message && <span role="status" className={'pref-row' + (current ? ' completed' : '')}>
-        {current && <CircleCheck size={16}/>}{message}</span>}
-      <Button disabled={disabled} tone="primary" onClick={() => update(false)}><RefreshCw size={14}/>{t('检查更新', 'Check for updates')}</Button>
-      {checked && <small>{t('上次检查于今天 ', 'Last checked today at ')}{checked}</small>}
-    </section>
-    {service && service.phase !== 'ready' && <div className="sh-group" role="status">{{
-      waiting: t('正在等待当前轮次结束，再更新至 ', 'Waiting for this turn to finish before updating to ') + service.pending,
-      trial: t('正在试运行 ', 'Testing ') + service.pending + t('，暂时停止接收新任务。', '. New tasks are paused.'),
-      updated: t('更新成功，工作区已重新打开。无法热替换的外部客户端需重新连接。', 'Update installed. The workspace reopened. Reconnect external clients if needed.'),
-      rolledBack: t('试运行失败，已恢复旧版本和原有数据。', 'Trial failed. Previous version and data restored.'),
-      rejected: t('未安装更新。请检查更新包、签名和磁盘空间。', 'Update failed. Check the package, signature and disk space.'),
-    }[service.phase]}</div>}
-    <div className="pref-head"><h2>{t('本机引擎', 'Local engine')}</h2>
-      <button className="pref-bare" onClick={() => open({ panel: 'settings', settingsPage: 'diagnostics' })}>
-        {t('查看诊断', 'Diagnostics')}<ArrowUpRight size={14}/></button></div>
-    <div className="pref-list update-engine">
-      <div className="pref-row"><Cpu size={17}/>Clef Engine{service && <Tag>{service.version}</Tag>}<span className="stretch"/>
-        {service ? <span className="pref-status completed"><StatusDot state="completed"/>{t('已连接', 'Connected')}</span> :
-          <span>{t('引擎未连接', 'Engine disconnected')}</span>}</div>
-      {service && <>
-        <div className="pref-row"><ListChecks size={17}/><span className="stretch">{t('可见任务', 'Visible tasks')}</span>{service.tasks}</div>
-        <div className="pref-row"><Layers size={17}/><span className="stretch">{t('旧宿主', 'Previous host')}</span>
-          <p>{service.oldHostDraining ? t('旧宿主收尾中', 'Previous host draining') : t('无收尾任务', 'No tasks draining')}</p></div>
-      </>}
-    </div>
-    <section className="cf-card pref-action">
-      <span className="pref-icon"><PackageOpen size={18}/></span>
-      <div className="stretch"><strong>{t('安装本地更新包', 'Install a local update')}</strong>
-        <p>{t('Clef 会校验签名，并在当前轮次结束后试运行新版本。', 'Clef checks the signature and tests the update after active turns finish.')}</p></div>
-      <Button disabled={disabled} onClick={() => update(true)}>{t('选择更新包…', 'Choose package…')}</Button>
-    </section>
-    <div className="pref-hint"><Info size={14}/>{t('试运行成功后会重新打开工作区。若试运行失败，将恢复原版本和数据。',
-      'The workspace reopens after a successful trial. If it fails, the previous version and data are restored.')}</div>
-  </div>
-}
-
-export function ShellPage({ route, service, online, open, configure }: {
-  route: Route; service?: ServiceStatus; online?: boolean; open(route: Route): void; configure(id: string): void
-}) {
+export function ShellPage({ route, configure }: { route: Route; configure(id: string): void }) {
   if (route.panel === 'terminal') return <>
     <Suspense fallback={<div className="ts-panel"><div className="ts-empty">{t('正在加载终端…', 'Loading terminal…')}</div></div>}><TerminalPanel /></Suspense>
   </>
-  return <div className="clef-shell">
-    {route.panel === 'updates' ? <Updates service={online ? service : undefined} open={open}/> :
-      <General projects={route.settingsPage==='projects'} first={route.panel === 'welcome'} configure={configure} online={online}/>}
-  </div>
+  return <div className="clef-shell"><Welcome configure={configure}/></div>
 }

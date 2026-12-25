@@ -27,3 +27,11 @@
   .home-inbox .home-title { margin-bottom: 4px }
   .home-card { margin-top: 12px }
 }
+.home-inbox .home-calm { margin:0 auto; padding:18px 0 }
+.read-activity { border-top:1px solid var(--clef-line); padding-top:10px; margin-top:20px; color:var(--clef-muted); font-size:12px }
+.read-activity summary,.read-activity button { display:flex; align-items:center; gap:9px; cursor:pointer; height:34px; width:100% }
+.read-activity summary svg:last-child { margin-left:auto }
+.read-activity[open] summary svg:last-child { transform:rotate(90deg) }
+.read-activity button { height:46px; gap:16px; border-bottom:1px solid var(--clef-line) }
+.read-activity button .clip { flex:1; text-align:left; font-size:13px; color:var(--clef-ink) }
+.read-activity button:hover .clip,.read-activity summary:hover { color:var(--clef-accent) }
