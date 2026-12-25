@@ -64,8 +64,8 @@ export function providerFetch(url: string, init: ProviderRequest, env: Env): Pro
   })
 }
 
-export function requiresExit(routeId: string | undefined, baseUrl?: string) {
-  return routeId === 'claude' || !!baseUrl && /(^|\.)anthropic\.com\.?$/i.test(new URL(baseUrl).hostname)
+export function requiresExit(routeId: string | undefined, baseUrl?: string, driver?: string) {
+  return driver === 'claude' || routeId === 'claude' || !!baseUrl && /(^|\.)anthropic\.com\.?$/i.test(new URL(baseUrl).hostname)
 }
 
 async function trace(host: string, env: Env, request: typeof providerFetch) {

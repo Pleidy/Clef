@@ -185,7 +185,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
         const config = settings.read()
         const network = settings.profile(c.routeId, config).network ?? { mode: 'system' }
         const target = route(config, c.routeId)
-        const required = target?.driver === 'claude' || requiresExit(c.routeId, target?.baseUrl)
+        const required = requiresExit(c.routeId, target?.baseUrl, target?.driver)
         return { kind: 'exit', ...await checkExit(network, await networkEnv(network), undefined, required) }
       }
       case 'credential':
@@ -219,7 +219,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
           const ref = config.providerKeys?.[binding?.serviceId ?? routeId]
           if (ref && ref.service !== keychainServices.provider) throw new MissingKey()
           const target = service ? { ...service, defaultModel:binding?.models[0] } : endpoint
-          const env = await providerNetwork(endpoint.network, requiresExit(routeId, target.baseUrl))
+          const env = await providerNetwork(endpoint.network, requiresExit(routeId, target.baseUrl, endpoint.driver))
           const fallback = endpoint.driver === 'claude' || (endpoint.runMode !== 'direct' && target.protocol === 'anthropic')
             ? ['low', 'medium', 'high', 'max']
             : endpoint.driver === 'codex' ? ['low', 'medium', 'high', 'xhigh', 'max'] : undefined
@@ -398,7 +398,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
     },
     exitNetwork: (id: string) => settings.profile(id).network,
     network: ({ id, baseUrl, driver }: { id: string; baseUrl?: string; driver?: Driver }) =>
-      providerNetwork(settings.profile(id).network, driver === 'claude' || requiresExit(id, baseUrl)),
+      providerNetwork(settings.profile(id).network, requiresExit(id, baseUrl, driver)),
     resolveSecret: (ref: string) => keys.resolveSecret(ref),
     async launch(command: Launch, sessionId: string, net: Record<string, string>) {
       const session: SessionData = read().sessions[sessionId]

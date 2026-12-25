@@ -55,25 +55,29 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
   </div></div>
 }
 
+const inspections: Partial<Record<Driver, ProviderInspection | null>> = {}
+
 export function useProviders(active: boolean) {
   const [list, setList] = useState<List>()
-  const [health, set] = useState<Partial<Record<Driver, ProviderInspection | null>>>({})
+  const [health, set] = useState({...inspections})
+  function record(driver: Driver, result: ProviderInspection | null) {
+    inspections[driver] = result
+    set({...inspections})
+  }
   const [error, fail] = useState(false)
   async function detect() {
-    set({})
     fail(false)
     try {
       const next = await admin({ kind: 'list' }, 'list')
       setList(next)
       for (const { driver } of next.providers) {
         void admin({ kind: 'inspect', driver }, 'inspection').then(
-          result => set(state => ({ ...state, [driver]: result })),
-          () => set(state => ({ ...state, [driver]: null })))
+          inspected, () => record(driver, null))
       }
     } catch { fail(true) }
   }
   useEffect(() => { if (active) void detect() }, [active])
-  function inspected(info: ProviderInspection) { set(state => ({ ...state, [info.driver]: info })) }
+  function inspected(info: ProviderInspection) { record(info.driver, info) }
   return { list, setList, health, error, detect, inspected }
 }
 
@@ -81,7 +85,9 @@ export function providerStatus(info?: ProviderInspection | null, proxy?: boolean
   if (info === undefined) return t('检测中…', 'Checking…')
   if (!info) return t('检测失败', 'Check failed')
   if (!info.installed) return t('未安装', 'Not installed')
-  if (info.reason==='exit-required') return t('未设置允许地区或 IP，暂不可用','Unavailable until you allow a region or IP')
+  if (info.reason==='exit-required') return t('未设置允许地区或 IP，暂不可用','Allow a region or IP first')
+  if (info.reason==='exit-blocked') return t('当前出口不在允许范围','Exit outside allowed range')
+  if (info.reason==='exit-unavailable') return t('无法确认当前出口','Could not verify exit')
   if (!info.runnable) return t('无法运行', 'Cannot run')
   if (proxy) return t('已安装', 'Installed')
   if (info.driver === 'agy' && info.authorized === null) return t('已安装 · 认证待验证', 'Installed · Sign-in unverified')

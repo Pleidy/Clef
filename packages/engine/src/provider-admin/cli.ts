@@ -203,8 +203,10 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
         proxy = await providerNetwork(settings.profile(driver).network, true)
       } catch (error) {
         if (!(error instanceof AdminError)) throw error
-        const { file } = await cli.resolve(directory, driver, refresh)
-        return { driver, installed: !!file, runnable: false, version: null, source: null, authorized: null,
+        const { file, modified } = await cli.resolve(directory, driver, refresh)
+        const previous: Declaration = await readConfig(statePath(driver))
+        const version = file && file === previous.file && modified === previous.modified ? previous.inspection?.version ?? null : null
+        return { driver, installed: !!file, runnable: false, version, source: null, authorized: null,
           environmentConfigured: false, modelUsable: null, updatedAt: Date.now(), reason: error.message }
       }
     }

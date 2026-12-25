@@ -1,4 +1,4 @@
-import { Heading, Foot } from './setting-row'
+import { Heading, Foot, useExpansion } from './setting-row'
 import { canLeaveProfile } from './profile-guard'
 import { chooseEffort } from '@clef/client-runtime'
 import { useEffect, useRef, useState } from 'react'
@@ -38,6 +38,7 @@ function groupChoices(groups?:TaskGroup[]) {
   return groups?.flatMap(g=>g.models.map(m=>({id:JSON.stringify([g.serviceId,m]), label:displayModel(m), group:g.name})))
 }
 export function DefaultModel({routeId,profiles,groups,save,runnable}:ProfileData & {runnable:boolean}) {
+  const {row} = useExpansion()
   const current = primary(profiles,groups)
   const [catalog,set] = useState<Extract<AdminResult,{kind:'catalog'}>>()
   const {run,busy,message} = useTask()
@@ -62,6 +63,8 @@ export function DefaultModel({routeId,profiles,groups,save,runnable}:ProfileData
       choices={groupChoices(groups)??catalog?.models.map(m=>({id:m.id,label:displayModel(m.id)}))??[]}
       change={value=>run(async()=>{
         const [serviceId,id]:[string|undefined,string]=groups?JSON.parse(value):[undefined,value]
+        if(id===model && serviceId===current.serviceId)return
+        if(row===routeId && document.querySelector('.profile-edit form[data-default=true][data-dirty=true]') && !canLeaveProfile())return
         const source=groups?.find(g=>g.serviceId===serviceId)
         const result=source?await window.clef.providerAdmin({kind:'catalog',routeId:source.routeId}):catalog
         const models=result?.kind==='catalog'?result.models:undefined
@@ -134,6 +137,9 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
     setPermission(profile?.permissionMode ?? DEFAULT_CHAT_APPROVAL)
     mark(false)
   }
+  useEffect(()=>{
+    if(edit?.id==='default')editModel(original)
+  },[original.model,original.serviceId])
   const found = catalog?.routeId === source ? catalog.models.find(m => m.id === (model || catalog.defaultModel)) : undefined
   const levels = found?.efforts ?? (effort ? [effort] : [])
   const selectedEffort = chooseEffort(levels, effort, found?.recommendedEffort)
@@ -172,7 +178,7 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
     </dialog>}
     <output>{message}</output>
     {edit && <section className="setting-card profile-edit">
-        <form key={edit.id} data-dirty={dirty} onChange={e => { if (!(e.target as Element).closest('.choice-search')) mark(true) }} onSubmit={event => {
+        <form key={JSON.stringify([edit.id,edit.serviceId,edit.model])} data-default={edit.id==='default'} data-dirty={dirty} onChange={e => { if (!(e.target as Element).closest('.choice-search')) mark(true) }} onSubmit={event => {
           event.preventDefault()
           const data = new FormData(event.currentTarget)
           const id = edit.id || crypto.randomUUID(), alias = text(data, 'alias')
@@ -204,7 +210,7 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
             </div>}
             <div><span className="pref-label">{t('权限','Permissions')}</span>
               <AccessChoice values={[...CHAT_APPROVAL_MODES]}
-                value={permission} change={value => { mark(true); setPermission(value) }}/>
+                value={permission} change={value => { mark(true); setPermission(value) }}/><ChevronDown size={13}/>
             </div>
             <label className="pref-row profile-fast">{t('快速模式', 'Fast mode')}<input className="switch" type="checkbox" name="fast" defaultChecked={edit.fast}/></label>
             <label>{t('行为约束','Instructions')}<input className="switch" name="guardrails" type="checkbox" checked={rules} onChange={e=>enable(e.target.checked)}/>

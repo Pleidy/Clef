@@ -102,6 +102,7 @@
 .pref-title + .setting-heading { margin-top:12px }
 .setting-line { position:relative; margin:0 16px; height:56px; padding-right:28px }
 [data-setting]:not(:has(>.setting-well)) + [data-setting] > .setting-line { border-top:1px solid var(--clef-line) }
+.setting-line > button:first-child > svg:first-child { width:17px }
 .setting-line > button:first-child { flex:1; height:100%; text-align:left }
 .setting-line > button:first-child::after { position:absolute; inset:0; content:'' }
 .setting-line > :not(:first-child) { position:relative }

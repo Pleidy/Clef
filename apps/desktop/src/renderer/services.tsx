@@ -8,6 +8,10 @@ import { t } from './language'
 import { Cell, Foot, Heading, SettingRow, useExpansion, useSettingTarget } from './setting-row'
 import { canLeaveProfile } from './profile-guard'
 
+function presentPicker(node:HTMLDialogElement|null) {
+  node?.showModal()
+}
+
 type Service = ModelSettings['services'][number]
 type Runner = Extract<ModelEdit,{kind:'runner'}>
 const protocols = { 'openai-responses':'OpenAI Responses', 'openai-chat':'OpenAI Chat', anthropic:'Anthropic Messages' }
@@ -137,7 +141,7 @@ export function Bindings({ endpoint, data, save, close, network }: {
   function picker() {
     if(!selected)return
     const models=selected.models.filter(m=>(!only||checked.includes(m))&&m.toLowerCase().includes(query.trim().toLowerCase()))
-    return <dialog className="model-picker" ref={node=>{node?.showModal()}} onCancel={()=>show()}><form className="svc-scope" onSubmit={e=>{
+    return <dialog className="model-picker" ref={presentPicker} onCancel={e=>{e.stopPropagation();show()}}><form className="svc-scope" onSubmit={e=>{
       e.preventDefault()
       if (!checked.length||missing) return
       const item = {serviceId:selected.id,models:checked}
@@ -146,7 +150,7 @@ export function Bindings({ endpoint, data, save, close, network }: {
       <div className="pref-title"><h1>{t('选择可用模型','Choose models')}</h1><span className="stretch"/><Tag>{name||names[tool as Driver]||'API'}</Tag></div>
       <div className="svc-summary"><Globe size={22}/><div className="stretch"><b>{selected.name}</b><small>{t('只影响当前执行端，其他执行端的选择不变。','Applies only to this provider.')}</small></div>
         <span>{t('已选','Selected')} <b>{checked.length}</b> / {selected.models.length}</span></div>
-      <div className="svc-search"><Input leading={<Search size={15}/>} type="search" placeholder={t('搜索模型名称或 ID','Search models')} value={query} onChange={e=>search(e.target.value)}/>
+      <div className="svc-search"><Input leading={<Search size={15}/>} type="text" placeholder={t('搜索模型名称或 ID','Search models')} value={query} onChange={e=>search(e.target.value)}/>
         <div><button type="button" aria-pressed={!only} onClick={()=>filter(false)}>{t('全部','All')}</button><button type="button" aria-pressed={only} onClick={()=>filter(true)}>{t('已选 ','Selected ')}{checked.length}</button></div></div>
       {missing && <div className="svc-warning">{t('请先更换快捷配置使用的模型。','Change the model in this profile first.')}「{missing.alias}」 · {missing.model}
         <Button onClick={()=>check([...new Set([...checked,...(current?.models.filter(m=>used(m).length)??[])])])}>{t('恢复勾选','Restore')}</Button></div>}

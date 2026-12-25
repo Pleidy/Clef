@@ -150,6 +150,14 @@ esac
         .toMatchObject({ authorized: true, modelListed: true })
       if (authMode) expect(await request({ kind: 'configure', driver: 'claude', authMode })).toEqual(unsupported)
     }
+    const started = readFileSync(join(home.path, 'started'), 'utf8')
+    delete config.providers.claude.network
+    writeFileSync(file, JSON.stringify(config))
+    expect(await request({ kind: 'inspect', driver: 'claude' }))
+      .toMatchObject({ version: '2.0.1', runnable: false, reason: 'exit-required' })
+    expect(readFileSync(join(home.path, 'started'), 'utf8')).toBe(started)
+    config.providers.claude.network = exitNetwork
+    writeFileSync(file, JSON.stringify(config))
     expect(await request({ kind: 'credential', routeId: 'claude', enabled: true })).toEqual(unsupported)
     const action = { driver: 'claude', enabled: true } as const
     const preview = await request({ kind: 'preview', ...action })

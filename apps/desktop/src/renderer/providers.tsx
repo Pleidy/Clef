@@ -16,8 +16,8 @@ import { t } from './language'
 const api = window.clef
 type Provider = List['providers'][number]
 
-function Install({ provider, info, inspected, visible, job, update }: {
-  job?:InstallJob; update(job:InstallJob):void
+function Install({ configure, provider, info, inspected, visible, job, update }: {
+  configure?:()=>void; job?:InstallJob; update(job:InstallJob):void
   provider: Provider; info?: ProviderInspection | null; inspected(value: ProviderInspection): void; visible: boolean
 }) {
   const { driver, methods } = provider
@@ -38,6 +38,7 @@ function Install({ provider, info, inspected, visible, job, update }: {
   const labels = { running: t('安装中', 'Installing'), checking: t('正在复检', 'Checking'),
     succeeded: t('已完成', 'Done'), failed: t('失败', 'Failed'), cancelled: t('已取消', 'Cancelled') }
   const preview=<button className="quiet" disabled={active||busy||!info} onClick={()=>run(async()=>{
+    if(configure)return configure()
     setPlan(await admin({kind:'plan',driver,action,method:info?.source??method},'plan'))
   })}>{info?.installed?t('预览更新','Preview update'):t('预览安装','Preview install')}</button>
   const picker=info?.source??(methods.length===1?method:
@@ -64,6 +65,7 @@ function Install({ provider, info, inspected, visible, job, update }: {
 export default function Providers({ providers,visible,open }: {providers:ReturnType<typeof useProviders>;visible:boolean;open(route:Route):void}) {
   const {list,health,detect,error,setList,inspected}=providers
   const [models,setModels]=useState<ModelSettings>()
+  const [previewClaude,preview]=useState(false)
   const [jobs,setJobs]=useState<Record<string,InstallJob>>({})
   const {row,show}=useExpansion()
   const {run,busy,message}=useTask()
@@ -79,7 +81,8 @@ export default function Providers({ providers,visible,open }: {providers:ReturnT
   const absent=missing.find(p=>p.driver===row)
   const close=()=>show(undefined,true)
   const add=t('新增执行端','New provider')
-  const install=(provider:Provider)=><Install key={provider.driver} provider={provider} visible={visible}
+  const install=(provider:Provider)=><Install
+    configure={provider.driver==='claude'&&health.claude?.installed===false&&unset(provider.network,true)?()=>preview(true):undefined} key={provider.driver} provider={provider} visible={visible}
     job={jobs[provider.driver]} update={job=>setJobs(previous=>({...previous,[provider.driver]:job}))}
     inspected={inspected} info={health[provider.driver]}/>
   return <>
@@ -98,18 +101,18 @@ export default function Providers({ providers,visible,open }: {providers:ReturnT
         const info=provider&&health[provider.driver]
         const driver=endpoint?.runMode==='direct'?undefined:item.driver??endpoint?.defaultDriver
         const required=driver==='claude'
-        const warning=required&&route&&unset(route.network)
+        const warning=required&&route&&unset(route.network,true)
         const groups=endpoint?.bindings?.map(b=>({...b,name:models.services.find(s=>s.id===b.serviceId)?.name??b.serviceId}))
         const props={routeId:id,profiles:models.profiles[id]??[],save,groups}
         const name=endpoint?.name??names[provider!.driver]
         const hint=endpoint?[driver?names[driver]:t('直接 API','Direct API'),groups?.map(g=>g.name).join('、')].join(' · '):info?.version??''
-        const status=warning?t('未设置允许地区或 IP，暂不可用','Unavailable until you allow a region or IP'):
+        const status=warning?t('未设置允许地区或 IP，暂不可用','Allow a region or IP first'):
           endpoint?t('已配置','Configured'):info?.authorized===false?t('未登录','Signed out'):providerStatus(info,false,provider?.hasCredential)
         const network=(identity?:React.ReactNode)=>route&&<Network key={JSON.stringify([route.network,required])} routeId={id} required={required}
           provider={provider} info={info} identity={identity} network={route.network} reload={setList} inspected={inspected}/>
         return <SettingRow key={id} id={id} title={name} icon={<SquareTerminal size={16}/>} hint={hint} actions={<>
           <DefaultModel {...props} runnable={!!info?.runnable}/>
-          <small className={warning?'clip warning':'clip provider-status'} title={status}>{status}</small>
+          <small className={warning?'clip provider-status warning':'clip provider-status'} title={status}>{status}</small>
           <input className="switch" type="checkbox" aria-label={t('启用 ','Enable ')+name} disabled={busy} checked={item.enabled!==false}
             onChange={e=>{
               const enabled=e.target.checked
@@ -135,7 +138,7 @@ export default function Providers({ providers,visible,open }: {providers:ReturnT
       })}
       {!!missing.length&&<SettingRow id={absent?.driver??"missing"} icon={<Box size={16}/>} hint={missing.length+t(' 个未安装',' not installed')}>
         <div className="setting-grid">{missing.map(install)}</div>
-        {missing.filter(p=>p.driver==='claude').map(p=><Network key={JSON.stringify(p.network)} provider={p}
+        {previewClaude&&missing.filter(p=>p.driver==='claude'&&unset(p.network,true)).map(p=><Network key={JSON.stringify(p.network)} provider={p}
           routeId="claude" required info={health.claude} network={p.network} reload={setList} inspected={inspected}/>)}
       </SettingRow>}
     </div>

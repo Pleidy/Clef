@@ -120,7 +120,7 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
     const driver = isCodex ? codex : claude
     if (generate && isCodex) options.profile!.permissionMode = 'read-only'
     const net = await admin.network(provider)
-    if (provider.driver === 'claude' || requiresExit(provider.id, provider.baseUrl)) options.proxyEnv = net
+    if (requiresExit(provider.id, provider.baseUrl, provider.driver)) options.proxyEnv = net
     const spec = buildDriverLaunch(cli, options)
     if (!isCodex && generate) spec.args.push('--tools', '')
     const host = await hostFor()

@@ -1,13 +1,10 @@
 .provider-list .setting-line { height:57px }
-.provider-list .setting-line > button { gap:10px }
-.default-model { width:149px; max-width:24%; color:var(--clef-soft) }
+.default-model { width:105px; max-width:24%; color:var(--clef-soft) }
 .default-model .cf-options { width:324px; font-size:13px }
 .default-model .cf-options button[aria-checked=true] { color:inherit; background:none }
 .default-model .cf-options .model-refresh { border-top:1px solid var(--clef-line); border-radius:0; color:var(--clef-soft); margin-top:4px }
-.provider-status { width:115px; text-align:right }
+.provider-status { flex:0 0 185px; text-align:right }
 .setting-box .warning { color:light-dark(#a36214,#efa957) }
-.setting-line > .warning { max-width:40% }
-.setting-line:has(.warning) .default-model { width:auto }
 .setting-grid > .setting-card { padding:8px 16px; min-height:62px }
 .setting-grid > .setting-card > .pref-row { height:24px; margin-bottom:2px }
 .setting-grid > .setting-card > small { display:block }
@@ -71,7 +68,7 @@
 .native-sessions > div > .pref-row { min-height:33px; gap:12px }
 .native-sessions time,.native-sessions code { font-family:inherit; font-size:12px; line-height:18px; color:var(--clef-muted); font-variant-numeric:tabular-nums }
 .native-sessions strong { font-size:13px; font-weight:400 }
-.prefs-dialog .pref-page .native-sessions .cf-button:not([data-tone=primary]) { color:var(--clef-accent); background:none; padding:0 0 0 10px }
+.prefs-dialog .pref-page .native-sessions .cf-button:not([data-tone=primary]) { color:light-dark(#1868bc,#82baff); background:none; padding:0 0 0 10px }
 
 .prefs-dialog .setting-well .profile-edit textarea { display:block; height:52px; margin-top:8px }
 .prefs-dialog .setting-well .profile-edit textarea[hidden] { display:none }

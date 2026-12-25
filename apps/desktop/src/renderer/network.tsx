@@ -9,9 +9,9 @@ import { canLeaveProfile } from './profile-guard'
 
 type Provider = List['providers'][number]
 const split = (value:string) => value.split(/[,，\s]+/).filter(Boolean)
-export function unset(network:ProviderNetwork) {
+export function unset(network:ProviderNetwork,required:boolean) {
   const guard=network.exitCheck
-  return !guard?.enabled || !guard.allowedRegions.length && !guard.allowedIps?.length
+  return !guard?.enabled || !guard.allowedRegions.length && !guard.allowedIps?.length && (required || !guard.blockedRegions.length)
 }
 
 export function Network({routeId,network,required,provider,info,reload,inspected,identity}:{
@@ -32,11 +32,11 @@ export function Network({routeId,network,required,provider,info,reload,inspected
   const {busy,message,run}=useTask()
   const allowedRegions=split(allow.toUpperCase()), allowedIps=split(ips)
   const missing=required&&!allowedRegions.length&&!allowedIps.length
-  const unconfigured=unset(network)
+  const unconfigured=unset(network,required)
   const details=check&&(expanded||unconfigured)
   const http=mode==='proxy'&&(editing||network.mode!=='proxy')
   const count=guard?.allowedIps?.length
-  const summary=t('允许 ','Allow ')+[guard?.allowedRegions.join(t('、',', ')),count?count+t(' 个 IP',count===1?' IP':' IPs'):null].filter(Boolean).join(' · ')
+  const summary=!guard?.allowedRegions.length&&!count?t('排除 ','Block ')+guard?.blockedRegions.join(t('、',', ')):t('允许 ','Allow ')+[guard?.allowedRegions.join(t('、',', ')),count?count+t(' 个 IP',count===1?' IP':' IPs'):null].filter(Boolean).join(' · ')
   const changed=mode!==network.mode||mode==='proxy'&&proxy!==network.proxyUrl||check!==(required||!!guard?.enabled)||
     check&&(allow!==(guard?.allowedRegions.join(', ')??'')||ips!==(guard?.allowedIps?.join(', ')??'')||block!==(guard?.blockedRegions.join(', ')??''))
   function reset() {
@@ -85,7 +85,7 @@ export function Network({routeId,network,required,provider,info,reload,inspected
           {method==='key'?provider.hasCredential&&!keyMode&&<>
             <button className="quiet" onClick={()=>enter(true)}>{t('更换','Replace')}</button>
             <button className="quiet" onClick={()=>run(()=>credential(false))}>{t('解除','Unlink')}</button>
-          </>:provider.driver!=='pi'&&info?.installed&&<button className={login?'pref-link':'quiet'} onClick={()=>run(async()=>{
+          </>:provider.driver!=='pi'&&info?.installed&&<button disabled={required&&unconfigured} className={login?'pref-link':'quiet'} onClick={()=>run(async()=>{
             await admin({kind:'login',driver:provider.driver},'ok')
             return provider.driver==='gemini'?t('在终端使用 /auth 选择登录方式，完成后重新检测。','Use /auth in Terminal to sign in, then refresh.'):
               t('在终端完成登录后，请重新检测。','Finish signing in from Terminal, then refresh.')
