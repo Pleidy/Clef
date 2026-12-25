@@ -26,7 +26,8 @@ export class Sessions {
   private results = new Map<string,Map<string,string>>()
   private decisions = new Map<string,Map<string,Decision>>()
   private messages = new Map<string, Map<string, MessageBlock>>()
-  private tree: Set<string> | null = new Set()
+  private treeVisible = true
+  private agentTurns = new Set<string>()
   private branches = new Map<string, Channel>()
   private summary?: Channel
   private active = new Map<string, Channel>()
@@ -60,8 +61,8 @@ export class Sessions {
     this.outputOffsets.clear()
     this.commands.clear()
     this.diffRefs.clear()
-    this.showTree(null)
-    this.showTree([])
+    this.agentTurns.clear()
+    this.showTree(true)
     this.reconcile()
   }
 
@@ -137,10 +138,7 @@ export class Sessions {
       if (frame.type !== 'welcome' || frame.host !== localHost || frame.version !== versions.max) return this.link!.close()
       this.delay = 1000
       this.connected = true
-      if (this.tree || this.gauge) {
-        this.summary = this.subscribe(null)
-        for (const turn of this.tree ?? []) this.subscribe(null, false, turn)
-      }
+      this.syncTree()
       if (this.cursors.has('overview')) this.send({ kind: 'online' })
       this.reconcile()
       return
@@ -291,18 +289,24 @@ export class Sessions {
     return Buffer.concat(parts).toString()
   }
 
-  showTree(turns: string[] | null) {
-    this.tree = turns && new Set(turns)
+  // The sidebar controls visibility. The conversation owns the agent turn list.
+  showTree(value: boolean | string[]) {
+    if (typeof value === 'boolean') this.treeVisible = value
+    else this.agentTurns = new Set(value)
+    this.syncTree()
+  }
+
+  private syncTree() {
     if (!this.connected) return
-    if (!this.tree && !this.gauge && this.summary) {
+    if (!this.treeVisible && !this.gauge && this.summary) {
       this.unsubscribe(this.summary)
       this.summary = undefined
     }
-    if ((this.tree || this.gauge) && !this.summary) this.summary = this.subscribe(null)
+    if ((this.treeVisible || this.gauge) && !this.summary) this.summary = this.subscribe(null)
     for (const [turn, channel] of this.branches) {
-      if (!this.tree?.has(turn)) this.unsubscribe(channel)
+      if (!this.treeVisible || !this.agentTurns.has(turn)) this.unsubscribe(channel)
     }
-    for (const turn of this.tree ?? []) {
+    if (this.treeVisible) for (const turn of this.agentTurns) {
       if (!this.branches.has(turn)) this.subscribe(null, false, turn)
     }
   }
@@ -316,7 +320,7 @@ export class Sessions {
 
   showGauge(ids: string[] | null) {
     this.gauge = ids && new Set(ids)
-    this.showTree(this.tree && [...this.tree])
+    this.syncTree()
     this.reconcile()
   }
 

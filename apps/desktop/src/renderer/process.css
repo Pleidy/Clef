@@ -1,28 +1,5 @@
-.turn-process,.running-line,.dispatch-list,.agent-brief,.agent-tree {font-variant-numeric:tabular-nums}
-.chat-actions > summary,.thought > summary,.round-summary,.running-line,.dispatch-list button,.dispatch-list b {
-  display:flex;align-items:center;gap:9px;min-height:31px;font-size:13px;line-height:20px;color:var(--clef-soft);text-align:left
-}
-.chat-actions > summary,.thought > summary,.round-summary {cursor:pointer;list-style:none;border-radius:5px}
-.chat-actions > summary:hover,.thought > summary:hover,.round-summary:hover,.dispatch-list button:hover {background:var(--clef-panel)}
-.chat-actions > summary {display:grid;row-gap:2px;grid-template-columns:16px minmax(0,1fr) auto auto auto 15px auto}
-.chat-actions .op-status {grid-column:3;display:flex;gap:5px;flex-wrap:wrap;font-size:.92em}
-.chat-actions > summary button {color:inherit;text-decoration:underline}
-.chat-actions > summary small {grid-column:4}
-.chat-actions > summary :is(time,small) {font-size:12px;text-align:right;color:var(--clef-muted)}
-.chat-actions > summary > span span,.thought svg,.chat-actions svg:first-child,.round-summary,.running-line {color:var(--clef-muted)}
-.chat-actions > summary .completed {color:var(--clef-green)}
-.chat-actions > summary .stopped,.chat-actions > summary .op-chevron {color:var(--clef-muted)}
-.chat-actions[open] > summary .op-chevron,.round-summary[aria-expanded=true] svg {transform:rotate(90deg)}
-.op-status b {display:inline-flex;align-items:center;gap:4px}
-.chat-actions .command-failure {display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:var(--op-gap,9px);align-items:center;color:var(--clef-red);overflow-wrap:anywhere}
-.chat-actions > summary .command-failure {grid-column:1/-1}
-.command-failure svg {justify-self:center}
-.chat-actions[data-error=true] > summary,.chat-actions[data-error=true] > summary :is(span,svg),.op-detail[data-failed=true] {color:var(--clef-red)}
-.op-detail pre,.thought pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--clef-panel);border-radius:7px;padding:10px;margin:4px 0;font:12px/1.65 var(--mono)}
-.thought pre {max-height:240px;overflow:auto;font-family:inherit;font-size:13px}
-.turn-process .op-detail .cf-card {border:0;background:none}
 .running-line {height:32px;flex:none;font-size:12px;white-space:nowrap;overflow:hidden}
-.running-line i,.dispatch-list i,.agent-tree i,.child-title i {display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--clef-blue);flex:none}
+.dispatch-list i,.agent-tree i,.child-title i {display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--clef-blue);flex:none}
 :is(.dispatch-list,.agent-tree,.child-title) i[data-state=completed]{background:var(--clef-green)}
 :is(.dispatch-list,.agent-tree,.child-title) i:is([data-state=failed],[data-state=stopped]){background:var(--clef-red)}
 :is(.dispatch-list,.agent-tree,.child-title) i[data-state=waiting]{background:var(--clef-amber)}
@@ -32,9 +9,30 @@
 .dispatch-list svg {color:var(--clef-accent)}
 .dispatch-list button {width:100%;font-size:12px}
 .dispatch-list strong {font-size:13px;max-width:52%}
-.turn-response .record-text {margin:12px 0}
 .clear-line {display:flex;align-items:center;gap:14px;font-size:12px;color:var(--clef-muted);padding:16px 0}
 .clear-line::before,.clear-line::after {content:'';flex:1;height:1px;background:var(--clef-line)}
 .history-notice,.agent-brief {display:flex;align-items:center;gap:12px;font-size:13px;background:var(--clef-panel);border-radius:9px;margin-top:14px;padding:10px 14px;color:var(--clef-soft)}
 .history-notice button,.agent-brief button {margin-left:auto;color:var(--clef-accent)}
-.ext-system-note > summary {justify-content:center}
+
+.turn-process,.running-line,.dispatch-list,.agent-tree {font-variant-numeric:tabular-nums}
+.turn-process {display:flex;flex-direction:column;gap:16px}
+.turn-process:empty {display:none}
+.turn-process .du .du-md,.summary-line {font:400 15px/24px -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;letter-spacing:0}
+.turn-process .du .du-md {color:var(--clef-ink)}
+.summary-line,.summary-line>button,.segment-images,.running-line,.dispatch-list button,.dispatch-list b {display:flex;align-items:center}
+.summary-line,.segment-images {gap:4px}
+.summary-line {color:light-dark(#666,#9d9daa);white-space:nowrap}
+.summary-line>button {min-width:0;flex:1;overflow:hidden}
+.summary-line>button[aria-expanded=true] svg {transform:rotate(90deg)}
+.summary-line svg {margin-left:4px;flex:none}
+.segment-images {padding-left:12px}
+.segment-images img {display:block;width:37px;height:24px;object-fit:cover;border:1px solid var(--clef-line);border-radius:4px}
+.step-list {margin-top:8px}
+.step-row {display:flex;align-items:center;gap:14px;width:100%;font-size:12px;line-height:24px;color:var(--clef-muted)}
+.step-row time {margin-left:auto;white-space:nowrap}
+.step-row:hover {color:var(--clef-ink)}
+.op-detail pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--clef-panel);border-radius:7px;padding:10px 12px;margin:4px 0;font:12px/20px var(--mono)}
+.op-detail .cf-command {overflow:auto}
+.running-line {color:var(--clef-muted);line-height:20px}
+.dispatch-list button,.dispatch-list b {gap:9px;min-height:31px;line-height:20px;color:var(--clef-soft)}
+.dispatch-list button:hover {background:var(--clef-panel)}

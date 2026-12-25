@@ -1,9 +1,8 @@
 import { checkReason } from '../ports'
 import { RichText } from './prompt'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
-  ArrowUpRight, Card, ChevronRight, CircleCheck, CircleX, CommandCard, CornerUpLeft, DiffCard, ExternalLink, FolderOpen, FileSearch, GitBranch,
-  GitFork, LockKeyhole, StatusDot, Tag, useVisibleClock
+  ArrowUpRight, Card, ChevronRight, CornerUpLeft, DiffCard, ExternalLink, FolderOpen, GitBranch,
 } from '@clef/desktop-ui'
 import type { SessionTurn, TurnChanges } from '@clef/contracts'
 import type { CommandOutput, SessionRow, TaskInfo, TurnActivity } from '../ports'
@@ -15,7 +14,6 @@ import type { Selection } from './shell'
 import { MergeTag } from './tree'
 
 const Terminal = lazy(() => import('./terminal'))
-type Step = TurnActivity['steps'][number]
 const compactNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 
 export function tokens(count: number) {
@@ -26,78 +24,16 @@ export function Time({ at }: { at?: number }) {
   return at != null && <time>{new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
 }
 
-function Duration({ step, live }: { step: Step; live: boolean }) {
-  const ref = useRef<HTMLTimeElement>(null)
-  const running = live && step.status === 'running' && step.startedAt != null
-  const now = useVisibleClock(ref, running)
-  const ms = step.startedAt != null && step.endedAt != null ? step.endedAt - step.startedAt
-    : step.durationMs ?? (running ? now - step.startedAt! : null)
-  if (ms == null) return null
-  const seconds = Math.floor(ms / 1000)
-  return <time ref={ref}>{step.kind === 'agent' || seconds >= 60
-    ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-    : ms < 1000 ? ms + ' ms' : Math.round(ms / 100) / 10 + ' s'}</time>
-}
-
-export function Agents({ onLink, agents, agentId, onExpand, live }: {
-  onLink(href: string): void; agents: Step[]; live: boolean; agentId?: string; onExpand?(open: boolean): void
+export function Command({ output, visible, load }: {
+  load?(): Promise<void>; output?: CommandOutput; visible: boolean
 }) {
-  const launched = live ? t('已启动', 'Started') : t('已结束', 'Ended')
-  const done = agents.filter(agent => agent.status === 'success').length
-  const target = useRef<HTMLDetailsElement>(null)
-  useEffect(() => { target.current?.scrollIntoView({ block: 'nearest' }) }, [agentId])
-  useEffect(() => () => onExpand?.(false), [onExpand])
-  return <details className="native-agents" open={!!agentId} onToggle={e => onExpand?.(e.currentTarget.open)}>
-    <summary className="flex"><ChevronRight size={14}/><GitFork size={15}/>{t('原生代理', 'Native agents')}<Tag tone="count">{agents.length}</Tag>
-      <Tag><LockKeyhole size={12}/>{t('仅可查看', 'View only')}</Tag><span className="stretch"/><small>{agents[0].launched ? launched : done + t(' 个已完成', ' completed')}</small>
-    </summary>
-    {agents.map((agent, i) => <details className="agent-thread" key={agent.id} ref={agentId === agent.id ? target : null}
-      open={agentId ? agentId === agent.id : i === 0}>
-      <summary className="flex">
-        <ChevronRight size={14}/><StatusDot state={agent.status === 'success' ? 'completed' : !live && agent.status === 'running' ? 'stopped' : agent.status}/>
-        <b className="clip" title={agent.title}>{agent.title}</b><LockKeyhole size={13}/><Duration step={agent} live={live}/>
-        {agent.tokens != null && <small>·  {tokens(agent.tokens)}</small>}
-        <span className="stretch"/>{agent.launched ? <small>{launched}</small> : agent.status === 'success' ? <small className="completed">{t('已完成', 'Done')}</small> :
-          agent.status === 'failed' ? <small className="failed">{t('失败', 'Failed')}</small> :
-          live ? <small className="running">{t('进行中', 'Running')}</small> : <small>{t('已停止', 'Stopped')}</small>}
-      </summary>
-      {agent.prompt && <RichText onLink={onLink} text={agent.prompt}/>}
-      {agent.reads?.map(({ path, text }, index) => {
-        const line = /^\s*(\d+)\s+([^\n]*)$/.exec(text.trimEnd())
-        return <details key={index} className="cf-card cf-review agent-read" open>
-          <summary><FileSearch size={16}/>{t('读取', 'Read')}<span className="cf-name cf-mono">{path}</span>
-            {line && <small>{t('第 ' + line[1] + ' 行', 'Line ' + line[1])}</small>}<ChevronRight size={13}/></summary>
-          <div className="cf-command">{line ? <><span>{line[1]}</span>   {line[2]}</> : text.trimEnd()}</div>
-        </details>
-      })}
-      {agent.output && <p>{agent.output}</p>}
-      {agent.status === 'failed' && <p className="failed">{agent.error ?? t('调用失败', 'Call failed')}</p>}
-    </details>)}
-  </details>
-}
-
-export function Command({ step, output, visible, expanded, load, live = false }: {
-  load?(): Promise<void>
-  step?: Step; live?: boolean; output?: CommandOutput; visible: boolean; expanded: boolean
-}) {
-  const [choice, set] = useState<boolean>()
-  const open = choice ?? expanded
-  const [error, fail] = useState('')
-  const status = !live && step?.status === 'running' ? 'stopped' : step?.status
-  return <div className={'du-step ' + (status ?? '')}>
-    <CommandCard title={step?.title ?? t('终端输出', 'Terminal output')} open={open} onToggle={e => {
-        set(e.currentTarget.open)
-        if (e.currentTarget.open && load) {
-          fail('')
-          void load().catch(() => fail(t('无法读取输出，请重新展开重试。','Could not read output. Reopen to retry.')))
-        }
-      }}
-      meta={step && status && <><Duration step={step} live={live}/>{status === 'success' ? <CircleCheck size={14} className="completed" aria-label={t('完成', 'Done')}/> :
-        status === 'failed' ? <CircleX size={14} className="failed" aria-label={t('失败', 'Failed')}/> : <StatusDot state={status}/>}</>}>
-      {open && step?.command && <pre>{step.command}</pre>}
-      {open && error && <span role="alert">{error}</span>}
-      {open && (output ? visible && <Suspense><Terminal output={output} offset={output.offset}/></Suspense> : step?.output ?? step?.changes?.map(f => f.path).join('\n'))}
-    </CommandCard>
+  const [error, fail] = useState(false)
+  useEffect(() => {
+    if (load) void load().catch(() => fail(true))
+  }, [])
+  return <div className="cf-command">
+    {error && <span role="alert">{t('无法读取输出，请重新展开重试。','Could not read output. Reopen to retry.')}</span>}
+    {output && visible && <Suspense><Terminal output={output} offset={output.offset}/></Suspense>}
   </div>
 }
 

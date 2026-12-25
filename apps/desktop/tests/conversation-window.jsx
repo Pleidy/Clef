@@ -85,3 +85,42 @@ window.show = mode => {
     <ExternalChat master={data} run={data.runs[0]} navigate={route} records={[]} notices={[]} right={mode!=='running'}
       visible panel={noop} externalActivity={noop}/>}</Boundary>)
 }
+
+import { recordedItems } from '../src/renderer/recorded'
+import { Virtual } from '../src/renderer/ui'
+window.finishExample = (long, narrow) => {
+  const position = {}
+  const commands = narrow ? ['rm -rf build','git push origin main','npm publish','pkill node'] : []
+  const process = [
+    {kind:'commentary',text:'检查请求是否重复提交。'},
+    ...operations.concat(commands.map(c=>done('Bash',c))).map(tool=>({kind:'tool',tool})),
+    {kind:'commentary',text:'已核对请求编号。'}
+  ]
+  const render = status => {
+    const turn = {status,process,number:1,user:'复查草稿发布流程。',answer:'连续点击只产生一条任务。',files:[]}
+    if (long) turn.process=Array.from({length:28},(_,i)=>({kind:'commentary',text:'检查请求 '+i})).concat(process)
+    const items=recordedItems({id:'preview',turns:[turn],rows:[],navigate,open:noop})
+    root.render(<div className="session" style={{height:760,width:narrow?420:820,flex:'none'}}>
+      <div className="split"><div className="session-column"><div className="live"><Virtual key={String(long)+narrow} className="timeline" items={items} position={position} follow
+        arrivals={{replies:['1'],requests:new Set()}}/></div></div></div></div>)
+  }
+  render('running')
+  window.finish = ()=>render('completed')
+}
+
+import { Process } from '../src/renderer/process'
+window.pictures = () => {
+  window.imageRequests = []
+  const get = async (id,kind) => {
+    window.imageRequests.push(kind+id)
+    return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+  }
+  const parts = Array.from({length:200},(_,i)=>({
+    category:'read',name:'Read',value:'screen'+i,paths:['screen'+i],status:'success',
+    images:[{artifactId:String(i),ref:'screen'+i,src:'',thumbnail:()=>get(i,'thumb'),original:()=>get(i,'original')}]
+  }))
+  parts.splice(100,0,{text:'已核对前半部分',body:'已核对前半部分'})
+  parts.push({category:'image',name:'imageGeneration',status:'success'},
+    {category:'internal',name:'update_steps',status:'success'},{text:'已生成结果',body:'已生成结果'})
+  root.render(<div className="session" style={{width:820}}><Process parts={parts} completed/></div>)
+}

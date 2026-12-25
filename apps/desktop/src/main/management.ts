@@ -13,6 +13,7 @@ import type { Settings, SettingsStore } from '../ports'
 import type { shellLink } from './link'
 import { phoneAddresses, type phonePairing } from './phone'
 
+import { registerToolImage } from './attachment-preview'
 import { withEfforts } from './model-efforts'
 import { edit, modelSettings, updateModels } from './model-config'
 export type { Model, ModelEdit, ModelSettings, Endpoint } from './model-config'
@@ -161,6 +162,9 @@ export function management(store: SettingsStore, local: LocalEngine, link: Retur
         const { command } = call
         if (command.kind === 'settingsPatch') throw Error('internal-only')
         const result = await link.query({ type: 'provider.admin', command, requestId: randomUUID() })
+        if (command.kind==='detail' && command.dialogue && command.driver==='claude' && result.kind==='detail')
+          for (const m of result.messages) if (m.role==='assistant') for (const image of m.meta?.images ?? [])
+            registerToolImage(command.nativeId,image)
         if (result.kind === 'catalog') return withEfforts(result, store)
         if (command.kind === 'configure' || result.kind === 'job' && result.state === 'succeeded') await sync()
         return result

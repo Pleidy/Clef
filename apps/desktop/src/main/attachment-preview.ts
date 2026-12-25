@@ -10,7 +10,43 @@ export async function previewImage(root: string, ref: string, original: boolean,
   return readImage(join(await realpath(root), ref), original, digest)
 }
 
+const thumbnails = new Map<string,string>()
+let pending = Promise.resolve()
+export function previewToolImage(key: string, original: boolean, load: () => Promise<string>) {
+  const work = pending.then(async () => {
+    const cached = !original && thumbnails.get(key)
+    if (cached) return cached
+    await new Promise<void>(resolve=>setImmediate(resolve))
+    const src = await load()
+    if (!original) {
+      thumbnails.set(key,src)
+      if (thumbnails.size > 64) thumbnails.delete(thumbnails.keys().next().value!)
+    }
+    return src
+  })
+  pending = work.then(() => {}, () => {})
+  return work
+}
+
+// Only the engine supplies transcript ranges. The renderer can request a known image ID.
+const ranges = new Map<string,[string,number,number,number]>()
+export function registerToolImage(nativeId:string, image:{file:string;name:string}) {
+  const id=createHash('sha256').update(nativeId).update(image.file).digest('hex')
+  ranges.set(id,JSON.parse(image.file))
+  if (ranges.size > 4096) ranges.delete(ranges.keys().next().value!)
+  image.file=id
+}
+
 export async function previewExternalImage(brainRoot: string, nativeId: string, file: string, original: boolean) {
+  const range=ranges.get(file)
+  if (range) return previewToolImage(file,original,async()=>{
+    const [path,ino,position,size]=range
+    await using fd=await open(path,constants.O_RDONLY | constants.O_NOFOLLOW)
+    if ((await fd.stat()).ino!==ino) throw Error('attachment-mismatch')
+    const data=Buffer.alloc(size)
+    await fd.read(data,0,size,position)
+    return previewBuffer(Buffer.from(data.toString('ascii'),'base64'),original)
+  })
   if (!attachmentRef.test(nativeId + '/' + file) || file.includes('..')) throw Error('invalid-attachment')
   return readImage(join(await realpath(brainRoot), nativeId, '.user_uploaded', file), original)
 }
@@ -23,17 +59,20 @@ async function readImage(path: string, original: boolean, digest?: string) {
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > 24 * 1024 * 1024) throw Error('invalid-attachment')
     const buffer = await file.readFile()
     if (digest && createHash('sha256').update(buffer).digest('hex') !== digest) throw Error('attachment-mismatch')
-    const type = imageType(buffer)
-    if (!type) throw Error('unsupported-image')
-    if (!original) {
-      const { nativeImage } = await import('electron')
-      const img = nativeImage.createFromBuffer(buffer)
-      const { width, height } = img.getSize()
-      if (!img.isEmpty() && Math.max(width, height) > 260)
-        return img.resize(width > height ? { width: 260 } : { height: 260 }).toDataURL()
-    }
-    return 'data:image/' + type + ';base64,' + buffer.toString('base64')
+    return previewBuffer(buffer,original)
   } finally { await file.close() }
+}
+
+export async function previewBuffer(buffer:Buffer,original:boolean,type=imageType(buffer), limit=260) {
+  if (!type) throw Error('unsupported-image')
+  if (!original) {
+    const { nativeImage } = await import('electron')
+    const img = nativeImage.createFromBuffer(buffer)
+    const { width, height } = img.getSize()
+    if (!img.isEmpty() && Math.max(width, height) > limit)
+      return img.resize(width > height ? { width: limit } : { height: limit }).toDataURL()
+  }
+  return 'data:image/' + type + ';base64,' + buffer.toString('base64')
 }
 
 export function imageType(buffer: Buffer) {

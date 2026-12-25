@@ -80,14 +80,13 @@ export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remot
 export type WorkerDraft = {routeId:string;model:string;effort:string}
 export { displayModel } from '@clef/desktop-ui/blocks'
 import { describe as describeProcess, type ProcessAction } from '@clef/product/process'
-export { actionKind, category, groups } from '@clef/product/process'
-export { describeProcess, type ProcessAction }
+export type { ProcessAction }
 
 export function operationLabel(action: ProcessAction, t: (zh:string,en:string)=>string) {
   const { label, examples } = describeProcess([action], t)
   return [label, examples].filter(Boolean).join(' ')
 }
-export { checkLabel, handoffStatus, checkReason } from '@clef/product/checks'
+export { checkLabel, handoffStatus, checkReason, tokens as shellTokens } from '@clef/product/checks'
 type Query = (command: ProviderAdminCommand) => Promise<AdminResult>
 type History = Extract<AdminResult, { kind: 'detail' }>
 export type Dialogue = History['messages']
@@ -112,7 +111,7 @@ export async function dialogue({ nativeId, driver }: NativeHistorySession, query
   }
 }
 
-export type Route = { externalTitle?: string; claudeNetwork?: boolean; worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
+export type Route = { externalTitle?: string; claudeNetwork?: boolean; worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; stepId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
 export const quickKey = (id: string) => JSON.stringify(['quick', id])
 export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {
   return { panel: 'session', sessionId, runId, turnId }
@@ -120,7 +119,7 @@ export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {
 
 export function noticeRoute({ delivery, decision, turnId }: DesktopNotice): Route {
   const { sessionId, payload } = delivery
-  return { panel: 'session', sessionId, turnId, preview: decision?.prompt.kind === 'worktree',
+  return { panel: 'session', sessionId, turnId, stepId: decision?.stepId, preview: decision?.prompt.kind === 'worktree',
     attemptId: 'attemptId' in payload ? payload.attemptId : payload.decision.attemptId }
 }
 
@@ -415,15 +414,27 @@ export type DispatchContext = { operationId?: string; masterSessionId?: string; 
 export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' | 'resume' | 'quotaQueue' | 'queueEdit' | 'queueRemove' |
   'queueSendNow' | 'isolate' | 'retryCheckpoint' | 'stop' | 'finishRun' | 'continue' | 'retry' | 'skipDependency' | 'sessionCommand' | 'compact' | 'attachment.save' }>
 export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' | 'undo' | 'convertProject' | 'cleanupWorktree' }>
+export function toolCategory(name: string) {
+  return /^(ToolSearch|TodoWrite|update_plan|update_steps|write_todos|ExitPlanMode|EnterPlanMode|AskUserQuestion)$/i.test(name) ? 'internal'
+    : /^(read|read_file|view_file|view_image)$/i.test(name) ? 'read'
+    : /^(edit|write|multiedit|apply_patch|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(name) ? 'edit'
+    : /^(grep|glob|search|search_web|websearch|webfetch|list_dir|list_directory|find_by_name|search_file_content|grep_search|file_search|ls|find)$/i.test(name) ? 'search'
+    : /^(agent|task|spawn_agent|invoke_subagent)$/i.test(name) ? 'agent'
+    : name === 'imageGeneration' ? 'image'
+    : name === 'background_command' ? 'background' : undefined
+}
+
 export interface TurnActivity {
   progress?: string
   verification?: import('@clef/product').Verification
   steps: { id: string; current?: string; kind: 'tool' | 'plan' | 'agent'; title: string; status: 'success' | 'failed' | 'running'
+    tool?: string; category?: 'read' | 'search' | 'background' | 'internal' | 'planText' | 'image'
+    paths?: string[]; query?: string; nativeId?: string
     startedAt?: number; endedAt?: number; durationMs?: number; launched?: boolean; error?: string; exitCode?: number; command?: string; output?: string
     prompt?: string; tokens?: number; model?: string; effort?: string; reads?: { path: string; text: string }[]
     changes?: { path: string; diff?: string }[] }[]
   messages: { id: string; index: number; at?: number; questions?: QuickQuestion[]; answered?: boolean; answerId?: string }[]
-  images: { artifactId: string; ref: string; localPath?: string; src: string; summary?: string }[]
+  images: { artifactId: string; stepId?: string; ref: string; localPath?: string; summary?: string }[]
 }
 export function stepTitle(step: TurnActivity['steps'][number], t: (zh: string, en: string) => string) {
   return step.kind === 'tool' && step.title !== step.command
@@ -462,6 +473,7 @@ export function currentProgress(activity: TurnActivity | undefined, progress: st
 export const commandTool = /^(Bash|exec_command|shell|shell_command|run_command|commandExecution)$/i
 
 export interface SessionApi {
+  activityImage(turn: string, artifactId: string, original: boolean): Promise<string>
   turnActivity(turn: string, live: boolean, listener: (activity: TurnActivity) => void): () => void
   taskSetup(recent?: string[]): Promise<TaskSetup>
   previewAttachment(ref: string, original: boolean, digest?: string, session?: string, turn?: string): Promise<string>
@@ -474,7 +486,7 @@ export interface SessionApi {
   reconnect(): Promise<void>
   onSessions(listener: (event: SessionEvent) => void): () => void
   sessionAction(action: SessionAction): Promise<FeatureProgress & { ref?: string }>
-  showTree(turns: string[] | null): Promise<void>
+  showTree(visibleOrTurns: boolean | string[]): Promise<void>
   showSession(session: string | string[] | null, reset?: string): Promise<void>
   answer(session: string, decision: DecisionKey, answer: Answer): Promise<Resolution>
   worktree(session: string, action: WorkAction, preview?: MergePreview): Promise<Resolution>

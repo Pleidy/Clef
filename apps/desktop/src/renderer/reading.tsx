@@ -7,14 +7,7 @@ import type { ListItem } from './ui'
 
 export const Reveal = createContext(false)
 export const FindText = createContext('')
-export const FinalOnly = createContext(false)
-export function FinalOption({ final, change }: { final: boolean; change(value: boolean): void }) {
-  return <button role="menuitemcheckbox" aria-checked={final} onClick={e => {
-    localStorage.finalOnly = String(!final)
-    change(!final)
-    e.currentTarget.closest('details')!.open = false
-  }}>{final && '✓ '}{t('只看最终回复', 'Final answer only')}</button>
-}
+export const ReadingPosition = createContext<{id:string;keep:Set<string>; live:boolean; away:boolean; anchor:(node:HTMLElement)=>void} | null>(null)
 
 export function matches(items: ListItem[], query: string, activity?: Map<string, string[]>) {
   const hits: { key: string; occurrence: number }[] = []
@@ -36,7 +29,7 @@ function highlight(row: HTMLElement, query: string, occurrence: number) {
   const needle = query.toLowerCase()
   while (walker.nextNode()) {
     const node = walker.currentNode as Text
-    if (node.parentElement?.closest('button,.chat-actions > summary')) continue
+    if (node.parentElement?.closest('button')) continue
     const text = node.data.toLowerCase()
     for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + needle.length)) {
       if (occurrence-- > 0) continue
@@ -76,7 +69,7 @@ export function useReading(items: ListItem[], container: RefObject<HTMLDivElemen
       const group = ids.splice(0, 8)
       let pending = group.length
       stops = group.map(id => window.clef.turnActivity(id, false, ({ steps }) => {
-        entries.set(id, steps.flatMap(step => [stepTitle(step, t), step.command !== step.title ? step.command ?? '' : '', step.output ?? '']))
+        entries.set(id, steps.filter(step=>step.category!=='internal' && step.category!=='image').flatMap(step => [step.query ?? stepTitle(step, t), step.command !== step.title ? step.command ?? '' : '', step.output ?? '']))
         if (--pending === 0) frame = requestAnimationFrame(() => {
           update(new Map(entries))
           batch()

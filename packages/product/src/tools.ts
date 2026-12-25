@@ -28,7 +28,7 @@ type Frame = Call & {
     subagent_info?: { subagents: { role: string; initial_prompt: string; conversation_id?: string; log_uri?: string }[] } }
 }
 type Tool = {
-  durationMs?: number; title?: string; prompt?: string; logUri?: string
+  durationMs?: number; title?: string; prompt?: string; logUri?: string; kind?: string; paths?: string[]
   type: string; id: string; tool?: string; command?: string; changes?: Change[]; arguments?: Input
   status?: string; aggregatedOutput?: string; exitCode?: number; result?: unknown
 }
@@ -79,6 +79,7 @@ export function toolUpdates() {
       const status = failed ? 'failed' : done || call.status === 'completed' ? 'completed' : 'running'
       const result = call.rawOutput ?? call.result ?? (acp ? prior?.result : undefined)
       const item = { id, type, tool, command, changes, status, arguments: input, result, exitCode,
+        kind: call.kind ?? prior?.kind, paths: locations.get(id),
         aggregatedOutput: type === 'commandExecution' && typeof result === 'string' ? result : undefined }
       updates.push(acp && status !== 'completed' ? { ...item, changes: undefined } : item)
       if (status === 'running') active.set(id, item)

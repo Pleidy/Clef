@@ -4,7 +4,6 @@ import { Acknowledgement } from './Acknowledgement'
 import { useNoted } from './list-sync'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, CircleCheck, CircleX, Clock, displayModel, GitFork, MessageSquareText, useVisibleClock } from '@clef/desktop-ui'
-import type { NativeAgent } from '@clef/contracts'
 import type { SessionRow, TaskInfo, TurnActivity } from '../ports'
 import { checkLabel, turnStatus, retryLabel, type Master, type Overview, timing } from './model'
 import { t, summary } from './language'
@@ -12,10 +11,17 @@ import { OpenBeside } from './alongside'
 import { sessionRoute } from './tree'
 import { useInfo } from './master-run'
 import type { Selection } from './shell'
-import { childNoted, childPhase, childState, childrenOf, duration, phases } from './child-model'
+import { type AgentRow, childNoted, childPhase, childState, childrenOf, duration, phases } from './child-model'
 
 type Step = TurnActivity['steps'][number]
-export type AgentRow = NativeAgent & { owner: SessionRow; step?: Step }
+export type { AgentRow }
+export function childSessions(master: Master | undefined, agents: AgentRow[]) {
+  const rows = childrenOf(master)
+  const owner = agents[0]?.owner
+  if (owner && !rows.some(row => row.session === owner.session)) rows.unshift(owner)
+  return rows
+}
+
 const positions = new Map<string, number>()
 
 // Only subscribe to the current conversation's agent indexes. Read the larger
@@ -71,7 +77,8 @@ function Line({ title, provider, model, effort, result, state, start, end, live,
   </button>
 }
 
-export function Child({ row, current, navigate, children }: {
+export function Child({ row, current, navigate, children, agents, agentId }: {
+  agents?: AgentRow[]; agentId?: string
   row: SessionRow; current?: string; navigate: Selection['navigate']; children?(visible: boolean, detail?: TaskInfo): ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -97,7 +104,7 @@ export function Child({ row, current, navigate, children }: {
       {children?.(visible, detail)}
     </Line>
     {row.session !== current && <OpenBeside row={row}/>}
-    <Descendants {...{row,navigate,visible}}/>
+    <Descendants {...{row,navigate,visible,agents,agentId}}/>
     {!children && !seen && <Acknowledgement id={attentionFor(row, noted).key}/>}
   </div>
 }
@@ -109,6 +116,9 @@ export function RunChildren({ master, navigate, current, agents = [], agentId }:
   const key = master?.id ?? agents[0]?.owner.session
   const [folded, setFolded] = useState(() => new Set<string>(JSON.parse(sessionStorage.getItem('clef:child-folded') ?? '[]')))
   const completedOpen = !key || !folded.has(key)
+  useLayoutEffect(() => {
+    if (key && agentId && folded.has(key)) setFolded(new Set([...folded].filter(id => id !== key)))
+  }, [agentId, key])
   function toggleCompleted() {
     if (!key) return
     const next = new Set(folded)
@@ -130,7 +140,7 @@ export function RunChildren({ master, navigate, current, agents = [], agentId }:
   const icons: Record<typeof phases[number], ReactNode> = {
     failed: <CircleX size={13}/>, waiting: <MessageSquareText size={13}/>, running: <i/>, completed: <CircleCheck size={13}/>
   }
-  const groups = Map.groupBy<typeof phases[number], SessionRow | AgentRow>([...childrenOf(master), ...agents], childPhase)
+  const groups = Map.groupBy(childSessions(master, agents), row => childPhase(row))
   return <section ref={ref} className="run-children">
     {phases.map(phase => {
       const rows = groups.get(phase)
@@ -142,14 +152,8 @@ export function RunChildren({ master, navigate, current, agents = [], agentId }:
           <button aria-expanded={completedOpen} onClick={toggleCompleted}>
             {heading}<ChevronRight size={13} aria-hidden="true"/>
           </button> : heading}</h3>
-        {(phase !== 'completed' || completedOpen) && rows.map(row => 'session' in row ? <Child key={row.session} row={row} current={current} navigate={navigate}/> :
-          <div key={JSON.stringify([row.turnId, row.agentId])} className="child-line" data-noted={childNoted(row, noted)}>
-            <Line title={row.title} provider={row.owner.provider} start={row.step?.startedAt} end={row.step?.endedAt}
-              live={row.state === 'running'} tokens={row.step?.tokens} current={agentId === row.agentId}
-              model={row.step?.model} effort={row.step?.effort} hint={t('原生代理 · 仅可查看','Native agent · View only')}
-              onClick={() => navigate({ ...sessionRoute(row.owner), agentId: row.agentId, turnId: row.turnId })}/>
-            <Acknowledgement id={attentionFor(row, noted).key}/>
-          </div>)}
+        {(phase !== 'completed' || completedOpen) && rows.map(row => <Child key={row.session} row={row} current={current}
+          navigate={navigate} agents={agents[0]?.owner.session === row.session ? agents : undefined} agentId={agentId}/>)}
       </div>
     })}
   </section>

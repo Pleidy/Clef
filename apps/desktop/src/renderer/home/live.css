@@ -66,8 +66,8 @@ span.pane-focus,.pane-focus summary { display:flex; align-items:center; min-widt
 .pane-slot .pane .live { max-width:calc(812px + 2 * var(--pane-pad)); padding:0 var(--pane-pad) 8px }
 .pane .live .timeline { padding:0 0 4px; min-height:20px; scrollbar-width:none }
 .pane .pane-focus .du-md,
-.pane .live .timeline :is(.turn-input,.du-md,.turn-activity,.step,.rich-text,.round-summary,.thought > summary,
-  .thought pre,.dispatch-list :is(b,button,strong),.chat-actions summary,.du-step-title,.du-step-title .du-fill) {
+.pane .live .timeline :is(.turn-input,.du-md,.turn-activity,.step,.rich-text,.summary-line,
+  .dispatch-list :is(b,button,strong),.du-step-title,.du-step-title .du-fill) {
   font-size:var(--pane-text); line-height:var(--pane-leading)
 }
 .pane .timeline .turn-input {
@@ -100,8 +100,6 @@ span.pane-focus,.pane-focus summary { display:flex; align-items:center; min-widt
 .pane .timeline .du-messages > header select { font-size:min(11px,var(--pane-text)) }
 .pane .timeline .cf-diff .du-lines { scrollbar-width:none }
 .pane .timeline .cf-review summary { min-height:22px; height:auto; padding:3px 6px; font-size:min(11px,var(--pane-text)) }
-.pane .timeline .native-agents { padding-bottom:4px; font-size:var(--pane-text) }
-.pane .timeline .chat-actions[open] { margin-bottom:4px }
 
 .pane .live .requests { --card-height:min(62cqh, 460px); margin:5px 0 auto }
 .pane .requests .home-question {
@@ -130,16 +128,4 @@ span.pane-focus,.pane-focus summary { display:flex; align-items:center; min-widt
 .pane .pane-model { flex:none; margin:6px 6px 0; font-size:min(11.5px,var(--pane-text)); line-height:16px; text-align:left }
 
 .pane .task-editor .du-compact .du-entry textarea { font-size:var(--pane-text); line-height:var(--pane-leading) }
-.pane .turn-process .chat-actions { border:1px solid var(--clef-line); border-radius:10px; overflow:clip }
-.pane .turn-process .chat-actions:has(+ .chat-actions) { border-bottom:0; border-bottom-left-radius:0; border-bottom-right-radius:0; margin:0 }
-.pane .turn-process .chat-actions + .chat-actions { border-top-left-radius:0; border-top-right-radius:0 }
-.pane .turn-process .chat-actions > summary {
-  column-gap:var(--op-gap); min-height:calc(21px + 1.3 * var(--pane-gap)); padding:3px var(--op-pad)
-}
-.pane .chat-actions { --op-gap:clamp(3px,1cqw,9px); --op-pad:clamp(4px,1.5cqw,14px) }
-.pane .chat-actions > summary .command-failure { font-size:var(--pane-text); line-height:var(--pane-leading) }
-.pane .chat-actions > summary :is(time,small) { font-size:.9em }
-.pane .chat-actions .op-detail { padding:0 var(--op-pad) min(6px,var(--pane-gap)); font-size:var(--pane-text) }
-.pane .op-detail[data-single=true] .cf-review[open] > summary { display:none }
-.pane .op-detail[data-single=true] .cf-review .cf-command { padding:0; border:none }
 .pane .op-detail pre { font-size:max(10px, var(--pane-text) - 1px) }

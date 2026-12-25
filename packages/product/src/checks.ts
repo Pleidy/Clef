@@ -6,7 +6,7 @@ type Evidence = Command & { result: Result }
 export type Verification = { checks: Checks; reason?: 'none' | 'partial' | 'untracked' | 'stale' | 'unknown' | 'failed'; evidence: Evidence[] }
 
 // Tokenize without executing expansions. Quoted and unquoted pieces form one word.
-function tokens(line: string) {
+export function tokens(line: string) {
   const pattern = /[ \t\r]+|#[^\n]*|(&&|\|\||[;&|\n()]|\d*>&\d+|(?:\d+|&)?>>?(?!\()|<<-?|<(?!\())|(?:[$<>]\([^()]*\)|[^\s;&|()<>"'\\$]+|\$|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S])+/g
   const result: { raw: string; word: string; op?: string; body?: string }[] = []
   let heredoc: typeof result[number] | undefined

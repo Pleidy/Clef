@@ -1,35 +1,25 @@
-import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { recordedTurns } from '@clef/provider-admin/turns'
 import { recordedItems } from '../src/renderer/recorded'
-import { FinalOnly } from '../src/renderer/reading'
 import { it, expect, vi } from 'vitest'
 import type { SessionRow } from '../src/ports'
 import { summary } from '../src/renderer/language'
-import { groups, describe, dispatched, folded, elapsed } from '../src/renderer/process'
+import { dispatched, finalStart, elapsed, type Part } from '../src/renderer/process'
 import { childPhase } from '../src/renderer/child-model'
 
 const tool = (name:string, value = name, command?:string) => ({ name, value, command, status:'done' })
 const bash = (cmd:string) => tool('Bash',cmd,cmd)
-it('groups adjacent operations and leaves destructive and publishing actions separate', () => {
-  const rows = groups([tool('Read','src/store.py'), tool('Read','main.py'),bash('rg name'),tool('Grep','key'),
-    bash('pnpm test'),bash('pnpm test'),bash('git commit'),bash('git push'),bash('rm output'),bash('npm publish'),
-    tool('Edit','store.py'),tool('Write','doc.md')])
-  expect(rows.map(r=>r.length)).toEqual([2,2,2,1,1,1,1,2])
-  expect(describe(rows[0])).toMatchObject({label:'查看了 2 个文件',examples:'store.py、main.py'})
-  expect(describe(rows[1]).label).toBe('搜索了 2 次')
-  expect(describe(rows[2])).toMatchObject({label:'运行了',examples:'pnpm test',repeat:2})
-  expect(describe(rows[7]).label).toBe('修改了 2 个文件')
-  expect(describe([tool('mcp__ssh__run'),tool('mcp__ssh__run')])).toMatchObject({label:'使用了 ssh · run', repeat:2})
-  expect(describe([tool('new_tool')]).label).toBe('new_tool')
-})
-it('folds only completed action runs without a visible selection',()=>{
-  expect(elapsed(400000)).toBe('6 分 40 秒')
-  expect(folded(28,false,false,false)).toBe(true)
-  expect(folded(0,false,false,false)).toBe(false)
-  expect(folded(2,true,false,false)).toBe(false)
-  expect(folded(2,false,true,false)).toBe(false)
-  expect(folded(2,false,false,true)).toBe(false)
+it('keeps every paragraph after the last operation and ignores internal steps',()=>{
+  const body = (text:string)=>({body:null,text})
+  const parts:Part[] = [body('中间说明'),bash('test'),body('结论'),{...tool('plan'),category:'plan'},body('要点'),
+    {...tool('update_plan'),category:'internal'}, {...tool('thought'),category:'thinking'}]
+  expect(finalStart(parts)).toBe(2)
+  expect(finalStart([body('说明'),{...tool('imageGeneration'),category:'image'},body('结果')])).toBe(2)
+  expect(finalStart([body('回答')])).toBe(-1)
+  expect(finalStart([body('说明'),bash('test')])).toBe(-1)
+  expect(finalStart([body('文'.repeat(200)),bash('test'),body('好了')])).toBe(-1)
+  expect(finalStart([body('文'.repeat(200)),bash('test'),body('文'.repeat(60))])).toBe(2)
+  expect(elapsed(312000)).toBe('5 分 12 秒')
 })
 it('only links dispatch receipts with matching child IDs',()=>{
   const rows = [{session:'a'},{session:'ab'}] as SessionRow[]
@@ -46,38 +36,31 @@ it('separates interrupted rows from attention and cleans summaries',()=>{
   expect(summary('provider-unavailable')).toContain('执行端无法启动')
 })
 
-it('describes the active operation until it completes', () => {
-  for (const [action,label] of [[bash('pnpm test search'),'正在运行'], [tool('Read','src/a.ts'),'正在查看'],
-    [tool('Edit','b.ts'),'正在修改'], [tool('Grep','query'),'正在搜索']] as const) {
-    expect(describe([{...action,status:'running'}]).label).toBe(label)
-    expect(describe([action]).label).not.toContain('正在')
-  }
-  expect(describe([bash('pnpm test'),{...bash('pnpm lint'),status:'running'}])).toMatchObject({label:'正在运行',examples:'pnpm lint'})
-})
-
-it('labels a recorded script without printing its code in the process summary',()=>{
-  expect(describe([tool('script','text(data)')])).toMatchObject({label:'运行脚本',examples:''})
-})
-
-it('groups same-name tools and failed commands on desktop while keeping destructive actions separate',()=>{
-  const rows=groups([tool('custom'),tool('custom'),bash('test a'),{...bash('test b'),status:'failed'},{...bash('test c'),status:'failed'},
-    bash('cp --force a b'),bash('git rm file'),bash('pnpm test'),bash('pnpm lint'),bash('pnpm build')])
-  expect(rows.map(r=>r.length)).toEqual([2,3,1,1,3])
-  expect(rows[1].filter(a=>a.status==='failed')).toHaveLength(2)
-  expect(describe(rows.at(-1)!).label).toBe('运行了 3 条命令')
-})
-
-it('shows commentary in collapsed recorded turns unless final-only reading is enabled',()=>{
+it.each(['running','completed','stopped','failed'] as const)('only collapses normal completion (%s)',state=>{
   vi.stubGlobal('document',{documentElement:{lang:'zh-CN'}})
   try {
-    const turns=recordedTurns([{role:'assistant',text:'interim text',commentary:true,
-      meta:{tools:[{name:'Read',summary:'file.ts',status:'done'}]}},{role:'assistant',text:'final text'}])
+    const turns=recordedTurns([{role:'assistant',text:'interim text',commentary:true},
+      {role:'assistant',text:'',meta:{tools:[{name:'Read',summary:'file.ts',status:'done'}]}},
+      {role:'assistant',text:'final text', state}])
     const [{content}]=recordedItems({id:'s',turns,rows:[],navigate:vi.fn(),open:vi.fn()})
-    const normal=renderToStaticMarkup(content)
-    expect(normal).toContain('aria-expanded="false"')
-    expect(normal).toContain('interim text')
-    const final=renderToStaticMarkup(createElement(FinalOnly.Provider,{value:true},content))
-    expect(final).not.toContain('interim text')
-    expect(final).toContain('final text')
+    const html=renderToStaticMarkup(content)
+    expect(html.includes('round-summary')).toBe(state==='completed')
+    expect(html.includes('interim text')).toBe(state!=='completed')
+    expect(html).toContain('final text')
   }finally{vi.unstubAllGlobals()}
+})
+
+it.each([undefined,'继续'])('keeps the question visible and waits for its answer before collapsing (%s)',answer=>{
+  vi.stubGlobal('document',{documentElement:{lang:'zh-CN'}})
+  try {
+    const turns=recordedTurns([
+      {role:'assistant',text:'',questions:[{title:'是否继续',options:['继续','取消'],answer}]},
+      {role:'assistant',text:'',meta:{tools:[{name:'Read',summary:'draft.ts',status:'done'}]}},
+      {role:'assistant',text:'已核对草稿。',state:'completed'}
+    ])
+    const [{content}]=recordedItems({id:'s',turns,rows:[],navigate:vi.fn(),open:vi.fn()})
+    const html=renderToStaticMarkup(content)
+    expect(html).toContain('是否继续')
+    expect(html.includes('round-summary')).toBe(!!answer)
+  } finally {vi.unstubAllGlobals()}
 })

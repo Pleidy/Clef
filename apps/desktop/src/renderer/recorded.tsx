@@ -1,17 +1,19 @@
-import { missingHistory, missingStart } from '@clef/provider-admin/turns'
-import { memo, Suspense, type ReactNode } from 'react'
+import { missingHistory, missingStart, toolImages } from '@clef/provider-admin/turns'
+import { memo, Suspense } from 'react'
 import { type ExternalTurn, type ExternalFileChange, type ExternalTool } from '@clef/contracts'
 import { MessageBlocks, DiffViewer, ExternalLink, type Preview } from '@clef/desktop-ui'
-import { commandTool, type Route, type SessionRow } from '../ports'
+import { commandTool, toolCategory, type Route, type SessionRow } from '../ports'
 import { PromptActions, UserPrompt } from './prompt'
 import { RecordedQuestion } from './quick-reply'
-import { Dispatch, dispatched, Operations, Process, Thinking, type Action } from './process'
+import { Dispatch, dispatched, Process, type Action, type Part } from './process'
 import { t } from './language'
 import { fileUrl, turnFile } from './turn-files'
 
 export function recordedAction(tool: Pick<ExternalTool, 'name' | 'summary' | 'durationMs'> & { status: string }): Action {
-  return { name: tool.name, value: tool.summary, status: tool.status, ms: tool.durationMs,
-    command: commandTool.test(tool.name) ? tool.summary : undefined }
+  const {name,summary:value,status,durationMs:ms} = tool
+  const category = toolCategory(name)
+  return { name,value,status,ms,category,paths:category==='read'||category==='edit'?value.split('\n'):undefined,
+    command: commandTool.test(name) || category==='background' ? value : undefined }
 }
 
 type Props = {
@@ -22,7 +24,7 @@ type Props = {
 
 export function recordedItems({ turns, ...props }: Omit<Props,'turn'> & { turns:ExternalTurn[] }) {
   return turns.map(turn => ({
-    reply: !!turn.answer,
+    live:turn.status==='running', reply: !!turn.answer,
     questions: turn.user ? [turn.user] : [],
     search: () => [turn.answer ?? '',turn.error ?? '',...turn.process.flatMap(item =>
       item.kind==='tool' ? [item.tool.summary,item.output ?? ''] :
@@ -33,59 +35,60 @@ export function recordedItems({ turns, ...props }: Omit<Props,'turn'> & { turns:
 }
 
 const RecordedTurn = memo(function RecordedTurn({ id, turn, rows, navigate, open, workspace, resolveFile, preview }: Props) {
-  const { files,operations:count,durationMs:ms,answer } = turn
-  const live = turn.status==='running'
+  const { files,durationMs:ms,answer } = turn
   function text(value: string, key: string) {
     return <div className="record-text" key={key}><Suspense fallback={<p>{value}</p>}>
       <MessageBlocks onLink={open} resolveFile={resolveFile} locale={document.documentElement.lang === 'en' ? 'en' : 'zh-CN'}
         blocks={[{sessionId:id,turnId:key,messageId:key,blockId:key,version:1,mode:'final',kind:'text',text:value}]}/>
     </Suspense><PromptActions reply text={value}/></div>
   }
-  function activity(show: boolean, final: boolean) {
-    if (final) return answer && text(answer,'final')
-    const content: ReactNode[] = []
-    let ops: Action[] = []
-    function flush() {
-      if (ops.length) content.push(<Operations key={'ops'+content.length} items={ops}/>)
-      ops = []
-    }
-    for (const [index,item] of turn.process.entries()) {
-      if (item.kind==='tool') {
-        if (!show && item.tool.status!=='failed' && !item.output) continue
+  const parts:Part[] = []
+  let pending = false
+  for (const [index,item] of turn.process.entries()) {
+    switch (item.kind) {
+      case 'tool': {
         const op=recordedAction(item.tool)
+        if (op.category === 'internal') continue
+        if (preview) op.images=toolImages.get(item.tool)?.map(({file})=>({
+          artifactId:file,ref:file,summary:op.value,src:'',
+          thumbnail:()=>preview(file,false),original:()=>preview(file,true)
+        }))
         op.exitCode=item.exitCode
-        op.output=[op.status !== 'failed' && item.exitCode ? t('退出码 ','Exit code ')+item.exitCode : '',item.output].filter(Boolean).join('\n')
+        op.output=item.output
         const tasks=dispatched(op,rows)
         if (tasks.length) {
-          flush()
-          content.push(<Dispatch key={'tasks'+index} rows={tasks} navigate={navigate}/>)
-        } else if (show || op.status==='failed') ops.push(op)
-        continue
+          op.category='agent'
+          op.card=<Dispatch rows={tasks} navigate={navigate}/>
+        }
+        parts.push(op)
+        break
       }
-      flush()
-      if (item.kind==='steer') content.push(<UserPrompt key={index} prefix={t('插话','Steer')+' · '} text={item.text}
-        onLink={open} resolveFile={resolveFile} preview={preview}
-        attachments={item.images?.map(img=>({id:img.file,name:img.name,image:true}))}/>)
-      if (item.kind==='notification' && item.text!==missingHistory) content.push(<details key={index} className="ext-system-note">
-        <summary>{t('后台通知','Background notification')}</summary>
-        {item.outputFile?.startsWith('/') && <button className="link" onClick={()=>open(fileUrl(item.outputFile!))}>{item.outputFile}</button>}
-        <pre>{item.text}</pre></details>)
-      if (item.kind==='thinking' && show) content.push(<Thinking key={index} text={item.text}/>)
-      if (item.kind==='commentary') content.push(text(item.text,'text'+index))
-      if (item.kind==='question') content.push(<RecordedQuestion key={index} question={item.question}/>)
-      if (item.kind==='steps') content.push(<div key={index} className="ext-steps">{item.steps.map((s,i)=>
-        <div key={i} className="ext-line">{s.status==='done'?'✓':s.status==='failed'?'×':'○'} {s.title}</div>)}</div>)
+      case 'steer':
+        parts.push({body:<UserPrompt prefix={t('插话','Steer')+' · '} text={item.text}
+          onLink={open} resolveFile={resolveFile} preview={preview}
+          attachments={item.images?.map(img=>({id:img.file,name:img.name,image:true}))}/>})
+        break
+      case 'notification':
+        if (item.text!==missingHistory) parts.push({name:'notification',category:'thinking',status:'done',value:item.text,
+          card:item.outputFile?.startsWith('/') && <button className="link" onClick={()=>open(fileUrl(item.outputFile!))}>{item.outputFile}</button>})
+        break
+      case 'thinking': parts.push({name:item.kind,category:'thinking',status:'done',value:item.text}); break
+      case 'commentary': parts.push({body:text(item.text,'text'+index),text:item.text}); break
+      case 'question':
+        pending ||= !item.question.answer
+        parts.push({body:<RecordedQuestion question={item.question}/>})
+        break
+      case 'steps': parts.push({name:'plan',category:'plan',status:'done',value:item.steps.map(s=>s.title).join('\n')}); break
     }
-    flush()
-    if (answer) content.push(text(answer,'final'))
-    return content
   }
+  if (answer) parts.push({body:text(answer,'final'),text:answer})
   return <>
     {missingStart(turn) && <small role="status">{t(missingHistory,'Earlier records are no longer on this computer')}</small>}
     {turn.cleared && <div className="clear-line">{t('对话已清空','Conversation cleared')}</div>}
     {turn.user!==undefined && <UserPrompt text={turn.user} onLink={open} resolveFile={resolveFile} preview={preview}
       attachments={turn.images?.map(img => ({id:img.file,name:img.name,image:true}))}/>}
-    <div className="turn-response"><Process live={!!live} count={count} ms={ms}>{activity}</Process>
+    <div className="turn-response"><Process parts={parts} completed={turn.status==='completed' && !pending && !turn.error}
+      ms={ms ?? (turn.endedAt != null && turn.startedAt != null ? turn.endedAt-turn.startedAt : undefined)}/>
       {turn.status==='stopped' && <small role="status">{t('已停止','Stopped')}</small>}
       {turn.status==='failed' && <div role="status" data-status="failed">{t('失败','Failed')} · {turn.error}</div>}
       {!!files.length && <Changes open={open} workspace={workspace} files={files}/>}

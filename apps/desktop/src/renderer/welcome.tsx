@@ -16,7 +16,7 @@ export function WelcomeTree({ visible }: { visible: boolean }) {
   const [current, show] = useState(true)
   const [agents, toggle] = useState(!compact)
   const [older, history] = useState(false)
-  useEffect(() => { void window.clef.showTree(visible ? [] : null) }, [visible])
+  useEffect(() => { void window.clef.showTree(visible) }, [visible])
   return <div className="tree-scroll welcome-tree">
     <div className="tree-heading">{t('主会话', 'Master sessions')}<span className="stretch"/><Tag tone="accent">{t('示例', 'Example')}</Tag></div>
     <TreeNode level="master" title={atlas()} state="running" expanded={expanded} toggle={() => set(!expanded)} onClick={() => set(!expanded)}>

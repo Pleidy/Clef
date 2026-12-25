@@ -89,6 +89,7 @@ export function completedItem(p:Row) {
   const input = i.arguments ?? {command:i.command,path:i.path ?? i.savedPath,query:i.query,description:i.revisedPrompt,durationMs:i.durationMs}
   const output = i.aggregated_output ?? (i.stdout || i.stderr ? [i.stdout,i.stderr].filter(Boolean).join('\n') :
     textOf(i.result?.content ?? i.results) || i.error?.message || i.failure?.message || (typeof i.failure==='string'?i.failure:''))
-  return {name,files,exitCode:i.exit_code,summary:summary(name,input,files[0]?.path),durationMs,output,
+  const actions:Row[]|undefined = i.command_actions ?? i.commandActions
+  return {name,files,actions,exitCode:i.exit_code,summary:summary(name,input,files[0]?.path),durationMs,output,
     failed:!!(i.exit_code || i.status==='failed' || i.is_error || i.result?.isError || i.failure)}
 }

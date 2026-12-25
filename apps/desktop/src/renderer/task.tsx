@@ -168,9 +168,9 @@ function ContextMeter({ usage }: { usage?: ContextUsage }) {
     </svg><span role="tooltip">{t('背景信息窗口','Context window')}<br/>{percent}% {t('已用','used')}<br/>
       <b>{usage.contextUsed.toLocaleString()} / {usage.contextLimit.toLocaleString()} tokens</b></span></span>
 }
-type Props = { runningChildren?: number; pane?: boolean; summaryPage?: boolean; usage?: ContextUsage; disconnected?: boolean; row: SessionRow; info?: SessionInfo; open: OpenTask; inAgent?: boolean; sessions?: SessionRow[]; placeholder?: string; toolbar?: ReactNode }
+type Props = { runningChildren?: number; pane?: boolean; summaryPage?: boolean; usage?: ContextUsage; disconnected?: boolean; row: SessionRow; info?: SessionInfo; open: OpenTask; sessions?: SessionRow[]; placeholder?: string; toolbar?: ReactNode }
 
-function Editor({ row, runningChildren, pane, summaryPage, usage, disconnected, info, open, setup, sessions, placeholder, toolbar, inAgent }: Props & { setup: TaskSetup }) {
+function Editor({ row, runningChildren, pane, summaryPage, usage, disconnected, info, open, setup, sessions, placeholder, toolbar }: Props & { setup: TaskSetup }) {
   const id = useId()
   const draft = row.session
   const { delegate, proposal } = useDelegation(sessions)
@@ -367,7 +367,7 @@ function Editor({ row, runningChildren, pane, summaryPage, usage, disconnected, 
     {!provider && <p role="alert">{picker}{t('执行端不可用，请选择已启用的执行端。', 'Provider unavailable. Choose an enabled provider.')}</p>}
     {provider && <Composer evidence={evidence} compact={pane} modelCatalog={catalog.status} sessions={sessions} previewModel={previewModel} modelOptions={options} hint={text => delegationHint(setup.routes, text, current)} continuation beforeModel={pause && setup.routes.length > 1 ? undefined : picker}
       profiles={provider.presets} onProfile={selectProfile}
-      placeholder={held ? t('输入消息，释放后自动发送', 'Queue a message') : pane ? t('输入 / 以使用命令', 'Type / for commands') : placeholder ?? (inAgent ? t('向「' + row.title + '」追加指令…', 'Send instructions to “' + row.title + '”…') : undefined)}
+      placeholder={held ? t('输入消息，释放后自动发送', 'Queue a message') : pane ? t('输入 / 以使用命令', 'Type / for commands') : placeholder}
       toolbar={toolbar ?? ( <span className="task-info">
         <button popoverTarget={id + '-workspace'}><GitBranch/><span className="clip">{(row.projectRoot ?? row.projectId).includes('/scratch/') ? t('临时工作区','Temporary') : (row.projectRoot ?? row.projectId).split('/').at(-1)}</span><ChevronDown/></button>
         <span id={id + '-workspace'} popover="auto">{[info?.projectId, row.branch, info?.workspaceId === info?.projectId ?

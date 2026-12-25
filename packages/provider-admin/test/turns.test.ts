@@ -3,7 +3,7 @@ import type { AdminResult } from '@clef/contracts'
 import { appendDialogue } from '../src/dialogue.ts'
 import { recordedTurns } from '../src/turns.ts'
 import { summary,userText } from '../src/content.ts'
-import { withContent } from '../src/history.ts'
+import { desktopContent, withContent } from '../src/history.ts'
 
 function record(driver:'codex'|'claude') {
   const detail:Extract<AdminResult,{kind:'detail'}>={kind:'detail',next:null,messages:[],
@@ -163,4 +163,30 @@ it.each(['failed','stopped'] as const)('keeps the last text visible before a %s 
   const [turn]=recordedTurns([{role:'assistant',text:'progress',commentary:true},
     {role:'assistant',text:'partial',commentary:true},{role:'assistant',text:'',state,error:state==='failed'?'timeout':undefined}])
   expect(turn).toMatchObject({status:state,answer:'partial',processCount:1,process:[{text:'progress'}]})
+})
+
+it('projects Claude text before the call and counts a background result only after its notification',()=>{
+  const detail:Extract<AdminResult,{kind:'detail'}>={kind:'detail',next:null,messages:[],
+    session:{driver:'claude',nativeId:'record',title:'',cwd:'/tmp',writer:null,origin:'tui',updatedAt:1}}
+  const append=appendDialogue(detail)
+  append([claude('user','go'),claude('assistant',[{type:'text',text:'checking'},call('a','Bash',{command:'npm test',run_in_background:true})]),
+    claude('user',[{type:'tool_result',tool_use_id:'a',content:'started'}])])
+  const process=()=>recordedTurns(detail.messages.map(desktopContent),[],true,'claude')[0].process
+  expect(process()).toMatchObject([{kind:'commentary',text:'checking'},{tool:{name:'background_command',status:'running'}}])
+  append([claude('user','<task-notification><tool-use-id>a</tool-use-id><status>completed</status><result>ok</result></task-notification>')])
+  expect(process()[1]).toMatchObject({tool:{name:'background_command',status:'done',summary:'npm test'},output:'ok'})
+  expect(withContent(detail.messages[1]).meta?.tools?.[0].name).toBe('Bash')
+})
+
+it('projects Codex structured reads and delayed process completion only for desktop dialogue',()=>{
+  const detail:Extract<AdminResult,{kind:'detail'}>={kind:'detail',next:null,messages:[],
+    session:{driver:'codex',nativeId:'record',title:'',cwd:'/tmp',writer:null,origin:'tui',updatedAt:1}}
+  appendDialogue(detail)([completed({type:'CommandExecution',id:'read',command:['cat','a','b'],
+    command_actions:[{type:'read',path:'a'},{type:'read',path:'b'}],aggregated_output:'data'}),
+    exec('launch','text(await tools.exec_command({cmd:"npm test"}))'),output('launch','Process running with session ID 42'),
+    completed({type:'CommandExecution',id:'complete',process_id:'42',command:['npm','test'],exit_code:0})])
+  const [read,command]=detail.messages.map(desktopContent)
+  expect(read.meta?.tools).toMatchObject([{name:'read_file',summary:'a\nb'}])
+  expect(read.outputs?.[0]).toBe('cat a b\ndata')
+  expect(command.meta?.tools).toMatchObject([{name:'background_command',status:'done',summary:'npm test'}])
 })

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { AdminResult, NativeHistorySession, ProviderAdminCommand } from '@clef/contracts'
 import type { SessionRow } from '../src/ports'
-import { childPhase, childrenOf, compactTokens, duration, external, phases } from '../src/renderer/child-model'
+import { agentTree, childPhase, childrenOf, compactTokens, duration, external, phases } from '../src/renderer/child-model'
 import { dialogue, findHistory, sendExternal } from '../src/renderer/external-history'
 import { Overview } from '../src/renderer/model'
 import { activity } from '../src/renderer/session-list'
@@ -31,6 +31,14 @@ it('shows a single main chat, newest assignment per child, and only nonempty gro
   expect(external(internal[0].master)).toBe(false)
   expect(internal[0].route).toMatchObject({panel:'session', sessionId:'main'})
   expect(navigationRoots(model.tree([{ ...main, parentSessionId:'hidden' }, { ...main, origin:'provider' }]))).toEqual([])
+})
+
+it('keeps a single completed history entry when the projected Claude agent is still running', () => {
+  const title = '核对草稿接口文档'
+  const history = { nativeId:'agent', parentId:'root', name:title, status:'completed' as const, startedAt:1000, endedAt:15000, operations:6 }
+  const result = agentTree('root', [history], [{ agentId:'tool', owner:{ ...base, provider:'claude' }, state:'running', title, turnId:'t',
+    step:{ id:'tool', kind:'agent', status:'success', nativeId:'agent', title } }])
+  expect(result).toMatchObject([{ ...history, source:{agentId:'tool'} }])
 })
 
 it('keeps external continuations out of numbered runs and child totals', () => {

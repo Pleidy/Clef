@@ -1,9 +1,10 @@
 import { recordedTurns } from '@clef/provider-admin/turns'
 import { useEffect, useRef, useState } from 'react'
-import type { AdminResult, ExternalAgent } from '@clef/contracts'
+import { attentionFor, type AdminResult, type ExternalAgent } from '@clef/contracts'
+import { Acknowledgement } from './Acknowledgement'
 import { ArrowLeft, ChevronRight, useVisibleClock } from '@clef/desktop-ui'
 import type { Route, SessionRow } from '../ports'
-import { compactTokens, duration } from './child-model'
+import { agentTree, type AgentRow, type SidebarAgent, compactTokens, duration } from './child-model'
 import { type Master } from './model'
 import { mainRoute, sessionRoute } from './tree'
 import { t } from './language'
@@ -52,42 +53,66 @@ function label(agent: ExternalAgent) {
     failed:t('失败','Failed'),missing:t('没有留下记录','No record available')}[agent.status]
 }
 function clock(a: ExternalAgent, now: number) {
-  return duration(a.startedAt == null ? undefined : (a.endedAt ?? now) - a.startedAt)
+  return duration(a.startedAt == null || a.status !== 'running' && a.endedAt == null ? undefined : (a.endedAt ?? now) - a.startedAt)
 }
 function link(row: SessionRow, agent: ExternalAgent): Route {
   return { ...sessionRoute(row), agentId:'history/' + agent.nativeId }
 }
-function TreeRows({ tree, row, navigate, selected }: { tree: Tree; row: SessionRow; navigate: Navigate; selected?: string }) {
+function TreeRows({ tree, row, navigate, selected }: {
+  tree: {rootId: string; agents: SidebarAgent[]}; row: SessionRow; navigate: Navigate; selected?: string
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const now = useVisibleClock(ref, tree.agents.some(a=>a.status==='running'))
   const children = Map.groupBy(tree.agents, a => a.parentId)
+  useEffect(() => {
+    const target = ref.current?.querySelector('[aria-current=true]')
+    if (!target) return
+    for (const parent of ref.current!.querySelectorAll('details')) if (parent.contains(target)) parent.open = true
+    target.scrollIntoView({ block: 'nearest' })
+  }, [selected])
   const active = new Set<string>()
-  for (const a of tree.agents.toReversed()) if (a.status === 'running' || a.nativeId === selected || active.has(a.nativeId)) {
+  for (const a of tree.agents.toReversed()) if (a.status !== 'completed' || active.has(a.nativeId)) {
     active.add(a.nativeId)
     active.add(a.parentId)
   }
   function branch(parent: string) {
     const list = children.get(parent) ?? []
     const rest = list.filter(a => !active.has(a.nativeId))
-    function entry(a: ExternalAgent) {
+    const count = rest.length
+    function entry(a: SidebarAgent) {
+      const step = a.source?.step
+      const name = <><strong className="clip"><i data-state={a.status}/>{a.name}</strong>
+        {a.status !== 'missing' && <time>{clock(a,now)}</time>}<span className="clip">{label(a)}</span></>
       return <div key={a.nativeId}>
-        <button aria-current={selected === a.nativeId} onClick={() => navigate(link(row,a))}>
-          <strong className="clip"><i data-state={a.status}/>{a.name}</strong>{a.status !== 'missing' && <time>{clock(a,now)}</time>}
-          <span className="clip">{label(a)}{a.status !== 'missing' && <> · {a.operations}{t(' 项操作',' actions')}{a.tokens != null && ' · '+compactTokens(a.tokens)+' tokens'}</>}</span>
-        </button>
+        {a.local && step ? <details className="agent-record" open={selected === a.nativeId}>
+          <summary aria-current={selected === a.nativeId}>{name}</summary>
+          {step.prompt && <p>{step.prompt}</p>}
+          {step.reads?.map(({path,text},i) => <details key={i}><summary>{path}</summary><pre>{text}</pre></details>)}
+          {step.output && <p>{step.output}</p>}
+          {step.error && <p>{step.error}</p>}
+        </details> : <button aria-current={selected === a.nativeId} onClick={() => navigate(link(row,a))}>{name}</button>}
+        {a.source?.state === 'failed' && <Acknowledgement id={attentionFor(a.source).key}/>}
         {children.has(a.nativeId) && <details open={active.has(a.nativeId)}>
           <summary>{t('子代理','Subagents')} {children.get(a.nativeId)!.length}</summary>{branch(a.nativeId)}</details>}
       </div>
     }
     return <div className="agent-tree">{list.filter(a=>active.has(a.nativeId)).map(entry)}
-      {tree.agents.length > 4 && rest.length ? <details><summary>{t('其余子代理','Other subagents')} {rest.length}</summary>{rest.map(entry)}</details> : rest.map(entry)}
+      {count > 0 && <details className="finished-agents" open={rest.some(a => a.nativeId === selected)}>
+        <summary>{count}{t(' 个子代理已完成', count === 1 ? ' subagent completed' : ' subagents completed')}<ChevronRight size={13}/></summary>
+        {rest.map(entry)}
+      </details>}
     </div>
   }
   return <div ref={ref}>{branch(tree.rootId)}</div>
 }
-export function Descendants({row, visible, navigate}: {row:SessionRow;visible:boolean;navigate:Navigate}) {
+export function Descendants({row, visible, navigate, agents = [], agentId}: {
+  row:SessionRow;visible:boolean;navigate:Navigate;agents?:AgentRow[];agentId?:string
+}) {
   const {tree} = useAgents(row,visible)
-  return tree?.agents.length ? <TreeRows {...{row,tree,navigate}}/> : null
+  const rootId = tree?.rootId ?? row.session
+  const merged = agentTree(rootId, tree?.agents ?? [], agents)
+  const selected = agentId && merged.find(a => a.source?.agentId === agentId)?.nativeId
+  return merged.length ? <TreeRows tree={{ rootId, agents: merged }} {...{row,navigate,selected}}/> : null
 }
 export function AgentPage({row,master,navigate,id,right,visible}: {
   row:SessionRow;master?:Master;navigate:Navigate;id:string;right:boolean;visible:boolean

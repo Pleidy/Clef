@@ -16,6 +16,11 @@ export const phoneOutputs = new WeakMap<Detail['messages'][number],Record<string
 export const photos = new WeakMap<Detail['messages'][number],ExternalImage[]>()
 export const photoSource = new WeakMap<ExternalImage,InlinePhoto>()
 
+// Desktop dialogue can identify the tool more precisely than the shared history record.
+export const desktopTools = new WeakMap<object, Partial<ExternalTool>>()
+export const desktopImages = new WeakMap<object,ExternalImage[]>()
+export const desktopCommentary = new WeakSet<Detail['messages'][number]>()
+
 const recentPhotos=new Map<string,Buffer>()
 function source(file:string,ino:number,position:number,size:number,id:string,codex:boolean):InlinePhoto {
   return {size,async read(offset,length){
@@ -215,6 +220,7 @@ export function appendDialogue(result:Detail) {
         ;(message.outputs ??= {})[call.slot] = output
       } else tail(message,call.slot,output)
     }
+    if (!notification && failed && call.tool.name==='Bash') desktopTools.delete(call.tool)
     call.tool.status = failed ? 'failed' : 'done'
     if (at >= call.at) call.tool.durationMs = at - call.at
     if (!failed && !notification) for (const file of call.files) {
@@ -222,11 +228,20 @@ export function appendDialogue(result:Detail) {
       mergeChange(total,file)
     }
   }
-  function addCompleted(op:Operation,message:Message) {
+  function addCompleted(op:Operation,message:Message,background=false) {
     const meta = message.meta ??= {}
     const tools = meta.tools ??= []
     const slot = tools.length
-    tools.push({name:op.name,summary:op.summary,durationMs:op.durationMs,status:op.failed?'failed':'done'})
+    const tool:ExternalTool={name:op.name,summary:op.summary,durationMs:op.durationMs,status:op.failed?'failed':'done'}
+    tools.push(tool)
+    if (background) desktopTools.set(tool,{name:'background_command'})
+    else if (op.actions?.length) {
+      if (op.actions.every(a=>a.type==='read' && a.path))
+        desktopTools.set(tool,{name:'read_file',summary:op.actions.map(a=>a.path).join('\n')})
+      else if (op.actions.every(a=>a.type==='search' || a.type==='listFiles' || a.type==='list_files'))
+        desktopTools.set(tool,{name:'search'})
+    }
+    if (op.files.length>1) desktopTools.set(tool,{summary:op.files.map(f=>f.path).join('\n')})
     if (op.exitCode!=null) (message.exitCodes ??= {})[slot]=op.exitCode
     if (op.output) {
       if (op.failed) {
@@ -335,7 +350,7 @@ export function appendDialogue(result:Detail) {
               delete message.outputLengths
               delete message.outputs
               phoneOutputs.delete(message)
-              addCompleted(op,message)
+              addCompleted(op,message,!!origin)
             } else {
               last={role:'assistant',text:'',...time}
               addCompleted(op,last)
@@ -366,7 +381,12 @@ export function appendDialogue(result:Detail) {
         const note = r.origin?.kind==='human' ? undefined : parseSystemNotification(raw)
         if (note || ['task-notification','coordinator'].includes(r.origin?.kind)) {
           const id=note?.toolUseId ?? r.origin?.toolUseId
-          if (id && known.has(id)) complete(id,note?.status==='failed',at,note?.result ?? note?.summary ?? raw,undefined,true)
+          if (id && known.has(id)) {
+            const tool=known.get(id)!.tool
+            if (tool.name==='Bash' && (note?.status==='completed' || note?.status==='failed'))
+              desktopTools.set(tool,{name:'background_command'})
+            complete(id,note?.status==='failed',at,note?.result ?? note?.summary ?? raw,undefined,true)
+          }
           else if (raw) result.messages.push({role:'user',text:note?raw:'<task-notification><summary>'+raw+'</summary></task-notification>',...time})
           continue
         }
@@ -390,6 +410,10 @@ export function appendDialogue(result:Detail) {
         if (['tool_result', 'function_call_output', 'custom_tool_call_output'].includes(part.type)) {
           const output = part.output ?? part.content
           const id=part.tool_use_id ?? part.call_id
+          const tool=calls.get(id)?.tool
+          if (tool && Array.isArray(output)) for (const image of output) {
+            if (image.type==='image') r.recordImage?.(tool,image)
+          }
           const value=textOf(output)
           const group=questions.get(id)
           if (group) {
@@ -424,6 +448,8 @@ export function appendDialogue(result:Detail) {
           const wrapper=!claude && ['exec','js','wait'].includes(name)
           const view=wrapper ? codexWrapper(name,input) : undefined
           const tool: ExternalTool = { name:view?.name ?? name, summary:view?.summary ?? summary(name,input,files[0]?.path), status:'running' }
+          if (name==='Bash' && input.run_in_background) desktopTools.set(tool,{name:'background_command',status:'running'})
+          if (files.length>1) desktopTools.set(tool,{summary:files.map(f=>f.path).join('\n')})
           if (view?.hidden) {
             hidden.set(id,{tool,at})
             continue
@@ -469,6 +495,9 @@ export function appendDialogue(result:Detail) {
       } else if (text || meta.thinking || meta.tools) {
         if (item.role === 'user') continue
         last = { role: 'assistant', text, ...time, ...(item.phase==='commentary' && {commentary:true}), ...(Object.keys(meta).length && { meta }) }
+        if (claude && text && meta.tools?.length &&
+            parts.findLastIndex(p=>p.type==='text') < parts.findIndex(p=>p.type==='tool_use'))
+          desktopCommentary.add(last)
         result.messages.push(last)
         active = true
         if (claude ? ['end_turn', 'stop_sequence'].includes(item.stop_reason) : text && !meta.tools && item.phase !== 'commentary') finish(at)
@@ -620,6 +649,17 @@ export function dialogueCache() {
           continue
         }
         const before = detail.messages.length
+        // Only byte ranges cross the local desktop connection. Keep the phone projection unchanged.
+        if (claude && r.type==='user') r.recordImage=(tool:ExternalTool,part:RecordLine)=>{
+          const image=imageData(part)
+          if (!image?.data) return
+          const at=line.indexOf(image.data)
+          if (at<0) return
+          const ref=JSON.stringify([file,ino,position+at,image.data.length])
+          const images=desktopImages.get(tool) ?? []
+          images.push({file:ref,name:image.mime.split('/')[1]})
+          desktopImages.set(tool,images)
+        }
         changed = Math.min(changed, state.append([r]))
         if (detail.messages.length > before || r.photoMessage || r.userMessage) {
           const message=r.photoMessage ?? r.userMessage ?? detail.messages[before]

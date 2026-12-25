@@ -1,14 +1,13 @@
 import { recordedTurns, missingHistory } from '@clef/provider-admin/turns'
-import { FinalOption } from './reading'
 import { FileViewer, useFileViewer } from './file-viewer'
 import { PanelResizer } from './layout'
 import { Changes, recordedAction, recordedItems } from './recorded'
-import { Running } from './process'
+import { Running, operationLabel } from './process'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUp, Button, Ellipsis, GitBranch, LockKeyhole, RefreshCw, Tabs, X } from '@clef/desktop-ui'
 import type { DesktopNotice, NativeHistorySession } from '@clef/contracts'
-import { operationLabel, type Route, type SessionRow } from '../ports'
+import { type Route, type SessionRow } from '../ports'
 import { childrenOf, chatRun, continuation } from './child-model'
 import { ChildrenButton, RunChildren } from './children'
 import { DecisionCard, Requests } from './decision'
@@ -94,7 +93,6 @@ type Props = {
 }
 
 export default function ExternalChat({ masters, externalActivity, master, run, records, notices, visible, right, offline, navigate, panel }: Props) {
-  const [final, setFinal] = useState(() => localStorage.finalOnly === 'true')
   const query = window.clef.providerAdmin
   const id = master.id
   const link = 'previousMaster.' + id
@@ -219,7 +217,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
   if (history?.clearedAt?.length) prior.add(id)
   const earlier = records.filter(r => !r.reused && r.masterSessionId && prior.has(r.masterSessionId) && r.session !== r.masterSessionId)
   const others = [...masters?.values() ?? []].filter(m => !m.row && m.id !== id && m.runs.some(r => r.rows.length))
-  const items: ListItem[] = recordedItems({ id, turns:recordedTurns(messages,history?.clearedAt,live?.active), rows, navigate, open: viewer.open, workspace, resolveFile, preview })
+  const items: ListItem[] = recordedItems({ id, turns:recordedTurns(messages,history?.clearedAt,live?.active,session?.driver), rows, navigate, open: viewer.open, workspace, resolveFile, preview })
   if (!items.length && !missing) items.push({ key:'empty', height:80, content:<p className="external-empty">
     {message || t('暂无可显示的对话。','No messages yet.')}</p> })
   const driver = agy ? 'Antigravity' : session?.driver === 'gemini' ? 'Gemini CLI' : session?.driver === 'claude' ? 'Claude Code' : session?.driver === 'codex' ? 'Codex' : master.source || 'CLI'
@@ -240,7 +238,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
     {actions && createPortal(<div className="flex">
       <ChildrenButton count={missing ? 0 : rows.length} selected={right && !viewer.active && page === 'run'} show={() => right && !viewer.active && page === 'run' ? panel(false) : show()}/>
       <details><summary aria-label={t('会话操作', 'Session actions')}><Ellipsis size={17}/></summary>
-        <div className="shell-pop"><FinalOption final={final} change={setFinal}/>
+        <div className="shell-pop">
           {!!others.length && <label>{t('接续之前的主会话','Continue from a previous chat')}
             <select value={previous} onChange={e => {
               selectPrevious(e.target.value)
@@ -260,14 +258,14 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
           new Date(history.copyAt).toLocaleString(document.documentElement.lang) + t(' 存的副本','')}</div>}
         {!!earlier.length && <PreviousTasks rows={earlier} navigate={navigate}/>}
         {overview ? <ExternalOverview {...{ rows, notices, visible, navigate }}/> :
-          <Virtual reading={final} className="timeline" arrivals={{replies:items.map(item => item.key),requests:new Set()}} items={items} position={position.current} follow/>}
+          <Virtual reading className="timeline" arrivals={{replies:items.map(item => item.key),requests:new Set()}} items={items} position={position.current} follow/>}
         {own && pending.length > 0 && <Requests pending={pending}>
           {pending.map(decision => <DecisionCard key={decision.requestId} decision={decision} row={own}/>)}
         </Requests>}
         {(failure || own?.failure) && <small role="alert" title={own?.failure}>{failure || (own?.failure && explanation(own.failure))}</small>}
         {!missing && <div className="external-status flex" title={status}>
-          <Running active={live?.active} waiting={waiting} tokens={history?.tokens} start={live?.startedAt}
-            operation={current && operationLabel(recordedAction(current),t)} label={live?.focus}/>
+          <Running active={live?.active} waiting={waiting} start={live?.startedAt}
+            operation={current && {label:operationLabel(recordedAction(current)), startedAt: messages.findLast(m=>m.meta?.tools?.some(tool=>tool.status==='running'))?.at}}/>
           <span className="stretch"/>
           {upgrade && <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers' })}>
             {t('升级 Gemini CLI', 'Upgrade Gemini CLI')}</button>}

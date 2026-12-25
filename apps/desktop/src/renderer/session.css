@@ -78,12 +78,9 @@
 .turn-response:not(:hover,:has(:focus-visible)) .du-usage:not(:has([open])) { opacity: 0 }
 .live .turn-response .du-messages .du-block { padding: 0 }
 .turn-response .du-block + .du-block, .turn-response > .cf-review, .turn-response > .du-step, .turn-response .cf-review + .cf-review { margin-top: 10px }
-.turn-response .du-block:has(.native-agents), .turn-response .du-block:has(.native-agents) + .du-block { margin-top: 15px }
 .turn-response .du-block + .du-block:has(> .du-md) { margin-top: 14px }
 .turn-response .du-block:has(> .du-md) + .du-block:has(> .cf-review) { margin-top: 15px }
 .turn-response .du-step:has(> .cf-card) { border: none; color: inherit; background: none }
-.turn-response .du-block:has(> .thought) + .du-block:has(> .chat-actions),
-.turn-response .du-block:has(> .chat-actions) + .du-block:has(> .thought) { margin-top:3px }
 .turn-response .du-step .du-step-error { padding: 6px 14px }
 .turn-response .cf-review { border: 1px solid var(--clef-line); border-radius: 12px }
 .turn-response .cf-review summary svg:last-child { height: 13px; width: 13px; color: var(--clef-muted) }
@@ -97,28 +94,12 @@
 .turn-response .cf-diff .du-lines { scrollbar-width: thin; max-height: 92px !important }
 .turn-response .cf-diff [data-edit] > span:first-child { width: 3.5ch }
 .turn-response .cf-review summary svg:first-child { color: var(--clef-soft) }
-.turn-response .cf-review .completed, .turn-response .native-agents .completed { color: var(--clef-green) }
-.turn-response .cf-review .failed, .turn-response .native-agents .failed { color: var(--clef-red); background: none }
+.turn-response .cf-review .completed { color: var(--clef-green) }
+.turn-response .cf-review .failed { color: var(--clef-red); background: none }
 .session .file-totals { display: inline-flex; gap: 9px; font-size: 12px; font-weight: 400; white-space: nowrap }
 .session .file-totals .completed { color: var(--clef-green) }
 .session .file-totals .failed { color: var(--clef-red); background: none }
 
-.native-agents { font-size: 13px; color: var(--clef-soft) }
-.native-agents summary { list-style: none; cursor: pointer; line-height: 22px; gap: 8px }
-.native-agents summary > svg:first-child { width: 14px; height: 14px; color: var(--clef-muted) }
-.native-agents[open] > summary > svg:first-child, .agent-thread[open] > summary > svg:first-child { transform: rotate(90deg) }
-.native-agents .cf-tag { display: inline-flex; padding: 0 7px; font-size: 12px; font-weight: 500; gap: 4px; color: var(--clef-soft) }
-.native-agents .cf-tag[data-tone=count] { padding: 0 5px; font-size: 11px }
-.native-agents .cf-tag svg, .agent-thread > summary > svg:last-of-type { width: 13px; height: 13px; color: var(--clef-muted) }
-.native-agents .agent-thread { position: relative; padding: 19px 0 0 54px; color: var(--clef-ink) }
-.agent-thread > summary { margin-left: -22px }
-.agent-thread > summary b { font-weight: 600 }
-.agent-thread::before, .agent-thread:not(:last-child)::after { content: ''; position: absolute; top: 0; left: 7px; width: 15px; height: 30px; border: solid var(--clef-dim); border-width: 0 0 1px 1px; border-radius: 0 0 0 5px }
-.agent-thread:not(:last-child)::after { border-width: 0 0 0 1px; height: 100%; border-radius: 0 }
-.native-agents .agent-thread > p, .native-agents .agent-thread > .rich-text { padding-top: 10px; font: 14px/24px -apple-system, "PingFang SC", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere }
-.agent-thread .agent-read { margin-top: 10px }
-.agent-thread .cf-command > span { color: var(--clef-muted) }
-.agent-thread .agent-read summary { font-size: 13px }
 .cf-card.handoff { width:100%; border-radius:10px; margin-top:8px; padding:7px 12px; overflow-wrap:anywhere }
 .handoff .flex { gap:6px; white-space:nowrap }
 .handoff-link { flex:1; min-width:0 }
@@ -172,14 +153,9 @@
   .live .timeline { padding-top: 9px }
   .live .tools-only:has(.du-step:last-child) { padding-bottom: 18px }
   .live .session-footer { height: 37px }
-  .live .agent-thread { padding-top: 15px }
-  .live .agent-thread::before { height: 26px }
-  .live .agent-thread > p, .live .agent-thread > .rich-text { padding-top: 7px }
   .live .tools-only .turn-menu { background: var(--clef-surface) }
   .live .tools-only .turn-menu > small { display: none }
   .live .tools-only .du-usage:not(:has(details[open])) { right: 144px; top: 11px }
-  .live .tools-only .du-block:has(.native-agents) + .du-block { margin-top: 8px }
-  .live .tools-only .du-block:has(.native-agents) { margin-top: 10px }
 }
 
 .session-title { padding:10px 0 5px }

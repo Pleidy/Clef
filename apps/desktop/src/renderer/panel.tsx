@@ -11,8 +11,7 @@ import { MergeTag } from './tree'
 import { Stats, TurnDiff } from './turn-cards'
 import { t } from './language'
 import type { FileLocation } from './files'
-import { RunChildren, type AgentRow } from './children'
-import { childrenOf } from './child-model'
+import { RunChildren, childSessions, type AgentRow } from './children'
 import './management.css'
 
 const Files = lazy(() => import('./files').then(m => ({ default: m.Files })))
@@ -25,7 +24,7 @@ export function SessionPanel({ detail, viewer: shared, checkoutRoot, row, view, 
   const local = useFileViewer()
   const viewer = shared ?? local
   const { master, navigate } = selection
-  const count = childrenOf(master).length + agents.length
+  const count = childSessions(master, agents).length
   const [tab, set] = useState<string>(preview || row.merge === 'conflict' || (!count && !source) ? 'changes' : 'run')
   const page = file ? 'files' : tab
   function select(next: string) {
@@ -44,7 +43,7 @@ export function SessionPanel({ detail, viewer: shared, checkoutRoot, row, view, 
   return <aside className="right-panel">
     <PanelResizer side="right"/>
     <Tabs value={page} onChange={select} items={[
-      { id: 'run', label: count ? t('子会话','Child sessions') : t('详情','Details'), count: count || undefined }, { id: 'changes', label: t('变更', 'Changes'), count: fileCount ?? (view.earlier || liveFiles ? undefined : unique.size) },
+      { id: 'run', label: count ? t('子会话','Child sessions') : t('详情','Details'), count: count || undefined }, { id: 'changes', label: t('变更', 'Changes'), count: fileCount ?? (liveFiles ? liveFiles.length : view.earlier ? undefined : unique.size) },
       { id: 'files', label: t('文件', 'Files') }
     ]}/>
     {close && <button className="panel-close" aria-label={t('关闭右栏', 'Close panel')} onClick={close}><X size={15}/></button>}

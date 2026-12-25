@@ -1,22 +1,20 @@
-import { Operations, Process, Thinking, type Action } from './process'
-export { actionKind } from './process'
-import { FindText } from './reading'
-import { useContext, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { operationLabel, Process, type Action, type Part } from './process'
+import { memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DecisionHistory, approved } from './decision'
 import type { PaneProgress } from './home/pane'
 import { reminderId, type Decision } from '@clef/contracts'
 import { QuickReply, latestQuestion } from './quick-reply'
 import type { MessageBlock, SessionTurn, TurnChanges } from '@clef/contracts'
 import { PromptActions, UserPrompt } from './prompt'
-import { draftFor, Layers, MessageBlocks, patchRows, Usage, type ToolDetail } from '@clef/desktop-ui'
-import { Agents, Command, Time, TurnDiff } from './turn-cards'
+import { draftFor, Layers, MessageBlocks, patchRows, Usage } from '@clef/desktop-ui'
+import { Command, Time, TurnDiff } from './turn-cards'
 import { fileResolver, turnFile } from './turn-files'
 import { admin, perform, useTask } from './actions'
 import type { TurnAction } from './diff'
 import { act, type OpenTask } from './task'
 import { t } from './language'
-import { blockKey } from '@clef/desktop-ui/blocks'
-import { displayedRequest, operationLabel, currentProgress, stepTitle, failureAction, type Route, type CommandOutput, type SessionRow, type TaskInfo, type TurnActivity } from '../ports'
+import { blockKey, sections } from '@clef/desktop-ui/blocks'
+import { displayedRequest, currentProgress, stepTitle, failureAction, type Route, type CommandOutput, type SessionRow, type TaskInfo, type TurnActivity } from '../ports'
 
 const locale = () => document.documentElement.lang === 'en' ? 'en' : 'zh-CN'
 
@@ -68,15 +66,14 @@ export function FailureActions({ row, turn, detail, open, navigate }: {
   </>
 }
 
-export const TurnContent = memo(function TurnContent({ records, onProgress, targeted, onLink, master, handoff, agentId, row, turn, messages, outputs, detail, visible, open, inspect, onExpand, onFiles, onOperation }: {
-  records?: Decision[]; onProgress?(progress: PaneProgress): void
-  targeted?: boolean; onLink(href: string): void; master?: string; handoff?: (activity?: TurnActivity) => ReactNode; compact: boolean
-  outputs: Map<string, CommandOutput | undefined>; onExpand?(open: boolean): void
-  onOperation?(label?: string): void; onFiles?(files: TurnChanges['files']): void; agentId?: string; open: OpenTask; inspect?(action: TurnAction): void
+export const TurnContent = memo(function TurnContent({ pending, records, onProgress, targeted, stepId, onLink, master, handoff, agentId, row, turn, messages, outputs, detail, visible, open, inspect, onAgent, onFiles, onOperation }: {
+  pending: boolean; records?: Decision[]; onProgress?(progress: PaneProgress): void
+  targeted?: boolean; stepId?:string; onLink(href: string): void; master?: string; handoff?: (activity?: TurnActivity) => ReactNode; compact: boolean
+  outputs: Map<string, CommandOutput | undefined>; onAgent?(id: string): void
+  onOperation?(operation?: {label:string; startedAt?:number}): void; onFiles?(files: TurnChanges['files']): void; agentId?: string; open: OpenTask; inspect?(action: TurnAction): void
   row: SessionRow; turn: SessionTurn; messages: MessageBlock[]; detail?: TaskInfo; visible: boolean
 }) {
   const { turnId, sessionId } = turn
-  const query = useContext(FindText).toLowerCase()
   const [activity, update] = useState<TurnActivity>()
   const entry = detail?.info.turns.find(t => t.turnId === turnId)
   const preview = useMemo(() => (ref: string, original: boolean) => window.clef.previewAttachment(ref, original, undefined, sessionId, turnId), [sessionId, turnId])
@@ -112,56 +109,56 @@ export const TurnContent = memo(function TurnContent({ records, onProgress, targ
   const root = turn.changes ? detail?.checkoutRoot ?? workspace : workspace
   const resolveFile = useMemo(() => fileResolver(workspace, root, files, activity?.images), [workspace, root, files, activity?.images])
   const reveal = useTask()
-  const agents = steps.filter(step => step.kind === 'agent')
   const remaining = new Map(outputs)
-  const tools = new Map<string, ToolDetail>()
+  const historyCards = new Map<string, ReactNode>()
   const blocks: MessageBlock[] = []
   const order = new Map(activity?.messages.map(m => [m.id, m.index]))
   const replies = Map.groupBy(messages, m => order.get(m.messageId) ?? steps.length)
   const commands = new Map<string, Action>()
-  const diff = (inspect || row.turnId === turnId) && files.length > 0 && <TurnDiff onLink={onLink} key={turn.changes?.diffRef} turn={turn} visible={visible}
+  const diff = !live && (inspect || row.turnId === turnId) && files.length > 0 && <TurnDiff onLink={onLink} key={turn.changes?.diffRef} turn={turn} visible={visible}
     expanded={false} files={files} workspace={workspace} root={root}
     review={inspect && turn.changes ? () => inspect({ kind: 'diff', turn, restored: entry?.restored }) : undefined}
     undo={inspect && entry?.canUndo && turn.changes ? () => inspect({ kind: 'undo', turn }) : undefined}/>
   const plan = onProgress && steps.find(s => s.kind === 'plan' && s.current)
+  const images = activity?.images.map(image=>({...image,src:'',
+    thumbnail:()=>window.clef.activityImage(turnId,image.artifactId,false),
+    original:()=>window.clef.activityImage(turnId,image.artifactId,true)})) ?? []
   for (const [i, step] of steps.entries()) {
     blocks.push(...replies.get(i) ?? [])
-    if (step === plan || step.kind === 'agent' && step !== agents[0]) continue
+    const id = JSON.stringify([turnId, step.id])
+    const output = outputs.get(id)
+    remaining.delete(id)
+    if (step.category === 'internal') continue
     const status = !live && step.status === 'running' ? 'stopped' : step.status
     const title = stepTitle(step,t)
-    const block: MessageBlock = { turnId, sessionId, kind: step.kind === 'plan' ? 'plan' : 'tool', messageId: 'activity', blockId: step.id,
-      text: title, version: 1, mode: status === 'running' ? 'replace' : 'final' }
-    if (step.kind === 'agent') {
-      tools.set(blockKey(block), { ...step, status, card: <Agents onLink={onLink} live={live} agentId={agentId} agents={agents} onExpand={onExpand}/> })
-    } else if (step.kind === 'tool') {
-      const id = JSON.stringify([turnId, step.id])
-      const output = outputs.get(id)
-      remaining.delete(id)
-      const card = (single:boolean) => <Command step={{...step, title}} live={live} output={output} visible={visible}
-        load={outputs.has(id) ? () => window.clef.readOutput(sessionId, id) : undefined}
-        expanded={single && status === 'failed' || !!query && [title, step.command, step.output].some(s => s?.toLowerCase().includes(query))}/>
-      tools.set(blockKey(block), { ...step, status })
-      const [tool, value] = step.title.split(' · ')
-      const name = tool === 'read_file' || tool === 'search_web' ? tool : title.split(' · ')[0]
-      commands.set(blockKey(block), { card, title, name: step.changes?.length || tool === 'write_file' ? 'Edit' : name, value: step.changes?.[0]?.path ?? value ?? title,
-        description: step.command && title !== step.command ? title : undefined, error:step.error, exitCode:step.exitCode,
-        command: step.command, output: step.output, status, ms: step.durationMs ?? (step.startedAt != null && step.endedAt != null ? step.endedAt - step.startedAt : undefined) })
-    }
+    const block: MessageBlock = { turnId, sessionId, kind: step.category === 'planText' ? 'text' : 'tool',
+      messageId: 'activity', blockId: step.id, text: title, version: 1, mode: status === 'running' ? 'replace' : 'final' }
     blocks.push(block)
+    if (block.kind === 'text') continue
+    const category = step.kind !== 'tool' ? step.kind : step.changes?.length ? 'edit' : step.category
+    commands.set(blockKey(block), {
+      target:step.id === stepId, category, name:step.tool ?? title, value:step.query || title, command:step.command,
+      paths:step.paths ?? step.changes?.map(f=>f.path),
+      images:images.filter(image=>image.stepId === step.id),
+      open:step.kind === 'agent' && onAgent ? ()=>onAgent(step.id) : undefined,
+      status, error:step.error, exitCode:step.exitCode, startedAt:step.startedAt, output:output ? undefined : step.output,
+      ms:step.durationMs ?? (step.startedAt != null && step.endedAt != null ? step.endedAt-step.startedAt : undefined),
+      card:<>{outputs.has(id) && <Command output={output} load={()=>window.clef.readOutput(sessionId,id)} visible={visible}/>}
+        {step.changes?.map(f=><pre key={f.path}>{f.path}{f.diff && '\n'+f.diff}</pre>)}</>
+    })
   }
-  const current = [...commands.values()].findLast(c => c.status === 'running')
-  const operation = current && operationLabel(current,t)
+  const current = [...commands.values()].findLast(c => c.status === 'running' && c.category !== 'plan')
+  const operation = current && operationLabel(current)
   useEffect(() => {
     if (!onOperation || !operation) return
-    onOperation(operation)
+    onOperation({label:operation,startedAt:current?.startedAt})
     return () => onOperation(undefined)
-  }, [onOperation, operation])
+  }, [onOperation, operation, current?.startedAt])
   blocks.push(...replies.get(steps.length) ?? [])
   for (const [id, output] of remaining) {
     const block: MessageBlock = { turnId, sessionId, kind: 'tool', messageId: 'output', blockId: id, text: t('终端输出','Terminal output'), version: 1, mode: 'final' }
-    tools.set(blockKey(block), {status:'success'})
-    commands.set(blockKey(block), { name: 'command', value: block.text, command: block.text, status: 'success',
-      card: () => <Command output={output} load={() => window.clef.readOutput(sessionId, id)} visible={visible} expanded={false}/> })
+    commands.set(blockKey(block), { name: 'command', value: block.text, status: 'success',
+      card:<Command output={output} load={()=>window.clef.readOutput(sessionId,id)} visible={visible}/> })
     blocks.push(block)
   }
   const count = commands.size
@@ -190,7 +187,7 @@ export const TurnContent = memo(function TurnContent({ records, onProgress, targ
     }
     for (const {index, items} of history.reverse()) {
       const block: MessageBlock = { turnId, sessionId, kind:'tool', messageId:'decision', blockId:reminderId(items[0]), text:'', version:1, mode:'final' }
-      tools.set(blockKey(block), {status:'success', card:<DecisionHistory items={items}/>})
+      historyCards.set(blockKey(block), <DecisionHistory items={items}/>)
       blocks.splice(index, 0, block)
     }
   }
@@ -203,31 +200,25 @@ export const TurnContent = memo(function TurnContent({ records, onProgress, targ
         !!activity && latestQuestion(activity, id, entry?.steers) && (!latest || latest.messageId === id)}
         live={row.state === 'running' || (live && row.turnId === turnId)} body={body}/>)
   }
-  function render(show: boolean, final: boolean) {
-    const reading: MessageBlock[] = []
-    for (let i = 0; i < blocks.length;) {
-      const first = blocks[i]
-      const key = blockKey(first)
-      if (first.kind === 'reasoningSummary') {
-        if (!show) { i++; continue }
-        let text = ''
-        while (blocks[i]?.kind === 'reasoningSummary') text += blocks[i++].text + '\n'
-        tools.set(key, { status: 'success', card: <Thinking text={text}/> })
-      } else if (commands.has(key)) {
-        const items: Action[] = []
-        while (blocks[i] && commands.has(blockKey(blocks[i]))) items.push(commands.get(blockKey(blocks[i++]))!)
-        const visible = show ? items : items.filter(a => a.status === 'failed' || a.status === 'waiting')
-        if (!visible.length) continue
-        tools.set(key, { ...tools.get(key)!, card: <Operations items={visible}/> })
-      } else i++
-      reading.push(first)
-    }
-    if (!reading.length && !activity?.images.length) return null
-    return <MessageBlocks finalOnly={final} onLink={onLink} key={agentId} locale={locale()} blocks={reading} tools={tools} images={activity?.images}
-          resolveFile={resolveFile} onOpenFile={path => onLink(turnFile(workspace, path).href)}
-          onRevealFile={path => reveal.run(async () => { await perform({ kind: 'file.reveal', sessionId, turnId, path }) })}
-          afterText={block => <><PromptActions reply text={block.text}/>{repliesFor(block.messageId, block.text)}</>}/>
+  const parts: Part[] = []
+  for (const block of sections(blocks)) {
+    const key = blockKey(block)
+    const command = commands.get(key)
+    if (command) parts.push(command)
+    else if (block.kind === 'text') parts.push({text:block.text,body:
+      <MessageBlocks onLink={onLink} locale={locale()} blocks={[block]} resolveFile={resolveFile}
+        afterText={b=><><PromptActions reply text={b.text}/>{repliesFor(b.messageId,b.text)}</>}/>})
+    else if (block.kind === 'reasoningSummary' || block.kind === 'plan') parts.push({
+      category:block.kind === 'plan'?'plan':'thinking',name:block.kind,value:block.text,status:'success'})
+    else if (historyCards.has(key)) parts.push({body:historyCards.get(key)})
   }
+  const fileActions = {
+    onOpenFile:(path:string)=>onLink(turnFile(workspace,path).href),
+    onRevealFile:(path:string)=>reveal.run(async()=>{await perform({kind:'file.reveal',sessionId,turnId,path})})
+  }
+  const results = images.filter(image=>!image.stepId)
+  const completed = turn.progress.at(-1) === 'completed' && !live && turn.result !== 'review' && entry?.status !== 'interrupted' &&
+    !pending && ![...questions.keys()].some(id=>activity && latestQuestion(activity,id,entry?.steers))
   const cost = (amount?: number | null) => amount != null ? '$' + amount.toFixed(4) : undefined
   return <>
     {master && entry?.input && <small className="flex dispatch-origin"><Layers size={15}/>{t('来自主会话', 'From master session')} · {master}
@@ -245,9 +236,9 @@ export const TurnContent = memo(function TurnContent({ records, onProgress, targ
         context={data.contextUsed != null && data.contextLimit != null ? { used: data.contextUsed, limit: data.contextLimit } : undefined}
         quota={quota?.usedPercent != null ? { remaining: (100 - quota.usedPercent) + '%', resetAt: quota.resetsAt ?? undefined } : undefined}
         estimate={cost(data.estimatedUsd)} billed={cost(data.billedUsd)}/>}
-        <Process count={commands.size} live={live} ms={data?.durationMs ?? (turn.startedAt != null && turn.providerEndedAt != null ? turn.providerEndedAt - turn.startedAt : undefined)} reveal={targeted || !!agentId}>
-          {render}
-        </Process>
+        <Process files={fileActions} parts={parts} completed={completed} ms={data?.durationMs ?? (turn.startedAt != null && turn.providerEndedAt != null ? turn.providerEndedAt - turn.startedAt : undefined)} reveal={targeted || !!agentId}/>
+        {!!results.length && <MessageBlocks blocks={[]} images={results} locale={locale()}
+          {...fileActions}/>}
         {reveal.message && <output>{reveal.message}</output>}
         {[...questions.keys()].filter(id => !messages.some(b => b.kind === 'text' && b.messageId === id))
           .map(id => repliesFor(id, turn.result ?? ''))}
@@ -276,7 +267,7 @@ export const TurnContent = memo(function TurnContent({ records, onProgress, targ
       {handoff?.(activity)}
     </div>
   </>
-}, (a, b) => a.row.turnId !== a.turn.turnId && a.turn === b.turn && a.records === b.records && a.detail === b.detail &&
-  a.visible === b.visible && a.targeted === b.targeted && a.messages.length === b.messages.length &&
+}, (a, b) => a.row.turnId !== a.turn.turnId && a.turn === b.turn && a.pending === b.pending && a.records === b.records && a.detail === b.detail &&
+  a.visible === b.visible && a.targeted === b.targeted && a.stepId === b.stepId && a.messages.length === b.messages.length &&
   a.messages.every((m,i) => m === b.messages[i]) && a.outputs.size === b.outputs.size &&
   [...a.outputs].every(([key, value]) => b.outputs.get(key) === value))

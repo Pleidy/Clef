@@ -22,7 +22,7 @@ const TerminalPanel = lazy(() => import('./terminal-panel'))
 
 export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean }) {
   useEffect(() => {
-    void api.showTree([])
+    void api.showTree(true)
     const content=document.querySelector('.sh-tray-inner')
     if(!content||!api.metrics)return
     const resize=new ResizeObserver(()=>{

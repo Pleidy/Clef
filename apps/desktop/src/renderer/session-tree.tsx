@@ -79,7 +79,7 @@ export function SessionTree({ hold, activeExternalIds, tree, projects, current, 
   const manual = effectiveSort(view) === 'manual'
   const nested = mode === 'project' || mode === 'repo' || mode === 'environment'
   useEffect(() => {
-    void window.clef.showTree(visible ? [] : null)
+    void window.clef.showTree(visible)
   }, [visible])
   useEffect(() => {
     if (!visible) return

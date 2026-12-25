@@ -1,4 +1,4 @@
-import { FindText, Reveal, FinalOnly, useReading } from './reading'
+import { FindText, Reveal, ReadingPosition, useReading } from './reading'
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
 import { useVisibleClock } from '@clef/desktop-ui'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -63,13 +63,41 @@ export function showDialog(node: HTMLDialogElement | null) {
   return () => node.close()
 }
 
-export interface ListItem { reply?: boolean; activity?: boolean; questions?: string[]; search?(): string[]; key: string; height: number; content: ReactNode }
+export interface ListItem { live?:boolean; reply?: boolean; activity?: boolean; questions?: string[]; search?(): string[]; key: string; height: number; content: ReactNode }
 export function Virtual({ reading, load, items, className, position, follow, target, arrivals }: {
   reading?: boolean; load?(): void; items: ListItem[]; className: string; arrivals?: { replies: string[]; requests: Set<string> }
   position: { scroll?: number; measurements?: VirtualItem[]; cursor?: { reply?: string; requests: Set<string> } }; follow?: boolean; target?: { turnId?: string }
 }) {
   const container = useRef<HTMLDivElement>(null)
   const [away, show] = useState(position.scroll !== undefined)
+  const keep = useRef(new Set<string>())
+  const live = items.findLast(item=>item.live)?.key
+  const lastLive = useRef(live)
+  const anchor = useRef<{node:HTMLElement;top:number}>(undefined)
+  function remember(node:HTMLElement) {
+    anchor.current = {node,top:node.getBoundingClientRect().top}
+  }
+  function align(el:HTMLDivElement) {
+    const mark = anchor.current
+    if (!mark?.node.isConnected) { el.scrollTop = el.scrollHeight; return }
+    const offset = el.scrollTop + mark.node.getBoundingClientRect().top - mark.top
+    if (offset < 0) {
+      const list = el.firstElementChild as HTMLElement
+      list.style.marginTop = (parseFloat(list.style.marginTop || '0') - offset) + 'px'
+    } else if (offset > el.scrollHeight-el.clientHeight) {
+      el.style.paddingBottom = parseFloat(getComputedStyle(el).paddingBottom)+offset+el.clientHeight-el.scrollHeight+'px'
+    }
+    el.scrollTop = Math.max(0,offset)
+  }
+  useLayoutEffect(()=>{
+    if (lastLive.current && lastLive.current!==live && position.scroll!==undefined) keep.current.add(lastLive.current)
+    lastLive.current=live
+    if (live) {
+      anchor.current=undefined
+      const list = container.current!.firstElementChild as HTMLElement
+      list.style.marginTop=''
+    }
+  },[live,position])
   const previous = useRef(position.scroll ?? 0)
   function rememberLatest() {
     if (arrivals) position.cursor ??= { reply: arrivals.replies.at(-1), requests: arrivals.requests }
@@ -79,6 +107,7 @@ export function Virtual({ reading, load, items, className, position, follow, tar
   })
   function pause(el: HTMLDivElement) {
     if (!follow) return
+    anchor.current=undefined
     rememberLatest()
     position.scroll = el.scrollTop
     show(el.scrollHeight > el.clientHeight)
@@ -111,15 +140,16 @@ export function Virtual({ reading, load, items, className, position, follow, tar
       const bottom = parseFloat(getComputedStyle(el).paddingBottom)
       el.style.paddingBottom = bottom + position.scroll + el.clientHeight - el.scrollHeight + 'px'
     }
-    el.scrollTop = position.scroll ?? el.scrollHeight
+    if (position.scroll === undefined) align(el)
+    else el.scrollTop = position.scroll
     previous.current = el.scrollTop
-    show(position.scroll !== undefined && el.scrollHeight > el.clientHeight)
+    show(position.scroll !== undefined && el.scrollHeight - el.clientHeight - el.scrollTop > 40)
   }, [total, follow, position])
   useLayoutEffect(() => {
     if (!follow) return
     const el = container.current!
     const observer = new ResizeObserver(() => {
-      if (position.scroll === undefined) el.scrollTop = el.scrollHeight
+      if (position.scroll === undefined) align(el)
       previous.current = el.scrollTop
     })
     observer.observe(el)
@@ -132,7 +162,7 @@ export function Virtual({ reading, load, items, className, position, follow, tar
       pause(container.current!)
     }
   }, [index, target, list])
-  const reader = useReading(items, container, reading != null, i => {
+  const reader = useReading(items, container, !!reading, i => {
     list.scrollToIndex(i, { align: 'start' })
     pause(container.current!)
   }, offset => {
@@ -146,12 +176,12 @@ export function Virtual({ reading, load, items, className, position, follow, tar
   const count = away && arrivals && cursor ? arrivals.replies.length - 1 -
     (cursor.reply ? arrivals.replies.lastIndexOf(cursor.reply) : -1) +
     [...arrivals.requests].filter(id => !cursor.requests.has(id)).length : 0
-  return <FinalOnly.Provider value={!!reading}>{reader.controls}<div className={className} ref={container}
+  return <>{reader.controls}<div className={className} ref={container}
     onWheelCapture={e => {
       if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pause(e.currentTarget)
     }}
     onClickCapture={e => {
-      if ((e.target as Element).closest('details > summary, .round-summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
+      if ((e.target as Element).closest('details > summary, .step-row, .segment-summary, .round-summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
     }}
     onScroll={e => {
       const el = e.currentTarget
@@ -169,13 +199,16 @@ export function Virtual({ reading, load, items, className, position, follow, tar
     <div style={{ height: total, position: 'relative' }}>
       {list.getVirtualItems().map(item => <div key={item.key} ref={list.measureElement} data-index={item.index} data-last-reply={item.index === lastReply}
         style={{ position: 'absolute', top: 0, width: '100%', transform: 'translateY(' + item.start + 'px)' }}>
+        <ReadingPosition.Provider value={{id:items[item.index].key,keep:keep.current,live:lastLive.current===items[item.index].key,
+          anchor:remember, away:position.scroll!==undefined}}>
         <Reveal.Provider value={reader.target === item.index}>
           <FindText.Provider value={reader.target === item.index ? reader.query ?? '' : ''}>{items[item.index].content}</FindText.Provider>
         </Reveal.Provider>
+        </ReadingPosition.Provider>
       </div>)}
     </div>
   </div>
   {follow && arrivals && away && <div className="latest-anchor">
     <button onClick={latest}>↓ {t('回到最新', 'Back to latest')}{count > 0 && <b>{count}</b>}</button>
-  </div>}</FinalOnly.Provider>
+  </div>}</>
 }

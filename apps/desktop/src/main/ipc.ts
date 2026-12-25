@@ -47,7 +47,7 @@ const request = z.discriminatedUnion('method', [
   z.strictObject({method:z.literal('modelDial'),command:z.enum(['read','enable','disable','notify','mute','refresh','benchmarks','open'])}),
   z.strictObject({ method: z.literal('metrics'), command: metricRequest }),
   z.strictObject({ method: z.literal('watchSessions') }),
-  z.strictObject({ method: z.literal('showTree'), turns: z.array(session).nullable() }),
+  z.strictObject({ method: z.literal('showTree'), turns: z.union([z.boolean(), z.array(session)]) }),
   z.strictObject({ method: z.literal('showSession'), session: z.union([session, z.array(session)]).nullable(), reset: session.optional() }),
   z.strictObject({ method: z.literal('answer'), session, decision: DecisionKey, answer: Answer }),
   z.strictObject({ method: z.literal('worktree'), session, action: z.enum(['merge', 'discard']), preview: MergePreview.optional() }),

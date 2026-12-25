@@ -135,7 +135,7 @@ const feed = new GaugeFeed(summaries, command=>link.query({type:'provider.admin'
     if (ids && !sessions) {
       startOverview()
       initial = undefined
-      sessions!.showTree(null)
+      sessions!.showTree(false)
     }
     sessions?.showGauge(ids)
     if (!window && !ids) {
@@ -393,7 +393,7 @@ function createWindow(menu: boolean) {
       window = undefined
       if (gauge.expanded()) {
         view.show(null)
-        view.showTree(null)
+        view.showTree(false)
       } else {
         view.close()
         sessions = undefined

@@ -4,10 +4,141 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { dataVariable } from '@clef/product'
 import { expect, it, vi } from 'vitest'
+import { nativeImage } from 'electron'
 import type { TurnActivity } from '../src/ports'
+import { dialogueCache, desktopContent } from '@clef/provider-admin'
+import { recordedTurns, toolImages } from '@clef/provider-admin/turns'
+import { previewExternalImage, registerToolImage } from '../src/main/attachment-preview'
 import { checkoutRoot } from '../src/main/task-ipc'
 import { fileResolver, turnFile } from '../src/renderer/turn-files'
-import { activity, archiveMetrics } from '../src/main/task-activity'
+import { activity, activityImage, archiveMetrics } from '../src/main/task-activity'
+
+vi.mock('electron', () => ({ nativeImage: { createFromBuffer: vi.fn(() => ({
+  isEmpty: () => false,
+  getSize: () => ({ width: 900, height: 600 }),
+  resize: ({ width }: { width: number }) => ({ toDataURL: () => 'thumbnail-' + width }),
+})) } }))
+
+it('opens a Claude history image by tool slot without putting its bytes or location into the page', async()=>{
+  using home=mkdtempDisposableSync('/tmp/clef-pictures-')
+  const file=join(home.path,'sample.jsonl')
+  const data=Buffer.from('89504e470d0a1a0a','hex').toString('base64')
+  const session={nativeId:'record',driver:'claude',title:'',cwd:home.path,writer:null,updatedAt:1,origin:'tui'} as const
+  const rows=[
+    {type:'user',message:{role:'user',content:'Look'}},
+    {type:'assistant',message:{role:'assistant',content:[{type:'tool_use',id:'img',name:'Read',input:{file_path:'shot.png'}}]}},
+    {type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:'img',content:[
+      {type:'image',source:{type:'base64',media_type:'image/png',data}}
+    ]}]}}
+  ]
+  writeFileSync(file,rows.map(row=>JSON.stringify(row)+'\n').join(''))
+  const {detail}=await dialogueCache()(file,session)
+  const messages=detail.messages.map(desktopContent)
+  const image=messages.find(m=>m.role==='assistant')!.meta!.images![0]
+  registerToolImage(session.nativeId,image)
+  expect(JSON.stringify(messages)).not.toContain(data)
+  expect(JSON.stringify(messages)).not.toContain(file)
+  const item=recordedTurns(messages,[],false,'claude')[0].process.find(i=>i.kind==='tool')!
+  expect(toolImages.get(item.tool)).toEqual([image])
+  expect(await previewExternalImage(home.path,session.nativeId,image.file,false)).toBe('thumbnail-260')
+  expect(await previewExternalImage(home.path,session.nativeId,image.file,true)).toBe('data:image/png;base64,'+data)
+})
+
+it('keeps Claude timestamps, file reads, inline images and completed background jobs tied to tool IDs', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-steps-')
+  vi.stubEnv(dataVariable, home.path)
+  try {
+    const start = '2026-01-01T00:00:00.000Z', end = '2026-01-01T00:00:02.200Z'
+    const data = Buffer.from('large image').toString('base64')
+    const item = (item: object) => ({ method: 'item/completed', params: { item } })
+    const read = { type: 'read', path: 'notes.md' }, search = { type: 'search', query: 'version' }
+    const frames = [
+      { type: 'assistant', timestamp: start, message: { id: 'm', content: [
+        { type: 'tool_use', id: 'read', name: 'Read', input: { file_path: '/outside/shot.png' } },
+        { type: 'tool_use', id: 'bg', name: 'Bash', input: { command: 'build', run_in_background: true } },
+        { type: 'tool_use', id: 'live', name: 'Bash', input: { command: 'serve', run_in_background: true } },
+        { type: 'tool_use', id: 'hidden', name: 'ToolSearch' },
+      ] } },
+      { type: 'user', timestamp: end, message: { content: [
+        { type: 'tool_result', tool_use_id: 'read', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }] },
+        { type: 'tool_result', tool_use_id: 'bg' }, { type: 'tool_result', tool_use_id: 'live' },
+      ] } },
+      { type: 'system', subtype: 'task_notification', tool_use_id: 'bg', status: 'completed', timestamp: end },
+      item({ type: 'commandExecution', id: 'one', commandActions: [read, { ...read, path: 'doc.md' }] }),
+      item({ type: 'commandExecution', id: 'two', commandActions: [search, { type: 'listFiles' }] }),
+      item({ type: 'commandExecution', id: 'mixed', commandActions: [read, search] }),
+      item({ type: 'plan', id: 'plan-text', text: 'Plan' }),
+      item({ type: 'mcpToolCall', id: 'screen', result: { content: [{ type: 'image', data, mimeType: 'image/png' }] } }),
+      item({ type: 'imageGeneration', id: 'created', result: data }),
+      { method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 'acp', kind: 'read', locations: [{ path: 'lib.ts' }] } } },
+      { method: 'session/update', params: { update: { sessionUpdate: 'tool_call_update', toolCallId: 'acp', status: 'completed' } } },
+      { type: 'tool_execution_start', toolCallId: 'pi', toolName: 'read', args: { path: 'main.ts' } },
+      { type: 'tool_execution_end', toolCallId: 'pi' },
+    ].map(frame => JSON.stringify(frame) + '\n').join('')
+    mkdirSync(join(home.path, 'outputs'))
+    const content = gzipSync(frames)
+    const header = Buffer.alloc(8)
+    header.writeUInt32BE(Buffer.byteLength(frames))
+    header.writeUInt32BE(content.length, 4)
+    writeFileSync(join(home.path, 'outputs', createHash('sha256').update('steps').digest('hex') + '.blocks'), Buffer.concat([header, content]))
+    const before = archiveMetrics.completed
+    const value = await new Promise<TurnActivity>(resolve => activity(home.path, 'steps', false, resolve))
+    expect(value.steps).toMatchObject([
+      { category: 'read', paths: ['/outside/shot.png'], startedAt: Date.parse(start), endedAt: Date.parse(end) },
+      { category: 'background', status: 'success', endedAt: Date.parse(end) }, { category: 'background', status: 'running' },
+      { category: 'internal' }, { category: 'read', paths: ['notes.md','doc.md'] }, { category: 'search' },
+      { id: 'mixed' }, { category: 'planText' }, { id: 'screen' }, { category: 'image' },
+      { category: 'read', paths: ['lib.ts'] }, { category: 'read', paths: ['main.ts'] },
+    ])
+    expect(value.steps[6].category).toBeUndefined()
+    expect(value.images.map(i => i.stepId)).toEqual(['read', 'screen', undefined])
+    expect(value.images.every(i=>!('src' in i))).toBe(true)
+    expect(await activityImage(home.path,'steps','created',false)).toBe('thumbnail-420')
+    expect(JSON.stringify(value)).not.toContain(data)
+    expect(await activityImage(home.path, 'steps', value.images[0].artifactId,true)).toBe('data:image/png;base64,' + data)
+    await vi.waitFor(() => expect(archiveMetrics.completed).toBe(before + 1))
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('indexes 200 viewed images without decoding and seeks straight to the requested multi-block image', async()=>{
+  using home=mkdtempDisposableSync('/tmp/clef-many-images-')
+  vi.stubEnv(dataVariable,home.path)
+  try {
+    vi.mocked(nativeImage.createFromBuffer).mockClear()
+    const frames = [{event:'step_update',step_update:{step_type:'tool',step_index:1,state:'DONE',tool_name:'update_steps'}} as object]
+    const data = (n:number)=>Buffer.from('x'.repeat(n===199 ? 140000 : 9000)+n).toString('base64')
+    for (let n=0;n<200;n++) {
+      const id='read-'+n
+      frames.push({type:'assistant',message:{content:[{type:'tool_use',id,name:'Read',input:{file_path:'截图'+n+'.png'}}]}},
+        {type:'user',message:{content:[{type:'tool_result',tool_use_id:id,content:[{type:'image',source:{type:'base64',data:data(n)}}]}]}})
+    }
+    const bytes=Buffer.from(frames.map(f=>JSON.stringify(f)+'\n').join(''))
+    const blocks:Buffer[]=[]
+    for (let i=0;i<bytes.length;i+=65536) {
+      const raw=bytes.subarray(i,i+65536)
+      const compressed=gzipSync(raw)
+      const header=Buffer.alloc(8)
+      header.writeUInt32BE(raw.length)
+      header.writeUInt32BE(compressed.length,4)
+      blocks.push(header,compressed)
+    }
+    mkdirSync(join(home.path,'outputs'))
+    writeFileSync(join(home.path,'outputs',createHash('sha256').update('many').digest('hex')+'.blocks'),Buffer.concat(blocks))
+    const read=()=>new Promise<TurnActivity>(resolve=>activity(home.path,'many',false,resolve))
+    const value=await read()
+    expect(value.steps[0].category).toBe('internal')
+    expect(value.images).toHaveLength(200)
+    expect(nativeImage.createFromBuffer).not.toHaveBeenCalled()
+    const id=value.images[199].artifactId
+    expect(await activityImage(home.path,'many',id,false)).toBe('thumbnail-260')
+    const indexed={...archiveMetrics}
+    expect(await read()).toBe(value)
+    expect(await activityImage(home.path,'many',id,false)).toBe('thumbnail-260')
+    expect(await activityImage(home.path,'many',id,true)).toBe('data:image/png;base64,'+data(199))
+    expect(nativeImage.createFromBuffer).toHaveBeenCalledTimes(1)
+    expect(archiveMetrics).toEqual(indexed)
+  } finally {vi.unstubAllEnvs()}
+})
 
 it('indexes one completed archive once for simultaneous readers and reads zero bytes on reopen', async () => {
   using home = mkdtempDisposableSync('/tmp/clef-index-')
@@ -92,7 +223,10 @@ it('collects changed workspace images once across Codex, Claude and checkpoint p
     header.writeUInt32BE(content.length, 4)
     writeFileSync(join(home.path, 'outputs', createHash('sha256').update('images').digest('hex') + '.blocks'), Buffer.concat([header, content]))
     const value = await new Promise<TurnActivity>(resolve => activity(root, 'images', false, resolve, [join(root, 'view.png')]))
-    expect(value.images.map(image => image.localPath).sort()).toEqual(['claude.webp', 'edit.jpg', 'view.png'])
+    expect(value.images.filter(i => !i.stepId).map(image => image.localPath).sort()).toEqual(['claude.webp', 'edit.jpg', 'view.png'])
+    const result=value.images.find(i=>!i.stepId && i.localPath==='edit.jpg')!
+    expect(await activityImage(root,'images',result.artifactId,false)).toBe('thumbnail-420')
+    expect(value.images.filter(i => i.stepId)).toMatchObject([{ stepId: 'a', localPath: 'view.png' }])
   } finally { vi.unstubAllEnvs() }
 })
 
@@ -143,7 +277,7 @@ it('reopens agy archives with a single tool per index and no invented subagent c
     const value = await new Promise<TurnActivity>(resolve => activity(home.path, 'agy', false, resolve))
     expect(value.steps).toMatchObject([
       { title: 'pnpm test', output: 'OK', durationMs: 1500, status: 'success' },
-      { title: 'read_file · app.ts:1-9' }, { changes: [{ path: 'app.ts' }] }, { title: 'search_web · array' },
+      { title: 'read_file · app.ts:1-9', category: 'read', paths: ['app.ts'] }, { changes: [{ path: 'app.ts' }] }, { title: 'search_web · array', category: 'search' },
       ...['A','B'].map(title => ({ title, prompt: '查找调用点', launched: true, status: 'running' })),
       { title: '记录变更', command: 'git commit' },
     ])

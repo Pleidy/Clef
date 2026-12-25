@@ -41,6 +41,9 @@ writeFileSync(join(project, 'app.js'), '\n'.repeat(11) + 'document.body.textCont
 writeFileSync(record, [
   { type:'session_meta',payload:{id:'external',cwd:project,source:'cli'} },
   { type:'response_item',payload:{role:'user',content:'检查旧版文件'} },
+  { type:'response_item',payload:{role:'assistant',phase:'commentary',content:'先核对工作区。'} },
+  { type:'response_item',payload:{type:'function_call',name:'exec_command',call_id:'status',arguments:{cmd:'git status --short'}} },
+  { type:'response_item',payload:{type:'function_call_output',call_id:'status',output:'M review.md'} },
   { type:'response_item',payload:{role:'assistant',content:'正在检查旧版目录。\n\n[文档](file://' + project + '/review.md)'} }
 ].map(item => JSON.stringify(item)).join('\n') + '\n')
 const tape = readFileSync(resolve('../../packages/providers/test/fixtures/codex.json'),'utf8')
@@ -113,7 +116,15 @@ try {
   const enabled = () => page.locator('.external-entry textarea:enabled').waitFor()
   const capture = name => process.env.CLEF_TEST_SHOTS && page.screenshot({path:join(process.env.CLEF_TEST_SHOTS,name+'.png')})
   await origin.locator('button').first().click()
-  await page.locator('.external-chat .turn-response').getByText('正在检查旧版目录。').waitFor()
+  const reply = page.locator('.external-chat .turn-response')
+  await reply.getByText('正在检查旧版目录。').waitFor()
+  await reply.locator('.round-summary[aria-expanded=false]').click()
+  await reply.getByText('先核对工作区。').waitFor()
+  await reply.locator('.segment-summary[aria-expanded=false]', {hasText:'已运行 1 个命令'}).click()
+  await reply.locator('.step-row', {hasText:'git status --short'}).click()
+  await reply.locator('.op-detail', {hasText:'M review.md'}).waitFor()
+  await reply.locator('.round-summary[aria-expanded=true]').click()
+  assert.equal(await reply.locator('.segment-summary,.step-row').count(), 0)
   await enabled()
   await button('排队').waitFor()
   await button('分叉成新会话').waitFor()
@@ -206,8 +217,12 @@ try {
   assert.equal(await page.locator('.rail-chat').count(),2)
   await page.locator('.rail-chat button:first-child',{hasText:'原生代理测试'}).click()
   await expanded.waitFor()
-  await page.locator('.child-line button',{hasText:'my-relay'}).click()
-  await page.locator('.native-agents[open] .agent-thread[open]').waitFor()
+  const agents = page.locator('.child-line .agent-tree')
+  await agents.locator('.finished-agents > summary', {hasText:'1 个子代理已完成'}).click()
+  await agents.locator('strong', {hasText:'my-relay'}).waitFor()
+  assert.equal(await agents.locator('strong').count(), 1)
+  await agents.locator('time', {hasText:'00:04'}).waitFor()
+  assert.equal(await page.locator('.phase-completed .child-line').count(), 1)
   await capture('native-agents')
   const nativeId = '12345678-1234-1234-1234-123456789abc'
   const brain = join(home, '.gemini', 'antigravity', 'brain', nativeId)

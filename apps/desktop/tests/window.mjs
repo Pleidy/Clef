@@ -165,7 +165,12 @@ app.once('browser-window-created', (_, win) => {
       await evaluate(() => document.querySelector('.top-tabs button:first-child').click())
       await wait(() => document.querySelector('.work-run .work-body'))
       await evaluate(() => document.querySelector('.work-run .work-body').click())
-      await wait(() => document.querySelector('.timeline')?.innerText.includes('正在执行'))
+      await wait(() => {
+        const line = document.querySelector('.session .live > .running-line')
+        const input = document.querySelector('.session .live textarea')
+        return line?.checkVisibility() && /^.+ · 本轮 \d+/.test(line.innerText) &&
+          input && line.getBoundingClientRect().bottom <= input.getBoundingClientRect().top
+      })
       await evaluate(() => { window.sessionTimeline = document.querySelector('.session .timeline') })
       win.hide()
       await evaluate(() => document.hidden || new Promise(resolve =>

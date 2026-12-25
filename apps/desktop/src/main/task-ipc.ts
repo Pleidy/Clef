@@ -9,7 +9,7 @@ import { connectUnix, localHost, desktopSocketPath, taskLabel, versions } from '
 import { z } from 'zod'
 import { hasGeminiRoute, normalizeAgyExecution } from '../resources'
 import { withEfforts } from './model-efforts'
-import { activity } from './task-activity'
+import { activity, activityImage } from './task-activity'
 import type { TurnActivity, SessionAction, SettingsStore, TaskAction, TaskProfile, TaskRoute } from '../ports'
 
 const actions: TaskAction['kind'][] = ['batch', 'dispatch', 'resume', 'quotaQueue', 'queueEdit', 'queueRemove', 'queueSendNow', 'isolate', 'retryCheckpoint',
@@ -19,6 +19,7 @@ const id = z.string().min(1)
 export const taskRequest = z.discriminatedUnion('method', [
   z.strictObject({ method: z.literal('taskSetup'), recent: z.array(id).max(16).optional() }),
   z.strictObject({ method: z.literal('previewAttachment'), ref: id.regex(attachmentRef), original: z.boolean(), digest:z.string().regex(/^[a-f0-9]{64}$/).optional(), session: id.optional(), turn: id.optional() }),
+  z.strictObject({ method: z.literal('activityImage'), turn: id, artifactId: id, original:z.boolean() }),
   z.strictObject({ method: z.literal('turnActivity'), token: id, turn: id, live: z.boolean() }),
   z.strictObject({ method: z.literal('endActivity'), token: id }),
   z.strictObject({ method: z.literal('taskModels'), routeId: id }),
@@ -158,7 +159,7 @@ export function checkoutRoot(workspace: string) {
 
 export function taskActions(store: SettingsStore, emit: (token: string, value: TurnActivity) => void,
   confirm?: (session: string, workspace: string, checkout: string) => void) {
-  const turns = new Map<string, { workspace: string; checkout: string }>()
+  const turns = new Map<string, { workspace: string; checkout: string; images?:string[] }>()
   const watchers = new Map<string, () => void>()
   const roots = new Set<string>()
   const attachmentRoot = join(dirname(desktopSocketPath()), 'attachments')
@@ -181,17 +182,19 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         watchers.get(call.token)?.()
         watchers.delete(call.token)
         return
+      case 'activityImage':
       case 'turnActivity': {
-        watchers.get(call.token)?.()
-        watchers.delete(call.token)
         const roots = turns.get(call.turn)
         if (!roots) return
+        if (call.method === 'activityImage') return activityImage(roots.workspace,call.turn,call.artifactId,call.original,roots.images)
         let cancelled = false
+        watchers.get(call.token)?.()
         watchers.set(call.token, () => { cancelled = true })
         const { changes, verification }: { changes?: TurnChanges; verification?: TurnActivity['verification'] } = await readItem('changes/' + call.turn)
         if (cancelled) return
         const images = changes?.files.filter(file => /\.(png|jpe?g|webp|gif)$/i.test(file.path))
           .map(file => resolve(roots.checkout, file.path))
+        roots.images = images
         watchers.set(call.token, activity(roots.workspace, call.turn, call.live, value => emit(call.token, { ...value, verification }), images))
         return
       }

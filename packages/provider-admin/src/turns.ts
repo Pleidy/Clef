@@ -1,5 +1,6 @@
-import { parseSystemNotification, type AdminResult, type ExternalFileChange, type ExternalTurn } from '@clef/contracts'
+import { parseSystemNotification, type AdminResult, type ExternalFileChange, type ExternalTurn, type ExternalImage } from '@clef/contracts'
 
+export const toolImages=new WeakMap<object,ExternalImage[]>()
 export const missingHistory='更早的记录已不在这台电脑上'
 
 type Detail = Extract<AdminResult, {kind:'detail'}>
@@ -16,7 +17,7 @@ export function mergeChange(files: Map<string,ExternalFileChange>, file:External
 // Desktop history retains the original message objects up to replaceFrom.
 const cache = new WeakMap<Detail['messages'][number],{messages:Detail['messages'],turn:ExternalTurn}>()
 
-export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], live = false) {
+export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], live = false, driver?:Detail['session']['driver']) {
   const turns:ExternalTurn[] = []
   const cuts = new Set(clearedAt)
   for (let start=0,end=0; start<messages.length; start=end) {
@@ -54,14 +55,20 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
       }
       if (note) turn.process.push({kind:'notification',text:[note.summary,note.result].filter(Boolean).join('\n') || m.text,outputFile:note.outputFile})
       if (meta?.thinking) turn.process.push({kind:'thinking', text:meta.thinking})
+      const textFirst = driver==='claude' && m.commentary && meta?.tools?.length
+      if (textFirst) {
+        final = -1
+        turn.process.push({kind:'commentary',text:m.text})
+      }
       for (const [slot,tool] of (meta?.tools ?? []).entries()) {
+        if (driver==='claude' && !user && meta?.images) toolImages.set(tool,meta.images.filter(i=>i.name.startsWith(slot+'.')))
         turn.process.push({kind:'tool',tool,exitCode:m.exitCodes?.[slot],output:m.outputs?.[slot],outputLength:m.outputLengths?.[slot]})
         turn.operations++
       }
       if (meta?.steps?.length) turn.process.push({kind:'steps',steps:meta.steps})
       for (const question of m.questions ?? []) turn.process.push({kind:'question',question})
       for (const file of meta?.files ?? []) mergeChange(files,file)
-      if (!user && !note && m.text && !m.questions && !m.error) {
+      if (!textFirst && !user && !note && m.text && !m.questions && !m.error) {
         final = (m.commentary ?? meta?.tools?.length) ? -1 : turn.process.length
         turn.process.push({kind:'commentary',text:m.text})
       }

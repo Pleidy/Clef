@@ -23,6 +23,7 @@ const api: DesktopApi = {
   onModelDial: listener=>listen('modelDial',listener),
   metrics: (command = {action:'read'}) => invoke({method:'metrics', command}),
   onMetrics: listener => listen('metrics', listener),
+  activityImage: (turn, artifactId, original) => invoke({ method: 'activityImage', turn, artifactId, original }),
   turnActivity(turn, live, listener) {
     const token = crypto.randomUUID()
     const remove = listen('activity/' + token, listener)

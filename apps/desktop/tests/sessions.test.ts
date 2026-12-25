@@ -183,6 +183,45 @@ it('retries failed desktop connections with capped exponential delays', async ()
   }
 })
 
+it('resumes a hidden window’s agent subscription without remounting the conversation', async () => {
+  const overview = new Overview()
+  const subscriptions: string[] = []
+  const link: wire.WireSession = {
+    closed: new Promise(() => {}), close() {},
+    send(message) {
+      const frame = message as WireFrame
+      if (frame.type === 'command' && frame.body.kind === 'subscribe' && frame.body.cursor.stream === 'agents/turn')
+        subscriptions.push(frame.body.subscriptionId)
+    }
+  }
+  let receive!: (frame: WireFrame) => void
+  const connect = vi.spyOn(wire, 'connectUnix').mockImplementation(async (_, endpoint) => {
+    receive = frame => endpoint.onMessage(frame, link)
+    return link
+  })
+  const sessions = new Sessions(new LocalEngine(undefined, 'desktop'), event => overview.apply(event))
+  try {
+    await sessions.connect()
+    receive({ type: 'welcome', versions: wire.versions, version: wire.versions.max, host: wire.localHost })
+    sessions.showTree(['turn'])
+    const item = { turnId: 'turn', agentId: 'agent', title: '核对接口' }
+    const watermark = { host: wire.localHost, stream:'agents/turn', seq:1, generation:1 }
+    receive({ type:'snapshot', subscriptionId:subscriptions[0], watermark, next:null, items:[
+      { revision:1, item:{ kind:'nativeAgent', value:{ ...item, state:'running' } } }
+    ] })
+    expect(overview.agents.get('turn')?.get('agent')?.state).toBe('running')
+    sessions.showTree(false)
+    sessions.showTree(true)
+    expect(subscriptions).toHaveLength(2)
+    receive({ type:'event', subscriptionId:subscriptions[1], source:'provider', cursor:{...watermark, seq:2},
+      projection:{ revision:2, item:{kind:'nativeAgent', value:{ ...item, state:'completed' }} } })
+    expect(overview.agents.get('turn')?.get('agent')?.state).toBe('completed')
+  } finally {
+    sessions.close()
+    connect.mockRestore()
+  }
+})
+
 it('subscribes only to the visible detail and resumes the last complete watermark', async () => {
   let receive!: (frame: WireFrame) => void
   const frames: WireFrame[] = []
@@ -274,16 +313,16 @@ it('subscribes only to the visible detail and resumes the last complete watermar
     const branchCursor = { ...branch.cursor, seq: 2, generation: 3 }
     receive({ ...page, subscriptionId: branch.subscriptionId, watermark: branchCursor, next: null })
     expect(events.at(-1)).toMatchObject({ kind: 'projection', agentTurn: 'turn', reset: true })
-    sessions.showTree(null)
+    sessions.showTree(false)
     expect(frames.at(-2)).toMatchObject({ body: { kind: 'unsubscribe' } })
     expect(frames.at(-1)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: branch.subscriptionId } })
-    sessions.showTree(['turn'])
+    sessions.showTree(true)
     expect(subscriptions().slice(-2).map(s => s.cursor)).toEqual([overview.cursor, branchCursor])
 
     sessions.showGauge(['first'])
     sessions.show('first')
     sessions.show(null)
-    sessions.showTree(null)
+    sessions.showTree(false)
     for (const version of [1,2]) {
       const start = subscriptions().length
       sessions.rendererReady()

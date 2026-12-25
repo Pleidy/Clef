@@ -13,7 +13,7 @@ import { IntegrationError, integrations } from '@clef/integrations'
 import { MissingKey, keychainServices } from '@clef/keychain'
 import type { State, Transition, Turn } from '@clef/orchestrator'
 import {
-  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, withContent, dialogueCache, subagentHistory, networkEnv, providerNetwork, requiresExit,
+  AdminError, checkExit, endpointCatalog, externalOwner, installers, installPlan, nativeHistory, desktopContent, dialogueCache, subagentHistory, networkEnv, providerNetwork, requiresExit,
 } from '@clef/provider-admin'
 import type { Command as Launch, ProviderKeys } from '@clef/providers'
 import { turnUsage, usageReport, type UsageSample } from '@clef/usage'
@@ -255,7 +255,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       }
       case 'detail': {
         const page = await copies.detail(c.driver, c.nativeId, c.offset, c.limit, false, c.revision)
-        if (c.dialogue) page.messages=page.messages.map(withContent)
+        if (c.dialogue) page.messages=page.messages.map(desktopContent)
         if (c.driver === 'gemini' && !page.copyAt) page.session.loadSession = await cli.geminiLoadSession()
         return page
       }

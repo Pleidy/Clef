@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readdir, readFile, stat, realpath } from 'node:fs/promises'
 import { missingBase, rolloutFile, rolloutFiles, rolloutHeader, rolloutId, rolloutPath } from './codex.ts'
-import { claudeMessage, dialogueCache, dispatch, photos, phoneOutputs } from './dialogue.ts'
+import { claudeMessage, dialogueCache, dispatch, photos, phoneOutputs, desktopTools, desktopCommentary, desktopImages } from './dialogue.ts'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
@@ -289,7 +289,10 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
       if (!running && !['ERROR','FAILED','CANCELLED'].includes(r.status)) call?.correct?.(match?+match[2]:undefined,match?+match[3]:undefined)
       const tool = call?.tool
       const start = Date.parse(/Created At:\s*([^\n]+)/.exec(text)?.[1] ?? '')
-      if (running) tasks.set(id ?? String(r.step_index), { tool, turn, startedAt: at ?? start })
+      if (running) {
+        tasks.set(id ?? String(r.step_index), { tool, turn, startedAt: at ?? start })
+        if (tool?.name==='run_command') desktopTools.set(tool,{name:'background_command',status:'running'})
+      }
       if (tool) {
         tool.status = running ? 'running' : ['ERROR', 'FAILED'].includes(r.status) ? 'failed' : 'done'
         if (text && !recent && (tool.status === 'failed' || dispatch(tool))) outputs.set(tool,text)
@@ -302,6 +305,7 @@ export async function* transcript(row: Row, result: Detail, recent: boolean | 'c
       if (at !== undefined && (!meta.tools?.length || (reply && meta.tools.every(tool => tool.status === 'running')))) since = at
       for (const [, id, status] of text.matchAll(/Task id "([^"]+)" (finished|completed|failed|cancelled|killed|stopped|exited)/gi)) {
         const tool = tasks.get(id)?.tool
+        if (tool?.name==='run_command') desktopTools.set(tool,{name:'background_command'})
         if (tool) tool.status = /finished|completed/i.test(status) ? 'done' : 'failed'
         tasks.delete(id)
       }
@@ -764,6 +768,24 @@ export function withContent(message:Message):Message {
   const images=photos.get(message)
   const tails=phoneOutputs.get(message)
   return {...message,...(images && {meta:{...message.meta,images}}),...(tails && {outputs:{...tails,...message.outputs}})}
+}
+
+export function desktopContent(message:Message):Message {
+  const result=withContent(message)
+  if (desktopCommentary.has(message)) result.commentary=true
+  if (!result.meta?.tools?.some(t=>desktopTools.has(t)||desktopImages.has(t))) return result
+  const images:ExternalImage[]=[]
+  const tools=result.meta.tools.map((tool,slot)=>{
+    for (const image of desktopImages.get(tool) ?? []) images.push({name:slot+'.'+image.name,file:image.file})
+    const detail=desktopTools.get(tool)
+    if (!detail) return tool
+    if (detail.name==='read_file') {
+      const output=[tool.summary,result.outputs?.[slot]].filter(Boolean).join('\n')
+      result.outputs={...result.outputs,[slot]:output}
+    }
+    return {...tool,...detail}
+  })
+  return {...result,meta:{...result.meta,tools,...(images.length && {images})}}
 }
 
 export function historyPage(result: Detail, offset = 0, limit = 100, recent: boolean | 'content' = false) {

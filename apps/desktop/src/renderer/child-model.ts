@@ -1,5 +1,5 @@
-import { attentionFor, type NativeAgent } from '@clef/contracts'
-import type { SessionRow } from '../ports'
+import { attentionFor, type NativeAgent, type ExternalAgent } from '@clef/contracts'
+import type { SessionRow, TurnActivity } from '../ports'
 import { type Master } from './model'
 
 export const phases = ['running', 'waiting', 'completed', 'failed'] as const
@@ -49,4 +49,30 @@ export function external(master?: Master) {
 export function chatRun(id: string) { return 'clef-external/' + encodeURIComponent(id) + '/' }
 export function continuation(row: SessionRow) {
   return /^clef-external\/[^/]+\/[a-f0-9-]{36}$/.test(row.run)
+}
+
+export type AgentRow = NativeAgent & { owner: SessionRow; step?: TurnActivity['steps'][number] }
+export type SidebarAgent = ExternalAgent & { source?: AgentRow; local?: boolean }
+
+export function agentTree(rootId: string, history: ExternalAgent[], agents: AgentRow[]) {
+  const nodes = new Map<string, SidebarAgent>(history.map(a => [a.nativeId, a]))
+  for (const source of agents) {
+    const { agentId, title, state, step, owner } = source
+    let nativeId = step?.nativeId ?? agentId.replace(/^agy:/, '')
+    // Claude uses a tool call ID until its result supplies the native ID.
+    if (owner.provider === 'claude' && !step?.nativeId) {
+      const match = history.find(a => a.parentId === rootId && a.name === title && !nodes.get(a.nativeId)?.source)
+      if (match) nativeId = match.nativeId
+    }
+    const prior = nodes.get(nativeId)
+    if (prior && prior.status !== 'missing') {
+      const finished = prior.status === 'running' && state !== 'running'
+      nodes.set(nativeId, { ...prior, source, status: finished ? state : prior.status,
+        startedAt: prior.startedAt ?? step?.startedAt, endedAt: prior.endedAt ?? step?.endedAt })
+    } else {
+      nodes.set(nativeId, { nativeId, source, local:true, parentId: prior?.parentId ?? rootId, name: title,
+        status: state, startedAt: step?.startedAt, endedAt: step?.endedAt, operations: 0 })
+    }
+  }
+  return [...nodes.values()]
 }
