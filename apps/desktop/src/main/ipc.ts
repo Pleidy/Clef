@@ -9,12 +9,7 @@ import type { Sessions } from './sessions'
 import { z } from 'zod'
 import { shellRequest, type ShellCall } from './shell'
 import type { Engine, Keychain, SettingsStore } from '../ports'
-import { phonePort, saveProviderKey, saveRelay } from './settings'
-
-const relayAddress = z.url({ protocol: /^wss$/ }).pipe(z.string().refine(value => {
-  const url = new URL(value)
-  return !url.username && !url.password && !url.search && !url.hash
-}))
+import { saveProviderKey } from './settings'
 
 const session = z.string().min(1)
 const request = z.discriminatedUnion('method', [
@@ -41,12 +36,6 @@ const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.literal('triggerSettings'), config: z.unknown().optional() }),
   z.strictObject({ method: z.literal('triggerEvents') }),
   z.strictObject({ method: z.literal('triggerDecide'), triggerId: session, revision: z.int(), decision: z.enum(['approve', 'reject']) }),
-  z.strictObject({ method: z.literal('getSettings') }),
-  z.strictObject({ method: z.literal('preparePairing') }),
-  z.strictObject({ method: z.literal('saveRelay'), address: relayAddress, password: z.string().min(1) }),
-  z.strictObject({ method: z.literal('testRelay') }),
-  z.strictObject({ method: z.literal('revokeRelay'), deviceId: z.string().min(1) }),
-  z.strictObject({ method: z.literal('copyRelayInstructions') }),
   z.strictObject({
     method: z.literal('saveProviderKey'),
     provider: z.string().trim().min(1),
@@ -71,7 +60,6 @@ interface Services {
   store: SettingsStore
   keychain: Keychain
   engine: Engine
-  copyRelayInstructions?(): void
   previewExternalImage?(nativeId: string, file: string, original: boolean): Promise<string>
   watchExternal?(nativeId: string | null): void
   subscribeCounts(): void
@@ -79,7 +67,7 @@ interface Services {
 }
 
 async function dispatch(call: DesktopRequest, services: Services) {
-  const { store, keychain, engine } = services
+  const { store, keychain } = services
   switch (call.method) {
     case 'extensions': return services.extensions!.states()
     case 'extension': return services.extensions!.command(call.id,call.command)
@@ -136,30 +124,8 @@ async function dispatch(call: DesktopRequest, services: Services) {
       const data = z.object({ data:z.array(z.object({ id:z.string().trim().min(1) })) }).parse(await res.json())
       return [...new Set(data.data.map(m => m.id))]
     }
-    case 'getSettings': {
-      const { relay, phonePort } = await store.read()
-      return { relayAddress: relay?.address ?? '', phonePort: phonePort ?? null }
-    }
-    case 'preparePairing':
-      return phonePort(store)
-    case 'saveRelay':
-      await saveRelay(store, keychain, call.address, call.password)
-      await engine.reloadRelay?.()
-      return
-    case 'revokeRelay':
-      return engine.revokeRelay?.(call.deviceId)
-    case 'copyRelayInstructions':
-      return services.copyRelayInstructions?.()
     case 'saveProviderKey':
       return saveProviderKey(store, keychain, call.provider, call.key)
-    case 'testRelay': {
-      const { relay } = await store.read()
-      if (!relay) return { status: 'unavailable' }
-      const result = await engine.testRelay(relay)
-      return result.status === 'connected'
-        ? { status: result.status, path: result.path, latencyMs: result.latencyMs }
-        : { status: result.status, reason: result.reason }
-    }
   }
 }
 

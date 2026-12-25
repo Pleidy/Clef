@@ -44,7 +44,8 @@ export function boundaryViolations(cwd: string) {
       const source=readFileSync(join(cwd,file),'utf8')
       for (const {fileName,pos} of ts.preProcessFile(source,true,true).importedFiles) {
         const target=owner(fileName.startsWith('.') ? join(dirname(file),fileName) : fileName)
-        if (target && target!==owner(file)) {
+        const helper=/^(?:@clef|packages)\/remote-(?:host|bridge)(?:\/|$)/.test(fileName.startsWith('.')?join(dirname(file),fileName):fileName)
+        if (helper&&owner(file)!=='remote'||target && target!==owner(file)) {
           errors.push(`${file}:${source.slice(0,pos).split('\n').length}  禁止直接导入扩展 ${fileName}`)
         }
       }

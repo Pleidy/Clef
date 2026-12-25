@@ -1,24 +1,14 @@
-import { PhoneAdmin, ShellRequest, WireFrame, type PhoneNotice } from '@clef/contracts'
+import { ShellRequest, WireFrame } from '@clef/contracts'
 import { versions, type Json, type WireSession } from '@clef/wire'
 import type { preferences } from './preferences.ts'
-import type { phoneServer } from './phone/index.ts'
-import type { relayClient } from './relay-client/index.ts'
+import { applyPreferences } from './preferences.ts'
+import type { engineExtensions } from './extensions/control.ts'
 
 export function managementPeer(prefs: ReturnType<typeof preferences>, link: WireSession,
-  handle: (frame: WireFrame | ShellRequest) => Promise<void>, phones?: Awaited<ReturnType<typeof phoneServer>>, manage?: ReturnType<typeof relayClient>['manage']) {
-  let desktop = false, closed = false
-  const notify = (notice: PhoneNotice) => { if (!closed) link.send(notice) }
-  void link.closed.then(() => { closed = true; phones?.detach(notify) })
-  return async (raw: Json) => {
-    if (desktop && manage?.(raw, link)) return
-    if (desktop && raw && typeof raw === 'object' && 'type' in raw && raw.type === 'phone.manage') {
-      const message = PhoneAdmin.parse(raw)
-      const { action } = message
-      if (action.kind === 'preferences') {
-        return notify({ type: 'phone.preferences', value: prefs.apply(action.patch, action.seed) })
-      }
-      return phones?.manage(message, notify)
-    }
+  handle: (frame: WireFrame | ShellRequest) => Promise<void>, extensions?:ReturnType<typeof engineExtensions>) {
+  let desktop=false
+  return async (raw:Json)=>{
+    if(desktop&&(applyPreferences(prefs,raw,link)||await extensions?.manage(raw,link)))return
     if (desktop && raw && typeof raw === 'object' && 'type' in raw && raw.type === 'desktop.shell') {
       return handle(ShellRequest.parse(raw))
     }

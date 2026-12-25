@@ -377,7 +377,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
                 <button key={page} onClick={e => { e.currentTarget.closest('details')!.open = false; tool!(page) }}>{label}</button>)}</div>
             </details>
           </div>, document.getElementById('chat-actions')!)}
-        {!pane && !beside && (disconnected || !online) && <Connection disconnected={disconnected} phone={() => selection!.navigate({ panel: 'phone' })}/>}
+        {!pane && !beside && (disconnected || !online) && <Connection disconnected={disconnected} open={selection!.navigate}/>}
         {row.stalled && <div className="task-controls" role="status">
           <strong className="amber">{sessionStateLabel(row)}</strong>
           <span className="stall-hint" title={stallHint(row)}>{stallHint(row)}</span>

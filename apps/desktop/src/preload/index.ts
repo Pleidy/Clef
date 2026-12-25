@@ -61,7 +61,6 @@ const api: DesktopApi = {
   projects: edit => invoke({ method: 'projects', edit }),
   testModels: (service, key) => invoke({ method: 'testModels', service, key }),
   modelSettings: edit => invoke({ method: 'modelSettings', edit }),
-  devices: action => invoke({ method: 'devices', action }),
   reconnect: () => invoke({ method: 'watchSessions' }),
   onSessions(listener) {
     const receive = (_event: IpcRendererEvent, json: string) => listener(JSON.parse(json))
@@ -100,20 +99,7 @@ const api: DesktopApi = {
   registerMcp: driver => invoke({ method: 'registerMcp', driver }),
   detect: driver => invoke({ method: 'detect', driver }),
   listPreferences: (patch, seed) => invoke({ method: 'listPreferences', patch, seed }),
-  publishPhoneCatalog: catalog => invoke({ method: 'publishPhoneCatalog', catalog }),
-  remoteStatus:()=>invoke({method:'remoteStatus'}),
-  remoteDisconnect:()=>invoke({method:'remoteDisconnect'}),
-  remoteSendFiles:()=>invoke({method:'remoteSendFiles'}),
-  remoteConfig:patch=>invoke({method:'remoteConfig',patch}),
-  remoteAuthorize:(deviceId,allowed)=>invoke({method:'remoteAuthorize',deviceId,allowed}),
-  remoteRequestPermission:permission=>invoke({method:'remoteRequestPermission',permission}),
-  onRemoteStatus:listener=>listen('remoteStatus',listener),
-  phoneSettings: address => invoke({ method: 'phoneSettings', address }),
   sleepSettings: change => invoke({ method: 'sleepSettings', change }),
-  startPair: (address, copied) => invoke({ method: 'startPair', address, copied }),
-  confirmPair: code => invoke({ method: 'confirmPair', code }),
-  cancelPair: () => invoke({ method: 'cancelPair' }),
-  onPair: listener => listen('pair', listener),
   checkUpdate: () => invoke({ method: 'checkUpdate' }),
   installUpdate: () => invoke({ method: 'installUpdate' }),
   setLanguage: language => invoke({ method: 'setLanguage', language }),
@@ -137,18 +123,6 @@ const api: DesktopApi = {
   onNotices: listener => listen('notices', listener),
   terminal: (action, turnId) => invoke({ method: 'terminal', action, turnId }),
   onTerminal: listener => listen('terminal', listener),
-  getSettings: () => invoke({ method: 'getSettings' }),
-  preparePairing: () => invoke({ method: 'preparePairing' }),
-  saveRelay: (address, password) => invoke({ method: 'saveRelay', address, password }),
-  testRelay: () => invoke({ method: 'testRelay' }),
-  revokeRelay: deviceId => invoke({ method: 'revokeRelay', deviceId }),
-  copyRelayInstructions: () => invoke({ method: 'copyRelayInstructions' }),
-  onRelay(listener) {
-    const receive = (_event: IpcRendererEvent, json: string) => listener(JSON.parse(json))
-    ipcRenderer.on('relay', receive)
-    void invoke({ method: 'subscribeCounts' })
-    return () => { ipcRenderer.removeListener('relay', receive) }
-  },
   saveProviderKey: (provider, key) => invoke({ method: 'saveProviderKey', provider, key }),
   onService(listener) {
     const receive = (_event: IpcRendererEvent, json: string) => listener(JSON.parse(json))

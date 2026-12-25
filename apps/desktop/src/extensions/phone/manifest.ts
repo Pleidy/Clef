@@ -7,7 +7,7 @@ export const manifest = {
   keywords:'扫码 配对 设备 pairing relay',
   requires:[],
   data:{
-    files:['phones.json', 'relay-devices.json'],
+    files:['phones.json', 'phones.json.new', 'relay-devices.json', 'relay-devices.json.tmp', 'phone-https.json'],
     settings:['phonePort', 'pairedPhones', 'relay'],
     services:['device', 'relay'],
     storage:['clef:phone-note:*'],

@@ -109,15 +109,11 @@ function settleExit(child: ReturnType<typeof spawn>, graceful: boolean) {
     }
     const finish = () => {
       child.off('close', finish)
-      child.off('error', finish)
       clearTimeout(kill)
-      clearTimeout(deadline)
       resolve()
     }
     const kill = graceful ? setTimeout(terminate, 700) : undefined
-    const deadline = setTimeout(finish, graceful ? 1500 : 500)
     child.once('close', finish)
-    child.once('error', finish)
     if (graceful) {
       try { child.stdin?.end('{"type":"shutdown"}\n') } catch { terminate() }
     } else terminate()

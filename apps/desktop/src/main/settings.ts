@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { ProviderAdminCommand } from '@clef/contracts'
-import { once } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
-import { createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Keychain, SettingsStore } from '../ports'
 import { keychainServices, normalizeProviderSettings } from '../resources'
@@ -50,30 +48,6 @@ export function fileSettings(directory: string, onSleepChange?: (enabled: boolea
       onSleepChange?.(settings.preventSleep)
     }
   }
-}
-
-async function freePort() {
-  const server = createServer()
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const { port } = server.address() as AddressInfo
-  await server[Symbol.asyncDispose]()
-  return port
-}
-
-export async function phonePort(store: SettingsStore, allocate = freePort) {
-  const settings = await store.read()
-  if (settings.phonePort) return settings.phonePort
-  const port = await allocate()
-  settings.phonePort = port
-  await store.write(settings)
-  return port
-}
-
-export async function saveRelay(store: SettingsStore, keychain: Keychain, address: string, password: string) {
-  const passwordRef = { service: keychainServices.relay, account: 'deployment' }
-  await keychain.set(passwordRef, password)
-  await store.write({ ...await store.read(), relay: { address, passwordRef } })
 }
 
 export async function saveProviderKey(store: SettingsStore, keychain: Keychain, provider: string, key: string) {

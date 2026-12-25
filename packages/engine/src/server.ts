@@ -11,13 +11,12 @@ import { openLedger, preflightStatus } from './ledger.ts'
 import { desktopPeer } from './projections/peer.ts'
 import { desktopPeer as shellPeer } from './terminals/desktop.ts'
 import { actor } from './decisions/wire.ts'
-import { relayClient } from './relay-client/index.ts'
+import { engineExtensions } from './extensions/control.ts'
 import { managementPeer } from './management.ts'
-import { phoneServer } from './phone/index.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
 
-function peer(ledger: Ledger, session: WireSession, desktopSocket: boolean, clock?: CommandServices['clock'], phones?: Awaited<ReturnType<typeof phoneServer>>) {
+function peer(ledger: Ledger, session: WireSession, desktopSocket: boolean, clock?: CommandServices['clock'], extensions?: ReturnType<typeof engineExtensions>) {
   const versions = desktopSocket ? desktopVersions : localVersions
   let version: number | undefined
   let by: ReturnType<typeof actor> | undefined
@@ -116,8 +115,8 @@ function peer(ledger: Ledger, session: WireSession, desktopSocket: boolean, cloc
       if (desktopSocket ? frame.client !== 'desktop' : frame.client !== 'cli' && frame.client !== 'mcp') return session.close()
       const selected = Math.min(frame.versions.max, versions.max)
       if (!desktopSocket) version = selected
-      by = actor(frame.client, session.phoneId)
-      if (frame.client === 'desktop' && !session.phoneId) shell = shellPeer(ledger, session, phones)
+      by = actor(frame.client)
+      if (desktopSocket) shell = shellPeer(ledger, session, extensions)
       return send({ type: 'welcome', host: localHost, versions, version: selected })
     }
     if (frame.type === 'desktop.shell') return shell ? shell(frame) : session.close()
@@ -193,30 +192,18 @@ export async function startEngine(directory: string, path = localSocketPath(dire
     triggers = await triggerService(directory, ledger)
     workflows = await workflowService(directory)
   }
-  let relay!: ReturnType<typeof relayClient>
+  let extensions:ReturnType<typeof engineExtensions>|undefined
   const peers = new WeakMap<WireSession, ReturnType<typeof managementPeer>>()
   let socket: Awaited<ReturnType<typeof listenUnix>> | undefined
   const desktopPath = desktopSocketPath(directory)
-  let mobile!: Awaited<ReturnType<typeof phoneServer>>
   async function activate() {
     ledger = await openLedger(directory, keys, services)
     ledger.prefs.listeners.add(() => { for (const update of ledger.listeners) update() })
-    mobile = await phoneServer(directory, ledger, () => paused, services.clock)
-    relay = relayClient(directory, {
-      onSession(session) {
-        if (mobile.device(session.phoneId!)) return mobile.listener.onSession(session, true)
-        session.close()
-      },
-      onMessage(data, session) {
-        if (mobile.device(session.phoneId!)) return mobile.listener.onMessage(data, session)
-        session.close()
-      },
-    }, undefined, mobile.revoke)
-    mobile.useRelay(relay)
-    if (paused) await mobile.activate()
+    extensions=engineExtensions({directory,ledger,paused:()=>paused,clock:services.clock})
+    await extensions.initialize()
     if (paused) await startServices()
     paused = false
-    void relay.reload()
+    await extensions.ready()
   }
   try {
     if (!paused) await activate()
@@ -235,13 +222,13 @@ export async function startEngine(directory: string, path = localSocketPath(dire
     const desktop = await listenUnix(desktopPath, {
       onSession(session) {
         if (paused) return session.close()
-        peers.set(session, managementPeer(ledger.prefs, session, peer(ledger, session, true, services.clock, mobile), mobile, relay.manage))
+        peers.set(session, managementPeer(ledger.prefs, session, peer(ledger, session, true, services.clock, extensions), extensions))
       },
       onMessage: listener.onMessage,
     })
     return {
       path, desktopPath, activate,
-      get relay() { return relay },
+      get extensions() { return extensions!.active },
       handover: () => triggers!.handover(),
       async drain() {
         await workflows?.close()
@@ -254,10 +241,9 @@ export async function startEngine(directory: string, path = localSocketPath(dire
       async close() {
         await workflows?.close()
         await triggers?.close()
-        await relay?.close()
+        await extensions?.close()
         await desktop.close()
         await socket!.close()
-        await mobile?.close()
         await ledger?.close()
       },
     }
@@ -265,8 +251,7 @@ export async function startEngine(directory: string, path = localSocketPath(dire
     await workflows?.close()
     await triggers?.close()
     await socket?.close()
-    await relay?.close()
-    await mobile?.close()
+    await extensions?.close()
     await ledger?.close()
     throw error
   }

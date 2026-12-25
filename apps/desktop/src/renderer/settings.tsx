@@ -33,7 +33,7 @@ function Projects() {
     <div className="row"><h2>{t('项目目录', 'Projects')}</h2><span className="stretch"/>
       <button disabled={busy} onClick={() => run(async () => { if (await api.selectProject()) set(await api.projects()) })}>
         {t('添加项目', 'Add project')}</button></div>
-    <p>{t('项目和模型配置自动同步到已配对的手机。移出列表会保留项目文件。', 'Projects and model profiles sync to paired phones. Removing a project keeps its files.')}</p>
+    <p>{t('移出列表会保留项目文件。', 'Removing a project keeps its files.')}</p>
     {projects.map(p => <form key={p.projectId + p.name} className="entry" onSubmit={event => {
       event.preventDefault()
       const name = String(new FormData(event.currentTarget).get('name')).trim()
@@ -93,7 +93,7 @@ function directory() {
 }
 
 function currentPage(route: Route) {
-  return route.panel === 'phone' || route.panel === 'updates' ? route.panel : route.settingsPage ?? 'providers'
+  return route.panel === 'updates' ? route.panel : route.settingsPage ?? 'providers'
 }
 
 export function SettingsLocation({ route, open }: { route: Route; open(route: Route): void }) {

@@ -1,4 +1,4 @@
-import { Answer, Driver, ListPatch, PhoneCatalog, TerminalCommand } from '@clef/contracts'
+import { Answer, Driver, ListPatch, TerminalCommand } from '@clef/contracts'
 import type { LocalEngine } from '@clef/client-runtime/local'
 import { localFile, parseRoute } from './routes'
 import { app, dialog, globalShortcut, Menu, shell } from 'electron'
@@ -12,33 +12,23 @@ import { management, managementRequests } from './management'
 import { registerProjectMcp } from './integrations'
 import type { shellLink } from './link'
 import type { notificationCenter } from './notifications'
-import type { phonePairing } from './phone'
 
 const id = z.string().min(1)
 const driver = z.enum(['claude', 'codex'])
 export const shellRequest = z.discriminatedUnion('method', [
   ...managementRequests,
   z.strictObject({ method: z.literal('openLink'), href: z.url({ protocol: /^(clef|file|https?)$/ }) }),
-  z.strictObject({method:z.enum(['remoteStatus','remoteDisconnect','remoteSendFiles'])}),
-  z.strictObject({method:z.literal('remoteAuthorize'),deviceId:id,allowed:z.boolean()}),
-  z.strictObject({method:z.literal('remoteRequestPermission'),permission:z.enum(['accessibility','screen','speech']).optional()}),
-  z.strictObject({method:z.literal('remoteConfig'),patch:z.strictObject({
-    enabled:z.boolean().optional(),stayAwake:z.boolean().optional(),qualityPreset:z.enum(['auto','high','balanced','saver']).optional()
-  })}),
   z.strictObject({ method: z.literal('codexHistoryRoots'), edit: z.union([z.literal('add'), z.strictObject({ remove: id })]).optional() }),
   z.strictObject({ method: z.literal('pageError'), name: z.string(), stack: z.string() }),
   z.strictObject({ method: z.literal('preferences'), masterCopies: z.boolean().optional(), worktrees: z.enum(['choose','default']).optional(), policy: z.enum(['parallel', 'queue', 'worktree']).optional() }),
   z.strictObject({ method: z.literal('selectProject'), path: id.refine(isAbsolute).optional() }),
   z.strictObject({ method: z.literal('providerPath'), driver: Driver, path: z.string().optional() }),
   z.strictObject({ method: z.enum(['integrationPaths', 'readActivity', 'quit', 'finishWelcome', 'storage', 'reclaim', 'awayActivity', 'dictate',
-    'cancelPair', 'notices', 'quickNotices', 'checkUpdate', 'installUpdate']) }),
-  z.strictObject({ method: z.literal('showPanel'), panel: z.enum(['home', 'welcome', 'settings', 'terminal', 'inbox', 'phone', 'updates', 'session']) }),
+    'notices', 'quickNotices', 'checkUpdate', 'installUpdate']) }),
+  z.strictObject({ method: z.literal('showPanel'), panel: z.enum(['home', 'welcome', 'settings', 'terminal', 'inbox', 'updates', 'session']) }),
   z.strictObject({ method: z.literal('detect'), driver }),
   z.strictObject({ method: z.literal('registerMcp'), driver }),
   z.strictObject({ method: z.literal('listPreferences'), patch: ListPatch, seed: z.boolean() }),
-  z.strictObject({ method: z.literal('publishPhoneCatalog'), catalog: PhoneCatalog }),
-  z.strictObject({ method: z.literal('startPair'), address: id.optional(), copied: z.boolean().optional() }),
-  z.strictObject({ method: z.literal('confirmPair'), code: id }),
   z.strictObject({ method: z.literal('saveShortcut'), value: z.string() }),
   z.strictObject({ method: z.literal('setLogin'), value: z.boolean() }),
   z.strictObject({ method: z.literal('mute'), project: id, value: z.boolean() }),
@@ -50,9 +40,9 @@ export const shellRequest = z.discriminatedUnion('method', [
 export type ShellCall = z.infer<typeof shellRequest>
 
 export function shellActions(directory: string, store: SettingsStore, local: LocalEngine,
-  link: ReturnType<typeof shellLink>, center: ReturnType<typeof notificationCenter>, phone: ReturnType<typeof phonePairing>,
-  navigate: (route: Route) => void, update: (path: string) => void, t: (zh: string, en: string) => string, keychain: import('../ports').Keychain, remote: ReturnType<typeof import('./remote').remoteController>) {
-  const manage = management(store, local, link, phone, keychain)
+  link: ReturnType<typeof shellLink>, center: ReturnType<typeof notificationCenter>,
+  navigate: (route: Route) => void, update: (path: string) => void, t: (zh: string, en: string) => string, keychain: import('../ports').Keychain) {
+  const manage = management(store, local, link, keychain)
   function integrationPaths() {
     const resourcesDir = app.isPackaged ? process.resourcesPath : join(import.meta.dirname, '../../../../packages/engine/dist')
     const engine = app.isPackaged ? join(resourcesDir, 'clefd') : resourcesDir
@@ -83,12 +73,6 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
           if (path && (await lstat(path).catch(() => undefined))?.isFile()) shell.showItemInFolder(path)
           return
         }
-        case 'remoteStatus': return remote.status()
-        case 'remoteDisconnect': return remote.disconnect()
-        case 'remoteRequestPermission': return remote.permissions(call.permission)
-        case 'remoteAuthorize': return remote.authorize(call.deviceId,call.allowed)
-        case 'remoteConfig': return remote.configure(call.patch)
-        case 'remoteSendFiles': return remote.sendFiles()
         case 'ready': case 'setLanguage': return
         case 'quit': return app.quit()
         case 'dictate': return Menu.sendActionToFirstResponder('startDictation:')
@@ -173,10 +157,6 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
         }
         case 'detect': return link.detect(call.driver)
         case 'listPreferences': return listPreferences(directory, call.patch, call.seed)
-        case 'publishPhoneCatalog': return phone.devices(call.catalog)
-        case 'startPair': return phone.start(call.address, call.copied)
-        case 'confirmPair': return phone.confirm(call.code)
-        case 'cancelPair': return phone.cancel()
         case 'terminal': return link.terminal(call.action, call.action.kind === 'open' ? (await store.read()).project : undefined)
         case 'quickNotices': return center.quickList()
         case 'notices': return center.list()

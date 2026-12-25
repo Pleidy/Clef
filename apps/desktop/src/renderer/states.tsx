@@ -1,3 +1,6 @@
+import { extensions } from '../extensions/renderer'
+import { useExtensions } from './extension-state'
+import type { Route } from '../ports'
 import { Acknowledgement } from './Acknowledgement'
 import { failureId } from '@clef/contracts'
 import { useSyncExternalStore, type ReactNode } from 'react'
@@ -54,17 +57,19 @@ export function useNetwork() {
   return useSyncExternalStore(subscribeNetwork, () => navigator.onLine)
 }
 
-export function Connection({ disconnected, phone }: { disconnected: boolean; phone?(): void }) {
+export function Connection({ disconnected, open }: { disconnected: boolean; open?(route:Route): void }) {
+  const states=useExtensions()
+  const entry=open&&extensions.find(e=>e.connectivity&&states[e.manifest.id]?.phase==='running')
   return <div role="status" className="connection-notice">
     {disconnected ? <Unplug size={18}/> : <WifiOff size={18}/>}
     <div className="stretch">
       <b>{disconnected ? t('本机引擎已断开', 'Local engine disconnected') : t('网络已离线', 'Network offline')}</b>
-      <p>{!phone ? t('连接恢复后，会话将自动同步。', 'Sessions sync on reconnect.') :
+      <p>{!entry ? t('连接恢复后，会话将自动同步。', 'Sessions sync on reconnect.') :
         disconnected ? t('当前显示上次同步的记录。重新连接后可发送消息。', 'Showing the last sync. Reconnect to send messages.') :
         t('本机引擎仍在运行。网络恢复后，手机会继续同步。', 'The local engine is running. Mobile sync will resume when you’re online.')}</p>
     </div>
     {disconnected ? <Button onClick={window.clef.reconnect}><RefreshCw size={13}/>{t('重新连接', 'Reconnect')}</Button> :
-      <Button onClick={phone}>{t('手机与中继', 'Mobile & relay')}<ArrowUpRight size={13}/></Button>}
+      entry&&<Button onClick={()=>open!({panel:'settings',settingsPage:entry.manifest.id})}>{t(...entry.manifest.name)}<ArrowUpRight size={13}/></Button>}
   </div>
 }
 

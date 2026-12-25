@@ -52,24 +52,26 @@ export function ExtensionPage({entry,entries,states,open,visible}:{
   async function toggle(enable:boolean) {
     const action=enable?'enable':'disable'
     const others=related(manifests,id,enable).filter(key=>key!==id&&(states[key].phase==='disabled')===enable)
-    const warning=enable?undefined:await entry.disconnectWarning?.()
+    const warning=enable?'':(await Promise.all([...others,id].filter(key=>states[key].phase==='running')
+      .map(key=>entries.find(e=>e.manifest.id===key)?.disconnectWarning?.()))).join('')
     if(!others.length&&!warning)return apply(action)
     const names=[title,...others.map(name)].join(t('和',' and '))
     const requires=enable?title:others.map(name).join(t('、',', '))
     const required=enable?others.map(name).join(t('、',', ')):title
     const dependency=others.length?t(requires+'依赖'+required+'。',requires+' requires '+required+'. '):''
     ask({action,title:enable?t('启用'+names+'？','Enable '+names+'?'):t('停用'+names+'？','Disable '+names+'?'),
-      body:(warning??'')+dependency+(enable?t('启用后可继续使用原有设置。','Your existing settings will be used.'):entry.disableMessage?.()??t('停用后数据和设置都会保留。','Your data and settings will be kept.')),
+      body:enable ? entry.enableMessage?.()??dependency+t('启用后可继续使用原有设置。','Your existing settings will be used.') :
+        (warning?warning+'\n\n':dependency)+(entry.disableMessage?.()??t('停用后数据和设置都会保留。','Your data and settings will be kept.')),
       button:others.length>1 ? (enable?t('全部启用','Enable all'):t('全部停用','Disable all')) :
         enable?t('启用这两项','Enable both'):others.length?t('停用这两项','Disable both'):t('停用','Disable')})
   }
   const control=state.managed&&<input type="checkbox" role="switch" className="switch" aria-label={title} disabled={busy}
     checked={phase!=='disabled'&&phase!=='starting'} onChange={e=>void toggle(e.target.checked)}/>
   const retained=<>
-    {missing.length>0&&<p>{t('需要先启用'+missing.map(name).join('、')+'。','Requires '+missing.map(name).join(', ')+'.')}</p>}
+    {missing.length>0&&<p className="extension-requires">{t('需要先启用'+missing.map(name).join('、')+'。','Requires '+missing.map(name).join(', ')+'.')}</p>}
     {(state.hasData||storage.length>0)&&<div className="extension-retained">{t('数据已保留','Data retained')}
       <button onClick={()=>ask({action:'clear',title:t('清除「'+title+'」的数据？','Clear data for '+title+'?'),
-        body:t(...data.description)+t('删除后无法恢复。',' This can’t be undone.'),button:t('清除数据','Clear data')})}>
+        body:entry.clearMessage?.(state.count??0)??t(...data.description)+t('删除后无法恢复。',' This can’t be undone.'),button:t('清除数据','Clear data')})}>
         {t('清除数据…','Clear data…')}</button></div>}
   </>
   const failed=phase==='failed'||phase==='stopFailed'

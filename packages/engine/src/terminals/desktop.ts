@@ -8,7 +8,7 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 
 // Only a local desktop Hello can create this extension. A peer watches at most
 // one byte stream, independently of its inbox and the global counts.
-export function desktopPeer(ledger: Ledger, session: WireSession, phones?: Awaited<ReturnType<typeof import('../phone/index.ts').phoneServer>>) {
+export function desktopPeer(ledger: Ledger, session: WireSession, extensions?: ReturnType<typeof import('../extensions/control.ts').engineExtensions>) {
   let closed = false
   let pool: Awaited<ReturnType<Ledger['terminals']>>
   let consumerId: string
@@ -88,7 +88,7 @@ export function desktopPeer(ledger: Ledger, session: WireSession, phones?: Await
   const update = () => { void ledger.serial(refresh).catch(() => session.close()) }
   void session.closed.then(() => {
     closed = true
-    phones?.watchers.delete(send)
+    extensions?.unsubscribe(send)
     ledger.listeners.delete(update)
     output.quickListeners.delete(quickChanged)
     ledger.prefs.listeners.delete(preferences)
@@ -102,7 +102,7 @@ export function desktopPeer(ledger: Ledger, session: WireSession, phones?: Await
     if (action.kind === 'storage') return ledger.files.storage(action.reclaim).then(usage =>
       send({ type: 'desktop.storage', requestId, usage }))
     if (action.kind === 'notices') {
-      phones?.subscribe(send)
+      extensions?.subscribe(send)
       consumerId = action.consumerId
       ledger.prefs.listeners.add(preferences)
       ledger.settingsListeners.add(settings)

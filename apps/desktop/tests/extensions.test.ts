@@ -80,7 +80,7 @@ it('isolates start and stop failures and permits retry',async()=>{
 it('imports legacy flags only on first launch',async()=>{
   using dir=temp()
   const ctx=context(dir.path)
-  const entries=Object.values(registry).map(entry=>({...entry,start:undefined}))
+  const entries=Object.values<MainExtension>(registry).map(entry=>({...entry,start:undefined}))
   const write=(name:string,value:object)=>writeFileSync(join(dir.path,name+'.json'),JSON.stringify(value))
   write('modeldial',{data:{enabled:true}})
   write('live-report',{enabled:true})
@@ -188,4 +188,54 @@ it('bounds shutdown during an unfinished disable',async()=>{
     await vi.advanceTimersByTimeAsync(2000)
     await quit
   }finally{vi.useRealTimers()}
+})
+
+it('records offline intent, allows independent changes, times out and reconciles when the engine returns',async()=>{
+  using dir=mkdtempDisposableSync('/tmp/sh-offline-')
+  const base=entry('base',[])
+  base.engine=true
+  const host=extensionHost([base,entry('other',[])],context(dir.path))
+  await host.initialize()
+  const enabling=host.manage('base','enable')
+  await vi.waitFor(()=>expect(host.states().base.phase).toBe('starting'))
+  const stopping=host.manage('base','disable')
+  await enabling
+  await host.manage('other','enable')
+  expect(host.states().other.phase).toBe('running')
+  expect(JSON.parse(readFileSync(join(dir.path,'extensions.json'),'utf8')).enabled.base).toBe(false)
+  await stopping
+  expect(host.states().base.phase).toBe('stopFailed')
+  const {listenUnix}=await import('@clef/wire')
+  const socket=await listenUnix(join(dir.path,'com.clef.extensions.v1.sock'),{
+    onSession(){},onMessage(data,link){link.send({...data as {version:number},ok:true,enabled:false})},
+  })
+  try{
+    host.connected()
+    await vi.waitFor(()=>expect(host.states().base.phase).toBe('disabled'))
+  }finally{await host.stop();await socket.close()}
+},15000)
+
+it('uses the last intent when re-enabled during engine shutdown',async()=>{
+  using dir=mkdtempDisposableSync('/tmp/sh-version-')
+  const base=entry('base',[],[],true)
+  base.engine=true
+  const host=extensionHost([base],context(dir.path))
+  const received=Promise.withResolvers<void>()
+  const {listenUnix}=await import('@clef/wire')
+  const socket=await listenUnix(join(dir.path,'com.clef.extensions.v1.sock'),{
+    onSession(){},onMessage(data,link){
+      const {version}=data as {version:number}
+      if(version===2)return received.resolve()
+      link.send({version,ok:true,enabled:true})
+    },
+  })
+  try{
+    await host.initialize()
+    const stopping=host.manage('base','disable')
+    await received.promise
+    await host.manage('base','enable')
+    await stopping
+    expect(host.states().base.phase).toBe('running')
+    expect(JSON.parse(readFileSync(join(dir.path,'extensions.json'),'utf8'))).toEqual({version:3,enabled:{base:true}})
+  }finally{await host.stop();await socket.close()}
 })

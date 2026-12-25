@@ -8,44 +8,27 @@ export type TriggerItem = {
   summary: Record<string, unknown> | null; error: string | null
 }
 import type {
-  Decision, ProviderNetwork, QuickNotice, QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, RelayStatus, UsageReport,
-  AdminResult, Driver, FeatureProgress, FileAction, FilePage, FileQuery, GitAction, PairedDevice, PhoneNotice, ProjectList,
-  ProviderAdminCommand, Receipt, SessionInfo, AgentPage, Answer, Counts, LocalCatalog, StorageUsage, DesktopActivity, DesktopNotice, ProviderHealth, ServiceStatus, TerminalCommand, TerminalEvent, TerminalTab,
+  Decision, ProviderNetwork, QuickNotice, QuickQuestion, ListPatch, CatalogModel, Command, Execution, ProviderRoute, UsageReport,
+  AdminResult, Driver, FeatureProgress, FileAction, FilePage, FileQuery, GitAction, ProjectList,
+  ProviderAdminCommand, Receipt, SessionInfo, AgentPage, Answer, Counts, StorageUsage, DesktopActivity, DesktopNotice, ProviderHealth, ServiceStatus, TerminalCommand, TerminalEvent, TerminalTab,
 } from '@clef/contracts'
-import type { DeviceAction, Endpoint, Model, ModelEdit, ModelSettings, ProjectEdit } from './main/management'
+import type { Endpoint, Model, ModelEdit, ModelSettings, ProjectEdit } from './main/management'
 import type { KeyRef } from '@clef/keychain'
-export { default as relayInstructions } from '../../../packages/relay/DEPLOY.txt?raw'
-export type { Counts, KeyRef, Model, Endpoint, ModelEdit, ModelSettings, RelayStatus }
+export type { Counts, KeyRef, Model, Endpoint, ModelEdit, ModelSettings }
 
 export interface Keychain {
   get?(ref: KeyRef): Promise<string>
   set(ref: KeyRef, secret: string): Promise<void>
 }
 
-export interface RelaySettings {
-  address: string
-  passwordRef: KeyRef
-}
-
-export type RemoteConfig = { enabled:boolean; allowedDevices:string[]; port?:number; stayAwake:boolean; qualityPreset:'auto'|'high'|'balanced'|'saver' }
-export type Permission = 'accessibility'|'screen'|'speech'
-export type RemoteStatus = {
-  telemetry?:{stage?:string;codec?:string;fps:number;rtt:number;route:string;transfer?:number}
-  config:RemoteConfig; devices:PairedDevice[]; browserDevices:string[]; permissions?:Record<Permission,boolean>
-  active?:string; canSendFiles?:boolean; listening:boolean; error?:string
-}
 export interface Settings {
-  remoteControl?: RemoteConfig
   worktreeRoot?: string
   settingsVersion?: number
   workspaceConflictPolicy?: 'parallel' | 'queue' | 'worktree'
-  phonePort?: number
   project?: string
   onboarded?: boolean
   shortcut?: string
   muted?: string[]
-  pairedPhones?: string[]
-  relay?: RelaySettings
   providers?: Partial<Record<Driver, { enabled?: boolean; authMode?: string; network?: ProviderNetwork; modelProfiles?: Model[] }>>
   modelServices?: import('./main/model-config').ModelService[]
   customProviders?: (Endpoint & { modelProfiles?: Model[] })[]
@@ -62,21 +45,14 @@ export interface SettingsStore {
   write(settings: Settings): Promise<void>
 }
 
-export type ProbeResult =
-  | { status: 'connected'; path: 'relay'; latencyMs: number }
-  | { status: 'unavailable'; reason?: RelayStatus['reason'] }
-
 export interface Engine {
-  testRelay(relay: RelaySettings): Promise<ProbeResult>
-  reloadRelay?(): Promise<RelayStatus>
-  revokeRelay?(deviceId: string): Promise<RelayStatus>
   subscribeCounts(listener: (counts: Counts) => void): () => void
 }
 
-export type Panel = 'home' | 'welcome' | 'settings' | 'terminal' | 'inbox' | 'updates' | 'phone' | 'session'
+export type Panel = 'home' | 'welcome' | 'settings' | 'terminal' | 'inbox' | 'updates' | 'session'
 export type ExtensionStates = Record<string, {
   phase:'disabled'|'starting'|'running'|'stopping'|'failed'|'stopFailed'
-  managed:boolean; hasData:boolean
+  managed:boolean; hasData:boolean; count?:number
 }>
 export type SettingsPage = 'providers' | 'models' | 'history' | 'power' | 'storage' | 'notifications' | 'triggers' | 'updates' | 'diagnostics'
   | 'appearance' | 'general' | 'integrations' | keyof typeof import('./extensions/main')
@@ -250,13 +226,6 @@ export type Preferences = {
   worktreeRoot?: string
   workspaceConflictPolicy: 'parallel' | 'queue' | 'worktree'
 }
-export type PairState = { kind: 'verify'; code: string; phoneId: string } | { kind: 'active'; phoneId: string }
-  | { kind: 'expired' } | { kind: 'failed' }
-
-export type PhoneSettings = Extract<PhoneNotice, { type: 'phone.devices' }> & {
-  addresses: { name: string; kind: 'lan' | 'overlay'; address: string }[]
-}
-export type SleepSettings = Pick<Settings, 'preventSleep' | 'idleSleep'> & { onBattery: boolean }
 
 export type LocalFileRequest = { href: string; externalId?: string }
 export type LocalFile = { name: string; path: string; size: number } & (
@@ -291,7 +260,6 @@ export interface DesktopApi extends SessionApi {
   projects(edit?: ProjectEdit): Promise<ProjectList>
   testModels(service: import('./main/model-config').ModelService, key?: string): Promise<string[]>
   modelSettings(edit?: ModelEdit): Promise<ModelSettings>
-  devices(action?: DeviceAction): Promise<PairedDevice[]>
   showPanel(panel: Panel): Promise<void>
   onPanel(listener: (route: Route) => void): () => void
   quit(): Promise<void>
@@ -311,20 +279,7 @@ export interface DesktopApi extends SessionApi {
   registerMcp(driver: ProviderHealth['driver']): Promise<boolean>
   detect(driver: ProviderHealth['driver']): Promise<ProviderHealth>
   listPreferences(patch: ListPatch, seed: boolean): Promise<ListPatch>
-  publishPhoneCatalog(catalog: LocalCatalog): Promise<string[]>
-  remoteStatus():Promise<RemoteStatus>
-  remoteConfig(patch:Partial<Pick<RemoteConfig,'enabled'|'stayAwake'|'qualityPreset'>>):Promise<void>
-  remoteAuthorize(deviceId:string,allowed:boolean):Promise<void>
-  remoteRequestPermission(permission?:Permission):Promise<void>
-  remoteDisconnect():Promise<void>
-  remoteSendFiles():Promise<void>
-  onRemoteStatus(listener:(status:RemoteStatus)=>void):()=>void
-  phoneSettings(address?: string): Promise<PhoneSettings>
   sleepSettings(change?: { key: 'preventSleep' | 'idleSleep'; enabled: boolean }): Promise<SleepSettings>
-  startPair(address?: string, copied?: boolean): Promise<string>
-  confirmPair(code: string): Promise<void>
-  cancelPair(): Promise<void>
-  onPair(listener: (event: PairState) => void): () => void
   checkUpdate(): Promise<Pick<AgentPage, 'currentVersion' | 'latestVersion' | 'state'>>
   installUpdate(): Promise<boolean>
   setLanguage(language: string): Promise<void>
@@ -348,13 +303,6 @@ export interface DesktopApi extends SessionApi {
   markRead(resultId: string): Promise<void>
   terminal(action: TerminalCommand, turnId?: string): Promise<TerminalTab[] | undefined>
   onTerminal(listener: (event: TerminalEvent) => void): () => void
-  getSettings(): Promise<{ relayAddress: string; phonePort: number | null }>
-  saveRelay(address: string, password: string): Promise<void>
-  testRelay(): Promise<ProbeResult>
-  revokeRelay(deviceId: string): Promise<RelayStatus>
-  copyRelayInstructions(): Promise<void>
-  onRelay(listener: (value: RelayStatus) => void): () => void
-  preparePairing(): Promise<number>
   saveProviderKey(provider: string, key: string): Promise<void>
   onService(listener: (value: ServiceStatus) => void): () => void
   onCounts(listener: (counts: Counts) => void): () => void
@@ -453,3 +401,5 @@ export interface SessionApi {
   readOutput(session: string, command: string): Promise<void>
   diff(session: string, turn: string): Promise<string>
 }
+
+export type SleepSettings = Pick<Settings, 'preventSleep' | 'idleSleep'> & { onBattery: boolean }

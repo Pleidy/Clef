@@ -45,7 +45,7 @@ it('stops the worker, timers and gauge, then restores saved display settings and
   writeFileSync(join(directory,'local-metrics.json'),JSON.stringify({settings}))
   const host=extensionHost([usage],{
     directory,store:fileSettings(directory),keychain:{get:vi.fn(),set:vi.fn()},open:vi.fn(),notify:vi.fn(),publish:vi.fn(),t:zh=>zh,
-    desktop:{home:directory,mainDirectory:directory,link:{item:async()=>[],query:async()=>({kind:'usage',turns:[],quotas:[]})} as never,
+    desktop:{catalogChanged:new Set(),home:directory,mainDirectory:directory,link:{item:async()=>[],query:async()=>({kind:'usage',turns:[],quotas:[]})} as never,
       summaries:new Map(),masterTitles:new Map(),chats:undefined,notices:[],watch:vi.fn(),navigate:vi.fn(),
       popup:()=>false,sessions:()=>undefined,running:()=>1,alarm:()=>undefined,locked:()=>false},
   })

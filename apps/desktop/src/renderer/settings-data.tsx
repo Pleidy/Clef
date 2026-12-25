@@ -1,3 +1,5 @@
+import { extensions } from '../extensions/renderer'
+import { useExtensions } from './extension-state'
 import { useEffect, useState } from 'react'
 import {
   Activity, Archive, ArrowUpRight, BellOff, Button, Camera, Card, ChevronRight, Cpu, Database, Eraser,
@@ -24,6 +26,7 @@ function Source({ row, masters }: { row: SessionRow; masters: Map<string, Master
 }
 
 export function Power({ records, masters, open, running, visible }: Sessions & { running: number; visible: boolean }) {
+  const states=useExtensions()
   const [sleep, set] = useState<SleepSettings>()
   const { run, busy, message } = useTask()
   useEffect(() => { if (visible) void run(async () => set(await api.sleepSettings())) }, [visible])
@@ -57,7 +60,7 @@ export function Power({ records, masters, open, running, visible }: Sessions & {
           }}/>
         </label>)}
       </section>
-      <div className="pref-hint"><Smartphone size={14}/>{t('合盖或电脑进入睡眠后，手机可能无法连接 Clef。', 'Closing the lid or putting this Mac to sleep may interrupt phone access.')}</div>
+      {extensions.some(e=>e.connectivity&&states[e.manifest.id]?.phase==='running')&&<div className="pref-hint"><Smartphone size={14}/>{t('合盖或电脑进入睡眠后，手机可能无法连接 Clef。', 'Closing the lid or putting this Mac to sleep may interrupt phone access.')}</div>}
     </>}
     <output>{message}</output>
     <div className="pref-head"><h2>{t('进行中的任务', 'Running tasks')}<Tag tone="count">{running}</Tag></h2>

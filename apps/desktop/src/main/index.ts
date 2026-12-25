@@ -9,9 +9,8 @@ import { desktopSocketPath } from '@clef/wire'
 import { mkdirSync, watch, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, clipboard, Menu, Notification, nativeImage, powerMonitor, powerSaveBlocker, protocol, shell, screen, Tray } from 'electron'
-import { relaySettings } from './relay'
-import { relayInstructions, type Counts, type Engine, type Route, type RelayStatus, type SessionRow, type SessionEvent } from '../ports'
+import { app, BrowserWindow, Menu, Notification, nativeImage, powerMonitor, powerSaveBlocker, protocol, shell, screen, Tray } from 'electron'
+import { type Counts, type Engine, type Route, type SessionRow, type SessionEvent } from '../ports'
 import { dataDirectory, dataVariable, productName } from '../resources'
 import { Sessions } from './sessions'
 import { previewExternalImage } from './attachment-preview'
@@ -19,10 +18,8 @@ import { localFiles, previewResponse } from './local-file'
 import { workflowClient } from './workflows'
 import { triggerClient } from './triggers'
 import { desktopHandler } from './ipc'
-import { remoteController } from './remote'
 import { shellLink } from './link'
 import { notificationCenter } from './notifications'
-import { phonePairing } from './phone'
 import { parseRoute } from './routes'
 import { fileSettings } from './settings'
 import { shellActions } from './shell'
@@ -41,9 +38,7 @@ const page = import.meta.env.DEV && process.env.ELECTRON_RENDERER_URL
 
 const keychain = macKeychain()
 const local = new LocalEngine(desktopSocketPath(directory), 'desktop')
-const relay = relaySettings(directory)
 const engine: Engine = {
-  ...relay,
   subscribeCounts: listener => local.subscribeCounts(listener)
 }
 let preventSleep = false
@@ -88,34 +83,15 @@ const center = notificationCenter(directory, store, local, navigate, (items, qui
   const number = [...runs.get(master) ?? []].indexOf(delivery.runId) + 1
   return title + ' › ' + (number ? 'Run ' + String(number).padStart(2, '0') : delivery.runId)
 }, session => !!window?.isFocused() && !window.isMinimized() && !!sessions?.showing(session))
-const phone = phonePairing(directory, event => publish('pair', event))
-let auditNotice:Notification|undefined
-const remote = remoteController(app.isPackaged ? join(process.resourcesPath,'remote/clef-remote-host')
-  : join(import.meta.dirname,'../../../../packages/remote-host/dist/clef-remote-host'),store,phone,state=>{
-  publish('remoteStatus',state)
-  if (tray && !tray.isDestroyed()) {
-    tray.setToolTip(state.active ? productName + ' · ' + t('远程控制中','Remote control active') + lastTitle : productName + lastTitle)
-
-    menus()
-    updatePower()
-  }
-},body=>{
-  if(!Notification.isSupported())return
-  auditNotice?.close()
-  const notice=new Notification({title:productName+' · '+t('远程控制','Remote control'),body,silent:true})
-  auditNotice=notice
-  notice.show()
-  setTimeout(()=>notice.close(),4000).unref()
-})
 const link = shellLink(directory, center.receive, event => publish('terminal', event), value=>{
   desktop.chats = value.chats
   extensions?.activity()?.changed()
   center.setNoted(value.noted ?? [])
   publish('preferences',value)
-},()=>{publish('settingsChanged',true);remote.refresh()},remote.devices,remote.offline)
-const actions = shellActions(directory, store, local, link, center, phone, navigate, path => service.update(path), t, keychain, remote)
+},()=>{publish('settingsChanged',true);extensions.settingsChanged()},event=>extensions.message(event),
+  ()=>extensions.offline(),()=>extensions.connected())
+const actions = shellActions(directory, store, local, link, center, navigate, path => service.update(path), t, keychain)
 
-actions.catalogChanged.add(phone.catalogChanged)
 
 let sessions: Sessions | undefined
 let initial: SessionEvent[] | undefined
@@ -124,7 +100,7 @@ let popup: BrowserWindow | undefined
 
 let extensions:ReturnType<typeof extensionHost>
 const desktop:Context['desktop']={
-  mainDirectory:import.meta.dirname,home:process.env.HOME??app.getPath('home'),link,summaries,
+  catalogChanged:actions.catalogChanged,mainDirectory:import.meta.dirname,home:process.env.HOME??app.getPath('home'),link,summaries,
   notices:[],masterTitles:new Map(),chats:undefined,
   popup:()=>!!popup,sessions:()=>sessions,navigate,running:()=>counts.running,locked:()=>locked,alarm:()=>extensions.alarm(),
   watch(ids){
@@ -146,7 +122,7 @@ app.once('before-quit', () => {
   extensions?.activity()?.dispose()
 })
 let lastTitle=''
-function popupHeight(){return Math.min(screen.getDisplayMatching(tray.getBounds()).workArea.height-12,remote.status().active?774:706)}
+function popupHeight(){return Math.min(screen.getDisplayMatching(tray.getBounds()).workArea.height-12,706+(extensions.menu()?.extraHeight??0))}
 let tray: Tray
 let trayMenu: Menu
 let language = 'zh-CN'
@@ -154,7 +130,6 @@ function t(zh: string, en: string) { return language === 'en' ? en : zh }
 let service: ReturnType<typeof watchService>
 let counts: Counts = { running: 0, needsYou: 0 }
 let status: ServiceStatus | undefined
-let relayStatus: RelayStatus | undefined
 let pending: Route | undefined
 let leftAt: number | undefined
 let away: { from: number; to: number } | undefined
@@ -194,11 +169,7 @@ function menus() {
     { label: t('检查更新…', 'Check for Updates…'), click: () => navigate({ panel: 'updates' }) },
   ]
   const quit = { role: 'quit', label: t('退出 ', 'Quit ') + productName } as const
-  const control: Electron.MenuItemConstructorOptions[] = remote.status().active ? [
-    ...(remote.status().canSendFiles ? [{label:t('发送文件到手机…','Send files to phone…'),click:()=>void remote.sendFiles().catch(()=>{})}]:[]),
-    {label:t('远程控制中 · 断开','Remote control · Disconnect'),click:remote.disconnect},
-    {type:'separator'}
-  ] : []
+  const control=extensions.menu()?.items??[]
   trayMenu = Menu.buildFromTemplate([...control, { label: t('打开工作区', 'Open workspace'), click: openWindow }, ...tools, quit])
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: productName, submenu: [...tools, { type: 'separator' }, { role: 'hide', label: t('隐藏 ', 'Hide ') + productName }, quit] },
@@ -329,10 +300,8 @@ function createWindow(menu: boolean) {
         watcher.on('error', unwatch)
       } catch { unwatch() }
     },
-    copyRelayInstructions: () => clipboard.writeText(relayInstructions),
     subscribeCounts() {
       send(win, 'counts', counts)
-      if (relayStatus) send(win, 'relay', relayStatus)
       if (status) send(win, 'service', status)
     },
     async shell(call) {
@@ -384,7 +353,7 @@ function createWindow(menu: boolean) {
         view.close()
         sessions = undefined
       }
-      void phone.cancel()
+      extensions.windowClosed()
       link.unwatch()
     }
   })
@@ -421,20 +390,27 @@ if (!app.requestSingleInstanceLock()) {
       if(locked||quitting)return
       const item=extensions.activity()?.tray()
       const alert=extensions.alarm()
-      const tooltip=(item?.tooltip??'')+(alert?' · '+alert:'')
+      const tooltip=(extensions.menu()?.tooltip??'')+(item?.tooltip??'')+(alert?' · '+alert:'')
       if(lastTitle===tooltip)return
       const icon=item?.title&&item.image()
       tray.setImage(icon||trayIcon)
       tray.setTitle(icon?'':item?.title??'',{fontType:'monospacedDigit'})
-      tray.setToolTip(productName+(remote.status().active?' · '+t('远程控制中','Remote control active'):'')+tooltip)
+      tray.setToolTip(productName+tooltip)
       lastTitle=tooltip
     }
     const open=(id:string)=>navigate({panel:'settings',settingsPage:id as keyof typeof registry})
+    let menuSize=0
     let lastAlarm:string|undefined
-    extensions=extensionHost(Object.values(registry),{
+    extensions=extensionHost(Object.values<registry.MainExtension>(registry),{
       directory,store,keychain,desktop,t,open,
       publish(channel,value,target) {
         publish(channel,value,target)
+        const size=extensions.menu()?.items.length??0
+        if(size!==menuSize){
+          menuSize=size
+          menus()
+          renderTray()
+        }
         const alarm=extensions.alarm()
         const changed=alarm!==lastAlarm
         if (changed) {
@@ -456,13 +432,12 @@ if (!app.requestSingleInstanceLock()) {
     menus()
     tray.on('right-click', () => tray.popUpContextMenu(trayMenu))
     let unsubscribe: (() => void) | undefined
-    let relayLink: ReturnType<typeof relay.watchRelay> | undefined
     service = watchService(directory, (next, connected) => {
       const previous = status?.phase
       status = next
       publish('service', next)
       if (next.phase === 'updated' && previous === 'trial') {
-        void remote.stop().then(()=>{app.relaunch();app.quit()})
+        void extensions.stop().then(()=>{app.relaunch();app.quit()})
       } else if (connected || previous === 'trial' || (next.phase === 'rolledBack' && previous === 'waiting')) {
         triggers.subscribe()
         workflows.subscribe()
@@ -474,18 +449,6 @@ if (!app.requestSingleInstanceLock()) {
         link.start()
         extensions.activity()?.invalidate()
         if (connected && next.phase === 'updated' && next.version === app.getVersion()) navigate({ panel: 'updates' })
-        void relayLink?.then(link => link.close(), () => {})
-        const watch = relay.watchRelay(value => {
-          relayStatus = value
-          publish('relay', value)
-        })
-        relayLink = watch
-        const offline = () => {
-          if (relayLink !== watch) return
-          relayStatus = { type: 'relay.status', status: 'error', reason: 'network', devices: [] }
-          publish('relay', relayStatus)
-        }
-        void watch.then(link => link.closed.then(offline), offline)
       }
     }, (ms, action) => {
       const timer = setTimeout(action, ms)
@@ -510,15 +473,13 @@ if (!app.requestSingleInstanceLock()) {
     }).catch(() => console.warn('无法恢复桌面设置'))
     app.once('will-quit', event => {
       event.preventDefault()
-      void Promise.allSettled([remote.stop(),extensions.stop()]).finally(() => setImmediate(() => app.quit()))
+      void extensions.stop().finally(() => setImmediate(() => app.quit()))
       setPreventSleep(false)
-      void relayLink?.then(link => link.close(), () => {})
       triggers.close()
       workflows.close()
       service.close()
       link.close()
       center.close()
-      phone.close()
       actions.register('')
       unsubscribe?.()
       tray.destroy()

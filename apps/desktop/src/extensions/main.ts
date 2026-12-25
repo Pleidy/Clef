@@ -1,3 +1,4 @@
+export type { MainExtension } from '../main/extensions'
 export { default as modeldial } from './modeldial/main'
 export { default as report } from './report/main'
 export { default as phone } from './phone/main'

@@ -16,7 +16,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { initialState, transition } from '@clef/orchestrator'
-import { externalReader } from '../phone/external.ts'
 import classic from '../../../providers/test/fixtures/gemini-0.20.0.json' with { type: 'json' }
 import current from '../../../providers/test/fixtures/gemini-0.74.0.json' with { type: 'json' }
 import { exitNetwork, mockExit } from '../../test/trace.ts'
@@ -335,11 +334,6 @@ it('distinguishes Gemini configuration from verified ACP authorization and permi
   expect(await request({ kind: 'history', driver: 'gemini' })).toMatchObject({ sessions: [{ loadSession: false }] })
   expect(await request({ kind: 'takeover', driver: 'gemini', runId: 'r', nativeId, prompt: 'test' }))
     .toEqual({ kind: 'error', code: 'gemini-upgrade-required' })
-  const send = vi.fn()
-  const phone = externalReader({ admin } as Parameters<typeof externalReader>[0], () => 'Gemini CLI', () => true, send)
-  await phone({ type: 'phone.history', session: nativeId, request: 'r' })
-  expect(send.mock.lastCall![0]).toMatchObject({ state: 'readonly' })
-  expect(send.mock.lastCall![0]).not.toHaveProperty('ticket')
   geminiCli(file, current)
   Object.assign(state.sessions.s, { providerSessionId: nativeId })
   expect(await admin.checkGemini('s', nativeId)).toBeUndefined()

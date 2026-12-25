@@ -9,8 +9,8 @@ export const consumerId = bundleId + '.notifications'
 
 export function shellLink(directory: string, notices: (items: DesktopNotice[], quickReplies: QuickNotice[]) => void,
   output: (event: TerminalEvent) => void, preferences?: (value:import('@clef/contracts').ListPatch)=>void,
-  settings?:()=>void, devices?:(event:Extract<ShellMessage,{type:'desktop.phoneDevicesSnapshot'|'desktop.phoneDevicesChanged'}>)=>void,
-  disconnected?:()=>void) {
+  settings?:()=>void, extra?:(event:ShellMessage)=>void,
+  disconnected?:()=>void, connected?:()=>void) {
   let stopped=false, backoff=400
   let retry: NodeJS.Timeout | undefined
   function offline() {
@@ -35,6 +35,8 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[], q
           const frame = Welcome.parse(value)
           if (frame.host !== localHost || frame.version !== versions.max) return link.close()
           welcomed = true
+          backoff=400
+          connected?.()
           link.send({ type: 'desktop.shell', requestId: randomUUID(), action: { kind: 'notices', consumerId } })
           ready.resolve(link)
           return
@@ -55,8 +57,6 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[], q
         }
         const message = ShellMessage.parse(value)
         switch (message.type) {
-          case 'desktop.phoneDevicesSnapshot': backoff=400; return devices?.(message)
-          case 'desktop.phoneDevicesChanged': return devices?.(message)
           case 'desktop.storage':
           case 'desktop.activity':
             requests.get(message.requestId)?.resolve(message)
@@ -71,7 +71,9 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[], q
             pending.delete(message.requestId)
             if (message.failed) request?.reject(new Error('终端操作失败'))
             else request?.resolve(message.tabs)
+            return
           }
+          default:return extra?.(message)
         }
       },
     }).then(async link => {

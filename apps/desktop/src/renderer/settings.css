@@ -109,7 +109,6 @@ button.pref-item:hover { color: var(--clef-accent) }
   .prefs h1 { font-size: 20px; line-height: 28px }
   .prefs h2 { font-size: 15px; line-height: 22px }
   .pref-title + .pref-summary { display: none }
-  .phone-page .pref-title { min-height: 34px }
   .pref-page .cf-input, .pref-select select { height: 34px }
   .pref-card { padding: 16px }
   .pref-head { margin: 24px 0 8px }
@@ -172,35 +171,6 @@ button.pref-item:hover { color: var(--clef-accent) }
 .native-detail div { display: grid; grid-template-columns: 78px minmax(0,1fr) }
 .native-detail pre { font: 13px/22px -apple-system,"PingFang SC",sans-serif; white-space: pre-wrap }
 .native-detail > * + * { margin-top: 8px }
-
-.phone-page .pref-head { margin-top: 34px }
-.phone-address { flex-wrap: wrap }
-.phone-address label { width: 282px }
-.pairing { margin-top: 12px; padding: 20px; min-height: 93px; display: grid; align-content: center; gap: 14px }
-.pairing .pref-row, .device .pref-row:first-child { gap: 12px }
-.qr { background: white; margin: 8px auto; padding: 6px; width: 260px; line-height: 0 }
-.phone-page code.digits { letter-spacing: 3px; font: 600 26px/32px var(--mono); color: var(--clef-accent); white-space: nowrap }
-.device { padding: 14px 12px 14px 18px; min-height: 80px; display: grid; align-content: center; gap: 12px }
-.device + .device { margin-top: 8px }
-.device small { display: block; padding-top: 6px }
-.phone-page .pairing-help { margin-bottom: 10px; font-size: 12px; color: var(--clef-muted) }
-.phone-page .device .phone-identity { gap: 8px }
-.phone-identity code { font: 500 12px var(--mono); color: var(--clef-soft) }
-.phone-identity > :not(strong) { flex: none }
-.phone-identity button { justify-content: center; width: 22px; height: 22px }
-.phone-identity button:hover { background: var(--clef-panel); border-radius: 5px }
-.relay-card { padding-block: 24px }
-.relay-card input { font: 12px var(--mono) }
-.relay-card .pref-row { margin-top: 20px }
-.phone-page .pref-status { white-space: normal; max-width: 78% }
-.relay-toggle { border-top: 1px solid var(--clef-line); width: 100%; margin-top: 20px; min-height: 54px }
-.relay-toggle[aria-expanded=true] > svg:last-child { transform: rotate(90deg) }
-@media (max-width: 1080px) {
-  .phone-page .pref-head { margin-top: 24px }
-  .pairing { padding: 20px 16px }
-  .pairing:has(.digits) { min-height: 113px }
-  .device { padding: 10px 8px 10px 14px; min-height: 70px }
-}
 
 .welcome-tree { font-size: 13px }
 .welcome-tree .tree-heading { padding-right: 10px }
@@ -325,25 +295,3 @@ button.pref-item:hover { color: var(--clef-accent) }
   .profile-actions { margin-top: 12px; padding-top: 10px }
   .profile-preview { min-height: 98px }
 }
-
-.remote-hero { margin-top: 20px; background: linear-gradient(120deg,var(--clef-surface),color-mix(in srgb,var(--clef-active) 45%,var(--clef-surface))) }
-.remote-hero .pref-icon { width: 40px; height: 40px; border-radius: 12px }
-.remote-live { padding: 14px 4px 16px; display: grid; gap: 14px }
-.remote-live .pref-row { flex-wrap: wrap }
-.remote-live .pref-status { max-width: 100% }
-.remote-page .pref-status.completed, .remote-jump .completed { color: var(--clef-green) }
-.remote-page .pref-status.stopped, .remote-jump .stopped { color: var(--clef-muted) }
-.remote-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 12px 0; background: var(--clef-rail); border-radius: 12px }
-.remote-metrics > div { display: grid; gap: 3px; text-align: center; font-variant-numeric: tabular-nums }
-.remote-metrics > div + div { border-left: 1px solid var(--clef-line) }
-.remote-page .pref-select select { min-width: 106px }
-.remote-jump { display: flex; align-items: center; width: fit-content; gap: 4px; margin-top: 8px; color: var(--clef-muted) }
-.remote-jump:hover { color: var(--clef-accent) }
-.phone-page .remote-jump .pref-status { max-width: none }
-.prefs-dialog .remote-page .cf-card { border: 1px solid var(--clef-line); border-radius: 14px; padding-inline: 18px; background-color: var(--clef-surface) }
-.prefs-dialog .remote-page .remote-hero { background-image: linear-gradient(120deg,transparent,color-mix(in srgb,var(--clef-primary) 6%,transparent)) }
-.prefs-dialog .remote-page .remote-hero .pref-item { padding-block: 18px }
-.prefs-dialog .remote-page .remote-hero .pref-icon { color: var(--clef-primary); background: color-mix(in srgb,var(--clef-primary) 11%,transparent) }
-.prefs-dialog .remote-page .pref-head h2 { display: flex; align-items: center; gap: 8px }
-.remote-page .pref-title + .pref-summary { display: block }
-.prefs-dialog .pref-page .remote-page .cf-button[data-tone=danger] { color: var(--clef-red) }

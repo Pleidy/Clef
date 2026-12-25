@@ -1,10 +1,9 @@
 import { extensions } from '../extensions/renderer'
 import { useExtensions } from './extension-state'
-import { phoneLabel } from './phone-label'
 import { ExtensionCards } from './extension-slots'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
-import { type RemoteStatus, type Preferences, type Route } from '../ports'
+import { type Preferences, type Route } from '../ports'
 import { admin, exitHint } from './actions'
 import { t } from './language'
 import {
@@ -37,27 +36,13 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
   const cards=<ExtensionCards/>
   const tray=entry?.useTray?.(states[entry.manifest.id]?.phase==='running',cards)
   const running=tray?.running??counts.running
-  const [status,setActive]=useState<RemoteStatus>()
-  const active=status?.active,stats=status?.telemetry
-  useEffect(()=>{
-    void api.remoteStatus().then(s=>setActive(s))
-    return api.onRemoteStatus(s=>setActive(s))
-  },[])
+  const Header=extensions.find(e=>e.TrayHeader&&states[e.manifest.id]?.phase==='running')?.TrayHeader
   return <div className="sh-tray"><div className="sh-tray-inner">
     <header><div className="brand"><Brand/>{__PRODUCT_NAME__}</div>
       <small><StatusDot state={online ? 'completed' : 'waiting'}/>
         {online === undefined ? t('正在连接引擎', 'Connecting') : online ? t('本机引擎已连接', 'Local engine connected') : t('本机引擎已断开', 'Local engine disconnected')}</small>
     </header>
-    {active && <section className="sh-remote">
-      <div className="sh-remote-name"><StatusDot state="completed"/>
-        <strong className="clip">{t('正在控制 · ','Controlled by ')}{phoneLabel(active, status.devices.find(d=>d.deviceId===active)?.name ?? t('手机','Phone'))}</strong>
-      </div>
-      <small>{stats ? [stats.route, stats.rtt+' ms', stats.fps+' FPS', stats.transfer === undefined ? '' : stats.transfer+'%'].filter(Boolean).join(' · ') : t('握手成功','Connected')}</small>
-      <div className="sh-remote-actions">
-        {status.canSendFiles && <button onClick={()=>void api.remoteSendFiles()}><FolderOpen/>{t('传文件','Send files')}</button>}
-        <button onClick={()=>void api.remoteDisconnect()}>{t('断开','Disconnect')}</button>
-      </div>
-    </section>}
+    {Header&&<Header/>}
     {tray?.top??cards}
     <div className="sh-metrics">
       <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{running}</b>{t('进行中', 'Running')}</button>
@@ -220,7 +205,7 @@ function General({ first, configure, online }: { first: boolean; configure(id: s
     </footer>
   </div>
   return <>
-    {online === false && <p role="status">{t('本机引擎未连接，无法读取手机状态。', 'Engine disconnected. Phone status unavailable.')}</p>}
+    {online === false && <p role="status">{t('本机引擎已断开', 'Local engine disconnected')}</p>}
     {folder}
     <div className="sh-group">
       <div className="sh-line">

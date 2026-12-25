@@ -172,7 +172,7 @@ function App() {
   function navigate(route: Route) {
     show(undefined)
     setPalette(false)
-    if (['settings','phone','updates'].includes(route.panel)) return setPreferences(route)
+    if (['settings','updates'].includes(route.panel)) return setPreferences(route)
     setPreferences(undefined)
     if (route.panel === 'terminal' && current) return setTerminal(open => !open)
     resetPanels()

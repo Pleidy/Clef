@@ -5,12 +5,11 @@ import { powerMonitor } from 'electron'
 import { z } from 'zod'
 import {
   FeatureProgress, FileAction, FileQuery, GitAction, ProjectList,
-  ProviderAdminRequest, SessionInfo, type Command, type PhoneAdmin,
+  ProviderAdminRequest, SessionInfo, type Command,
 } from '@clef/contracts'
 import type { LocalEngine } from '@clef/client-runtime/local'
 import type { Settings, SettingsStore } from '../ports'
 import type { shellLink } from './link'
-import { phoneAddresses, type phonePairing } from './phone'
 
 import { registerToolImage } from './attachment-preview'
 import { withEfforts } from './model-efforts'
@@ -23,7 +22,6 @@ const project = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('projectRemove'), projectId: id }),
 ])
 export type ProjectEdit = z.infer<typeof project>
-export type DeviceAction = Extract<PhoneAdmin['action'], { kind: 'revoke' | 'readOnly' }>
 export const managementRequests = [
   z.strictObject({ method: z.literal('providerAdmin'), command: ProviderAdminRequest.shape.command }),
   z.strictObject({ method: z.literal('fileQuery'), query: FileQuery.shape.query }),
@@ -36,16 +34,14 @@ export const managementRequests = [
   z.strictObject({ method: z.literal('repositories') }),
   z.strictObject({ method: z.literal('projects'), edit: project.optional() }),
   z.strictObject({ method: z.literal('modelSettings'), edit: edit.optional() }),
-  z.strictObject({ method: z.literal('phoneSettings'), address: id.optional() }),
   z.strictObject({ method: z.literal('sleepSettings'), change: z.strictObject({
     key: z.enum(['preventSleep', 'idleSleep']), enabled: z.boolean(),
   }).optional() }),
-  z.strictObject({ method: z.literal('devices'), action: z.strictObject({ kind: z.enum(['revoke', 'readOnly']), deviceId: id }).optional() }),
 ] as const
 type ManagementRequest = z.infer<typeof managementRequests[number]>
 
 export function management(store: SettingsStore, local: LocalEngine, link: ReturnType<typeof shellLink>,
-  phone: ReturnType<typeof phonePairing>, keychain:import('../ports').Keychain) {
+  keychain:import('../ports').Keychain) {
   async function send(body: Command['body']) {
     return (await local.request({ type: 'command', body, operationId: randomUUID() })).result
   }
@@ -88,11 +84,6 @@ export function management(store: SettingsStore, local: LocalEngine, link: Retur
         if (result.status === 'rejected') return { state: 'failed', reason: result.reason }
         if (result.status !== 'accepted' || !result.ref) throw Error('missing-item')
         return progress(result.ref)
-      }
-      case 'devices': return phone.manage(call.action)
-      case 'phoneSettings': {
-        const state = await phone.status(call.address ? { kind: 'listen', address: call.address } : { kind: 'list' })
-        return { ...state, addresses: phoneAddresses() }
       }
       case 'sleepSettings': {
         const settings = await store.read()

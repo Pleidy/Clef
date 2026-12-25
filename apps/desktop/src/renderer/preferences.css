@@ -89,13 +89,14 @@
 .extension-page[aria-busy=true] { pointer-events:none }
 .extension-page[aria-busy=true] :is(.extension-header button,.extension-header ~ *) { opacity:.5 }
 .extension-retained,.extension-failure { display:flex; align-items:center; gap:14px; color:var(--clef-muted); font-size:13px }
-.extension-header + .extension-retained { border-top:1px solid var(--clef-line); margin-top:26px; padding-top:20px }
+.extension-requires { margin-bottom:8px }
+.extension-header + .extension-requires,.extension-header + .extension-retained { border-top:1px solid var(--clef-line); margin-top:26px; padding-top:20px }
 .extension-retained button { color:var(--clef-red) }
 .extension-failure { border-top:1px solid var(--clef-line); padding-top:20px; color:inherit }
 .extension-failure button { color:var(--clef-primary) }
 .extension-confirm { background:var(--clef-surface); color:var(--clef-ink); width:354px; margin:auto; padding:20px; border:1px solid var(--clef-line); border-radius:14px; box-shadow:0 12px 42px #0002 }
 .extension-confirm::backdrop { background:#14152650 }
-.extension-confirm p { font-size:13px; line-height:1.6; margin:10px 0 20px }
+.extension-confirm p { white-space:pre-line; font-size:13px; line-height:1.6; margin:10px 0 20px }
 .extension-confirm footer { display:flex; justify-content:flex-end; gap:8px }
 .extension-confirm button[data-action] { background:var(--clef-primary); color:white }
 .extension-confirm button[data-action=clear] { background:var(--clef-red) }

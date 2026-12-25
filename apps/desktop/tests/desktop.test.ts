@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises'
+import { mkdtemp, rm, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'plist'
@@ -8,7 +7,7 @@ import root from '../../../package.json' with { type: 'json' }
 import builder from '../electron-builder.config'
 import { desktopHandler } from '../src/main/ipc'
 import { clefdPlist } from '../src/main/launchd'
-import { fileSettings, phonePort } from '../src/main/settings'
+import { fileSettings } from '../src/main/settings'
 import { startupHint, type Engine, type KeyRef } from '../src/ports'
 import {
   bundleId, dataDirectory, isDeepLink, keychainServices, launchAgentLabel,
@@ -78,7 +77,6 @@ async function shell() {
     async set(ref: KeyRef, value: string) { secrets.set(ref.service, value) }
   }
   const engine: Engine = {
-    testRelay: vi.fn(async () => ({ status: 'connected', path: 'relay', latencyMs: 17 } as const)),
     subscribeCounts: () => () => {}
   }
   const subscribeCounts = vi.fn()
@@ -118,56 +116,4 @@ it('accepts only the owning window, its main frame and the exact trusted page', 
   expect(subscribeCounts).not.toHaveBeenCalled()
   await call(body)
   expect(subscribeCounts).toHaveBeenCalledOnce()
-})
-
-it('rejects open-ended requests, extra fields and credentials in relay URLs', async () => {
-  const { call, secrets } = await shell()
-  const password = randomUUID()
-  for (const body of [
-    { method: 'invoke' },
-    { method: 'subscribeCounts', stream: 'private' },
-    { method: 'saveRelay', address: 'ws://relay.example.com', password },
-    { method: 'saveRelay', address: `wss://${password}@relay.example.com`, password }
-  ]) {
-    const reply = await call(body)
-    expect(Boolean(reply.error)).toBe(true)
-    expect(JSON.stringify(reply).includes(password)).toBe(false)
-  }
-  expect(secrets.size).toBe(0)
-})
-
-it('allocates a port once and persists it with sleep policies off', async () => {
-  const { directory, store, call } = await shell()
-  expect(await store.read()).toEqual({ providerKeys: {}, preventSleep: false, idleSleep: false })
-  const allocate = vi.fn().mockResolvedValueOnce(50123)
-  expect(await phonePort(store, allocate)).toBe(50123)
-  expect(await phonePort(fileSettings(directory), allocate)).toBe(50123)
-  expect(allocate).toHaveBeenCalledTimes(1)
-  expect((await call({ method: 'preparePairing' })).value).toBe(50123)
-})
-
-it('writes only references, forwards the stored relay and keeps secrets out of IPC replies', async () => {
-  const { directory, call, secrets, engine, keychain } = await shell()
-  const address = 'wss://relay.example.com'
-  const password = randomUUID()
-  const key = randomUUID()
-  const relay = { address, passwordRef: { service: keychainServices.relay, account: 'deployment' } }
-  await call({ method: 'saveRelay', address, password })
-  await call({ method: 'saveProviderKey', provider: 'custom', key })
-  expect(secrets.get(keychainServices.relay) === password).toBe(true)
-  expect(secrets.get(keychainServices.provider) === key).toBe(true)
-
-  const file = await readFile(join(directory, 'settings.json'), 'utf8')
-  expect(file.includes(password) || file.includes(key)).toBe(false)
-  expect(JSON.parse(file)).toMatchObject({
-    relay, providerKeys: { custom: { service: keychainServices.provider, account: 'custom' } }
-  })
-  expect((await call({ method: 'getSettings' })).value).toEqual({ relayAddress: address, phonePort: null })
-  expect((await call({ method: 'testRelay' })).value).toEqual({ status: 'connected', path: 'relay', latencyMs: 17 })
-  expect(engine.testRelay).toHaveBeenCalledWith(relay)
-
-  keychain.set = async () => { throw new Error(password) }
-  const reply = await call({ method: 'saveRelay', address, password })
-  expect(Boolean(reply.error)).toBe(true)
-  expect(JSON.stringify(reply).includes(password)).toBe(false)
 })

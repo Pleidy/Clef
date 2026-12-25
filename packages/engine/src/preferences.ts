@@ -2,7 +2,8 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { State } from '@clef/orchestrator'
 import { parentOf, nativeParents } from './delete.ts'
-import { ListPatch } from '@clef/contracts'
+import type { Json, WireSession } from '@clef/wire'
+import { ListPatch, PhoneAdmin } from '@clef/contracts'
 
 // One writer per engine. Clients submit changed fields only, never their whole local cache.
 const stores = new WeakMap<object, ReturnType<typeof createStore>>()
@@ -120,4 +121,12 @@ function createStore(directory: string, read?: () => State) {
   }
   if (migrated) save(state)
   return { apply, forget, clearName, listeners, read: () => state }
+}
+
+export function applyPreferences(prefs:ReturnType<typeof preferences>,raw:Json,link:WireSession){
+  if(!raw||typeof raw!=='object'||!('type' in raw)||raw.type!=='phone.manage')return false
+  const {action}=PhoneAdmin.parse(raw)
+  if(action.kind!=='preferences')return false
+  link.send({type:'phone.preferences',value:prefs.apply(action.patch,action.seed)})
+  return true
 }

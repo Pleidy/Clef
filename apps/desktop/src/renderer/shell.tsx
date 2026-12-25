@@ -67,7 +67,7 @@ export function Shell({ activeExternalIds, children, route, current, master, run
       </nav>
       {route.panel === 'welcome' ? <Suspense><WelcomeTree visible={visible}/></Suspense> :
         <SessionTree hold={hover || keyboard} {...{ activeExternalIds, projects, tree, current, route, visible, notices, navigate, manage, remove, flags, change, showArchived, setShowArchived }}/>}
-      {sync && <button className="side-row failed" onClick={sync}>{t('重试同步手机目录', 'Retry phone sync')}</button>}
+      {sync && <button className="side-row failed" onClick={sync}>{t('重试同步项目', 'Retry project sync')}</button>}
       <footer>
         <StatusDot state={model.online === false ? 'waiting' : model.online ? 'completed' : 'stopped'}/>
         {model.online === undefined ? t('正在连接引擎', 'Connecting') : model.online ? t('本机引擎已连接', 'Local engine connected') : t('本机引擎已断开', 'Engine disconnected')}
