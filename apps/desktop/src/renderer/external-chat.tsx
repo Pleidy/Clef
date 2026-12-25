@@ -210,7 +210,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
     finally { send(false); refresh(n => n + 1) }
   }
 
-  const [planVisible,setPlanVisible]=useState(false)
+  const [planVisible,setPlanVisible]=useState(true)
   const turns=recordedTurns(messages,history?.clearedAt,live?.active,session?.driver)
   const last=turns.at(-1)
   const plan=last?.status==='running' ? turnChecklist.get(last) : undefined

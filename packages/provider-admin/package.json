@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@clef/contracts": "workspace:*",
+    "@clef/product": "workspace:*",
     "@clef/providers": "workspace:*",
     "@clef/keychain": "workspace:*",
     "smol-toml": "1.9.1"

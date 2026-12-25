@@ -318,7 +318,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
   const [selectedAgent, selectAgent] = useState<string>()
   // Keep the live subscription when Virtual unmounts the latest turn.
   const [latest,setLatest]=useState<{turnId:string; activity:TurnActivity}>()
-  const [planVisible,setPlanVisible]=useState(false)
+  const [planVisible,setPlanVisible]=useState(view.scroll === undefined)
   const entry=detail?.info.turns.find(t=>t.turnId===row.turnId)
   const live=!!entry && ['running','waiting','responding'].includes(entry.status)
   useEffect(()=>{
@@ -368,7 +368,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
   const decisions = items.filter(d => d.prompt.kind !== 'worktree' && (d.state.status === 'pending' || d.state.status === 'decided'))
   const childRequests = notices.filter(n => n.decision?.state.status === 'pending' && pendingChildren?.some(r => r.session === n.delivery.sessionId))
   const pending = [...childRequests.map(n => n.decision!), ...decisions.filter(d => d.state.status === 'pending')]
-  const pendingDecision = pane ? !!pending.length : !!currentActivity?.plan?.steps.length && pending.some(d=>d.prompt.kind==='approval')
+  const pendingDecision = pane && !!pending.length
   decisions.sort((a, b) => Number(b.state.status === 'pending') - Number(a.state.status === 'pending'))
   const usage = detail?.usage?.turns.find(u => u.turnId === row.turnId)
   if (target?.agentId?.startsWith('history/') && selection) return <AgentPage key={target.agentId}

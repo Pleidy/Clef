@@ -10,10 +10,3 @@ it('ignores agy subagent frames without a conversation ID', () => {
   expect(step('DONE')).toEqual([])
   expect(step('DONE', 'child')).toMatchObject([{ id: 'agy:child' }])
 })
-
-it('does not project CCD plan bookkeeping as live operations',()=>{
-  const update=toolUpdates()
-  const content=['update_plan','wrap_up','review'].map(id=>({id,type:'tool_use',name:'mcp__ccd_turn__'+id}))
-  expect(update({message:{content}}).map(op=>op.id)).toEqual(['review'])
-  expect(update({message:{content:content.map(({id})=>({type:'tool_result',tool_use_id:id}))}}).map(op=>op.id)).toEqual(['review'])
-})

@@ -1,4 +1,3 @@
-import { bookkeeping } from '@clef/provider-admin/turns'
 import type { PhoneChild } from '@clef/contracts'
 
 type Row = Omit<PhoneChild, 'type' | 'subscriptionId' | 'turnId' | 'line'>
@@ -135,7 +134,7 @@ export class ChildThreads {
     for (const [i, b] of blocks.entries()) {
       const c = parent && this.children.get(parent)
       if (c && b?.type === 'text') this.line(c, (frame.message?.id ?? 'message') + '/' + i, 'text', text(b.text))
-      if (c && b?.type === 'tool_use' && b.id && !bookkeeping(b.name ?? '')) this.line(c, b.id, 'step', text(b.name))
+      if (c && b?.type === 'tool_use' && b.id) this.line(c, b.id, 'step', text(b.name))
       if (parent) continue
       if (b?.type === 'tool_use' && b.id && ['Agent', 'Task'].includes(b.name ?? '')) {
         const task = this.start(b.id, text(b.input?.description) || text(b.input?.prompt), now, b.input?.model)

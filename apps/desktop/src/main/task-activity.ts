@@ -6,7 +6,7 @@ import { shellBody, toolUpdates } from '../resources'
 import { localSocketPath } from '@clef/wire'
 import { normalizeQuestions, parseSystemNotification } from '@clef/contracts'
 import { previewBuffer, previewToolImage } from './attachment-preview'
-import { bookkeeping, claudeChecklist, planSteps, operation, type Checklist, type TurnActivity } from '../ports'
+import { planSteps, operation, type Checklist, type TurnActivity } from '../ports'
 
 // The engine streams message text and terminal bytes separately. Only extract public activity
 // fields from this turn's archive. Never forward handshake, stderr or reasoning frames.
@@ -87,50 +87,9 @@ export function activityImage(root: string, turnId: string, artifactId: string, 
   })
 }
 
-type EarlierTurns = () => Promise<string[]>
-
-// A Clef archive covers one turn. Only a relative first edit needs the earlier
-// receipts. Stop at the last turn containing an acknowledged replacement.
-async function previousPlan(earlier:EarlierTurns, checklist:ReturnType<typeof claudeChecklist>) {
-  type Edit = Parameters<typeof checklist.call>[2]
-  const updates:Edit[]=[]
-  for (const turn of (await earlier()).reverse()) {
-    const path=archivePath(turn)
-    if (!existsSync(path)) continue
-    await using file=await open(path,'r')
-    const pending=new Map<string,Edit>()
-    const edits:Edit[]=[]
-    const decoder=new TextDecoder()
-    let offset=0, tail=''
-    for (;;) {
-      const part=await block(file,offset)
-      if (!part) break
-      offset=part.next
-      const lines=(tail+decoder.decode(part.raw,{stream:true})).split('\n')
-      tail=lines.pop()!
-      for (const line of lines) {
-        if (!line.includes('mcp__ccd_turn__update_plan') && !pending.size) continue
-        let frame
-        try { frame=JSON.parse(line) } catch { continue }
-        if (frame.parent_tool_use_id || !Array.isArray(frame.message?.content)) continue
-        for (const b of frame.message.content) {
-          if (b.type==='tool_use' && b.name==='mcp__ccd_turn__update_plan') pending.set(b.id,b.input)
-          if (b.type==='tool_result' && pending.has(b.tool_use_id)) {
-            if (!b.is_error) edits.push(pending.get(b.tool_use_id)!)
-            pending.delete(b.tool_use_id)
-          }
-        }
-      }
-    }
-    updates.unshift(...edits)
-    if (edits.some(edit=>edit.items)) break
-  }
-  for (const edit of updates) checklist.apply(edit)
-}
-
-export function activity(root: string, turnId: string, live: boolean, publish: (value: TurnActivity) => void, extraImages: string[] = [], earlier?:EarlierTurns) {
+export function activity(root: string, turnId: string, live: boolean, publish: (value: TurnActivity) => void, extraImages: string[] = []) {
   const path = archivePath(turnId)
-  if (live) return scan(root, path, true, extraImages, publish, undefined, earlier)
+  if (live) return scan(root, path, true, extraImages, publish)
   const key = JSON.stringify([root, path, extraImages])
   const cached = completed.get(key)
   if (cached) {
@@ -150,7 +109,7 @@ export function activity(root: string, turnId: string, live: boolean, publish: (
       }, () => {
         if (pendingReads.get(key) === job) pendingReads.delete(key)
         resolve()
-      }, earlier)
+      })
     }))
   }
   active.listeners.add(publish)
@@ -163,7 +122,7 @@ export function activity(root: string, turnId: string, live: boolean, publish: (
   }
 }
 
-function scan(root: string, path: string, live: boolean, extraImages: string[], publish: (value: TurnActivity) => void, done?: () => void, earlier?:EarlierTurns) {
+function scan(root: string, path: string, live: boolean, extraImages: string[], publish: (value: TurnActivity) => void, done?: () => void) {
   const tools = toolUpdates()
   let piMessage = 0
   const steps = new Map<string, Step>()
@@ -190,7 +149,6 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
       if (root && formats[extname(path).toLowerCase()]) pendingImages.set(resolve(root, path), step.id + '/' + path)
     }
   }
-  const checklist=claudeChecklist()
   let plan:Checklist | undefined
   function finishBackground(id: string, status: string, at?: number) {
     const step = steps.get(id)
@@ -199,7 +157,7 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
     step.endedAt = at
     return true
   }
-  async function accept(line: string) {
+  function accept(line: string) {
     let frame
     try { frame = JSON.parse(line) } catch { return }
     if (frame?.parent_tool_use_id) return
@@ -324,19 +282,8 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
         } else if (b.type === 'text' && frame.type === 'user') {
           const note = parseSystemNotification(b.text)
           if (!note?.toolUseId || !note.status || !finishBackground(note.toolUseId, note.status, at)) continue
-        } else if (b.type === 'tool_use' && bookkeeping(b.name)) {
-          if (earlier && !plan && b.name==='mcp__ccd_turn__update_plan' && !b.input.items) {
-            await previousPlan(earlier,checklist)
-            earlier=undefined
-          }
-          checklist.call(b.id,b.name,b.input)
-          continue
-        } else if (b.type === 'tool_result' && !steps.has(b.tool_use_id)) {
-          const update=checklist.result(b.tool_use_id,b.is_error,!!plan)
-          if (!update) continue
-          plan=update
-        } else if (b.type === 'tool_use' && (b.name === 'TodoWrite' || b.name === 'update_plan')) {
-          plan={steps:planSteps(b.input.todos ?? b.input.plan)}
+        } else if (b.type === 'tool_use' && b.name === 'TodoWrite') {
+          plan={steps:planSteps(b.input.todos)}
         } else if (b.type === 'tool_use') {
           const agent = ['Task', 'Agent'].includes(b.name)
           const command = b.input?.command ? shellBody(b.input.command) : undefined
@@ -385,7 +332,7 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
       const lines = (tail + decoder.decode(part.raw, {stream:true})).split('\n')
       tail = lines.pop()!
       for (const line of lines) {
-        if (await accept(line)) changed = true
+        if (accept(line)) changed = true
         for (const {id,stepId,data,format} of inline) {
           const at = line.indexOf(data)
           const offset = lineOffset + Buffer.byteLength(line.slice(0,at))

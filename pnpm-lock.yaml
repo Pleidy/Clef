@@ -462,6 +462,9 @@ importers:
       '@clef/keychain':
         specifier: workspace:*
         version: link:../keychain
+      '@clef/product':
+        specifier: workspace:*
+        version: link:../product
       '@clef/providers':
         specifier: workspace:*
         version: link:../providers

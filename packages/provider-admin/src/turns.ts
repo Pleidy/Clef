@@ -1,5 +1,7 @@
-import { bookkeeping, type Checklist } from './checklist.ts'
-export { bookkeeping, claudeChecklist, planSteps, type Checklist } from './checklist.ts'
+import { bookkeeping } from '@clef/product/process'
+import { type Checklist } from './checklist.ts'
+export { bookkeeping }
+export { planSteps, type Checklist } from './checklist.ts'
 import { parseSystemNotification, type AdminResult, type ExternalFileChange, type ExternalTurn, type ExternalImage } from '@clef/contracts'
 
 export const turnChecklist = new WeakMap<ExternalTurn,Checklist>()

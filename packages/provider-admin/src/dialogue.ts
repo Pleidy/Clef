@@ -1,4 +1,5 @@
-import { bookkeeping, claudeChecklist, planSteps } from './checklist.ts'
+import { bookkeeping } from '@clef/product/process'
+import { claudeChecklist, planSteps } from './checklist.ts'
 import { setImmediate } from 'node:timers/promises'
 import { chunks, lines, rolloutSources, rolloutFile, rolloutId, type HistoryBase } from './codex.ts'
 import { createHash } from 'node:crypto'

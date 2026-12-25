@@ -17,7 +17,7 @@ export function PaneHeading({ row, selection, open, tool, progress, pending }: P
   const prompt = pending?.prompt
   const waiting = prompt?.kind === 'approval' ? t('等你批准','Approval needed') :
     prompt ? t('等你回答','Reply needed') : undefined
-  const action = progress?.plan ? progress.text : pending ? requestText(pending) : progress?.text ?? t('正在处理','Working')
+  const action = pending ? requestText(pending) : progress?.text ?? t('正在处理','Working')
   const master = selection?.master
   const run = master?.runs.find(r => r.run === row.run)
   return <><header className="pane-heading">

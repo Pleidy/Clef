@@ -199,10 +199,7 @@ export class GaugeFeed {
         data.cancel=undefined
       }
       if (session && turnId && !data.cancel && (detail || !entry.ended && entry.phase!=='waiting')) {
-        data.cancel = activity('',turnId,!entry.ended,value=>{ data.activity=value; this.changed() },[],async()=>{
-          const info:SessionInfo=await readInfo({kind:'sessionInfo',sessionId:session})
-          return info.turns.slice(0,info.turns.findIndex(t=>t.turnId===turnId)).map(t=>t.turnId)
-        })
+        data.cancel = activity('',turnId,!entry.ended,value=>{ data.activity=value; this.changed() })
       }
       if (session && detail && data.user===undefined) {
         data.user=''

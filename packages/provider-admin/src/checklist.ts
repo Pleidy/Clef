@@ -9,10 +9,6 @@ export function planSteps(items: Item[]): ExternalStep[] {
     status:status === 'completed' ? 'done' : status === 'inProgress' ? 'in_progress' : status}))
 }
 
-export function bookkeeping(name: string) {
-  return name === 'mcp__ccd_turn__update_plan' || name === 'mcp__ccd_turn__wrap_up'
-}
-
 export function claudeChecklist() {
   const pending = new Map<string,Update | 'wrap'>()
   let steps: ExternalStep[] = []
