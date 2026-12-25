@@ -123,7 +123,7 @@ const processItem = z.discriminatedUnion('kind', [
   z.strictObject({kind:z.enum(['thinking','commentary','notification']), text:z.string(), outputFile:z.string().optional(), length:count.optional()}),
   z.strictObject({kind:z.literal('tool'), tool:historyTool, exitCode:z.int().optional(), output:z.string().optional(),
     outputLength:count.optional(), summaryLength:count.optional()}),
-  z.strictObject({kind:z.literal('steps'), steps:z.array(ExternalStep.extend({length:count.optional()})), total:count.optional()}),
+  z.strictObject({kind:z.literal('steps'), intro:z.string().optional(), current:count.optional(), steps:z.array(ExternalStep.extend({length:count.optional()})), total:count.optional()}),
   z.strictObject({kind:z.literal('question'), question, titleLength:count.optional(), answerLength:count.optional(), optionCount:count.optional(), optionLengths:z.array(count).optional()}),
 ])
 export const ExternalTurn = z.strictObject({

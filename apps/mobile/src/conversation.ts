@@ -1,6 +1,6 @@
 import type { ExternalTurn, ExternalImage, MessageBlock, PhoneActivity, PhoneSteer, QuickQuestion } from '@clef/contracts'
 import { fitSummary, tally, mobileOmission, ProcessLog, recordedProcess, toolCategory, type ProcessSegment, type ProcessStep, type TurnProcess } from '@clef/product/process'
-import type { NativeThread, Timeline } from './timeline'
+import type { NativeThread, Timeline, PhoneProcess } from './timeline'
 import { prependProcess, type TurnPage, groupFiles, stopReceipt } from './reading'
 import type { Session } from './tasks'
 
@@ -163,7 +163,7 @@ export type ConversationSegment = ProcessSegment & {
 }
 type Status = ExternalTurn['status'] | 'queued' | 'waiting' | 'interrupted'
 type Asset = PhoneActivity['assets'][number]
-export type ConversationTurn = Omit<TurnProcess, 'segments'|'from'> & {
+export type ConversationTurn = Omit<PhoneProcess, 'segments'|'from'> & {
   id: string
   user?: string
   inputs: (Asset | ExternalImage)[]
@@ -180,7 +180,11 @@ export type ConversationTurn = Omit<TurnProcess, 'segments'|'from'> & {
   durationMs?: number
 }
 
-function turnData(id:string, user:string|undefined, status:Status, process:TurnProcess, activity?:PhoneActivity):ConversationTurn {
+export function currentStep(plan:ConversationTurn['checklist']) {
+  return plan?.current ?? plan?.steps.findLastIndex(step=>step.status==='in_progress') ?? -1
+}
+
+function turnData(id:string, user:string|undefined, status:Status, process:PhoneProcess, activity?:PhoneActivity):ConversationTurn {
   return {
     ...process, id, user, status, collapsible: status === 'completed' && process.collapsible,
     result: process.segments.slice(process.finalStart).flatMap(s => s.text ? [s.text] : []),
@@ -241,7 +245,7 @@ function ordinary(history:Timeline,id:string,user:string|undefined,status:Status
 
 export function streamingTurn(history:Timeline, turn:ConversationTurn) {
   const live=ordinary(history,turn.id,turn.user,turn.status)
-  return {...turn,segments:live.segments,finalStart:live.finalStart,result:live.result,running:live.running}
+  return {...turn,checklist:live.checklist,segments:live.segments,finalStart:live.finalStart,result:live.result,running:live.running}
 }
 
 const cachedTurns = new WeakMap<object,{key:unknown[];turn:ConversationTurn}>()
@@ -320,6 +324,8 @@ export function externalTurn(source:RecordedTurn):ConversationTurn {
   const status = pending ? 'waiting' : source.status
   const visible = log.snapshot(status==='completed' && !source.error)
   const turn = turnData(String(source.number),source.user,status,source.overview ?? visible)
+  const plan=source.process.findLast(item=>item.kind==='steps')
+  if (plan?.steps.length) turn.checklist=plan
   const sections = new Map(visible.segments.map((s,i)=>[s.messageId ?? s.steerId,i]))
   // A page may begin in the middle of a segment, before its next message.
   if (source.overview && sections.has(undefined)) {

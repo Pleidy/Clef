@@ -98,7 +98,7 @@ function Detail({client,session,agent,enter,back,close}:Props & {agent:ExternalA
       <Text numberOfLines={2} style={[s.text,{flex:1}]}>{current.name} · {labels[current.status]}</Text>
       <Pressable accessibilityLabel="关闭子任务" style={s.tap} onPress={close}><Icon name="xmark"/></Pressable>
     </View>
-    <Recorded agent={child=>{const a=page?.agents.find(v=>v.nativeId===child);if(a)enter(a)}} client={client} session={session} turns={page?.turns ?? []} note={client.online?note:'等待重新连接…'}
+    <Recorded title={current.name} agent={child=>{const a=page?.agents.find(v=>v.nativeId===child);if(a)enter(a)}} client={client} session={session} turns={page?.turns ?? []} note={client.online?note:'等待重新连接…'}
       more={page?.next!=null?earlier:undefined}
       process={(processTurn,before)=>client.tool({kind:'subagents',session,agent:id,processTurn,before}).catch(()=>undefined)}
       replace={turn=>set(old=>old && old.revision===page?.revision ?

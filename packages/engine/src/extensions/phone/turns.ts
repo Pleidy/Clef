@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { recordedProcess, type TurnProcess } from '@clef/product/process'
 import type { AdminResult, ExternalImage, ExternalTurn } from '@clef/contracts'
 import { desktopContent, photoSource, withContent } from '@clef/provider-admin'
-import { recordedTurns, toolImages } from '@clef/provider-admin/turns'
+import { recordedTurns, toolImages, turnChecklist } from '@clef/provider-admin/turns'
 import { boundProcess } from './process.ts'
 import { clip } from '../../projections/operation.ts'
 
@@ -39,7 +39,7 @@ function bounded(item:Item):Item {
   return {...item,text,length:text!==item.text?item.text.length:undefined,outputFile:item.outputFile && clip(item.outputFile,1024)}
 }
 
-function pageTurn(source:ExternalTurn,before=source.process.length) {
+function pageTurn(source:ExternalTurn,checklists:boolean,before=source.process.length) {
   const turn:ExternalTurn={...source,process:[],files:[],error:source.error && clip(source.error,4096)}
   for (const key of ['user','answer'] as const) {
     const value=source[key]
@@ -55,7 +55,8 @@ function pageTurn(source:ExternalTurn,before=source.process.length) {
   }
   let operations=0
   for (let i=Math.min(before,source.process.length)-1;i>=0 && turn.process.length<80;i--) {
-    const item=bounded(source.process[i])
+    const entry=source.process[i]
+    const item=checklists && entry.kind==='steps' ? {...entry,...turnChecklist.get(source)} : bounded(entry)
     const size=bytes(item)
     if (size>remaining) break
     remaining-=size
@@ -75,19 +76,19 @@ function pageTurn(source:ExternalTurn,before=source.process.length) {
 }
 
 // Only process/ requests opt into desktop ordering and tool metadata. The v31 turn schema stays unchanged.
-export async function turnPage(detail:Detail,offset=0,processTurn?:number,before?:number,remember?:(images:ExternalImage[])=>void) {
+export async function turnPage(detail:Detail,offset=0,processTurn?:number,before?:number,remember?:(images:ExternalImage[])=>void,checklists=false) {
   const all=recordedTurns(detail.messages.map(m=>remember && m.role==='assistant' ? desktopContent(m) : withContent(m)),detail.clearedAt,
     detail.live?.active,remember ? detail.session.driver : undefined)
   const turns:ExternalTurn[]=[]
   let next:number|null
   if (processTurn!=null) {
     const source=all.find(t=>t.number===processTurn)
-    if (source) turns.push(pageTurn(source,before))
+    if (source) turns.push(pageTurn(source,checklists,before))
     next=source ? (before ?? source.processCount)-turns[0].process.length || null : null
   } else {
     let index=Math.min(offset || all.length,all.length), remaining=1024*1024
     while (index>0 && turns.length<10) {
-      const turn=pageTurn(all[index-1])
+      const turn=pageTurn(all[index-1],checklists)
       remaining-=bytes(turn)
       if (remaining<0 && turns.length) break
       turns.unshift(turn)

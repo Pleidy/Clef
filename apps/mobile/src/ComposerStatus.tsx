@@ -2,7 +2,8 @@ import { useEffect, useState, useSyncExternalStore, type ReactElement, type Reac
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { attentionFor, reminderId, type Decision } from '@clef/contracts'
 import { elapsed } from '@clef/product/process'
-import { sessionTurns } from './conversation'
+import { ChecklistLine } from './Checklist'
+import { currentStep, sessionTurns, type ConversationTurn } from './conversation'
 import { Acknowledgement } from './Acknowledgement'
 import { decisionKey, type Client } from './client'
 import { liveQuestionBody, questionText, type Question } from './conversation'
@@ -15,19 +16,25 @@ import { active, type Session } from './tasks'
 import { colors, sizes } from './theme'
 import { Fade, Glass, Icon, s } from './ui'
 
-export function Running({label,startedAt,queued,stop}:{label?:string,startedAt?:number,queued?:boolean,stop?:ReactNode}) {
+export function Running({label,startedAt,queued,stop,plan,title,busy}:{
+  plan?:ConversationTurn['checklist'],title?:string,busy?:boolean,label?:string,startedAt?:number,queued?:boolean,stop?:ReactNode}) {
   const [now,tick]=useState(Date.now)
   useEffect(()=>{
     if (queued || startedAt==null) return
     const timer=setInterval(()=>tick(Date.now()),1000)
     return ()=>clearInterval(timer)
   },[queued,startedAt])
-  return <View style={[s.row,{height:44,marginVertical:-8,paddingLeft:sizes.modelInset}]}>
-    <Fade running/>
-    <Text style={[s.caption,{flex:1,marginBottom:6}]} numberOfLines={1}>{queued?'排队中':(label || '正在处理')+
-      (startedAt==null?'':' · '+elapsed(Math.max(0,now-startedAt)))}</Text>
-    {stop}
-  </View>
+  const index=queued || !title ? -1 : currentStep(plan)
+  return <>
+    {plan && title && <ChecklistLine plan={plan} index={index} title={title} busy={busy} stop={stop}
+      ms={startedAt==null?undefined:Math.max(0,now-startedAt)}/>}
+    {!busy && index<0 && <View style={[s.row,{height:44,marginVertical:-8,paddingLeft:sizes.modelInset}]}>
+      <Fade running/>
+      <Text style={[s.caption,{flex:1,marginBottom:6}]} numberOfLines={1}>{queued?'排队中':(label || '正在处理')+
+        (startedAt==null?'':' · '+elapsed(Math.max(0,now-startedAt)))}</Text>
+      {stop}
+    </View>}
+  </>
 }
 
 function Request({client,request,session}:{client:Client,request:Decision,session:Session}) {
@@ -91,7 +98,7 @@ export function ComposerStatus({client,session,id,quick,stop,external,connection
   if (session) {
     if (!external && client.online && active(session) && (!waiting || stop)) {
       const turn=client.timeline && sessionTurns(client.timeline,session,client.local.prompts).findLast(t=>t.status!=='queued')
-      running=<Running key={session.currentTurn} label={turn?.running} queued={session.state==='queued'}
+      running=<Running key={session.currentTurn} label={turn?.running} plan={turn?.checklist} title={session.title} queued={session.state==='queued'}
         startedAt={turn?.startedAt ?? session.startedAt} stop={stop}/>
     }
     for (const {decision} of requests) rows.push(<Request key={JSON.stringify(decisionKey(decision))} client={client} request={decision} session={session}/>)

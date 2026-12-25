@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { MessageBlock, PhoneActivity } from '@clef/contracts'
-import { compactLine, detailGroups, withEarlierSteps, attachProcesses, externalTurn, nativeTurn, sessionTurns, streamingTurn, failureReason, numberedAnswer, primaryAction, sendMode, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
+import { currentStep, compactLine, detailGroups, withEarlierSteps, attachProcesses, externalTurn, nativeTurn, sessionTurns, streamingTurn, failureReason, numberedAnswer, primaryAction, sendMode, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
 import { Timeline } from '../src/timeline'
 import { prependProcess } from '../src/reading'
 
@@ -247,4 +247,31 @@ it('shows current external steps immediately and stops paging when that segment 
     return {turns:[{...source,process:[command]}],next:before-1}
   },steps=>{actions.push(steps.map(s=>s.id).join(','));return true})
   expect(actions).toEqual(['4','read 4','3,4'])
+})
+
+it('uses the last started step from v32, or the active step from v31 without an intro',()=>{
+  const steps=[{title:'scan',status:'in_progress' as const},{title:'review',status:'in_progress' as const}]
+  const source:import('@clef/contracts').ExternalTurn={number:0,status:'running',files:[],operations:0,fileCount:0,
+    omittedOperations:0,omittedFiles:0,omittedProcess:0,processCount:1,process:[{kind:'steps',steps,current:0,intro:'scan'}]}
+  const plan=externalTurn(source).checklist
+  expect(plan?.intro).toBe('scan')
+  expect(currentStep(plan)).toBe(0)
+  const old=externalTurn({...source,process:[{kind:'steps',steps:[{title:'one',status:'done'},steps[1]]}]})
+  expect(old.checklist?.intro).toBeUndefined()
+  expect(currentStep(old.checklist)).toBe(1)
+  expect(currentStep({steps:[{title:'one',status:'pending'}]})).toBe(-1)
+})
+
+it('updates the checklist without replacing earlier message segments and clears it on removal',()=>{
+  const h=history()
+  const frame={type:'phone.item' as const,subscriptionId:'n',ref:'process/t'}
+  const checklist={steps:[{title:'read',status:'in_progress'}]}
+  h.processItem({...frame,text:JSON.stringify({segments:[{text:'begin',counts:[]}],finalStart:0,collapsible:false})})
+  const before=sessionTurns(h)[0]
+  for(const next of [checklist,undefined]){
+    h.processItem({...frame,text:JSON.stringify({from:1,segments:[],finalStart:0,collapsible:false,checklist:next})})
+    const turn=sessionTurns(h)[0]
+    expect(turn.checklist).toEqual(next)
+    expect(turn.segments).toEqual(before.segments)
+  }
 })

@@ -317,7 +317,7 @@ it('previews a Claude user image through the registered desktop range', async()=
   const {detail}=await dialogueCache()(file,session)
   const {management}=await import('../src/main/management')
   const link={query:async()=>({...detail,messages:detail.messages.map(desktopContent)})}
-  const api=management(null!,null!,link as unknown as Parameters<typeof management>[2],null!,null!)
+  const api=management(null!,null!,link as unknown as Parameters<typeof management>[2],null!)
   const page=await api.dispatch({method:'providerAdmin',command:{kind:'detail',driver:'claude',nativeId:session.nativeId,dialogue:true}}) as typeof detail
   const image=page.messages[0].meta!.images![0]
   expect(image.file).not.toContain(file)

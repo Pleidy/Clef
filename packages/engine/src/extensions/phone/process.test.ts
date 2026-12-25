@@ -181,3 +181,22 @@ it('retains unchanged segments, adjusts shared message offsets and drops pending
     expect(sent).toHaveLength(1)
   } finally {vi.useRealTimers()}
 })
+
+it.each([31,32])('sends structured Codex and TodoWrite steps only to checklist peers (v%d)',version=>{
+  const sent:object[]=[]
+  const stream=activity('', 'sub',frame=>{
+    if (frame.type==='phone.item') sent.push(JSON.parse(frame.text))
+  },true,true,version).process
+  const recorder=new TurnRecorder('turn')
+  recorder.observe({method:'turn/plan/updated',params:{plan:[{step:'scan',status:'inProgress'}]}},[])
+  stream.update('turn',recorder)
+  stream.declare()
+  recorder.observe(assistant('a',{type:'tool_use',name:'TodoWrite',input:{todos:[{content:'read',status:'completed'}]}}),[])
+  stream.finish('turn',recorder,true)
+  if (version===32) expect(sent).toMatchObject([
+    {checklist:{steps:[{title:'scan',status:'in_progress'}]}},
+    {checklist:{steps:[{title:'read',status:'done'}]}}
+  ])
+  else expect(JSON.stringify(sent)).not.toContain('checklist')
+  expect(recorder.log.details(0)).toMatchObject([{category:'plan',value:'read'}])
+})

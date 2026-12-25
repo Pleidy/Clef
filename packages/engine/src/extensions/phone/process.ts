@@ -50,7 +50,7 @@ export async function imageData(directory: string, turnId: string, source: Exclu
   } finally { await store.close(turnId) }
 }
 
-export function processes(subscriptionId: string, send: (value: PhoneFrame) => void) {
+export function processes(subscriptionId: string, send: (value: PhoneFrame) => void, checklists=false) {
   const records = new Map<string, { recorder: TurnRecorder; complete: boolean }>()
   const trimmed = new Map<string, number>()
   const sent = new Map<string, TurnProcess>()
@@ -59,6 +59,7 @@ export function processes(subscriptionId: string, send: (value: PhoneFrame) => v
     if (!enabled) return
     const { recorder, complete } = records.get(turnId)!
     const value = boundProcess(recorder.log.snapshot(complete))
+    if (checklists && recorder.checklist?.steps.length) Object.assign(value,{checklist:recorder.checklist})
     if (recorder === live && trimmed.size) {
       value.segments = value.segments.map(s => {
         const cut = s.messageId && trimmed.get(s.messageId)

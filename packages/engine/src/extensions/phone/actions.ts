@@ -31,7 +31,7 @@ type Input = Extract<PhoneFrame,{ type:'phone.action' }>
 export function mobileActions(ledger: Ledger, device: PairedDevice, online: () => boolean,
     sessions: Map<string, Row>, catalog: () => LocalCatalog, send: (value: PhoneFrame) => void, directory:string,
     publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
-    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false) {
+    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false) {
   const childPhotos=new Map<string,Map<string,InlinePhoto>>()
   const by = actor('mobile',device.deviceId)
   const live = () => online() && device.status === 'active'
@@ -151,7 +151,7 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
           const files=external?.images ?? childPhotos.get(sessionId) ?? new Map<string,InlinePhoto>()
           for (const image of images) files.set(image.file,photoSource.get(image)!)
           if(!external)childPhotos.set(sessionId,files as Map<string,InlinePhoto>)
-        } : undefined)
+        } : undefined,checklists())
         return {rootId:result.rootId,agents,revision:result.updates[0].revision,...page,...extra}
       }
       return {rootId:result.rootId,agents,next:detail?.next,messages:detail?.messages.map(m=>({

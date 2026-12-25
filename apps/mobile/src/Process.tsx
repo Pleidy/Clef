@@ -10,7 +10,8 @@ import { Attachments } from './Activity'
 import { counts, FileChanges } from './FileChanges'
 import { Response } from './Markdown'
 import { Failure, Entry, Prompt, ReplyFooter, SteerLabel, type MessageMenu } from './MessageTools'
-import { useRound, useReadingModal } from './Reader'
+import { ChecklistRows } from './Checklist'
+import { useRound, useReadingModal, useDisclosure } from './Reader'
 import { Exchange, Step } from './Steps'
 import { useDismissal } from './Motion'
 import { Sheet } from './Sheet'
@@ -148,7 +149,7 @@ function Section({data,index,indices}:{data:Props,index:number,indices:number[]}
         (earlier ? missing==null : !steps) && <Text style={[s.caption,!steps && {minHeight:44}]}>
           {steps?.length ? '正在读取更早的步骤…' : '正在读取…'}
         </Text>}
-      {steps?.map(step=><Step key={step.id} item={step} turn={turn} client={client} session={session}
+      {steps?.map(step=>!(turn.checklist && step.category==='plan') && <Step key={step.id} item={step} turn={turn} client={client} session={session}
         agent={agent && step.agentId ? ()=>dismiss(()=>{set(false);agent(step.agentId!)}):undefined}/>)}
     </Sheet>}
     {selected!=null && pictures[selected] && (!needsMore || steps) &&
@@ -188,7 +189,10 @@ function heading(turn:ConversationTurn) {
 export const Process=memo(function Process(data:Props) {
   const {turn,client,session,menu,onLink,activity}=data
   const live=turn.status==='running' || turn.status==='waiting'
-  const round=useRound(turn.id,live,turn.collapsible)
+  const [open,toggle]=useDisclosure()
+  const plan=!live && turn.checklist
+  const fold=turn.collapsible || !!plan && turn.status==='completed' && !turn.error && turn.finalStart===0 && !!turn.result.length
+  const round=useRound(turn.id,live,fold)
   const groups=detailGroups(turn.segments)
   const body=turn.segments.map((part,i)=>{
     const exchange=part.exchange
@@ -213,8 +217,14 @@ export const Process=memo(function Process(data:Props) {
     {round.heading && <Summary items={heading(turn)} expanded={round.expanded} toggle={round.toggle}/>}
     {round.expanded && body.slice(0,end)}
     {round.expanded && data.decisions}
+    {plan && fold && round.expanded && <ChecklistRows plan={plan} still/>}
     <View collapsable={false} ref={round.result} style={{gap:12}}>
       {body.slice(end)}
+      {plan && !fold && <>
+        <Summary items={[{category:'plan',text:'任务清单 · 已完成 '+plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]}
+          expanded={open} toggle={toggle}/>
+        {open && <ChecklistRows plan={plan} still/>}
+      </>}
       {turn.fileCount>0 && <Files {...data}/>}
       <Attachments client={client} activity={activity} body={text}/>
       {turn.status==='stopped' && <View style={[s.row,{marginTop:-6}]}><View style={{flex:1}}><Entry name="stop.fill" label="已停止"/></View>{data.tail}</View>}

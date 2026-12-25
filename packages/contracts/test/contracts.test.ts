@@ -12,8 +12,8 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v31 retains Gemini history, takeover and integration while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([31, 21, 21])
+test("v32 retains Gemini history, takeover and integration while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([32, 21, 21])
   for (const command of [{ kind: "history" }, { kind: "takeover", nativeId: "s", runId: "r", prompt: "continue" },
     { kind: "preview", enabled: true }]) {
     ProviderAdminRequest.parse({ type: "provider.admin", requestId: "1", command: { ...command, driver: "gemini" } })
@@ -40,7 +40,7 @@ test("phone history and all its nested display fields match the installed v25 sc
       return value
     }))
   }
-  // Project out only additions negotiated at v28 through v31, keeping every installed frame under comparison.
+  // Project out only additions negotiated at v28 through v32, keeping every installed frame under comparison.
   const decision = expanded(current, "Decision")
   delete decision.properties.stepId
   expect(decision).toEqual(expanded(JSON.parse(readFileSync(new URL("v30.json", directory), "utf8")).schemas, "Decision"))

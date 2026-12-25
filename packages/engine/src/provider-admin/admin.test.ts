@@ -20,6 +20,7 @@ import classic from '../../../providers/test/fixtures/gemini-0.20.0.json' with {
 import current from '../../../providers/test/fixtures/gemini-0.74.0.json' with { type: 'json' }
 import { exitNetwork, mockExit } from '../../test/trace.ts'
 import { effects } from '../effects.ts'
+import { externalReader } from '../extensions/phone/external.ts'
 import { providerAdmin } from './index.ts'
 import { credentialRef, launchAuth } from '@clef/provider-admin'
 import { startEngine } from '../server.ts'

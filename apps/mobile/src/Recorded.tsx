@@ -19,7 +19,7 @@ export class MessageBoundary extends Component<{text:string,children:ReactNode}>
 }
 
 type Props={
-  agent?(id:string):void, tasks?:ReactNode, bars?:Bars,position?:ReadingPosition,client:Client,session:string,turns:ExternalTurn[],live?:ExternalLive,children?:ReactNode,note?:string,
+  title?:string, agent?(id:string):void, tasks?:ReactNode, bars?:Bars,position?:ReadingPosition,client:Client,session:string,turns:ExternalTurn[],live?:ExternalLive,children?:ReactNode,note?:string,
   more?():Promise<void>,process(turn:number,before:number):Promise<TurnPage|undefined>,
   replace(turn:ExternalTurn):void,onLink?(id:string,turn?:string):void
 }
@@ -47,7 +47,7 @@ const RecordedCell=memo(function RecordedCell({turn,client,session,agent,tasks,p
 },(a,b)=>a.turn===b.turn && a.tasks===b.tasks && a.divider===b.divider && a.spaced===b.spaced &&
   a.reply===b.reply && a.session===b.session && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
 
-export function Recorded({client,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink}:Props) {
+export function Recorded({client,title,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink}:Props) {
   const position=useRef<ReadingPosition>({}).current
   const [loading,load]=useState(false)
   const last=turns.at(-1)
@@ -69,5 +69,5 @@ export function Recorded({client,agent,tasks,session,bars,position:saved,turns,l
     {cells}
     {!!note && <Text key="note" style={s.caption}>{note}</Text>}
   </Reader>
-  {!bars && last?.status==='running' && <Running label={externalTurn(last).running} startedAt={last.startedAt ?? live?.startedAt}/>}</>
+  {!bars && last?.status==='running' && <Running key={last.number} title={title} plan={externalTurn(last).checklist} label={externalTurn(last).running} startedAt={last.startedAt ?? live?.startedAt}/>}</>
 }

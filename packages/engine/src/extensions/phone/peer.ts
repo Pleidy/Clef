@@ -16,7 +16,7 @@ import { normalizeAgyExecution } from '@clef/product'
 import { nativeDriver, owner, route, settings } from '../../provider-env/settings.ts'
 import { Decision, WireFrame, type Cursor, type MessageBlock } from '@clef/contracts'
 import { encodeFrame, localHost, readLabel, versions, type Json, type WireSession } from '@clef/wire'
-import { PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
+import { PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
 import type { openLedger } from '../../ledger.ts'
 import { actor, decisionItem, isPending } from '../../decisions/wire.ts'
 import { relaySaved } from './relay-client/index.ts'
@@ -87,15 +87,16 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   const external = new Map<string, string>()
   const media = activity(directory,'preview',send,false,true,28)
   const roots = new Map<string,{cwd:string,driver:string,images:Map<string,InlinePhoto|undefined>}>()
+  const checklists = () => version >= PHONE_CHECKLIST_VERSION
   const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles,
-    {media, root:id=>external.has(id) ? roots.get(id) : undefined},()=>version>=30)
+    {media, root:id=>external.has(id) ? roots.get(id) : undefined},()=>version>=30,checklists)
   const history = externalReader(ledger, id => external.get(id),
     () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images,driver)=>{
       const previous = roots.get(session)
       const files = previous?.cwd===cwd ? previous.images : new Map<string,InlinePhoto|undefined>()
       for(const image of images) files.set(image.file,photoSource.get(image))
       roots.set(session,{cwd,driver,images:files})
-    },()=>version>=30)
+    },()=>version>=30,checklists)
   let scheduled:NodeJS.Timeout|undefined
   const repository = repositoryLookup(() => {
     if (scheduled || closed) return

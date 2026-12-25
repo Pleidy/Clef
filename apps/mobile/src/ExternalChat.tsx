@@ -1,6 +1,6 @@
 import { useTurnTasks } from './TurnTasks'
 import type { Dispatch } from './dispatch'
-import { externalTurn } from './conversation'
+import { currentStep, externalTurn } from './conversation'
 import { MessageBoundary, Recorded } from './Recorded'
 import { useEffect, useRef, useState, useSyncExternalStore, useMemo, type ReactNode } from 'react'
 import { Keyboard, Pressable, Text, View } from 'react-native'
@@ -106,10 +106,15 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
   const retry=()=>{version.current=undefined; refresh(r=>r+1)}
   const action = status.action==='connect' ? connection : status.action==='retry' ? retry :
     status.action==='stop' && own && client.canDecide ? () => confirmStop(client,own) : undefined
+  const current=active && last ? externalTurn(last) : undefined
+  const busy=history?.state==='busy'
+  const paired=busy && currentStep(current?.checklist)>=0
+  const progress=active && (!busy || current?.checklist) && <Running key={last?.number} busy={busy}
+    plan={current?.checklist} title={session.title} label={current?.running} startedAt={last?.startedAt ?? history?.live?.startedAt}/>
   const bar = <View key="external">
     {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
     {!!failed && <Text style={[s.caption,{color:colors.red}]}>{failed}</Text>}
-    <View style={[s.row,{paddingVertical:3,minHeight:52,gap:8}]}>
+    <View style={[s.row,{paddingVertical:3,minHeight:paired?28:52,gap:8},paired && {marginTop:8,marginBottom:-12}]}>
       <Icon name={status.icon} size={17} color={problem ? colors.red : colors.muted}/>
       <View style={[s.row,{flex:1,flexWrap:'wrap',gap:6}]}>
         <Text style={[s.caption,{fontWeight:'500',color:colors.ink}]}>{status.label}</Text>
@@ -119,6 +124,7 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
         <Text style={[s.caption,{fontWeight:'600',color:status.action==='stop'?colors.red:colors.blue}]}>{status.title}</Text>
       </Pressable>}
     </View>
+    {busy && progress}
   </View>
   return <View style={{ flex: 1 }}>
     {children.panel}
@@ -129,7 +135,7 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
       replace={turn=>setHistory(last=>last && last.revision===history?.revision ?
         {...last,turns:last.turns?.map(t=>t.number===turn.number?turn:t)}:last)}/>
     <Dock top={top} measure={measure} readOnly={blocked}>
-    {active && history?.state!=='busy' && <Running label={last && externalTurn(last).running} startedAt={last?.startedAt ?? history?.live?.startedAt}/>}
+    {!busy && progress}
     {blocked ? <>
       <ComposerStatus client={client} id={key} session={own} connection={connection} standalone external={bar}/>
       {parentButton}

@@ -1,6 +1,6 @@
 import { useEffects, KeyboardPadding } from './Motion'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { AccessibilityInfo, Animated, AppState, PanResponder, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native'
+import { AccessibilityInfo, Animated, AppState, PanResponder, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ColorValue, type GestureResponderEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors, sizes } from './theme'
 import { Icon, s, type SymbolName } from './ui'
@@ -10,8 +10,9 @@ export function anchorAt(e: GestureResponderEvent): Anchor {
   return { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }
 }
 
-export function Sheet({ title, detail, multiline, close, children, back, done, anchor, full, disabled, modal, scrollable = true }: {
+export function Sheet({ backgroundColor, title, detail, multiline, close, children, back, done, anchor, full, disabled, modal, scrollable = true }: {
   modal?:{visible:boolean,onDismiss:()=>void}
+  backgroundColor?: ColorValue
   scrollable?: boolean
   multiline?: boolean
   detail?: ReactNode
@@ -61,7 +62,7 @@ export function Sheet({ title, detail, multiline, close, children, back, done, a
     <KeyboardPadding {...edge.panHandlers} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(12,20,32,.20)' }}
       onAccessibilityEscape={back ?? close}>
       <Pressable style={{ flex: 1 }} accessibilityLabel="取消" onPress={close}/>
-      <Animated.View accessibilityViewIsModal style={[full ? {backgroundColor:colors.page} : s.sheet,{ transform:motion?[{translateY:shift}]:undefined,
+      <Animated.View accessibilityViewIsModal style={[full ? {backgroundColor:colors.page} : s.sheet,backgroundColor != null && {backgroundColor},{ transform:motion?[{translateY:shift}]:undefined,
         height: full ? '100%' : multiline ? '73%' : detail ? '70%' : undefined, maxHeight: full ? '100%' : '92%', paddingHorizontal: sizes.margin,
         paddingTop: full ? safe.top : 9, paddingBottom: Math.max(20, safe.bottom) }]}>
         <View {...header.panHandlers}>

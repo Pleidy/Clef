@@ -18,7 +18,7 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 // the exact external master and history revision just displayed on this connection.
 export function externalReader(ledger: Ledger, allowed: (id: string) => string | undefined,
   control: () => boolean, send: (frame: PhoneExternal|Extract<PhoneFrame,{type:'phone.result'}>) => void, modern = () => false,
-  remember?: (session:string,cwd:string,images:ExternalImage[],driver:NativeHistorySession['driver'])=>void, rounds=()=>false) {
+  remember?: (session:string,cwd:string,images:ExternalImage[],driver:NativeHistorySession['driver'])=>void, rounds=()=>false, checklists=()=>false) {
   const tickets = new Map<string, { id: string; expires: number; expected: Target }>()
   const query = async (command: ProviderAdminCommand, verify?: (target: Target) => boolean) =>
     (await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command }, verify)).result
@@ -93,7 +93,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
           if (!same) {
             if (driver==='codex' && current.loadSession===false && page.messages[0]?.text===missingHistory)
               result.error='缺少更早的会话记录，仅可查看'
-            const {extra,...batch}=await turnPage(page,turnOffset,processTurn,before,process ? rememberFiles : undefined)
+            const {extra,...batch}=await turnPage(page,turnOffset,processTurn,before,process ? rememberFiles : undefined,checklists())
             if (extra) {
               const data=JSON.stringify(extra)
               for (let i=0;i<data.length;i+=24000)

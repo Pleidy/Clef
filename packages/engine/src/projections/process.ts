@@ -1,3 +1,4 @@
+import { planSteps, type Checklist } from '@clef/provider-admin/turns'
 import { parseSystemNotification } from '@clef/contracts'
 import { shellBody, type toolUpdates } from '@clef/product'
 import { ProcessLog, operation, toolCategory, dispatchIds, type ProcessStep } from '@clef/product/process'
@@ -31,6 +32,7 @@ export function inlineImages(frame: any): { id: string; data: string }[] {
 export class TurnRecorder {
   readonly listeners = new Set<(log: TurnRecorder) => void>()
   readonly log = new ProcessLog()
+  checklist?: Checklist
   readonly pictures: Picture[] = []
   private steps = new Map<string, ProcessStep>()
   private starts = new Map<string, number>()
@@ -51,6 +53,11 @@ export class TurnRecorder {
     const offset = this.offsets.get(id) ?? 0
     this.log.body(id, this.live && !fixed ? '' : text, offset || undefined)
     this.offsets.set(id, offset + text.length)
+  }
+  private plan(items: Parameters<typeof planSteps>[0]) {
+    const steps=planSteps(items)
+    this.checklist={steps}
+    this.note('plan',steps.map(s=>s.title).join('\n'),'plan')
   }
   private note(category: string, value: string, id = 'note/' + this.thought++) {
     if (value) this.log.step({ id, name: category, value, category, status: 'done' })
@@ -133,7 +140,7 @@ export class TurnRecorder {
       this.log.steer(steerId)
     }
     if (frame.method === 'turn/plan/updated' && Array.isArray(p.plan))
-      this.note('plan', p.plan.map((s:{step:string}) => s.step).join('\n'), 'plan')
+      this.plan(p.plan)
     if (frame.type === 'message_start' && frame.message?.role === 'assistant') this.pi++
     const blocks = frame.message?.content
     if (Array.isArray(blocks) && (frame.type === 'assistant' || frame.type === 'message_end' && frame.message.role === 'assistant')) {
@@ -141,7 +148,7 @@ export class TurnRecorder {
         if (b.type === 'text') this.body(frame.type === 'message_end' ? 'pi-' + this.pi : frame.message.id, b.text)
         if (b.type === 'thinking') this.note('thinking', b.thinking)
         if (b.type === 'tool_use' && b.name === 'TodoWrite' && Array.isArray(b.input?.todos))
-          this.note('plan', b.input.todos.map((v:{content:string}) => v.content).join('\n'), 'plan')
+          this.plan(b.input.todos)
         if (b.type === 'tool_use') {
           const call = updates.find(v => v.id === b.id)
           if (call) this.item(call, false, at)

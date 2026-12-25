@@ -37,6 +37,7 @@ export const PHONE_BINDINGS_VERSION = 12
 export const PHONE_ASSET_VERSION = 13
 export const PHONE_CHILD_ASSETS_VERSION = 14
 export const PHONE_TOOLS_VERSION = 16
+export const PHONE_CHECKLIST_VERSION = 32
 export const PHONE_INSIGHTS_VERSION = 24
 // The Mac exposes a small read-only projection of published data, never its cache file.
 export const PhoneInsights = z.object({

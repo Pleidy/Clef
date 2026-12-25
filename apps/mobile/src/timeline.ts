@@ -1,3 +1,4 @@
+import type { Checklist } from '../../../packages/provider-admin/src/turns.ts'
 import type { TurnProcess, ProcessStep } from '@clef/product/process'
 import type { ReadingPosition } from './reading'
 import type { AgentViewEvent, Cursor, Decision, MessageBlock } from '@clef/contracts'
@@ -13,6 +14,7 @@ export type NativeThread = {
   position: ReadingPosition
   lines: Map<string, NonNullable<PhoneChild['line']>>
 }
+export type PhoneProcess = TurnProcess & {checklist?:Checklist}
 export class Timeline {
   position: ReadingPosition = {}
   revision = 0
@@ -65,7 +67,7 @@ export class Timeline {
   constructor(host: string, sessionId: string) {
     this.cursor = { host, stream: 'session/' + sessionId, generation: 0, seq: 0 }
   }
-  processes = new Map<string, TurnProcess>()
+  processes = new Map<string, PhoneProcess>()
   details = new Map<string, ProcessStep[]>()
   pictures = new Map<string, PhoneActivity['assets'][number]>()
   processEnabled: boolean | undefined = false
@@ -85,7 +87,7 @@ export class Timeline {
       const body = offset ? this.fragments.get(id)! + text : text
       if (more) { this.fragments.set(id,body); return }
       this.fragments.delete(id)
-      const { from, ...next }: TurnProcess = JSON.parse(body)
+      const { from, ...next }: PhoneProcess = JSON.parse(body)
       if (from) {
         const base = this.processes.get(id)
         if (!base || base.segments.length < from) return

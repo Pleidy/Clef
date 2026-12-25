@@ -9,7 +9,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
-import { normalizeQuestions, type PhoneActivity, type PhoneFrame } from '@clef/contracts'
+import { PHONE_CHECKLIST_VERSION, normalizeQuestions, type PhoneActivity, type PhoneFrame } from '@clef/contracts'
 import type { Turn } from '@clef/orchestrator'
 import { inputKey, inputRevision } from './uploads.ts'
 import { thumbnail } from './thumbnail.ts'
@@ -32,7 +32,7 @@ type PublicItem = Parameters<typeof operationDetails>[0] & { details?: Partial<S
 // Handles live only for one authenticated subscription. Neither a path nor a raw
 // provider frame ever travels back from the phone to select a local file.
 export function activity(directory: string, subscriptionId: string, send: (value: PhoneFrame) => void, dispatch = false, cacheable = false, protocol = 27) {
-  const process = processes(subscriptionId, send)
+  const process = processes(subscriptionId, send, protocol >= PHONE_CHECKLIST_VERSION)
   function publish(value:PhoneActivity) {
     if (!process.enabled) return send(value)
     send({...value,steps:[],omittedSteps:undefined,stepCount:undefined})
