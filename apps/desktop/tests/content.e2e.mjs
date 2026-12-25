@@ -539,14 +539,15 @@ try {
     await button('设置').click()
     const tabs=page.locator('.prefs-sidebar nav button')
     await tabs.first().waitFor()
-    assert.equal(await tabs.count(),12)
+    const pageCount=5+Object.keys(await page.evaluate(()=>window.clef.extensions())).length
+    assert.equal(await tabs.count(),pageCount)
     const pages=new Set()
     for(const tab of await tabs.all()){
       await tab.click()
       await page.locator('.pref-page > :not(p)').first().waitFor()
       pages.add(await page.locator('.pref-page').getAttribute('data-page'))
     }
-    assert.equal(pages.size,12)
+    assert.equal(pages.size,pageCount)
     await button('关闭设置').click()
     const popup=app.waitForEvent('window')
     await app.evaluate(()=>globalThis.fixture.tray.emit('click'))
@@ -584,7 +585,7 @@ try {
     assert.deepEqual(await page.evaluate(()=>window.clef.extensions()),{})
     for(const name of ['phones.json','relay-devices.json','local-metrics.json','modeldial.json','live-report.json','com.clef.extensions.v1.sock'])
       assert.ok(!existsSync(join(data,name)),name)
-    console.log('Passed rejection, all 12 settings pages, tray, archive, pin, order and engine + desktop restart')
+    console.log('Passed rejection, all settings pages, tray, archive, pin, order and engine + desktop restart')
   }
   assert.deepEqual(errors, [])
   console.log('Desktop task, queue, approval, direct delegation, content, drafts, attachment and stop passed')

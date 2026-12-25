@@ -152,8 +152,9 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
     return state
   }
 
-  async function discover(driver: Driver, refresh: boolean) {
+  async function discover(driver: Driver, refresh: boolean, proxy?: Record<string, string>) {
     const resolved = await cli.resolve(directory, driver, refresh)
+    Object.assign(resolved.env, proxy)
     const previous: Declaration = await readConfig(statePath(driver))
     const changed = refresh || !previous.inspection || !previous.ownership || previous.file !== resolved.file || previous.modified !== resolved.modified
     const state = changed ? { ...await detectBinary(driver, resolved), models: previous.models, account: previous.account } : previous
@@ -188,25 +189,36 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
     return { state, resolved }
   }
   const pending = new Map<Driver, ReturnType<typeof discover>>()
-  function capabilities(driver: Driver, refresh = false) {
+  function capabilities(driver: Driver, refresh = false, proxy?: Record<string, string>) {
     const active = pending.get(driver)
     if (active) return active
-    const work = discover(driver, refresh).finally(() => pending.delete(driver))
+    const work = discover(driver, refresh, proxy).finally(() => pending.delete(driver))
     pending.set(driver, work)
     return work
   }
   async function inspect(driver: Driver, refresh = true): Promise<ProviderInspection> {
-    const { state, resolved } = await capabilities(driver, refresh)
+    let proxy
+    if (driver === 'claude') {
+      try {
+        proxy = await providerNetwork(settings.profile(driver).network, true)
+      } catch (error) {
+        if (!(error instanceof AdminError)) throw error
+        const { file } = await cli.resolve(directory, driver, refresh)
+        return { driver, installed: !!file, runnable: false, version: null, source: null, authorized: null,
+          environmentConfigured: false, modelUsable: null, updatedAt: Date.now(), reason: error.message }
+      }
+    }
+    const { state, resolved } = await capabilities(driver, refresh, proxy)
     const status = { ...state.inspection }
     if (status.runnable && driver !== 'gemini') status.reason = undefined
     if (resolved.loginError && !status.reason?.includes(resolved.loginError)) {
       status.reason = [status.reason, resolved.loginError].filter(Boolean).join(' · ')
     }
-    if (resolved.file && status.runnable && driver !== 'gemini') await checkAuth(driver, status, resolved.file, resolved.env)
+    if (resolved.file && status.runnable && driver !== 'gemini') await checkAuth(driver, status, resolved.file, resolved.env, proxy)
     save({ ...await readConfig(statePath(driver)), inspection: status, authChecked: status.runnable && (driver !== 'agy' || status.authorized !== null) })
     return status
   }
-  async function checkAuth(driver: Driver, status: ProviderInspection, file: string, environment: Record<string, string>) {
+  async function checkAuth(driver: Driver, status: ProviderInspection, file: string, environment: Record<string, string>, checked?: Record<string, string>) {
     status.updatedAt = Date.now()
     status.authorized = null
     const { authMode, network } = settings.profile(driver)
@@ -224,14 +236,7 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
       return
     }
     if (driver === 'dsh') return
-    let proxy
-    try {
-      proxy = await providerNetwork(network, driver === 'claude')
-    } catch (error) {
-      if (driver !== 'claude' || !(error instanceof AdminError)) throw error
-      status.reason = error.message
-      return
-    }
+    const proxy = checked ?? await providerNetwork(network)
     const args = driver === 'claude' ? [...claude.settings(proxy), ...statuses[driver]] : statuses[driver]
     const result = await cli.probe(file, args, { ...environment, ...proxy, ...auth })
     if (driver === 'codex') status.authorized = codex.login(result)
@@ -292,7 +297,7 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
     async catalog(driver: Driver, model?: string) {
       const net = await providerNetwork(settings.profile(driver).network, driver === 'claude')
       const { stateDir, env } = await launch(driver, net)
-      const { state, resolved } = await capabilities(driver)
+      const { state, resolved } = await capabilities(driver, false, driver === 'claude' ? net : undefined)
       const catalog = await cliCatalog(driver, stateDir, env, async args => {
         if (!resolved.file) throw new AdminError('missing-cli')
         return run(resolved.file, args, { ...resolved.env, ...env })

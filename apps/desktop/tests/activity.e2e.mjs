@@ -185,7 +185,7 @@ try {
       const [call] = await page.evaluate(() => calls)
       if (text === '继续') assert.deepEqual(call, { kind:'resume', attemptId:'a', sessionId:'error/' + code + '0', prompt:'继续' })
       if (text === '查看额度') assert.equal(call.settingsPage, 'usage')
-      if (text === '打开网络设置') assert.equal(call.claudeNetwork, true)
+      if (text === '打开网络设置') assert.equal(call.settingsTarget, 'claude/network')
       if (text === '去登录') assert.deepEqual(call, {kind:'login',driver:code.includes('agy')?'agy':'claude'})
     }
   }

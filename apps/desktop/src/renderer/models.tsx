@@ -1,13 +1,14 @@
+import { Heading, Foot } from './setting-row'
 import { canLeaveProfile } from './profile-guard'
 import { chooseEffort } from '@clef/client-runtime'
 import { useEffect, useRef, useState } from 'react'
 import { CHAT_APPROVAL_MODES, DEFAULT_CHAT_APPROVAL, type AdminResult } from '@clef/contracts'
 import {
-  AccessChoice, ModelChoice, EffortChoice, Choice, Button, Input,
-  Pencil, Plus, RefreshCw, Tag, Trash2, Box, SquareTerminal, Terminal, Globe,
+  AccessChoice, ModelChoice, Choice, Button, Input, displayModel, Ellipsis, ChevronDown,
+  RefreshCw, Box, SquareTerminal, Terminal, Globe,
 } from '@clef/desktop-ui'
 import type { Model, ModelEdit, TaskGroup, TaskModel } from '../ports'
-import { admin, OperationError, useTask } from './actions'
+import { admin, exitHint, OperationError, useTask } from './actions'
 import { t } from './language'
 
 export const names = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', gemini: 'Gemini CLI', opencode: 'OpenCode', pi: 'pi', dsh: 'dsh' }
@@ -24,24 +25,76 @@ export type List = Extract<AdminResult, { kind: 'list' }>
 export type Save = (edit: ModelEdit) => Promise<void>
 const text = (data: FormData, key: string) => String(data.get(key) ?? '').trim()
 
-export function Profiles({ routeId, providerName, profiles, save, groups, tryProfile, openDefault }: {
-  routeId: string; providerName: string; profiles: Model[]; save: Save; groups?: TaskGroup[]; tryProfile(text:string):void; openDefault?:boolean
+function effortLabel(id:string) {
+  const labels:Record<string,string> = { low:t('低','Low'), medium:t('中','Medium'), high:t('高','High'), xhigh:t('极高','Extra high'), max:t('最高','Max') }
+  return labels[id] ?? id
+}
+
+type ProfileData = {routeId:string; profiles:Model[]; save:Save; groups?:TaskGroup[]}
+function primary(profiles:Model[],groups?:TaskGroup[]):Model {
+  return profiles.find(p=>p.id==='default') ?? { id:'default', alias:t('默认','Default'), model:groups?.[0]?.models[0], serviceId:groups?.[0]?.serviceId }
+}
+function groupChoices(groups?:TaskGroup[]) {
+  return groups?.flatMap(g=>g.models.map(m=>({id:JSON.stringify([g.serviceId,m]), label:displayModel(m), group:g.name})))
+}
+export function DefaultModel({routeId,profiles,groups,save,runnable}:ProfileData & {runnable:boolean}) {
+  const current = primary(profiles,groups)
+  const [catalog,set] = useState<Extract<AdminResult,{kind:'catalog'}>>()
+  const {run,busy,message} = useTask()
+  function load(check=false) {
+    return run(async()=>{
+      set(undefined)
+      const result=await window.clef.providerAdmin(check?{kind:'check',routeId,model:current.model}:{kind:'catalog',routeId})
+      if(result.kind==='error')return exitHint(result.code)??(result.code==='timeout'?t('连接超时，未能读取模型目录。','The model catalog request timed out.'):
+        t('未能读取模型目录 · ','Could not load models · ')+result.code)
+      if(result.kind!=='catalog')return
+      if ((result.httpStatus??200)>=300) return 'HTTP '+result.httpStatus
+      if (!result.models.length) return t('执行端未返回模型。','No models returned.')
+      set(result)
+    })
+  }
+  useEffect(()=>{if(!groups && !current.model && runnable) void load()},[runnable,routeId])
+  const model = current.model ?? catalog?.defaultModel
+  return <div className="default-model" onClick={e=>{
+    if(!groups&&!catalog&&!busy&&(e.target as Element).closest('.cf-choice'))void load()
+  }}>
+    <Choice label={t('默认模型','Default model')} search value={groups?JSON.stringify([current.serviceId,model]):model??''}
+      choices={groupChoices(groups)??catalog?.models.map(m=>({id:m.id,label:displayModel(m.id)}))??[]}
+      change={value=>run(async()=>{
+        const [serviceId,id]:[string|undefined,string]=groups?JSON.parse(value):[undefined,value]
+        const source=groups?.find(g=>g.serviceId===serviceId)
+        const result=source?await window.clef.providerAdmin({kind:'catalog',routeId:source.routeId}):catalog
+        const models=result?.kind==='catalog'?result.models:undefined
+        const found:TaskModel|undefined=models?.find(m=>m.id===id)
+        const effort=chooseEffort(found?.efforts??(current.effort?[current.effort]:[]),current.effort,found?.recommendedEffort)
+        await save({kind:'model',routeId,id:'default',value:{...current,serviceId,model:id,effort}})
+      })}
+      footer={<>{message&&<p className="choice-note">{message}</p>}
+        {!groups&&<button type="button" className="model-refresh" disabled={busy} onClick={()=>load(true)}>
+          <RefreshCw size={15}/>{busy?t('检测中…','Checking…'):message?t('重试','Retry'):t('重新检测','Refresh')}</button>}</>}>
+      <span>{model?displayModel(model):'—'}</span><ChevronDown size={13}/>
+    </Choice>
+  </div>
+}
+
+export function Profiles({ routeId, providerName, profiles, save, groups, tryProfile }: ProfileData & {
+  providerName:string; tryProfile(text:string):void
 }) {
-  const original = profiles.find(p=>p.id==='default') ?? { id:'default', alias:'默认', model:groups?.[0]?.models[0], serviceId:groups?.[0]?.serviceId }
+  const original = primary(profiles,groups)
   const custom = profiles.filter(p=>p.id!=='default')
-  const [edit, setEdit] = useState<Model|undefined>(openDefault ? original : undefined)
-  const [service,selectService] = useState(edit?.serviceId)
-  const [alias,rename] = useState(edit?.alias??'')
-  const [rules,enable] = useState(!!edit?.guardrails?.enabled)
-  const [instructions,write] = useState(edit?.guardrails?.text??'')
-  const choices = groups?.flatMap(g=>g.models.map(m=>({id:JSON.stringify([g.serviceId,m]), label:m, group:g.name})))
+  const [edit, setEdit] = useState<Model>()
+  const [service,selectService] = useState<string>()
+  const [alias,rename] = useState('')
+  const [rules,enable] = useState(false)
+  const [instructions,write] = useState('')
+  const choices = groupChoices(groups)
   function phrase(p:Model){return '派发'+providerName+' 子会话 '+(p.id==='default'?'':p.alias+' ')+'完成处理'}
   const [catalog, setCatalog] = useState<Omit<Extract<AdminResult, { kind: 'catalog' }>, 'models'> & { models: TaskModel[] }>()
   const [dirty, mark] = useState(false)
   const { run, busy, message } = useTask()
-  const [model, setModel] = useState(edit?.model ?? '')
-  const [permission, setPermission] = useState(edit?.permissionMode ?? DEFAULT_CHAT_APPROVAL)
-  const [effort, setEffort] = useState(edit?.effort ?? '')
+  const [model, setModel] = useState('')
+  const [permission, setPermission] = useState<NonNullable<Model['permissionMode']>>(DEFAULT_CHAT_APPROVAL)
+  const [effort, setEffort] = useState('')
   const [hint, setHint] = useState('')
   const [loading, setLoading] = useState(false)
   const [remove, setRemove] = useState<Model>()
@@ -77,40 +130,37 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
     rename(profile?.alias??'')
     enable(!!profile?.guardrails?.enabled)
     write(profile?.guardrails?.text??'')
-    document.querySelector('.pref-scroll')?.scrollTo(0,0)
+
     setPermission(profile?.permissionMode ?? DEFAULT_CHAT_APPROVAL)
     mark(false)
   }
   const found = catalog?.routeId === source ? catalog.models.find(m => m.id === (model || catalog.defaultModel)) : undefined
   const levels = found?.efforts ?? (effort ? [effort] : [])
   const selectedEffort = chooseEffort(levels, effort, found?.recommendedEffort)
-  function profileRow(p:Model) {
-    const src=groups?.find(g=>g.serviceId===p.serviceId)?.name??t('本机登录','Local')
-    const access = p.permissionMode==='full-access'?t('完全访问','Full access'):p.permissionMode==='ask'?t('请求批准','Ask'):
-      p.permissionMode==='assisted'?t('帮我批准','Auto-review'):p.permissionMode==='read-only'?t('只读','Read only'):p.permissionMode||t('默认','Default')
-    return <div className="quick-entry" key={p.id}>
-      <button onClick={()=>editModel(p)}><b className="clip">{p.alias}</b></button>
-      <button onClick={()=>editModel(p)}><span className="clip">{p.model||t('默认模型','Default model')}</span><small>{src}</small></button>
-      <span>{p.effort || '—'}</span><span>{access}</span>
-      <button className="pref-link" onClick={()=>tryProfile(phrase(p))}>{t('试用','Try')}</button>
-      <button aria-label={t('编辑', 'Edit')} onClick={() => editModel(p)}><Pencil size={15}/></button>
-      {p.id!=='default' && <button aria-label={t('删除', 'Delete')} onClick={() => setRemove(p)}><Trash2 size={15}/></button>}
-    </div>
+  function change(profile?:Model) {
+    if (!dirty || canLeaveProfile()) editModel(profile?.id===edit?.id ? undefined : profile)
   }
-  return <div className="model-profiles" data-list={!edit}>
-    {!edit && <div className="saved-profiles">
-      <div className="pref-head"><h2>{t('默认配置','Default profile')}</h2><span className="stretch"/>
-        {!groups&&<Button disabled={busy} onClick={()=>run(()=>refresh())}><RefreshCw size={14}/>{t('检测模型目录','Check models')}</Button>}
-        <Button tone="primary" onClick={()=>editModel({id:'',alias:''})}><Plus size={15}/>{t('新增配置','Add profile')}</Button></div>
-      <small>{t('派发子会话时，未指定配置就使用这一项。','Used when no profile is specified.')}</small>
-      {profileRow(original)}
-      <div className="pref-head"><h2>{t('自定义配置','Custom profiles')}</h2></div>
-      {custom.length>0&&<div className="quick-entry columns"><span>{t('别名','Alias')}</span><span>{t('模型 / 来源','Model / source')}</span><span>{t('思考强度','Effort')}</span><span>{t('权限','Access')}</span></div>}
-      {custom.map(profileRow)}
-      <div className="svc-summary inset"><div className="stretch"><small>{t('派发示例','Example')}</small>{phrase(custom[0]??original)}</div>
-        <Button tone="plain" onClick={()=>tryProfile(phrase(custom[0]??original))}>{t('填入会话','Try in chat')}</Button></div>
-      {hint&&<p role="status">{hint}</p>}
-    </div>}
+  return <div data-field="profiles">
+    <Heading title={t('配置','Profiles')} add={t('新增配置','Add profile')} onAdd={()=>change({id:'',alias:''})}/>
+    <div className="setting-grid">
+      {[original,...custom].map(p=>{
+        const src=groups?.find(g=>g.serviceId===p.serviceId)?.name
+        const access = p.permissionMode==='full-access'?t('完全访问','Full access'):p.permissionMode==='ask'?t('请求批准','Ask'):
+          p.permissionMode==='assisted'?t('帮我批准','Auto-review'):p.permissionMode==='read-only'?t('只读','Read only'):p.permissionMode
+        const detail=[p.model?displayModel(p.model):t('默认模型','Default model'),p.effort&&t('思考强度'+effortLabel(p.effort),effortLabel(p.effort)+' effort'),access].filter(Boolean).join(' · ')
+        return <div key={p.id} className="setting-card profile-tile" data-active={edit?.id===p.id}>
+          <div className="pref-row">
+            <button className="pref-row stretch" aria-expanded={edit?.id===p.id} onClick={()=>change(p)}>
+              <b className="clip">{p.id==='default'&&p.alias==='默认'?t('默认','Default'):p.alias}</b><small className="clip">{src}</small>
+            </button>
+            <button className="quiet" onClick={()=>tryProfile(phrase(p))}>{t('试用','Try')}</button>
+            <Choice label={t('更多','More')} value="" choices={[{id:'edit',label:t('编辑','Edit')},...p.id==='default'?[]:[{id:'delete',label:t('删除','Delete')}]]}
+              change={action=>{if(action==='edit')change(p);else if(edit?.id!==p.id||!dirty||canLeaveProfile())setRemove(p)}}><Ellipsis size={16}/></Choice>
+          </div>
+          <small className="clip" title={detail}>{detail}</small>
+        </div>
+      })}
+    </div>
     {remove && <dialog className="chat-confirm" ref={node => { if (node && !node.open) node.showModal() }} onCancel={() => setRemove(undefined)}>
       <h3>{t('删除模型配置','Delete profile')} · {remove.alias}?</h3>
       <Button onClick={() => setRemove(undefined)}>{t('取消','Cancel')}</Button>
@@ -120,23 +170,9 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
         setRemove(undefined)
       })}>{t('删除','Delete')}</Button>
     </dialog>}
-    <div className="pref-head edit-heading" hidden={!edit}>
-      {edit && <h2>{edit.id ? t('编辑配置', 'Edit profile') : t('添加配置', 'Add profile')}{edit.id && <Tag tone="accent">{edit.alias}</Tag>}</h2>}
-      {edit && catalog && <small title={catalog.source}>
-        {catalog.authorized === null ? t('模型目录授权未知', 'Authorization unknown') :
-          catalog.authorized ? t('模型目录已授权', 'Authorized') : t('模型目录未授权', 'Unauthorized')} · {catalog.models.length}{t(' 个模型', ' models')}
-        {catalog.httpStatus && ' · HTTP ' + catalog.httpStatus}
-      </small>}
-      {edit && <button className="pref-link" onClick={() => { if (canLeaveProfile()) editModel(undefined) }}>{t('返回配置列表','Back to profiles')}</button>}
-    </div>
-    {catalog?.source === 'builtin' && <p role="status">
-      {catalog.acpProvidesModels === false && t('该版本不通过 ACP 提供模型列表。', 'This version does not list models over ACP. ')}
-      {t('内置，未经执行端确认', 'Built-in, unverified')}
-    </p>}
     <output>{message}</output>
-    {edit && <>
-      <section className="cf-card pref-card">
-        <form key={edit.id} data-dirty={dirty} onChange={() => mark(true)} onSubmit={event => {
+    {edit && <section className="setting-card profile-edit">
+        <form key={edit.id} data-dirty={dirty} onChange={e => { if (!(e.target as Element).closest('.choice-search')) mark(true) }} onSubmit={event => {
           event.preventDefault()
           const data = new FormData(event.currentTarget)
           const id = edit.id || crypto.randomUUID(), alias = text(data, 'alias')
@@ -151,41 +187,42 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
             editModel(undefined)
           })
         }}>
-          <div className="pref-fields">
+          <div className="profile-fields">
             <div>
               <span className="pref-label">{t('别名', 'Alias')}</span>
               <Input name="alias" aria-label={t('别名', 'Alias')} required placeholder="编排" value={alias} onChange={e=>rename(e.target.value)}/>
             </div>
             <div><span className="pref-label">{t('模型', 'Model')}</span>
               {choices ? <Choice label={t('模型','Model')} search choices={choices} value={JSON.stringify([service,model])}
-                change={v=>{const [id,m]=JSON.parse(v);selectService(id);setModel(m);setEffort('');mark(true)}}/> : <ModelChoice values={catalog?.models.map(m => m.id) ?? []} value={model} custom change={next => {
+                change={v=>{const [id,m]=JSON.parse(v);selectService(id);setModel(m);mark(true)}}/> : <ModelChoice values={catalog?.models.map(m => m.id) ?? []} value={model} custom change={next => {
                 mark(true)
-                if (next !== model) setEffort('')
                 setModel(next)
               }}/>}
             </div>
             {!!levels.length && <div><span className="pref-label">{t('思考强度','Reasoning effort')}</span>
-              <EffortChoice values={levels} value={selectedEffort} change={value => { mark(true); setEffort(value) }}/>
+              <Choice label={t('思考强度','Reasoning effort')} choices={levels.map(id=>({id,label:effortLabel(id)}))} value={selectedEffort??''} change={value => { mark(true); setEffort(value) }}/>
             </div>}
             <div><span className="pref-label">{t('权限','Permissions')}</span>
               <AccessChoice values={[...CHAT_APPROVAL_MODES]}
                 value={permission} change={value => { mark(true); setPermission(value) }}/>
             </div>
             <label className="pref-row profile-fast">{t('快速模式', 'Fast mode')}<input className="switch" type="checkbox" name="fast" defaultChecked={edit.fast}/></label>
+            <label>{t('行为约束','Instructions')}<input className="switch" name="guardrails" type="checkbox" checked={rules} onChange={e=>enable(e.target.checked)}/>
+              <small className="clip">{t('启动执行端时附加','Attach on launch')}</small></label>
           </div>
+          {catalog && (catalog.authorized!==true||catalog.source==='builtin') && <small title={catalog.source}>{catalog.authorized===null?t('模型目录授权未知','Authorization unknown'):
+            catalog.authorized?t('模型目录已授权','Authorized'):t('模型目录未授权','Unauthorized')} · {catalog.models.length}{t(' 个模型',' models')}
+            {catalog.source==='builtin'&&t(' · 内置，未经执行端确认',' · Built-in, unverified')}
+            {catalog.acpProvidesModels===false&&t(' · 当前版本不提供 ACP 目录',' · No ACP catalog')}</small>}
           {model && catalog && !found && <p>{t('当前 ID 不在目录中，已保留。可重新检测。','Unknown model ID retained. Refresh to check.')}</p>}
           {loading && <p role="status">{t('正在读取模型目录…','Refreshing models…')}</p>}
-          {hint && <p role="status">{hint} <button type="button" className="pref-link" onClick={() => void refresh(false)}>{t('重试','Retry')}</button></p>}
-          <label className="pref-row chat-rules"><input className="switch" name="guardrails" type="checkbox" checked={rules} onChange={e=>enable(e.target.checked)}/>
-            {t('行为约束 · 启动执行端时附加','Instructions added when starting the provider')}</label>
+          {hint && <p role="status">{hint} <button type="button" className="pref-link" onClick={() => void refresh()}>{t('重试','Retry')}</button></p>}
           <textarea hidden={!rules} className="chat-rules-text" aria-label={t('行为约束内容','Instructions')} name="rules" rows={3} value={instructions} onChange={e=>write(e.target.value)}/>
-          <div className="pref-row profile-actions">
-            <small className="stretch">{edit.id==='default'?t('未指定配置时使用此项。','Used when no profile is specified.'):phrase({...edit,alias:alias||t('别名','Alias')})}</small>
-            <Button tone="plain" onClick={() => { if (canLeaveProfile()) editModel(undefined) }}>{t('取消', 'Cancel')}</Button>
-            <Button type="submit" tone="primary" disabled={busy}>{t('保存配置', 'Save profile')}</Button>
-          </div>
+          <Foot note={edit.id==='default'?t('未指定配置时使用此项。','Used when no profile is specified.'):undefined}>
+            <Button onClick={()=>change()}>{t('取消','Cancel')}</Button>
+            <Button type="submit" tone="primary" disabled={busy}>{t('保存配置','Save profile')}</Button>
+          </Foot>
         </form>
-      </section>
-    </>}
+      </section>}
   </div>
 }

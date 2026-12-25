@@ -56,7 +56,7 @@ export type ExtensionStates = Record<string, {
   phase:'disabled'|'starting'|'running'|'stopping'|'failed'|'stopFailed'
   managed:boolean; hasData:boolean; count?:number
 }>
-export type SettingsPage = 'providers' | 'models' | 'history' | 'power' | 'storage' | 'notifications' | 'triggers' | 'updates' | 'diagnostics'
+export type SettingsPage = 'projects' | 'maintenance' | 'providers' | 'models' | 'history' | 'power' | 'storage' | 'notifications' | 'triggers' | 'updates' | 'diagnostics'
   | 'appearance' | 'general' | 'integrations' | keyof typeof import('./extensions/main')
 export type WorkerDraft = {routeId:string;model:string;effort:string}
 export { displayModel } from '@clef/desktop-ui/blocks'
@@ -97,7 +97,7 @@ export async function dialogue({ nativeId, driver }: NativeHistorySession, query
   }
 }
 
-export type Route = { externalTitle?: string; claudeNetwork?: boolean; worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; stepId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
+export type Route = { externalTitle?: string; settingsTarget?: string; worker?:WorkerDraft; panel: Panel | 'tray' | 'master' | 'live' | 'new' | 'search' | 'workflows'; settingsPage?: SettingsPage; projectId?: string; away?: boolean; batch?: boolean; query?: string; runTitle?: string; masterSessionId?: string; runId?: string; agentId?: string; stepId?: string; summary?: boolean; sessionId?: string; resultId?: string; turnId?: string; attemptId?: string; preview?: boolean }
 export const quickKey = (id: string) => JSON.stringify(['quick', id])
 export function quickRoute({ sessionId, runId, turnId }: QuickNotice): Route {
   return { panel: 'session', sessionId, runId, turnId }

@@ -81,6 +81,7 @@ export function providerStatus(info?: ProviderInspection | null, proxy?: boolean
   if (info === undefined) return t('检测中…', 'Checking…')
   if (!info) return t('检测失败', 'Check failed')
   if (!info.installed) return t('未安装', 'Not installed')
+  if (info.reason==='exit-required') return t('未设置允许地区或 IP，暂不可用','Unavailable until you allow a region or IP')
   if (!info.runnable) return t('无法运行', 'Cannot run')
   if (proxy) return t('已安装', 'Installed')
   if (info.driver === 'agy' && info.authorized === null) return t('已安装 · 认证待验证', 'Installed · Sign-in unverified')
@@ -162,7 +163,7 @@ function Project({ project, select }: { project?: string; select: () => void }) 
   </section>
 }
 
-function General({ first, configure, online }: { first: boolean; configure(id: string): void; online?: boolean }) {
+function General({ first, configure, online, projects }: { first: boolean; projects:boolean; configure(id: string): void; online?: boolean }) {
   const [editors, setEditors] = useState<Extract<FilePage['result'], { kind: 'editors.list' }>['editors']>([])
   async function detectEditors() {
     const result = await api.fileQuery({ kind: 'editors.list' })
@@ -183,7 +184,7 @@ function General({ first, configure, online }: { first: boolean; configure(id: s
   }
   async function save() {
     try {
-      if (await api.saveShortcut(shortcut)) { warn(t('快捷键已保存', 'Shortcut saved')); return }
+      if (await api.saveShortcut(shortcut)) { set(current=>current&&({...current,shortcut})); warn(t('快捷键已保存', 'Shortcut saved')); return }
     } catch { /* Show the same actionable message for invalid shortcuts. */ }
     warn(t('组合键不可用或已被占用，请换一组。', 'Shortcut unavailable or in use. Try another.'))
   }
@@ -206,17 +207,9 @@ function General({ first, configure, online }: { first: boolean; configure(id: s
   </div>
   return <>
     {online === false && <p role="status">{t('本机引擎已断开', 'Local engine disconnected')}</p>}
-    {folder}
+    {projects ? folder : error && <p role="status">{error}</p>}
     <div className="sh-group">
-      <div className="sh-line">
-        <strong>{t('默认编辑器', 'Default editor')}</strong>
-        <select aria-label={t('默认编辑器', 'Default editor')} key={editors.length} defaultValue={localStorage.editor ?? ''}
-          onChange={e => { localStorage.editor = e.target.value }}>
-          <option value="">{t('未设置', 'Not set')}</option>
-          {editors.map(editor => <option key={editor.id} value={editor.id}>{editor.name}</option>)}
-        </select>
-        <button onClick={detectEditors}>{t('重新检测', 'Refresh')}</button>
-      </div>
+      {projects ? <>
       <label className="sh-line">{t('同工作区写入冲突时', 'Concurrent writes in the same workspace')}
         <select aria-label={t('冲突策略', 'Conflict policy')} value={prefs.workspaceConflictPolicy}
           onChange={e => void api.preferences(e.target.value as Preferences['workspaceConflictPolicy']).then(set)}>
@@ -232,6 +225,22 @@ function General({ first, configure, online }: { first: boolean; configure(id: s
         <button onClick={() => void api.preferences(undefined, 'choose').then(set)}>{t('选择目录…', 'Choose folder…')}</button>
         {prefs.worktreeRoot && <button onClick={() => void api.preferences(undefined, 'default').then(set)}>{t('恢复默认', 'Reset')}</button>}
       </div>
+      {[...new Set(project ? [project, ...muted] : muted)].map(name => <div className="sh-line" key={name}>
+        <div><strong>{t('静音此项目', 'Mute project')}</strong><p>{name}{t(' · 待办仍保留在通知中', ' · Pending decisions stay in Notifications')}</p></div>
+        <input className="switch" type="checkbox" aria-label={t('静音此项目', 'Mute project')} checked={muted.includes(name)} onChange={async event => {
+          await api.mute(name, event.target.checked); set(await api.preferences())
+        }} />
+      </div>)}
+      </> : <>
+      <div className="sh-line">
+        <strong>{t('默认编辑器', 'Default editor')}</strong>
+        <select aria-label={t('默认编辑器', 'Default editor')} key={editors.length} defaultValue={localStorage.editor ?? ''}
+          onChange={e => { localStorage.editor = e.target.value }}>
+          <option value="">{t('未设置', 'Not set')}</option>
+          {editors.map(editor => <option key={editor.id} value={editor.id}>{editor.name}</option>)}
+        </select>
+        <button onClick={detectEditors}>{t('重新检测', 'Refresh')}</button>
+      </div>
       <div className="sh-line">
         <div><strong>{t('登录后启动', 'Open at login')}</strong><p>{t('登录 macOS 时自动打开应用。', 'Launch automatically when you sign in to macOS.')}</p></div>
         <input className="switch" aria-label={t('登录后启动', 'Open at login')} type="checkbox" checked={prefs.login}
@@ -239,7 +248,7 @@ function General({ first, configure, online }: { first: boolean; configure(id: s
       </div>
       <div className="sh-line">
         <div><strong>{t('全局快捷键', 'Global shortcut')}</strong><p>{t('点击后按下组合键，退格可清除。', 'Press a key combination. Backspace clears it.')}</p></div>
-        <input aria-label={t('全局快捷键', 'Global shortcut')} readOnly placeholder={t('未设置', 'Not set')} value={shortcut} onKeyDown={event => {
+        <input data-dirty={shortcut!==prefs.shortcut} aria-label={t('全局快捷键', 'Global shortcut')} readOnly placeholder={t('未设置', 'Not set')} value={shortcut} onKeyDown={event => {
           if (event.key === 'Tab') return
           event.preventDefault()
           if (event.key === 'Backspace') return change('')
@@ -249,12 +258,7 @@ function General({ first, configure, online }: { first: boolean; configure(id: s
         }} />
         <button onClick={save}>{t('保存', 'Save')}</button>
       </div>
-      {[...new Set(project ? [project, ...muted] : muted)].map(name => <div className="sh-line" key={name}>
-        <div><strong>{t('静音此项目', 'Mute project')}</strong><p>{name}{t(' · 待办仍保留在通知中', ' · Pending decisions stay in Notifications')}</p></div>
-        <input className="switch" type="checkbox" aria-label={t('静音此项目', 'Mute project')} checked={muted.includes(name)} onChange={async event => {
-          await api.mute(name, event.target.checked); set(await api.preferences())
-        }} />
-      </div>)}
+      </>}
     </div>
   </>
 }
@@ -327,6 +331,6 @@ export function ShellPage({ route, service, online, open, configure }: {
   </>
   return <div className="clef-shell">
     {route.panel === 'updates' ? <Updates service={online ? service : undefined} open={open}/> :
-      <General first={route.panel === 'welcome'} configure={configure} online={online}/>}
+      <General projects={route.settingsPage==='projects'} first={route.panel === 'welcome'} configure={configure} online={online}/>}
   </div>
 }

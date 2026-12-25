@@ -29,7 +29,7 @@ export {
   Layers, LayoutGrid, Link2, ListChecks, ListFilter, ListPlus, ListTree, LockKeyhole, Maximize2,
   MessageCircleQuestion, MessageSquare, MessageSquareText, MessagesSquare, Minimize2, Mic, MousePointer2, Monitor, Moon, PackageOpen,
   PanelLeft, PanelRight, PanelsTopLeft, Paperclip, Pencil, PlugZap, Plus, Power, QrCode, Radio, RefreshCw, Rows2, Search,
-  Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, SquarePen, SquareTerminal, Terminal, Trash2,
+  Wrench, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, SquarePen, SquareTerminal, Terminal, Trash2,
   TriangleAlert, Undo2, Unplug, Wifi, WifiOff, Workflow, X,
 } from 'lucide-react'
 export { displayModel } from './blocks.ts'

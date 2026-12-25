@@ -123,7 +123,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
     let timedOut = false
     let exitReason: string | undefined
     let unwatchExit: (() => void) | undefined
-    const guarded = requiresExit(provider.id, provider.baseUrl)
+    const guarded = provider.driver === 'claude' || requiresExit(provider.id, provider.baseUrl)
     function watchExit(env: Record<string, string>) {
       unwatchExit = exits.watch(provider.id, env, false, reason => {
         exitReason = reason

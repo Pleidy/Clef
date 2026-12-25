@@ -1,3 +1,4 @@
+import { canLeaveProfile } from './profile-guard'
 import './csp'
 import { Alongside } from './alongside'
 import { reviewNotes } from './review-notes'
@@ -171,6 +172,7 @@ function App() {
     changeHistory(({ entries, index }) => ({ entries: entries.with(index, next), index }))
   }
   function navigate(route: Route) {
+    if (!canLeaveProfile()) return
     show(undefined)
     setPalette(false)
     if (['settings','updates'].includes(route.panel)) return setPreferences(route)

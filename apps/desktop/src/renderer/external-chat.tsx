@@ -272,7 +272,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
           <Running plan={planVisible ? undefined : plan} active={live?.active} waiting={waiting} start={live?.startedAt}
             operation={current && {label:operationLabel(recordedAction(current)), startedAt: messages.findLast(m=>m.meta?.tools?.some(tool=>tool.status==='running' && !bookkeeping(tool.name)))?.at}}/>
           <span className="stretch"/>
-          {upgrade && <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers' })}>
+          {upgrade && <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers', settingsTarget: 'gemini' })}>
             {t('升级 Gemini CLI', 'Upgrade Gemini CLI')}</button>}
           {held && !locked && <>
             <button disabled={blocked || !draft.trim()} onClick={() => submit('queue')}>{t('排队', 'Queue')}</button>

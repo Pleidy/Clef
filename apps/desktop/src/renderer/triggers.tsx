@@ -74,7 +74,7 @@ export default function Triggers() {
   const allowed = t('允许的执行端', 'Allowed providers')
   const folder = t('输入目录路径', 'Enter folder path')
   return <>
-    <div className="pref-title"><h1>{t('事件监听', 'Triggers')}</h1>
+    <div className="pref-title" data-dirty={dirty}><h1>{t('事件监听', 'Triggers')}</h1>
       {draft && <label className="pref-row">{t('启用本机文件投递监听', 'Listen for local file requests')}
         <span className={'cf-tag' + (draft.enabled ? ' positive' : '')}><i className="cf-dot"/>
           {draft.enabled ? t('监听中', 'Listening') : t('已停用', 'Off')}</span>

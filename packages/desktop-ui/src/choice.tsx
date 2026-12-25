@@ -6,9 +6,9 @@ import './choice.css'
 
 export type Option = { group?: string; id: string; label: string; suffix?: ReactNode; detail?: string; disabled?: boolean; icon?: ReactNode; warning?: boolean }
 type Props = { label: string; value: string; choices: Option[]; change(id: string): void; title?: string
-  search?: boolean; custom?: boolean; permission?: boolean; children?: ReactNode; disabled?: boolean; reason?: string }
+  search?: boolean; custom?: boolean; permission?: boolean; children?: ReactNode; footer?: ReactNode; disabled?: boolean; reason?: string }
 
-export function Choice({ label, value, choices, change, title, search, custom, permission, children, disabled, reason }: Props) {
+export function Choice({ label, value, choices, change, title, search, custom, permission, children, footer, disabled, reason }: Props) {
   const id = useId(), t = labels(undefined)
   const trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState('')
@@ -97,6 +97,7 @@ export function Choice({ label, value, choices, change, title, search, custom, p
         {o.icon}<span>{o.label}{o.detail && <small>{o.detail}</small>}</span>{o.suffix}{o.id === value && <Check size={16}/>}
       </button></Fragment>)}
       {custom && <button type="button" onClick={() => { setInput(true); setFilter('') }}>{t('自定义模型', 'Custom model')}</button>}
+      {footer}
       </>}
     </div>
   </>

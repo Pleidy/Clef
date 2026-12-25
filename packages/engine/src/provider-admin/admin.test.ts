@@ -115,6 +115,7 @@ it('uses desktop Wire to inspect, disable and verify a saved service by route ID
     expect((readFileSync(file, 'utf8') + JSON.stringify(result)).includes(key)).toBe(false)
     const claude = join(home.path, 'claude')
     writeFileSync(claude, `#!/bin/sh
+echo called >> "$HOME/started"
 [ -z "\${CLAUDE_CONFIG_DIR+x}" ] || exit 1
 case "$*" in
   --version) echo '2.0.1' ;;
@@ -131,8 +132,11 @@ esac
     const { trace } = await mockExit()
     writeFileSync(file, JSON.stringify(config))
     expect(await request({ kind: 'inspect', driver: 'claude' }))
-      .toMatchObject({ installed: true, version: '2.0.1', authorized: null, reason: 'exit-required' })
-    expect(existsSync(join(home.path, 'status'))).toBe(false)
+      .toMatchObject({ installed: true, version: null, authorized: null, reason: 'exit-required' })
+    for (const kind of ['catalog', 'check'] as const)
+      expect(await request({ kind, routeId: 'claude' })).toEqual({ kind: 'error', code: 'exit-required' })
+    expect(await request({ kind: 'login', driver: 'claude' })).toEqual({ kind: 'error', code: 'exit-required' })
+    expect(existsSync(join(home.path, 'started'))).toBe(false)
     expect(await request({ kind: 'catalog', routeId: 'official' })).toEqual({ kind: 'error', code: 'exit-required' })
     expect(trace.urls).toEqual([])
     const unsupported = { kind: 'error', code: 'unsupported-auth' }
@@ -418,6 +422,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     }, execution, thread)
   }
   try {
+    expect(await admin.health({ type:'provider.health.get', driver:'claude', requestId:'refresh', refresh:true }))
+      .toMatchObject({ installed:true, version:null, loggedIn:null })
     await run('unconfigured')
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ reason: 'exit-required' }))
     expect(existsSync(log)).toBe(false)

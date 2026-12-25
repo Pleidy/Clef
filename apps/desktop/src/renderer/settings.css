@@ -81,7 +81,7 @@
 .pref-rows { padding-inline: 18px }
 .pref-rows > * + *, .pref-list > * + * { border-top: 1px solid var(--clef-line) }
 .pref-item { width: 100%; min-height: 77px; gap: 12px; padding: 14px 4px }
-.pref-item .stretch > :last-child:not(:first-child) { margin-top: 4px }
+.pref-item .stretch > :last-child:not(:first-child,.cf-tag) { margin-top: 4px }
 button.pref-item:hover { color: var(--clef-accent) }
 .pref-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px 16px; align-items: end }
 .pref-label { display: block; margin-bottom: 6px; font-size: 13px; line-height: 20px; font-weight: 500 }
@@ -157,16 +157,6 @@ button.pref-item:hover { color: var(--clef-accent) }
 .prefs .export-note + .row button, .prefs .saved { margin: 0 20px 16px; color: var(--clef-accent); display: block }
 .diagnostic-size { margin-top: 22px }
 
-.native-history .pref-head { margin-top: 26px }
-.native-sources > div { min-height: 51px }
-.native-sources svg, .native-sessions code, .native-sessions svg, .native-detail span { color: var(--clef-soft) }
-.native-history textarea.wide-text { display: block; height: auto; min-height: 48px; padding: 12px 14px; line-height: 22px; field-sizing: content; resize: vertical; font-size: 13px }
-.native-sessions > div > .pref-row { min-height: 72px; gap: 18px }
-.native-sessions > div:has(.native-detail) + div { border: none }
-.native-sessions button.stretch { gap: 12px }
-.native-sessions button.stretch:hover strong { color: var(--clef-accent) }
-.native-sessions .clip { display: block }
-.native-sessions code { margin-top: 4px }
 .native-detail { background: var(--clef-rail); max-height: 36vh; overflow: auto; padding: 15px 18px; margin-inline: -18px; border-top: 1px solid var(--clef-line) }
 .native-detail div { display: grid; grid-template-columns: 78px minmax(0,1fr) }
 .native-detail pre { font: 13px/22px -apple-system,"PingFang SC",sans-serif; white-space: pre-wrap }
@@ -192,7 +182,6 @@ button.pref-item:hover { color: var(--clef-accent) }
 .welcome-providers button { min-height: 46px; padding: 10px 5px; gap: 8px; flex-wrap: wrap }
 .provider-diagnostic { display: block; width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; color: var(--clef-soft); font-size: 12px; line-height: 18px }
 .provider-diagnostic code { display: block; user-select: text; color: var(--clef-ink) }
-.providers-page .cf-table td:has(.provider-diagnostic) { height: auto; padding-bottom: 10px; cursor: text }
 .welcome-providers button:hover { color: var(--clef-accent) }
 .welcome-providers button:nth-child(n+3) { border-top: 1px solid var(--clef-line) }
 .welcome-providers button > svg { color: var(--clef-soft) }
@@ -231,67 +220,4 @@ button.pref-item:hover { color: var(--clef-accent) }
   .welcome-providers [data-first=true] .all-providers { display: block; margin-left: auto; font-weight: 500; color: var(--clef-accent) }
   .welcome-dispatch { margin-top: 14px; flex-direction: column; align-items: flex-start; gap: 8px }
   .welcome-page footer { margin-top: 14px; padding-top: 12px }
-}
-
-.providers-page .cf-table + output + .pref-head { margin-top: 25px }
-.providers-page .pref-head { margin: 24px 0 12px }
-.providers-page .pref-head > svg + h2 { flex: none }
-.providers-page .pref-head select { color: var(--clef-muted); font-size: 12px; border: none; background: none }
-.providers-page .cf-table { table-layout: fixed; color: var(--clef-soft) }
-.providers-page th:first-child { width: 24.3% }
-.providers-page th:nth-child(2) { width: 25.7% }
-.providers-page th:nth-child(3) { width: 22.2% }
-.providers-page th:nth-child(4) { width: 14% }
-.providers-page .cf-table :is(th,td) { padding-left: 12px }
-.providers-page .cf-table th { height: 34px }
-.providers-page .cf-table td { height: 48px; cursor: pointer }
-.providers-page .cf-table td:first-child { border-radius: 8px 0 0 8px }
-.providers-page .cf-table td:last-child { padding-inline: 0 12px; border-radius: 0 8px 8px 0 }
-.providers-page .cf-table td > :is(svg, input) { display: inline-block; vertical-align: middle }
-.providers-page .cf-table tr:last-child td { border: 0 }
-.providers-page .cf-table tr:hover td, .endpoints button:hover { background: var(--clef-rail) }
-.providers-page .cf-table tr[aria-selected=true] td, .endpoints button[aria-current=true] { background: var(--clef-active); color: var(--clef-ink); border-color: transparent }
-.providers-page .cf-table b { color: var(--clef-ink) }
-.providers-page .cf-table tr[aria-selected=true] :is(b, svg) { color: var(--clef-accent) }
-.endpoints button { width: 100%; height: 42px; padding: 0 12px; border-radius: 8px }
-.provider-options { padding: 17px 20px 16px }
-.provider-options .cf-input { flex: 1; min-width: 0 }
-.provider-options .cf-input input { font: 12px var(--mono) }
-.provider-options .pref-fields { margin-top: 17px }
-.provider-links { padding-top: 16px; margin-top: 18px; border-top: 1px solid var(--clef-line) }
-.network-options > * { margin-top: 12px }
-.profile-target { width: 154px }
-.saved-profiles .pref-head { margin: 24px 0 10px }
-.profile-item { padding: 0 12px 0 16px; height: 44px; gap: 6px; border-radius: 8px }
-.profile-item button { display: grid; grid-template-columns: 5.25% 16% 17.5% 45% 1fr; align-items: center; min-width: 0; height: 100% }
-.profile-item button:not(.stretch) { grid-template-columns: 1fr; justify-items: center; width: 25px; color: var(--clef-muted) }
-.profile-item button span:last-child, .profile-item code, .profile-item svg { color: var(--clef-soft) }
-.profile-item:hover { background: var(--clef-rail) }
-.profile-item[aria-current=true] { background: var(--clef-active); color: var(--clef-accent) }
-.profile-item[aria-current=true] button:not(:last-child) svg, .profile-item button:hover svg { color: var(--clef-accent) }
-.profile-item button:last-child:hover svg { color: var(--clef-red) }
-.model-profiles .pref-head:not(.saved-profiles *) { margin-top: 24px; margin-bottom: 10px }
-.edit-heading:empty, .edit-heading .pref-link { display: none }
-.model-profiles .pref-card { padding: 16px 20px }
-.model-profiles .cf-input:has(input:read-only) { background: var(--clef-rail); border-color: var(--clef-line) }
-.model-profiles input:read-only { color: var(--clef-soft) }
-.model-profiles input::-webkit-calendar-picker-indicator { opacity: 0; cursor: pointer }
-.model-profiles .cf-input:has(input[list]) svg:last-child { pointer-events: none; margin-left: -22px }
-.profile-fast { justify-content: space-between; min-height: 38px; font-weight: 500 }
-.profile-actions { border-top: 1px solid var(--clef-line); margin-top: 20px; padding-top: 16px; gap: 2px }
-.profile-preview { display: flex; flex-direction: column; justify-content: space-between; padding: 14px 14px 10px 16px; min-height: 103px;
-  border-radius: var(--clef-radius-composer); box-shadow: var(--clef-shadow-composer); border: 1px solid var(--clef-dim); color: var(--clef-soft) }
-.profile-preview p { font-size: 14px; line-height: 22px }
-.profile-preview > .pref-row { gap: 17px; font-weight: 500 }
-.profile-preview span.pref-row { gap: 4px; white-space: nowrap }
-.profile-preview > div > svg:last-child { margin-left: auto; padding: 7px; border-radius: 50%; background: var(--clef-primary); color: var(--clef-surface) }
-@media (max-width: 1080px) {
-  .model-profiles[data-list=false] :is(.saved-profiles,.profile-identity,.edit-heading small) { display: none }
-  .edit-heading .pref-link { display: flex }
-  .model-profiles .pref-card { padding: 15px 16px 16px }
-  .model-profiles .pref-head:not(.saved-profiles *) { margin-bottom: 8px }
-  .model-profiles .pref-fields { row-gap: 9px; column-gap: 12px }
-  .profile-fast { min-height: 34px }
-  .profile-actions { margin-top: 12px; padding-top: 10px }
-  .profile-preview { min-height: 98px }
 }

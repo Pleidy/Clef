@@ -184,7 +184,8 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       case 'exit': {
         const config = settings.read()
         const network = settings.profile(c.routeId, config).network ?? { mode: 'system' }
-        const required = requiresExit(c.routeId, route(config, c.routeId)?.baseUrl)
+        const target = route(config, c.routeId)
+        const required = target?.driver === 'claude' || requiresExit(c.routeId, target?.baseUrl)
         return { kind: 'exit', ...await checkExit(network, await networkEnv(network), undefined, required) }
       }
       case 'credential':
@@ -396,8 +397,8 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       if (!settings.profile(routeId).authMode) return keys.reference(settings.keyId(routeId))
     },
     exitNetwork: (id: string) => settings.profile(id).network,
-    network: ({ id, baseUrl }: { id: string; baseUrl?: string }) =>
-      providerNetwork(settings.profile(id).network, requiresExit(id, baseUrl)),
+    network: ({ id, baseUrl, driver }: { id: string; baseUrl?: string; driver?: Driver }) =>
+      providerNetwork(settings.profile(id).network, driver === 'claude' || requiresExit(id, baseUrl)),
     resolveSecret: (ref: string) => keys.resolveSecret(ref),
     async launch(command: Launch, sessionId: string, net: Record<string, string>) {
       const session: SessionData = read().sessions[sessionId]

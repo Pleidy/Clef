@@ -13,9 +13,10 @@
 .prefs-sidebar .rail-search { margin:0 0 6px; flex:none; height:32px; background:var(--clef-rail) }
 .prefs-sidebar .rail-search input { font-size:13px }
 .prefs-sidebar nav { overflow:auto; scrollbar-width:thin; flex:1; overscroll-behavior:contain }
-.prefs-sidebar nav > div + div { margin-top:2px; padding-top:2px; border-top:1px solid var(--clef-line) }
+.prefs-sidebar nav > div + div { margin-top:14px; padding-top:13px; border-top:1px solid var(--clef-line) }
 .prefs-sidebar button { display:flex; gap:12px; align-items:center; height:34px; padding:0 11px; font-size:13px; width:100%; border-radius:8px }
-.prefs-sidebar nav button { height:32px }
+.prefs-sidebar nav button { height:38px }
+.prefs-sidebar nav button + button { margin-top:2px }
 .prefs-sidebar button:hover,.prefs-dialog > header button:hover { background:var(--clef-rail) }
 .prefs-sidebar button[aria-current=true] { background:color-mix(in srgb,var(--clef-ink) 10%,transparent); font-weight:550 }
 .prefs-sidebar .setup-again { color:var(--clef-soft); flex:none }
@@ -33,25 +34,12 @@
 .prefs-dialog .pref-page .cf-button[data-tone=primary] { background:var(--clef-primary); color:white }
 .prefs-dialog .pref-page :is(.cf-input,.pref-select) { height:34px; background:var(--clef-rail); border-color:transparent; border-radius:8px; box-shadow:none }
 .prefs-dialog .pref-page :is(.cf-input,.pref-select):focus-within { border-color:var(--clef-primary) }
-.prefs-dialog .profile-item { height:58px; border-radius:0; border-bottom:1px solid var(--clef-line); padding:0 6px }
-.prefs-dialog .profile-item button.stretch { grid-template-columns:30px minmax(80px,1fr) minmax(90px,1.35fr) minmax(80px,1fr); gap:8px; text-align:left }
-.prefs-dialog .model-profiles .pref-card { padding:0 }
-.prefs-dialog .model-profiles .pref-fields { display:flex; flex-direction:column; align-items:stretch; gap:0 }
-.prefs-dialog .model-profiles .pref-fields > *, .prefs-dialog .chat-rules {
-  display:flex; align-items:center; justify-content:space-between; min-height:52px; gap:12px; padding:8px 0; border-bottom:1px solid var(--clef-line)
-}
-.prefs-dialog .pref-fields .pref-label { margin:0; font-weight:450 }
-.prefs-dialog .model-profiles .cf-input { width:min(60%,320px) }
-.prefs-dialog .chat-rules { flex-direction:row-reverse; border:0 }
-.prefs-dialog .chat-rules-text { display:block; width:100%; resize:vertical; min-height:108px; font:inherit; border:1px solid var(--clef-line); border-radius:10px; padding:10px 12px; color:inherit; background:var(--clef-rail) }
-.prefs-dialog .profile-actions { position:sticky; bottom:-22px; margin-top:14px; padding:12px 0; background:var(--clef-surface); gap:8px; z-index:2 }
 @media (max-width:860px) {
   .prefs-dialog:modal { width:calc(100vw - 20px); height:calc(100vh - 20px) }
   .prefs-dialog .prefs { grid-template-columns:166px minmax(0,1fr) }
   .prefs-dialog .pref-scroll { padding-inline:16px }
   .prefs-dialog .prefs-sidebar { padding-inline:8px }
   .prefs-sidebar .setup-again { gap:6px; padding-inline:8px; white-space:nowrap }
-  .prefs-dialog .profile-item button.stretch { grid-template-columns:22px 1fr 1.45fr minmax(50px,1fr) }
 }
 
 .prefs-dialog .management section,.prefs-dialog .clef-shell .sh-group { border:0; border-radius:0; padding:0; margin:18px 0 24px }
@@ -69,13 +57,10 @@
 .prefs-dialog .management .sh-line strong { font-size:13px; font-weight:500 }
 .prefs-dialog .management input.switch { width:36px; height:21px; border:none; padding:2px; border-radius:15px }
 .prefs-dialog .management input.switch::before { width:17px; height:17px }
-.prefs-dialog .model-profiles .pref-fields .cf-choice { display:flex; align-items:center; justify-content:space-between; width:min(60%,320px); height:33px; padding:0 11px; background:var(--clef-rail); border-radius:8px }
-.prefs-dialog .model-profiles .pref-fields .cf-choice span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .prefs-dialog .pref-select select { height:34px; font-family:inherit }
-.prefs-dialog .profile-fast { font-weight:400 }
 .prefs-dialog .prefs .pref-page button.accent { color:white; background:var(--clef-primary) }
 
-.prefs-sidebar nav h3 { margin:0; padding:0 11px; color:var(--clef-muted); font-size:12px; font-weight:500; line-height:20px }
+.prefs-sidebar nav h3 { margin:0 0 6px; padding:0 11px; color:var(--clef-muted); font-size:12px; font-weight:500; line-height:20px }
 .prefs-sidebar nav button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .prefs-sidebar nav button svg,.prefs-sidebar nav small { flex:none }
 .prefs-sidebar nav button:has([data-phase=disabled]) { color:var(--clef-muted) }
@@ -100,3 +85,75 @@
 .extension-confirm footer { display:flex; justify-content:flex-end; gap:8px }
 .extension-confirm button[data-action] { background:var(--clef-primary); color:white }
 .extension-confirm button[data-action=clear] { background:var(--clef-red) }
+
+.prefs-dialog .pref-scroll:has(.setting-box) { background:var(--clef-rail) }
+.pref-page:has(.setting-box) > .pref-title { min-height:34px }
+.pref-page > .pref-title + .setting-box { margin-top:16px }
+.setting-box {
+  background:var(--clef-surface); border:1px solid var(--clef-line); border-radius:12px;
+  --edge:light-dark(#2f394a13,#ffffff0e); --inside:light-dark(#f0f1f4,#313138);
+}
+.setting-box:empty { display:none }
+.setting-box + .setting-box { margin-top:17px }
+.setting-line,.setting-heading,.setting-foot,.setting-line > button:first-child { display:flex; align-items:center; gap:12px; min-width:0 }
+.setting-heading { margin:18px 2px 8px; height:26px; color:var(--clef-ink); font-size:14px; font-weight:600 }
+.setting-heading button,.setting-foot button { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; font-size:13px; font-weight:500 }
+.setting-heading .pref-link,.setting-box .pref-link { color:light-dark(#1868bc,#82baff) }
+.pref-title + .setting-heading { margin-top:12px }
+.setting-line { position:relative; margin:0 16px; height:56px; padding-right:28px }
+[data-setting]:not(:has(>.setting-well)) + [data-setting] > .setting-line { border-top:1px solid var(--clef-line) }
+.setting-line > button:first-child { flex:1; height:100%; text-align:left }
+.setting-line > button:first-child::after { position:absolute; inset:0; content:'' }
+.setting-line > :not(:first-child) { position:relative }
+.setting-line > button:first-child > svg:last-child { position:absolute; right:0 }
+.setting-line svg,.setting-heading svg:not(.pref-link svg) { color:var(--clef-soft) }
+.setting-box svg,.setting-box .switch { flex:none }
+.setting-box small,.setting-foot,.setting-well .setting-heading { color:var(--clef-muted); font-size:12px; font-weight:400; line-height:18px }
+.setting-box .clip { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.setting-line b { font-weight:550 }
+.setting-well { background:light-dark(#f7f8fa,#17181b); box-shadow:inset 0 1px #2b30420c; padding:16px 16px 14px 45px }
+[data-setting]:last-child > .setting-well { border-radius:0 0 11px 11px }
+.setting-well .setting-heading { margin:14px 0 8px; height:22px; font-weight:500 }
+.setting-well .setting-heading:first-child { margin-top:0 }
+.setting-well .setting-card { background:light-dark(white,#25262a); border-radius:9px; box-shadow:inset 0 0 0 1px var(--edge); min-width:0 }
+.setting-grid,.setting-cells { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.setting-grid > :only-child { grid-column:1/-1 }
+.setting-cells { gap:0; padding:10px 0; grid-template-columns:36% 33% 31% }
+:lang(en) .network-options .setting-cells { grid-template-columns:40% 31% 29% }
+.setting-cells > div { padding:0 16px; min-width:0; white-space:nowrap }
+.setting-cells > div + div { border-left:1px solid var(--edge) }
+.setting-cells small { display:block; line-height:17px }
+.setting-cells .pref-row { height:25px; font-size:13px }
+.setting-cells .pref-row > :is(.switch,button:not(.cf-choice)) { margin-left:auto }
+.setting-cells.pair { padding:12px 0; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.pair + .pair { padding-top:3px }
+.pair .pref-row { height:30px; margin-top:5px }
+.setting-foot { min-height:24px; margin-top:10px; gap:8px }
+.setting-box .quiet { display:inline-flex; gap:4px; align-items:center; font-size:12px; color:var(--clef-soft); white-space:nowrap; font-weight:500 }
+.setting-box button:enabled:is(.quiet,.cf-choice):hover,.setting-line > button:hover b { color:var(--clef-accent) }
+.setting-box button:disabled { opacity:.45 }
+.prefs-dialog .setting-well :is(.cf-input,textarea) { width:100%; min-width:0; flex:1; height:30px; background:var(--inside); border:1px solid transparent; border-radius:7px; padding:0 10px; font:inherit; color:inherit }
+.prefs-dialog .setting-well :is(.cf-input:focus-within,textarea:focus) { background:var(--clef-surface); border-color:var(--clef-primary); box-shadow:0 0 0 2px var(--clef-active) }
+.prefs-dialog .setting-well textarea { height:52px; resize:vertical; padding:7px 10px; line-height:19px }
+.setting-well .cf-input input,.setting-box .cf-choice { font-size:13px; font-weight:400 }
+.setting-box .cf-choice { max-width:100% }
+.setting-box .cf-choice svg { color:var(--clef-muted); width:13px }
+.setting-box .cf-choice[aria-expanded=true] svg { transform:rotate(180deg) }
+.setting-box .cf-options:not(.permissions):not(:has(.choice-search)) { min-width:168px; padding:5px; border-radius:10px }
+.setting-box .cf-options:not(.permissions):not(:has(.choice-search)) button { border-radius:6px; min-height:28px; padding:4px 9px; font-size:13px }
+.setting-box .cf-options [aria-checked=true] { background:var(--clef-active); color:var(--clef-accent) }
+.setting-box .cf-options input { font-size:13px }
+.setting-box .cf-options svg { width:14px; height:14px }
+.setting-box .cf-options button { white-space:normal }
+.setting-box .setting-well:has(> .management) { padding-top:1px }
+
+.prefs-dialog .pref-scroll,.prefs-sidebar nav { scrollbar-width:none }
+.prefs-sidebar nav > button { gap:6px }
+.prefs-sidebar nav > button small { max-width:52%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+@keyframes setting-focus {
+  0%,70% { background:light-dark(#e8f2ff,#253951); color:light-dark(#1868bc,#82baff) }
+}
+.setting-focus { animation:setting-focus 1.8s; border-radius:7px }
+.setting-focus > small,.setting-focus .cf-choice { animation:setting-focus 1.8s }
+.prefs-dialog .setting-box .cf-button:not([data-tone=primary]) { background:light-dark(#eceef2,#36373c) }
+.setting-box .cf-choice + .cf-options { font-weight:400 }

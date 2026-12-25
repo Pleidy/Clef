@@ -46,7 +46,7 @@ export function FailureActions({ row, turn, detail, open, navigate }: {
   if (!failed || !entry.input) return null
   const action = failureAction(turn.result ?? row.failure ?? '')
   const reset = detail.usage?.quotas.find(q => q.routeId === (row.bindingRoute ?? row.provider) && !q.stale && q.resetsAt)?.resetsAt
-  const primary = action === 'network' && navigate ? <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers', claudeNetwork: true })}>
+  const primary = action === 'network' && navigate ? <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers', settingsTarget: 'claude/network' })}>
       {t('打开网络设置', 'Open network settings')}</button>
     : action === 'quota' && navigate && enabled && overview ? <button onClick={() => navigate({ panel: 'settings', settingsPage: overview.manifest.id })}>{t('查看额度', 'View quotas')}</button>
     : action === 'agy' || action === 'claude' ? <button disabled={busy} onClick={() => run(async () => {

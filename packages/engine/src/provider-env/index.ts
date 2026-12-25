@@ -139,21 +139,22 @@ export function createProviderEnvironment(parent = process.env, clock = systemCl
     const { driver, requestId, refresh } = request
     if (refresh) cached = undefined
     const resolved = await resolve(directory, driver)
+    let proxy: Env | undefined
+    if (driver === 'claude' && resolved.file) {
+      try {
+        proxy = await providerNetwork(settings(directory).providers?.claude?.network, true, parent)
+      } catch (error) {
+        if (!(error instanceof AdminError)) throw error
+        return { type: 'provider.health', requestId, driver, installed: true, version: null, loggedIn: null }
+      }
+    }
     const stateDir = driver === 'claude' ? nativeRoot(driver, home, parent) : join(directory, 'providers', driver)
     const auth = driver === 'claude' ? await authEnvironment(driver, 'native_env', stateDir, home, parent) : undefined
     const status = await (driver === 'codex' ? codex : claude).health({
       run: async ({ args, env }) => {
         if (!resolved.file) return null
-        if (driver === 'claude' && args[0] === 'auth') {
-          try {
-            const proxy = await providerNetwork(settings(directory).providers?.claude?.network, true, parent)
-            return probe(resolved.file, [...claude.settings(proxy), ...args], { ...resolved.env, ...auth, ...proxy }, clock)
-          } catch (error) {
-            if (error instanceof AdminError) return null
-            throw error
-          }
-        }
-        return probe(resolved.file, args, { ...resolved.env, ...(auth ?? env) }, clock)
+        const command = driver === 'claude' && args[0] === 'auth' ? [...claude.settings(proxy), ...args] : args
+        return probe(resolved.file, command, { ...resolved.env, ...proxy, ...(auth ?? env) }, clock)
       },
     }, { home, stateDir })
     return { type: 'provider.health', requestId, driver, ...status }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Button, ChevronDown, ChevronRight, Folder, FolderPlus, Info, RefreshCw, Tag } from '@clef/desktop-ui'
+import { Button, Choice, MessageSquare, Folder, RefreshCw } from '@clef/desktop-ui'
 import type { AdminResult } from '@clef/contracts'
 import { admin, OperationError, useTask } from './actions'
 import { t } from './language'
+import { Cell, Foot, Heading } from './setting-row'
 import { ownershipText } from './external-history'
 
 const api = window.clef
@@ -42,37 +43,37 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
   const yesterday = new Date()
   yesterday.setDate(yesterday.getDate() - 1)
   return <div className="native-history">
-    <div className="pref-title"><h1>{t('原生历史', 'Native history')}</h1>
-      <select disabled={busy} aria-label={t('执行端', 'Provider')} value={driver} onChange={e => {
-        setHistory(undefined)
-        setDriver(e.target.value as HistoryDriver)
-      }}><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="gemini">Gemini CLI</option></select>
+    <Heading title={t('历史来源','History sources')} add={driver==='codex'?t('添加目录','Add folder'):undefined} onAdd={()=>refresh('add')}/>
+    <div className="setting-card native-sources">
+      <div className="setting-cells">
+        <Cell label={t('执行端','Provider')}>
+          <Choice disabled={busy} label={t('执行端','Provider')} value={driver} choices={[
+            {id:'codex',label:'Codex'},{id:'claude',label:'Claude Code'},{id:'gemini',label:'Gemini CLI'},
+          ]} change={v=>{setHistory(undefined);setDriver(v as HistoryDriver)}}/>
+        </Cell>
+        {driver==='codex'&&<div>
+          <div className="pref-row"><Folder size={15}/><span className="stretch">~/.codex</span><small>{t('本机默认','Local default')}</small></div>
+          {roots.map(path=><div className="pref-row" key={path}>
+            <Folder size={15}/><span className="clip stretch" title={path}>{path}</span>
+            <button className="quiet" disabled={busy} onClick={()=>refresh({remove:path})}>{t('移出列表','Remove')}</button>
+          </div>)}
+        </div>}
+      </div>
+      {driver==='codex'&&<small>{t('接管额外目录的会话时，Clef 在本机分叉新线程，保留原记录。',
+        'Taking over a session from another folder forks a local thread and preserves the original.')}</small>}
     </div>
-    {driver === 'codex' && <>
-    <div className="pref-head">
-      <h2>{t('Codex 历史来源', 'Codex history sources')}</h2>
-      <Button disabled={busy} onClick={() => refresh('add')}><FolderPlus size={15}/>{t('添加目录', 'Add folder')}</Button>
-    </div>
-    <section className="cf-card pref-rows native-sources">
-      <div className="pref-row"><Folder size={16}/><code className="stretch">~/.codex</code><Tag>{t('本机默认', 'Local default')}</Tag></div>
-      {roots.map(path => <div className="pref-row" key={path}>
-        <Folder size={16}/><code className="stretch">{path}</code>
-        <button className="pref-bare" disabled={busy} onClick={() => refresh({ remove: path })}>{t('移出列表', 'Remove')}</button>
-      </div>)}
-    </section>
-    <div className="pref-hint"><Info size={14}/>{t('接管额外目录的会话时，Clef 在本机分叉新线程，保留原记录。',
-      'Taking over a session from another folder forks a local thread and preserves the original.')}</div>
-    </>}
-    <div className="pref-head"><h2>{t('接管后发送', 'Message on takeover')}</h2>
-      <small>{t('在原工作目录运行，使用模型额度', 'Runs in the original folder and uses model credits')}</small></div>
-    <textarea className="wide-text" rows={1} value={prompt} aria-label={t('接管后发送', 'Message on takeover')} onChange={e => setPrompt(e.target.value)}/>
+    <Heading title={t('接管后发送','Message on takeover')}>
+      <small>{t('在原工作目录运行，使用模型额度','Runs in the original folder and uses model credits')}</small>
+    </Heading>
+    <div className="setting-card"><textarea rows={2} value={prompt} aria-label={t('接管后发送','Message on takeover')} onChange={e=>setPrompt(e.target.value)}/></div>
     {driver==='gemini' && history?.sessions.some(s => s.loadSession === false) && <Button onClick={upgrade}>
       {t('升级 Gemini CLI 以接管会话', 'Upgrade Gemini CLI to take over sessions')}</Button>}
-    <div className="pref-head"><h2>{t('原生会话', 'Native sessions')}</h2>
-      <Button disabled={busy} onClick={() => refresh()}><RefreshCw size={14}/>{t('刷新', 'Refresh')}</Button></div>
+    <Heading title={t('原生会话','Native sessions')}>
+      <button disabled={busy} aria-label={t('刷新','Refresh')} onClick={()=>refresh()}><RefreshCw size={14}/></button>
+    </Heading>
     <output>{busy && history?.sessions.length ? t('正在读取…','Loading…') : message}</output>
     {!history?.sessions.length ? <p>{busy ? t('正在读取…', 'Loading…') : t('暂无会话', 'No sessions')}</p> :
-      <section className="cf-card pref-rows native-sessions">
+      <section className="setting-card native-sessions">
         {history.sessions.map(row => {
           const expanded = detail?.session.nativeId === row.nativeId
           const { nativeId, title, cwd, updatedAt, writer, loadSession, ownership } = expanded ? detail.session : row
@@ -82,20 +83,19 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
           return <div key={nativeId}>
             <div className="pref-row">
               <button className="pref-row stretch" disabled={busy} aria-expanded={expanded} onClick={toggle} title={nativeId}>
-                {expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
-                <span className="stretch"><strong className="clip" title={title}>{title || (driver === 'claude' ? row.origin === 'desktop' ? t('Claude 桌面端','Claude Desktop') : 'Claude Code' : nativeId)}</strong>
-                  <code className="clip" title={cwd}>{cwd === 'unresolved' ? t('目录未解析，仅查看', 'Unresolved folder, read only') : cwd}</code></span>
+                <MessageSquare size={14}/>
+                <strong className="clip" title={title}>{title || (driver === 'claude' ? row.origin === 'desktop' ? t('Claude 桌面端','Claude Desktop') : 'Claude Code' : nativeId)}</strong>
+                  <code className="clip" title={cwd}>{cwd === 'unresolved' ? t('目录未解析，仅查看', 'Unresolved folder, read only') : cwd}</code>
               </button>
               <time title={date.toLocaleString(document.documentElement.lang)}>
                 {date.toDateString() === yesterday.toDateString() ? t('昨天', 'Yesterday') : (date.getMonth() + 1) + '/' + date.getDate()} {date.toTimeString().slice(0, 5)}
               </time>
-              <button className="pref-bare" disabled={busy} onClick={toggle}>{expanded ? t('收起', 'Hide') : t('查看', 'View')}</button>
               {held ? <>
                 <Button disabled={busy || !prompt.trim()} onClick={() => takeover(nativeId, 'queue')}>{t('排队', 'Queue')}</Button>
                 {ownership.fork && <Button disabled={busy || !prompt.trim()} onClick={() => takeover(nativeId, 'fork')}>
                   {t('分叉成新会话', 'Fork session')}</Button>}
-              </> : <Button tone={expanded ? 'primary' : 'default'} disabled={busy || loadSession === false || !!writer || !prompt.trim()} onClick={() => takeover(nativeId)}>
-                {loadSession === false || writer ? t('仅查看', 'Read only') : t('接管', 'Take over')}</Button>}
+              </> : <Button tone="plain" disabled={busy || cwd==='unresolved' || loadSession === false || !!writer || !prompt.trim()} onClick={() => takeover(nativeId)}>
+                {cwd==='unresolved'||loadSession === false || writer ? t('仅查看', 'Read only') : t('接管', 'Take over')}</Button>}
             </div>
             {ownershipText(ownership) && <div className="pref-hint">{ownershipText(ownership)}</div>}
             {expanded && <div className="native-detail">
@@ -108,10 +108,12 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
             </div>}
           </div>
         })}
-        {history.next !== null && <Button disabled={busy} onClick={() => run(async () => {
+      </section>}
+    <Foot note={t('点击会话可查看消息','Select a session to read messages')}>
+        {history && history.next !== null && <button className="quiet" disabled={busy} onClick={() => run(async () => {
           const page = await admin({ kind: 'history', driver, offset: history.next! }, 'history')
           setHistory({ ...page, sessions: [...history.sessions, ...page.sessions] })
-        })}>{t('更多会话', 'More sessions')}</Button>}
-      </section>}
+        })}>{t('更多会话', 'More sessions')}</button>}
+    </Foot>
   </div>
 }
