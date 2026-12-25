@@ -687,6 +687,11 @@ export function dialogueCache() {
               const id=createHash('sha256').update(bytes ?? photo.data).digest('hex')
               const image={name:'图片.'+ext,file:id+'.'+ext}
               photoSource.set(image,source(path,ino,position+at,length,id,!claude))
+              if (claude) {
+                const ranges = desktopImages.get(message) ?? []
+                ranges.push({name:image.name,file:JSON.stringify([path,ino,position+at,photo.data.length])})
+                desktopImages.set(message,ranges)
+              }
               images.push(image)
             }
             if(images.length)photos.set(message,images)

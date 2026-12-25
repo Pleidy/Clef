@@ -134,7 +134,7 @@ export function management(store: SettingsStore, local: LocalEngine, link: Retur
         if (command.kind === 'settingsPatch') throw Error('internal-only')
         const result = await link.query({ type: 'provider.admin', command, requestId: randomUUID() })
         if (command.kind==='detail' && command.dialogue && command.driver==='claude' && result.kind==='detail')
-          for (const m of result.messages) if (m.role==='assistant') for (const image of m.meta?.images ?? [])
+          for (const m of result.messages) for (const image of m.meta?.images ?? [])
             registerToolImage(command.nativeId,image)
         if (result.kind === 'catalog') return withEfforts(result, store)
         if (command.kind === 'configure' || result.kind === 'job' && result.state === 'succeeded') await sync()

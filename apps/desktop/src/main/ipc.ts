@@ -14,7 +14,7 @@ import { saveProviderKey } from './settings'
 const session = z.string().min(1)
 const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile']), href: z.string(), externalId: session.optional() }),
-  z.strictObject({ method: z.literal('previewExternalImage'), nativeId: z.guid(), file: z.string().min(1), original: z.boolean() }),
+  z.strictObject({ method: z.literal('previewExternalImage'), nativeId: session, file: z.string().min(1), original: z.boolean() }),
   z.strictObject({ method: z.literal('watchExternal'), nativeId: z.guid().nullable() }),
   z.strictObject({method:z.literal('extensions')}),
   z.strictObject({method:z.literal('extension'),id:session,command:z.unknown()}),

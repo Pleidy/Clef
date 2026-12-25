@@ -774,6 +774,8 @@ export function withContent(message:Message):Message {
 
 export function desktopContent(message:Message):Message {
   const result=withContent(message)
+  const ranges=desktopImages.get(message)
+  if (ranges) result.meta={...result.meta,images:ranges.map(image=>({...image}))}
   if (desktopCommentary.has(message)) result.commentary=true
   if (!result.meta?.tools?.some(t=>desktopTools.has(t)||desktopImages.has(t))) return result
   const images:ExternalImage[]=[]

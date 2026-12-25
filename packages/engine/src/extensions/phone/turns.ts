@@ -76,7 +76,7 @@ function pageTurn(source:ExternalTurn,before=source.process.length) {
 
 // Only process/ requests opt into desktop ordering and tool metadata. The v31 turn schema stays unchanged.
 export async function turnPage(detail:Detail,offset=0,processTurn?:number,before?:number,remember?:(images:ExternalImage[])=>void) {
-  const all=recordedTurns(detail.messages.map(remember ? desktopContent : withContent),detail.clearedAt,
+  const all=recordedTurns(detail.messages.map(m=>remember && m.role==='assistant' ? desktopContent(m) : withContent(m)),detail.clearedAt,
     detail.live?.active,remember ? detail.session.driver : undefined)
   const turns:ExternalTurn[]=[]
   let next:number|null

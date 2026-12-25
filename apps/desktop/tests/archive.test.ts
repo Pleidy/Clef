@@ -305,3 +305,21 @@ it.each(['git commit -m change', 'git push'])('keeps the full multiline title an
     expect(value.steps).toMatchObject([{ title: body, command: body }, { title: '记录变更', command: body }])
   } finally { vi.unstubAllEnvs() }
 })
+
+it('previews a Claude user image through the registered desktop range', async()=>{
+  using home=mkdtempDisposableSync('/tmp/clef-image-')
+  const file=join(home.path,'sample.jsonl')
+  const data=Buffer.from('89504e470d0a1a0a','hex').toString('base64')
+  const session={nativeId:'record',driver:'claude',title:'',cwd:home.path,writer:null,updatedAt:1,origin:'desktop'} as const
+  writeFileSync(file,JSON.stringify({type:'user',message:{role:'user',content:[
+    {type:'image',source:{type:'base64',media_type:'image/png',data}}
+  ]}}))
+  const {detail}=await dialogueCache()(file,session)
+  const {management}=await import('../src/main/management')
+  const link={query:async()=>({...detail,messages:detail.messages.map(desktopContent)})}
+  const api=management(null!,null!,link as unknown as Parameters<typeof management>[2],null!,null!)
+  const page=await api.dispatch({method:'providerAdmin',command:{kind:'detail',driver:'claude',nativeId:session.nativeId,dialogue:true}}) as typeof detail
+  const image=page.messages[0].meta!.images![0]
+  expect(image.file).not.toContain(file)
+  expect(await previewExternalImage(home.path,session.nativeId,image.file,true)).toBe('data:image/png;base64,'+data)
+})
