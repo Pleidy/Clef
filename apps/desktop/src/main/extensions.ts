@@ -184,11 +184,15 @@ export function extensionHost(entries:MainExtension[], host:Host) {
     })
     return Promise.all([pending,...engineTasks]).then(()=>{})
   }
+  function disabled(id:string,settings:Settings){
+    const entry=registry.get(id)!
+    states[id]={...states[id],phase:'disabled',count:entry.count?.(directory),hasData:hasData(entry.manifest,settings)}
+  }
   async function clear(entry:MainExtension) {
     const {id,data}=entry.manifest
     if (states[id].phase!=='disabled') return
     const control=controls.get(id)
-    if(control&&!await control.apply(false,true))return
+    if(control&&!await control.apply(false,true))throw Error('clear cancelled')
     for (const service of data.services) {
       for (const account of entry.accounts!(directory,service)) {
         try { await keychain.delete!({service:keychainServices[service],account}) }
@@ -229,7 +233,7 @@ export function extensionHost(entries:MainExtension[], host:Host) {
           await running.get(key)?.stop(false)
           running.delete(key)
           if(key===engine&&!await ack)return
-          states[key]={...states[key],phase:'disabled',count:registry.get(key)!.count?.(directory),hasData:hasData(registry.get(key)!.manifest,settings)}
+          disabled(key,settings)
         } catch (error) {
           failure(key,error)
           states[key].phase='stopFailed'
@@ -263,7 +267,7 @@ export function extensionHost(entries:MainExtension[], host:Host) {
         void enqueue(id,async()=>{
           try {
             if(!await control.apply(enabled[id]))return
-            if(!enabled[id])states[id].phase='disabled'
+            if(!enabled[id])disabled(id,await store.read())
             else {
               if(!running.has(id))await start(id,true)
               else states[id].phase='running'

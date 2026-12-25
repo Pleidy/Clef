@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { ready } from 'react-native-libsodium'
 import { openLedger } from '../../../packages/engine/src/ledger.ts'
-import { phoneServer } from '../../../packages/engine/src/phone/index.ts'
+import { phoneServer } from '../../../packages/engine/src/extensions/phone/index.ts'
 import { Client } from '../src/client'
 import { phoneName } from '../src/transport'
 

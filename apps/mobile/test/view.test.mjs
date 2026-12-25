@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import { PHONE_MIN_VERSION, PhoneFrame, relayOrder } from '@clef/contracts'
 import { encodeFrame, MAX_BYTES, versions } from '@clef/wire'
 import { Cipher } from '../../../packages/wire/src/crypto.ts'
-import { mobilePeer } from '../../../packages/engine/src/phone/peer.ts'
+import { mobilePeer } from '../../../packages/engine/src/extensions/phone/peer.ts'
 import { ChildThreads } from '../../../packages/engine/src/projections/children.ts'
 import { Timeline, checkLabel } from '../src/timeline'
 
@@ -194,7 +194,7 @@ it('keeps completed image layout during snapshot replay and drops missing turns'
 })
 
 it('never issues a takeover ticket for Antigravity, even with control access', async () => {
-  const {externalReader}=await import('../../../packages/engine/src/phone/external.ts')
+  const {externalReader}=await import('../../../packages/engine/src/extensions/phone/external.ts')
   const session={nativeId:'master',driver:'agy',updatedAt:1,writer:null}
   const request=vi.fn(async ({command})=>({result:command.driver==='agy' ? {kind:'detail',session,
     messages:[{role:'assistant',text:'hi'}],next:null} : {kind:'error',code:'unknown-native-session'}}))
@@ -206,7 +206,7 @@ it('never issues a takeover ticket for Antigravity, even with control access', a
 })
 
 it('rechecks control before a queued mobile profile write', async () => {
-  const {mobileActions}=await import('../../../packages/engine/src/phone/actions.ts')
+  const {mobileActions}=await import('../../../packages/engine/src/extensions/phone/actions.ts')
   const device={deviceId:'d',status:'active',access:'control'}
   const send=vi.fn(), publish=vi.fn()
   const run=mobileActions({serial:fn=>{device.access='readOnly';return fn()}},device,()=>true,new Map(),()=>({}),send,'',publish)

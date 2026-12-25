@@ -32,6 +32,7 @@ export function ExtensionPage({entry,entries,states,open,visible}:{
   entry:RendererExtension;entries:RendererExtension[];states:ExtensionStates;open(route:Route):void;visible:boolean
 }) {
   const [confirm,ask]=useState<{action:Action;title:string;body:string;button:string}>()
+  const [clearFailed,setClearFailed]=useState<string>()
   const {manifest,Page,Intro}=entry
   const {id,data}=manifest
   const state=states[id]
@@ -46,8 +47,12 @@ export function ExtensionPage({entry,entries,states,open,visible}:{
     localStorage.getItem(key)!==null?[key]:[])
   async function apply(action:Action) {
     ask(undefined)
-    await window.clef.manageExtension(id,action)
-    if(action==='clear')for(const key of storage)localStorage.removeItem(key)
+    setClearFailed(undefined)
+    if(action!=='clear')return window.clef.manageExtension(id,action)
+    try{
+      await window.clef.manageExtension(id,action)
+      for(const key of storage)localStorage.removeItem(key)
+    }catch{setClearFailed(id)}
   }
   async function toggle(enable:boolean) {
     const action=enable?'enable':'disable'
@@ -69,7 +74,9 @@ export function ExtensionPage({entry,entries,states,open,visible}:{
     checked={phase!=='disabled'&&phase!=='starting'} onChange={e=>void toggle(e.target.checked)}/>
   const retained=<>
     {missing.length>0&&<p className="extension-requires">{t('需要先启用'+missing.map(name).join('、')+'。','Requires '+missing.map(name).join(', ')+'.')}</p>}
-    {(state.hasData||storage.length>0)&&<div className="extension-retained">{t('数据已保留','Data retained')}
+    {clearFailed===id?<div className="extension-failure">{t('清除失败。','Could not clear data.')}
+      <button onClick={()=>void apply('clear')}>{t('重试','Retry')}</button></div>:
+      (state.hasData||storage.length>0)&&<div className="extension-retained">{t('数据已保留','Data retained')}
       <button onClick={()=>ask({action:'clear',title:t('清除「'+title+'」的数据？','Clear data for '+title+'?'),
         body:entry.clearMessage?.(state.count??0)??t(...data.description)+t('删除后无法恢复。',' This can’t be undone.'),button:t('清除数据','Clear data')})}>
         {t('清除数据…','Clear data…')}</button></div>}

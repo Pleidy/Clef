@@ -112,7 +112,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     // A submitted photo can still be awaiting the ledger commit.
     await ledger.serial(async()=>{})
     await writing
-    await photos.close(device.status === 'active' && device.access === 'control')
+    await photos.close(device.status === 'active' && device.access === 'control').catch(() => {})
   })
 
   function phoneDecision(decision: Decision) {

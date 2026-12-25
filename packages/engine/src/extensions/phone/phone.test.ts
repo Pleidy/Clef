@@ -9,6 +9,7 @@ import { transition } from '@clef/orchestrator'
 import { openLedger } from '../../ledger.ts'
 import { mobilePeer } from './peer.ts'
 import * as external from './external.ts'
+import * as transfers from './uploads.ts'
 import { phoneServer } from './index.ts'
 
 it.each([21, 23])('v%d binds both approvals, commits only after initial sync, rejects reused invites and persists revocation', async max => {
@@ -418,4 +419,25 @@ it('returns read-only Gemini history without a takeover ticket when session load
   await read({type:'phone.history',session:'s',request:'r'})
   expect(send.mock.lastCall![0]).toMatchObject({state:'readonly'})
   expect(send.mock.lastCall![0]).not.toHaveProperty('ticket')
+})
+
+it('drops the client and completes shutdown when upload cleanup fails',async()=>{
+  using dir=mkdtempDisposableSync('/tmp/clef-close-')
+  const device={deviceId:'test',status:'active',access:'control',generation:1}
+  writeFileSync(join(dir.path,'phones.json'),JSON.stringify({host:'fixture',address:'127.0.0.1',port:0,devices:[device]}))
+  const ledger=await openLedger(dir.path)
+  const server=await phoneServer(dir.path,ledger,()=>false,undefined,{get:async()=>Buffer.alloc(32).toString('base64'),set:vi.fn()})
+  const photos=transfers.uploads(dir.path,device)
+  const close=vi.spyOn(photos,'close').mockRejectedValue(Error('cleanup'))
+  using mock=vi.spyOn(transfers,'uploads').mockReturnValue(photos)
+  const link=Promise.withResolvers<void>()
+  try{
+    server.listener.onSession({phoneId:device.deviceId,closed:link.promise} as WireSession)
+    expect(server.connected()).toBe(1)
+    link.resolve()
+    await server.close()
+    expect(mock).toHaveBeenCalledOnce()
+    expect(close).toHaveBeenCalledOnce()
+    expect(server.connected()).toBe(0)
+  }finally{await ledger.close()}
 })

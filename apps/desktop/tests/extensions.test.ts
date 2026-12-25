@@ -194,6 +194,8 @@ it('records offline intent, allows independent changes, times out and reconciles
   using dir=mkdtempDisposableSync('/tmp/sh-offline-')
   const base=entry('base',[])
   base.engine=true
+  base.manifest.data.files=['devices.json']
+  base.count=directory=>existsSync(join(directory,'devices.json'))?2:0
   const host=extensionHost([base,entry('other',[])],context(dir.path))
   await host.initialize()
   const enabling=host.manage('base','enable')
@@ -210,8 +212,9 @@ it('records offline intent, allows independent changes, times out and reconciles
     onSession(){},onMessage(data,link){link.send({...data as {version:number},ok:true,enabled:false})},
   })
   try{
+    writeFileSync(join(dir.path,'devices.json'),'[]')
     host.connected()
-    await vi.waitFor(()=>expect(host.states().base.phase).toBe('disabled'))
+    await vi.waitFor(()=>expect(host.states().base).toMatchObject({phase:'disabled',hasData:true,count:2}))
   }finally{await host.stop();await socket.close()}
 },15000)
 
