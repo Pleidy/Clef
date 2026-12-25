@@ -9,14 +9,20 @@ function describe(value: unknown) {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
-export async function* frames(directory: string, turnId: string) {
+export async function* frames(directory: string, turnId: string, cursor?: {offset: number; length: number}) {
   const folder = join(directory, 'outputs')
   const name = createHash('sha256').update(turnId).digest('hex') + '.blocks'
   if (!await stat(join(folder, name)).catch(() => null)) return
   const output = new OutputStore(folder, 0)
   await output.open(turnId, true)
   try {
+    let offset = 0
     for await (const line of output.lines(turnId)) {
+      if (cursor) {
+        cursor.offset = offset
+        cursor.length = Buffer.byteLength(line)
+        offset += cursor.length + 1
+      }
       let frame
       try { frame = JSON.parse(line) } catch { continue }
       yield frame

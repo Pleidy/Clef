@@ -15,22 +15,31 @@ export function clip(text: string, bytes: number) {
   return data.toString('utf8',0,bytes)
 }
 
-function output(value: unknown): string {
+function output(value: unknown, cut?:()=>void): string {
   if (typeof value === 'string') return value
-  if (Array.isArray(value)) return value.slice(-6).map(v=>output(v).slice(-2048)).join('\n')
+  if (Array.isArray(value)) {
+    if (value.length>6) cut?.()
+    return value.slice(-6).map(v=>{
+      const text=output(v,cut)
+      if (text.length>2048) cut?.()
+      return text.slice(-2048)
+    }).join('\n')
+  }
   if (!value || typeof value !== 'object') return ''
   const v = value as {text?:unknown,content?:unknown,output?:unknown,message?:unknown}
-  return output(v.text ?? v.content ?? v.output ?? v.message)
+  return output(v.text ?? v.content ?? v.output ?? v.message,cut)
 }
 
-export function operationDetails(item:Item,elapsed?:number) {
+export function operationDetails(item:Item,elapsed?:number,cut?:()=>void) {
   const args = item.arguments
   const changes = Array.isArray(item.changes) ? item.changes : []
   const command = [item.command,args?.command,args?.cmd].find(v=>typeof v==='string' && v)
   const detail = [args?.query,args?.pattern,args?.file_path,args?.filePath,args?.path,args?.Path,args?.TargetFile,
     item.action?.query,item.path].find(v=>typeof v==='string' && v) ??
     changes.slice(0,12).flatMap(c=>typeof c?.path==='string'?[c.path]:[]).join('、')
-  const tail = output(item.aggregatedOutput ?? item.result).slice(-2048).trimEnd().split('\n').slice(-6).join('\n')
+  const raw = output(item.aggregatedOutput ?? item.result,cut)
+  const tail = raw.slice(-2048).trimEnd().split('\n').slice(-6).join('\n')
+  if (cut && raw.trimEnd() !== tail) cut()
   const error = output(item.error) || (item.exitCode ? '退出码 ' + item.exitCode : '')
   const data:Partial<Step> = {}
   if (typeof item.tool==='string' && item.tool) data.tool = clip(item.tool,128)

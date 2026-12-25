@@ -10,7 +10,7 @@ type ImageInfo = { width: number; height: number; jpeg?: Buffer }
 // or ask the decoder to follow a user-supplied path.
 const recent = new Map<string, ImageInfo>()
 const maxPreview = 192 * 1024
-export async function thumbnail(revision: string, read: () => Promise<Buffer>): Promise<ImageInfo | undefined> {
+export async function thumbnail(revision: string, read: () => Promise<Buffer>, widthLimit?: number): Promise<ImageInfo | undefined> {
   if (process.platform !== 'darwin') return
   const cached = recent.get(revision)
   if (cached) return cached
@@ -26,8 +26,8 @@ export async function thumbnail(revision: string, read: () => Promise<Buffer>): 
     const height = Number(/pixelHeight: (\d+)/.exec(stdout)?.[1])
     if (!width || !height || width * height > 80_000_000) return
     const result: ImageInfo = /orientation: [5-8]/.test(stdout) ? { width: height, height: width } : { width, height }
-    if (data.length > 192 * 1024) {
-      await run('/usr/bin/sips', ['-Z', '720', '-s', 'format', 'jpeg', '-s', 'formatOptions', '80', source, '--out', dest], { timeout: 5000 })
+    if (widthLimit || data.length > 192 * 1024) {
+      await run('/usr/bin/sips', ['-Z', String(widthLimit ?? 720), '-s', 'format', 'jpeg', '-s', 'formatOptions', '80', source, '--out', dest], { timeout: 5000 })
       const jpeg = await readFile(dest)
       if (jpeg.length && jpeg.length <= maxPreview) result.jpeg = jpeg
     }

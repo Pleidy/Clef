@@ -55,7 +55,7 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
     <View ref={card} collapsable={false} style={docked && {zIndex:1}}>
     {docked && <Fade capsule/>}
     <Glass style={s.capsule} radius={sizes.capsule/2}>
-      {add ?? <View style={s.navButton}/>}
+      {add}
       <Animated.View style={{flex:1,height:fieldHeight,overflow:'hidden'}}>
         <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.muted} {...field}
           onContentSizeChange={({nativeEvent:{contentSize}})=>{
@@ -63,7 +63,7 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
             setLines(next)
           }}
           scrollEnabled={lines===4}
-          style={[s.field,{minHeight:line,maxHeight:line*4}]}/>
+          style={[s.field,!add && {left:8},{minHeight:line,maxHeight:line*4}]}/>
       </Animated.View>
       {!stopping && !stopPrimary && !!caption && <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{color:colors.blue,maxWidth:'38%',marginBottom:12}]}>{caption}</Text>}
       <Tap accessibilityLabel={label} style={s.tap} disabled={stopping || action==='disabled'}

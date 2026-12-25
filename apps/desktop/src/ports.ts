@@ -79,14 +79,19 @@ export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remot
   | 'appearance' | 'general' | 'usage' | 'modeldial' | 'integrations'
 export type WorkerDraft = {routeId:string;model:string;effort:string}
 export { displayModel } from '@clef/desktop-ui/blocks'
-import { describe as describeProcess, type ProcessAction } from '@clef/product/process'
+import { commandTool, describe as describeProcess, type ProcessAction } from '@clef/product/process'
 export type { ProcessAction }
+export { commandTool }
+export {
+  operation, recordedAction, dispatchIds, finalStart, summarize, isImpact, fitSummary, description,
+  elapsed as processElapsed, operationLabel as runningLabel, processHeading
+} from '@clef/product/process'
 
 export function operationLabel(action: ProcessAction, t: (zh:string,en:string)=>string) {
   const { label, examples } = describeProcess([action], t)
   return [label, examples].filter(Boolean).join(' ')
 }
-export { checkLabel, handoffStatus, checkReason, tokens as shellTokens } from '@clef/product/checks'
+export { checkLabel, handoffStatus, checkReason } from '@clef/product/checks'
 type Query = (command: ProviderAdminCommand) => Promise<AdminResult>
 type History = Extract<AdminResult, { kind: 'detail' }>
 export type Dialogue = History['messages']
@@ -414,16 +419,6 @@ export type DispatchContext = { operationId?: string; masterSessionId?: string; 
 export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' | 'resume' | 'quotaQueue' | 'queueEdit' | 'queueRemove' |
   'queueSendNow' | 'isolate' | 'retryCheckpoint' | 'stop' | 'finishRun' | 'continue' | 'retry' | 'skipDependency' | 'sessionCommand' | 'compact' | 'attachment.save' }>
 export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' | 'undo' | 'convertProject' | 'cleanupWorktree' }>
-export function toolCategory(name: string) {
-  return /^(ToolSearch|TodoWrite|update_plan|update_steps|write_todos|ExitPlanMode|EnterPlanMode|AskUserQuestion)$/i.test(name) ? 'internal'
-    : /^(read|read_file|view_file|view_image)$/i.test(name) ? 'read'
-    : /^(edit|write|multiedit|apply_patch|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(name) ? 'edit'
-    : /^(grep|glob|search|search_web|websearch|webfetch|list_dir|list_directory|find_by_name|search_file_content|grep_search|file_search|ls|find)$/i.test(name) ? 'search'
-    : /^(agent|task|spawn_agent|invoke_subagent)$/i.test(name) ? 'agent'
-    : name === 'imageGeneration' ? 'image'
-    : name === 'background_command' ? 'background' : undefined
-}
-
 export interface TurnActivity {
   progress?: string
   verification?: import('@clef/product').Verification
@@ -469,8 +464,6 @@ export function currentProgress(activity: TurnActivity | undefined, progress: st
   if (action === 'agentMessage') return writing
   return t('正在处理','Working')
 }
-
-export const commandTool = /^(Bash|exec_command|shell|shell_command|run_command|commandExecution)$/i
 
 export interface SessionApi {
   activityImage(turn: string, artifactId: string, original: boolean): Promise<string>

@@ -2,7 +2,7 @@
 
 **Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-`v1.0.0` · `Build 10080` · `Wire v31` · [简体中文](README.zh-CN.md)
+`v1.0.0` · `Build 10081` · `Wire v31` · [简体中文](README.zh-CN.md)
 
 ---
 
@@ -18,7 +18,7 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 
 - **Multi-Provider Agent Orchestration**: Coordinate Codex, Claude Code, Antigravity, OpenCode, Pi, and DSH from a unified conversation ledger. Closing the desktop window does not interrupt active runs; `clefd` keeps tasks running in the background.
 - **Worktree Isolation & Review Gates**: Execute edits in isolated Git worktrees, review per-turn file diffs and check outcomes before merging, fork/rewind turns, and answer inline quick-reply prompts or blocking approvals.
-- **iPhone conversations** show external sessions and subagents one turn at a time. Tap the progress row to inspect commands, output, and files changed in that turn. Expand groups of similar actions or browse search matches by session.
+- **iPhone conversations** show a one-line activity summary between paragraphs. Tap a summary for details. When a turn finishes normally, activity folds into “Processed in …” above the result.
 - **Encrypted iPhone Companion & Sync**: Pair an iPhone over LAN or Tailscale using short-lived 6-digit verified invitations. Real-time message streams, approvals, inline quick replies, titles, folders, pins, archives, manual ordering, and acknowledgements sync across control devices. Supports optional trusted-HTTPS LAN browser access and self-hosted WSS relay.
 - **Native iPhone-to-Mac Remote Control**: Built directly in Swift (`ScreenCaptureKit`, `VideoToolbox`, `CGEvent`, `AVSampleBufferDisplayLayer`) with end-to-end encryption over direct LAN/Tailscale or `/clef-remote` relay:
   - Hardware-accelerated HEVC/H.264 Retina streaming (up to 60 FPS on 60 Hz displays, zero-copy full-screen passthrough, GPU local zoom/pan)

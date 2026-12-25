@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { PhoneSummary } from '@clef/contracts'
-import { turnChildren, dispatches, elapsed, filterTasks, openList } from '../src/dispatch'
+import { pollAgents, runningChildren, turnChildren, dispatches, elapsed, filterTasks, openList } from '../src/dispatch'
 import { Timeline } from '../src/timeline'
 
 it('scopes children to a parent, separates pending and history, filters by route or model and freezes timers', () => {
@@ -33,5 +33,9 @@ it('anchors root agents to the dispatch turn and leaves grandchildren for their 
   const failed={...child,nativeId:'d',status:'failed' as const}
   const pending={key:'pending',title:'待确认',state:'待处理' as const,route:'',model:'',startedAt:10}
   const grouped=turnChildren([pending],{...tree,agents:[...tree.agents,failed,running]},[{id:'one',startedAt:1},{id:'two',startedAt:20}])
+  expect(runningChildren([...grouped.values()].flat()).label).toBe('1 个子代理、1 个子会话进行中')
+  expect(pollAgents(true,false,{agents:[running]})).toBe(true)
+  expect(pollAgents(false,true,{agents:[running]})).toBe(false)
+  expect(pollAgents(true,false,tree)).toBe(false)
   expect([...grouped]).toEqual([['one',[{agent:running},{task:pending},{agent:failed},{agent:child}]]])
 })

@@ -14,7 +14,7 @@ import { AdminError, providerFetch, requiresExit, type ProviderRequest } from '@
 import { readLabel, systemClock, type Clock } from '@clef/wire'
 import { exitMonitor } from './lifecycle/exits.ts'
 import { idleSessions, type Resident } from './lifecycle/idle.ts'
-import { providerHistory, type SessionData } from './session-features/state.ts'
+import { providerHistory, type SessionData, type TurnData } from './session-features/state.ts'
 import type { Workspace } from './commands/workspace.ts'
 import { checkoutPaths, evidence, type ProviderAction } from './commands/provider.ts'
 import { connectHost, IncompleteOutput } from './host.ts'
@@ -258,7 +258,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         async observe(frame) {
           desktop.received(turnId)
           await recordFiles(frame)
-          if (!signal.aborted) await live.command(effect, frame)
+          if (!signal.aborted) await live.command(effect, frame, (read().turns[turnId] as TurnData).steers)
         },
         async start(command, stdin) {
           const port = await launch(command)
@@ -325,7 +325,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           }
           if (started && !signal.aborted) {
             await recordFiles(frame)
-            await live.command(effect, frame)
+            await live.command(effect, frame, (read().turns[turnId] as TurnData).steers)
           }
         }
       }
@@ -389,7 +389,7 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
         }
         if (channel.observe(frame)) continue
         await recordFiles(frame)
-        if (started && !signal.aborted) await live.command(effect, frame)
+        if (started && !signal.aborted) await live.command(effect, frame, (read().turns[turnId] as TurnData).steers)
         admin.observe(turnId, frame)
         for (const event of parser(frame)) {
           if (event.type === 'request.unsupported') {

@@ -27,7 +27,7 @@ import { boundModels } from './models.ts'
 import { launcher, task } from './tasks.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
-type Detail = { queue?: string, inputs?: Set<string>, reading?: { ref: string, text: string, next: number }, attach?: () => void, activity?: ReturnType<typeof activity>, scanned: Set<string>, pending: Promise<void>, leave: () => void, sessionId: string, requestId: string, cursor: Cursor, turnId?: string, more?: boolean, questions: Map<string, string>, stop?: () => void }
+type Detail = { process?: boolean, queue?: string, inputs?: Set<string>, reading?: { ref: string, text: string, next: number }, attach?: () => void, activity?: ReturnType<typeof activity>, scanned: Set<string>, pending: Promise<void>, leave: () => void, sessionId: string, requestId: string, cursor: Cursor, turnId?: string, more?: boolean, questions: Map<string, string>, stop?: () => void }
 
 const windowBytes = 64 * 1024
 const compress = (value: Json) => Buffer.byteLength(JSON.stringify(value)) >= 4096
@@ -86,15 +86,15 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   const announceList = (value: ListPatch) => send({ type: 'phone.preferences', value })
   const external = new Map<string, string>()
   const media = activity(directory,'preview',send,false,true,28)
-  const roots = new Map<string,{cwd:string,images:Map<string,InlinePhoto|undefined>}>()
+  const roots = new Map<string,{cwd:string,driver:string,images:Map<string,InlinePhoto|undefined>}>()
   const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles,
     {media, root:id=>external.has(id) ? roots.get(id) : undefined},()=>version>=30)
   const history = externalReader(ledger, id => external.get(id),
-    () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images)=>{
+    () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images,driver)=>{
       const previous = roots.get(session)
       const files = previous?.cwd===cwd ? previous.images : new Map<string,InlinePhoto|undefined>()
       for(const image of images) files.set(image.file,photoSource.get(image))
-      roots.set(session,{cwd,images:files})
+      roots.set(session,{cwd,driver,images:files})
     },()=>version>=30)
   let scheduled = false
   const repository = repositoryLookup(() => {
@@ -235,6 +235,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     let timer: NodeJS.Timeout | undefined
     let blocks: MessageBlock[] = []
     let replaying = true, attached = false, disposed = false
+    const lengths = new Map<string,number>()
     const versions = new Map<string, number>()
     const operations = new Map<string, (silent?: boolean) => void>()
     function flush() {
@@ -247,6 +248,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     const stop = ledger.desktop.output.follow(view.sessionId, turnId, block => {
       if (disposed) return
       if (replaying && block.mode !== 'delta') {
+        if (block.kind === 'text') lengths.set(block.messageId,(lengths.get(block.messageId) ?? 0) + block.text.length)
         snapshot.push({ ...block, text: block.text.slice(-windowBytes) })
         versions.set(blockKey(block), block.version)
         return
@@ -262,11 +264,13 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       }
       if (attached) show()
       else operations.set(item.id, show)
-    })
+    }, recorder => view.activity?.process.update(turnId, recorder))
     replaying = false
     let stopChildren: (() => void) | undefined
     view.attach = () => {
       if (disposed) return
+      for (const b of snapshot) if (b.kind === 'text') lengths.set(b.messageId,lengths.get(b.messageId)! - b.text.length)
+      for (const [id,cut] of lengths) if (cut) view.activity?.process.trimmed.set(id,cut)
       attached = true
       blocks = blocks.filter(block => {
         const prev = versions.get(blockKey(block))
@@ -279,7 +283,8 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       operations.clear()
       if (view.activity) stopChildren = ledger.desktop.output.children(turnId).follow(view.activity.child(turnId))
     }
-    view.stop = () => { disposed = true; stopChildren?.(); clearTimeout(timer); stop() }
+    const activity = view.activity
+    view.stop = () => { activity?.stop(); activity?.process.trimmed.clear(); disposed = true; stopChildren?.(); clearTimeout(timer); stop() }
   }
 
   async function publish(view: Detail, request?: Json) {
@@ -303,7 +308,9 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       view.scanned.clear()
       view.inputs = undefined
       view.queue = undefined
+      view.activity?.stop()
       view.activity = activity(directory,requestId,value=>{ if(detail===view) send(value) },true,true,version)
+      if (view.process) view.activity.process.declare()
     }
     if (version >= 28) {
       const turn = session && state.turns[state.attempts[session.attempt].currentTurnId]
@@ -445,9 +452,10 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       const root = checkout(state.tasks[attempt.taskId])
       for (const file of turn.changes.files) files.push(resolve(root, file.path))
     }
-    const alive = () => !closed && detail === view && !(ledger.desktopState().turns[id] as TurnData)?.hidden
+    const activity = view.activity
+    const alive = () => !closed && detail === view && activity === view.activity && !(ledger.desktopState().turns[id] as TurnData)?.hidden
     view.pending = view.pending.then(async () => {
-      if (alive()) await view.activity?.history(turn, files, alive, await ledger.attachmentRefs(id))
+      if (alive()) await activity?.history(turn, files, alive, await ledger.attachmentRefs(id))
     }).catch(() => { view.scanned.delete(id) })
   }
 
@@ -611,7 +619,8 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         const { ref, subscriptionId, offset = 0 } = message
         const state = ledger.desktopState()
         const source = state.deliveries.find(d => d.sessionId === view.sessionId && d.deliveryId === ref)
-        const turn = state.turns[source?.turnId ?? ref.replace(/^(outcome|steers|steps)\//, '')] as TurnData | undefined
+        const part = view.process && /^(segment|body|picture|original)\/(\d+)\/(.+)$/.exec(ref)
+        const turn = state.turns[source?.turnId ?? (part ? part[3] : ref.replace(/^(outcome|steers|steps)\//, ''))] as TurnData | undefined
         function deliver(text?: string) {
           if (detail !== view) return
           if (text == null) return send({ type: 'phone.item', subscriptionId, ref, text: '', failed: true })
@@ -621,8 +630,31 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
           view.reading = more ? { ref, text, next } : undefined
           return send({ type: 'phone.item', subscriptionId, ref, text: chunk, offset, more })
         }
+        if (version >= 31 && ref === 'process/') {
+          view.process = true
+          send({type:'phone.item', subscriptionId, ref, text:''})
+          view.activity?.process.declare()
+          return
+        }
         if (!turn || turn.sessionId !== view.sessionId || turn.hidden) return deliver()
         if (offset) return deliver(view.reading?.ref === ref && view.reading.next === offset ? view.reading.text : undefined)
+        if (part) {
+          const kind = part[1], index = Number(part[2])
+          const activity = view.activity!
+          const readPart = async () => {
+            if (!activity.process.get(turn.turnId)) {
+              scan(view,turn.turnId,true)
+              await view.pending
+            }
+            if (activity !== view.activity || view !== detail) return
+            const log = activity.process.get(turn.turnId)?.log
+            if (kind === 'segment') return JSON.stringify(log?.details(index))
+            if (kind === 'body') return log?.snapshot(false).segments[index]?.text
+            return JSON.stringify(await activity.picture(turn,index,kind === 'original'))
+          }
+          void readPart().then(deliver, () => deliver())
+          return
+        }
         if (version>=30 && ref.startsWith('steps/')) return deliver(view.activity?.earlier(turn.turnId))
         if (ref.startsWith('steers/')) {
           void steers(directory, turn, version).then(deliver, () => deliver())

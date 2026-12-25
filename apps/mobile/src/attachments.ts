@@ -63,7 +63,8 @@ function trim(dir: Directory, keep: string) {
 let running = 0
 const queue: (() => void)[] = []
 async function transfer(client: Client, subscription: string, item: Entry, notify: (n: number) => void) {
-  if (running >= 2) await new Promise<void>(resolve => queue.push(resolve))
+  // The gallery reads the current picture and both neighbouring originals.
+  if (running >= 3) await new Promise<void>(resolve => queue.push(resolve))
   else running++
   try {
     if (!client.subscribed(subscription)) throw Error('会话已切换')

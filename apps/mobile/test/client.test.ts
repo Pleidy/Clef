@@ -139,3 +139,13 @@ it('requests turn and process pages on v30 and uses message offsets on older com
   expect(frames[1]).not.toHaveProperty('offset')
   expect(frames[2]).not.toHaveProperty('turnOffset')
 })
+
+it('reads the opened original before queued thumbnails',()=>{
+  const client=new Client(()=>{})
+  const send=vi.fn()
+  Object.assign(client,{subscription:'s',link:{send}})
+  client.read('picture/1/t')
+  Object.assign(client,{online:true})
+  client.read('original/0/t')
+  expect(send).toHaveBeenCalledWith({type:'phone.read',subscriptionId:'s',ref:'original/0/t'})
+})

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { Tokens } from 'marked'
 import type { PhoneExternal } from '@clef/contracts'
 import { routeName } from '../src/tasks'
-import { externalStatus, historyTurns, prependProcess, turnAssets, messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, fileLabels, groupFiles, parseMessage, tableWidths } from '../src/reading'
+import { diffBlocks, externalStatus, historyTurns, prependProcess, turnAssets, messageParts, fileTarget, inlinePath, picturePaths, promptText, mergeLatest, messageLink, duration, groupFiles, parseMessage, tableWidths } from '../src/reading'
 
 it('collects each turn separately even with interleaved checks, duplicate files and paging', () => {
   const paths = groupFiles([
@@ -30,17 +30,6 @@ it('binds late checkpoints to their own turns and drops reverted tool evidence',
     { id: 'file/a/1', kind: 'file', path: 'late' },
   ])
   expect(groups).toEqual(new Map([['a', new Set(['final'])]]))
-})
-
-it('keeps the original path for copy and enough context to distinguish identical filenames', () => {
-  const root = '/Users/test/Library/Application Support/Clef/worktrees/sample/packages/engine/src/'
-  const files = ['ledger.ts', 'projections/index.ts', 'projections/provider.ts', 'projects/index.ts',
-    'session-features/index.ts', 'direct/index.ts', 'test/output.test.ts'].map(s => root + s)
-  const labels = fileLabels(new Set(files))
-  expect(labels.map(r => r.path)).toEqual(files)
-  expect(labels.filter(r => r.name === 'index.ts').map(r => r.directory)).toEqual(['projections', 'projects', 'session-features', 'direct'])
-  expect(fileLabels(new Set(['src/a.ts']))[0].directory).toBe('src')
-  expect(fileLabels(new Set(['a.ts']))[0].directory).toBe('')
 })
 
 it('shows duration in readable units', () => {
@@ -119,7 +108,6 @@ it('separates inputs and process assets and only repeats unmentioned results, re
   const assets = [image,{...image,input:false,purpose:'process' as const},{...file,purpose:'result' as const},
     {...image,name:'生成图片.png',input:false,purpose:'result' as const}]
   expect(turnAssets(assets,'','input').map(x=>x.index)).toEqual([0])
-  expect(turnAssets(assets,'','process').map(x=>x.index)).toEqual([1])
   expect(turnAssets(assets,'请看 notes.pdf。','result').map(x=>x.index)).toEqual([3])
   expect(turnAssets([image,{...image,input:false},file],'notes.pdf','result').map(x=>x.index)).toEqual([2])
   expect(turnAssets([file],'[下载](./notes.pdf)','result')).toEqual([])
@@ -171,4 +159,12 @@ it('offers only the available external session action and explains all nine stat
   expect(status({...page,ticket:'test'}).label).toBe('可以继续发送')
   expect(status(page).reason).toBe('没有发送凭证')
   expect(status(page,true,false).reason).toContain('没有发送权限')
+})
+
+it('groups adjacent diff lines without merging additions into removals',()=>{
+  const plus=Array(3000).fill('+line').join('\n')
+  expect(diffBlocks('@@ header\n-old\n-older\n'+plus+'\n unchanged')).toEqual([
+    {kind:'selection',text:'@@ header'},{kind:'remove',text:'-old\n-older'},
+    {kind:'add',text:plus},{text:' unchanged'},
+  ])
 })

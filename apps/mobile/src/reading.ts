@@ -27,14 +27,15 @@ export function groupFiles(rows: Pick<AgentViewEvent, 'kind' | 'id' | 'path'>[])
   return groups
 }
 
-export function fileLabels(paths: Set<string>) {
-  const parts = Array.from(paths, path => path.split(/[\\/]/))
-  let common = 0
-  while (parts.length > 1 && parts.every(p => p.length > common + 1 && p[common] === parts[0][common])) common++
-  return Array.from(paths, (path, i) => {
-    const p = parts[i]
-    return { path, name: p.at(-1)!, directory: p.slice(parts.length === 1 ? -2 : common, -1).join('/') }
-  })
+export function diffBlocks(diff:string) {
+  const blocks:{kind?:'add'|'remove'|'selection',text:string}[]=[]
+  for(const line of diff.trimEnd().split('\n')) {
+    const kind=line.startsWith('+')?'add':line.startsWith('-')?'remove':line.startsWith('@@')?'selection':undefined
+    const last=blocks.at(-1)
+    if(last && last.kind===kind)last.text+='\n'+(line || ' ')
+    else blocks.push({kind,text:line || ' '})
+  }
+  return blocks
 }
 
 export function duration(seconds: number) {
@@ -111,6 +112,8 @@ export function refreshTurns<T extends TurnPage>(last:T|undefined,page:T):T {
   const prefix=page.next && start>0 ? last.turns.slice(0,start) : []
   const turns=page.turns.map((t,i)=>{
     const old=last.turns![start+i]
+    if(old?.status==='completed' && t.status==='completed' && old.number===t.number && old.endedAt===t.endedAt &&
+      old.processCount===t.processCount && old.answer===t.answer && old.fileCount===t.fileCount && old.user===t.user && old.omittedProcess<=t.omittedProcess)return old
     if(old?.number!==t.number || !t.omittedProcess || old.omittedProcess>=t.omittedProcess || old.processCount<t.omittedProcess)return t
     const earlier=old.process.slice(0,t.omittedProcess-old.omittedProcess)
     return prependProcess(t,earlier,old.omittedProcess)
@@ -207,14 +210,13 @@ export function matchesPath(asset:Asset,path:string) {
     : relative.split('/').at(-1)===asset.name
 }
 
-export function turnAssets(source:Asset[],body:string,role:'input'|'result'|'process') {
+export function turnAssets(source:Asset[],body:string,role:'input'|'result') {
   const links = role==='result' && source.length ? [...body.matchAll(/\]\(([^)\n]+)\)/g)].map(m=>fileTarget(m[1].split(/\s+["']/)[0])?.path) : []
   const mentions = role==='result' && source.some(a=>a.purpose==='result') ? [
     ...body.match(inlinePath)??[],...Array.from(body.matchAll(/`([^`\n]+)`/g),m=>m[1])
   ].map(path=>fileTarget(path)?.path) : []
   return source.map((asset,index)=>({asset,index})).filter(({asset})=>{
     if(asset.input || role==='input')return asset.input && role==='input'
-    if(role==='process')return asset.purpose==='process'
     if(asset.purpose==='process'||links.some(path=>path && matchesPath(asset,path)))return false
     if(asset.purpose==='result')return !mentions.some(path=>path && matchesPath(asset,path))
     return !isImage(asset) || !source.some(a=>a.input && a.name===asset.name)

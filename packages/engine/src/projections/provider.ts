@@ -1,3 +1,5 @@
+import { viewedImage } from '../phone/preview.ts'
+import { TurnRecorder } from './process.ts'
 import { operationDetails } from './operation.ts'
 import { ChildThreads } from './children.ts'
 import { createHash, type Hash } from 'node:crypto'
@@ -70,6 +72,7 @@ export class ProviderOutput {
     this.persist = persist
   }
 
+  private processes = new Map<string, TurnRecorder>()
   private tools = new Map<string, ReturnType<typeof toolUpdates>>()
   private childTurns = new Map<string, ChildThreads>()
   children(turnId: string) {
@@ -78,9 +81,19 @@ export class ProviderOutput {
     return result
   }
 
+  private recorder(turnId: string) {
+    let recorder = this.processes.get(turnId)
+    if (!recorder) this.processes.set(turnId, recorder = new TurnRecorder(turnId, true))
+    return recorder
+  }
   private operations = new Set<(session: string, turn: string, item: Operation, done: boolean) => void>()
   follow(session: string, turn: string, send: (block: MessageBlock) => void,
-    progress?: (item: Operation, done: boolean) => void) {
+    progress?: (item: Operation, done: boolean) => void, update?: (log: TurnRecorder) => void) {
+    const recorder = this.recorder(turn)
+    if (update) {
+      recorder.listeners.add(update)
+      update(recorder)
+    }
     const notify = (sid: string, tid: string, item: Operation, done: boolean) => {
       if (session === sid && turn === tid) progress?.(item, done)
     }
@@ -93,7 +106,7 @@ export class ProviderOutput {
     for (const block of this.partial(session)) receive(block)
     if (progress) for (const { item, done } of this.liveOps.get(turn)?.values() ?? []) progress(item, done)
     this.subscribers.add(receive)
-    return () => { this.operations.delete(notify); this.subscribers.delete(receive) }
+    return () => { this.operations.delete(notify); this.subscribers.delete(receive); if (update) recorder.listeners.delete(update) }
   }
 
   forget(sessions:string[],turns:string[]) {
@@ -103,6 +116,7 @@ export class ProviderOutput {
       this.childTurns.delete(id)
       this.completedBlocks.delete(id)
       this.liveOps.delete(id)
+      this.processes.delete(id)
       this.lastCommand.delete(id)
       this.agentLogs.delete(id)
       this.replying.delete(id)
@@ -151,7 +165,7 @@ export class ProviderOutput {
 
   // Only typed command bytes belong in the terminal. The host's raw JSON-RPC
   // archive also contains private protocol traffic and is never exposed here.
-  async command(effect: Effect, frame: object) {
+  async command(effect: Effect, frame: object, steers?: {messageId:string}[]) {
     if ('step_update' in frame) {
       const step = frame.step_update as { step_type: string; state: string }
       if (step.step_type === 'agent_response' && step.state !== 'DONE') this.replying.add(effect.turnId)
@@ -159,7 +173,12 @@ export class ProviderOutput {
       if (step.step_type === 'agent_response') this.activity(effect.turnId)
     }
     if (!this.tools.has(effect.turnId)) this.tools.set(effect.turnId, toolUpdates())
-    for (const item of this.tools.get(effect.turnId)!(frame)) {
+    const updates = this.tools.get(effect.turnId)!(frame)
+    const item = (frame as {method?:string,params?:{item?:{type:string,path:string}}})
+    const picture = item.method === 'item/completed' && item.params?.item?.type === 'imageView'
+      ? await viewedImage(effect.workspaceId,item.params.item.path) : undefined
+    this.recorder(effect.turnId).observe(frame, updates, steers, undefined, picture)
+    for (const item of updates) {
       if (item.type === 'subAgentActivity') {
         let logs = this.agentLogs.get(effect.turnId)
         if (!logs) this.agentLogs.set(effect.turnId, logs = new Map())
@@ -278,6 +297,7 @@ export class ProviderOutput {
     this.tools.delete(turnId)
     this.completedBlocks.delete(turnId)
     this.liveOps.delete(turnId)
+    this.processes.delete(turnId)
     this.lastCommand.delete(turnId)
     this.agentLogs.delete(turnId)
     this.replying.delete(turnId)

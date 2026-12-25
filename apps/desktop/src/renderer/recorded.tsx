@@ -1,20 +1,15 @@
 import { missingHistory, missingStart, toolImages } from '@clef/provider-admin/turns'
 import { memo, Suspense } from 'react'
-import { type ExternalTurn, type ExternalFileChange, type ExternalTool } from '@clef/contracts'
+import { type ExternalTurn, type ExternalFileChange } from '@clef/contracts'
 import { MessageBlocks, DiffViewer, ExternalLink, type Preview } from '@clef/desktop-ui'
-import { commandTool, toolCategory, type Route, type SessionRow } from '../ports'
+import { recordedAction, type Route, type SessionRow } from '../ports'
 import { PromptActions, UserPrompt } from './prompt'
 import { RecordedQuestion } from './quick-reply'
 import { Dispatch, dispatched, Process, type Action, type Part } from './process'
 import { t } from './language'
 import { fileUrl, turnFile } from './turn-files'
 
-export function recordedAction(tool: Pick<ExternalTool, 'name' | 'summary' | 'durationMs'> & { status: string }): Action {
-  const {name,summary:value,status,durationMs:ms} = tool
-  const category = toolCategory(name)
-  return { name,value,status,ms,category,paths:category==='read'||category==='edit'?value.split('\n'):undefined,
-    command: commandTool.test(name) || category==='background' ? value : undefined }
-}
+export { recordedAction }
 
 type Props = {
   id: string; turn:ExternalTurn; rows: SessionRow[]; navigate(route: Route): void
@@ -47,7 +42,7 @@ const RecordedTurn = memo(function RecordedTurn({ id, turn, rows, navigate, open
   for (const [index,item] of turn.process.entries()) {
     switch (item.kind) {
       case 'tool': {
-        const op=recordedAction(item.tool)
+        const op: Action = recordedAction(item.tool)
         if (op.category === 'internal') continue
         if (preview) op.images=toolImages.get(item.tool)?.map(({file})=>({
           artifactId:file,ref:file,summary:op.value,src:'',

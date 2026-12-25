@@ -1,9 +1,8 @@
-import { useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { attentionFor, reminderId, type Decision } from '@clef/contracts'
-import { describe } from '@clef/product/process'
-import { action } from './Steps'
-import { Process } from './Process'
+import { elapsed } from '@clef/product/process'
+import { sessionTurns } from './conversation'
 import { Acknowledgement } from './Acknowledgement'
 import { decisionKey, type Client } from './client'
 import { liveQuestionBody, questionText, type Question } from './conversation'
@@ -14,19 +13,20 @@ import { Receipt } from './Outgoing'
 import { Sheet } from './Sheet'
 import { active, type Session } from './tasks'
 import { colors, sizes } from './theme'
-import { Glass, Icon, s } from './ui'
+import { Fade, Glass, Icon, s } from './ui'
 
-function Running({client,session,stop}:{client:Client,session:Session,stop?:ReactNode}) {
-  const history = client.timeline
-  const turn = session.currentTurn ?? (history && [...history.rows.values()].findLast(r=>r.kind==='state')?.id)
-  const value = turn ? history?.activity.get(turn) : undefined
-  const current = value?.steps.findLast(step=>step.state==='running' && step.title!=='思考摘要')
-  const detail = current && describe([action(current)])
-  const title = detail ? [detail.label,detail.examples].join(' ') : session.state==='queued' ? '排队中' : '正在处理'
-  return <View style={[s.row,{gap:4}]}>
-    <Process client={client} session={session.session} turn={turn} activity={value} startedAt={session.startedAt} running={title}>
-      {stop}
-    </Process>
+export function Running({label,startedAt,queued,stop}:{label?:string,startedAt?:number,queued?:boolean,stop?:ReactNode}) {
+  const [now,tick]=useState(Date.now)
+  useEffect(()=>{
+    if (queued || startedAt==null) return
+    const timer=setInterval(()=>tick(Date.now()),1000)
+    return ()=>clearInterval(timer)
+  },[queued,startedAt])
+  return <View style={[s.row,{height:44,marginVertical:-8,paddingLeft:sizes.modelInset}]}>
+    <Fade running/>
+    <Text style={[s.caption,{flex:1,marginBottom:6}]} numberOfLines={1}>{queued?'排队中':(label || '正在处理')+
+      (startedAt==null?'':' · '+elapsed(Math.max(0,now-startedAt)))}</Text>
+    {stop}
   </View>
 }
 
@@ -87,17 +87,12 @@ export function ComposerStatus({client,session,id,quick,stop,external,connection
   if (external) rows.push(external)
   else if (readOnly) rows.push(<Text key="access" style={[s.caption,{padding:12}]}>这台手机仅可查看</Text>)
   else if (client.online && !client.local.catalog.routes) rows.push(<Text key="legacy" style={[s.caption,{padding:8}]}>连接新版电脑端可查看完整模型、执行过程和附件。</Text>)
+  let running:ReactElement|undefined
   if (session) {
     if (!external && client.online && active(session) && (!waiting || stop)) {
-      rows.push(<Running key={session.currentTurn ?? session.attempt} client={client} session={session} stop={stop}/>)
-    }
-    if (!external && (session.state==='stopped' || session.canContinue) && !client.stopping(session)) {
-      rows.push(<View key="stopped" style={[s.row,{minHeight:48,paddingHorizontal:12,gap:8}]}>
-        <Icon name="stop.fill" size={16} color={colors.muted}/><Text style={[s.caption,{flex:1}]}>已停止</Text>
-        {session.canContinue && client.canDecide && <Pressable style={s.tap} accessibilityRole="button" onPress={()=>client.continueSession(session)}>
-          <Text style={[s.text,{color:colors.blue}]}>继续</Text>
-        </Pressable>}
-      </View>)
+      const turn=client.timeline && sessionTurns(client.timeline,session,client.local.prompts).findLast(t=>t.status!=='queued')
+      running=<Running key={session.currentTurn} label={turn?.running} queued={session.state==='queued'}
+        startedAt={turn?.startedAt ?? session.startedAt} stop={stop}/>
     }
     for (const {decision} of requests) rows.push(<Request key={JSON.stringify(decisionKey(decision))} client={client} request={decision} session={session}/>)
     if (!requests.length && !quick && client.showQuestions(session) && session.state==='waiting') rows.push(<Acknowledgement key="waiting" client={client} id={attentionFor(session,client.local.noted).key}/>)
@@ -105,10 +100,10 @@ export function ComposerStatus({client,session,id,quick,stop,external,connection
     for (const receipt of client.receiptsFor(session)) rows.push(<Receipt key={receipt} id={receipt} client={client}/>)
   }
   if (queue.length) rows.push(<Queue key="queue" entries={queue} online={client.online}/>)
-  if (!rows.length) return null
-  return <Glass style={{flexShrink:1,maxHeight:height/2,marginBottom:standalone?0:10}}>
+  if (!rows.length) return running ?? null
+  return <><Glass style={{zIndex:1,flexShrink:1,maxHeight:height/2,marginBottom:standalone?0:10}}>
     <ScrollView style={{flexGrow:0,flexShrink:1,borderRadius:sizes.status}} contentContainerStyle={s.statusBar} keyboardShouldPersistTaps="handled"
     keyboardDismissMode="interactive" nestedScrollEnabled>
     {rows.map((row,i)=><View key={row.key ?? i}>{row}{i<rows.length-1 && <View style={s.line}/>}</View>)}
-  </ScrollView></Glass>
+  </ScrollView></Glass>{running}</>
 }

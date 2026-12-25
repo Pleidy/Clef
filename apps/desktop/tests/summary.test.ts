@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { classify, summarize } from '../src/renderer/summary'
+import { classify, summarize, tally, formatCounts, fitSummary, mobileOmission } from '@clef/product/process'
 
 it('counts completed actions in display order and distinct paths within each file category', () => {
   const actions = [
@@ -58,4 +58,27 @@ it.each([
   'scratch=$(mktemp -d); rm -rf "$scratch" "$project"', 'dir=dist; rm -rf "$dir"'
 ])('keeps a deletion when a target is real or unknown in %s',command=>{
   expect(classify({command})).toBe('delete')
+})
+
+it('formats a transferred tally exactly like the desktop summary and omits by platform', () => {
+  const actions = [
+    { command: 'test', status: 'failed' },
+    { category: 'read', paths: ['a.ts', 'a.ts'], status: 'done' },
+    { category: 'search', status: 'done' },
+    { category: 'background', status: 'done' },
+    { command: 'rm build', status: 'success' },
+    { command: 'git push', status: 'success' }
+  ]
+  const items = formatCounts(tally(actions))
+  expect(items).toEqual(summarize(actions))
+  const desktop = { order: ['background','search','read','command','edit','agent'], ellipsis: true } as const
+  expect(fitSummary(items, desktop, text => !text.includes('后台'))).toBe(
+    '已运行 1 个命令（1 个失败），已读取 1 个文件，已搜索 1 次，已删除 1 项，已推送 1 次…')
+  expect(fitSummary(items, mobileOmission, text => !text.includes('失败'))).toBe(
+    '已运行 1 个命令，已读取 1 个文件，已搜索 1 次，已完成 1 个后台命令，已删除 1 项，已推送 1 次')
+  expect(fitSummary(items, mobileOmission, text => !text.includes('读取'))).toBe(
+    '已运行 1 个命令，已搜索 1 次，已完成 1 个后台命令，已删除 1 项，已推送 1 次')
+  expect(fitSummary(items, mobileOmission, () => false)).toBe('已删除 1 项，已推送 1 次')
+  expect(fitSummary(formatCounts(tally(actions), true), mobileOmission, text => !text.includes('failed'), true))
+    .toBe('Ran 1 command, Read 1 file, Searched once, Completed 1 background command, Deleted 1 item, Pushed once')
 })

@@ -3,7 +3,7 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { Animated, useWindowDimensions, View } from 'react-native'
 import type { ReadingPosition } from './reading'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { anchorOffset, readingSpace } from './layout'
+import { anchorOffset, readingSpace, foldPosition, shouldFold } from './layout'
 import { useEffects, useKeyboardInset } from './Motion'
 import { colors, sizes } from './theme'
 import { Fade, Glass, Icon, s, Tap } from './ui'
@@ -30,6 +30,58 @@ export function Dock({children,top,measure,readOnly=false}:{
   </Animated.View>
 }
 
+type Reading = {
+  choices:Map<string,boolean>
+  busy:number
+  following():boolean
+  hold():void
+  before():void
+  correct(before:number,after:number):void
+}
+const ReadingContext=createContext<Reading|null>(null)
+export function useReadingModal(open:boolean) {
+  const reader=useContext(ReadingContext)
+  useLayoutEffect(()=>{
+    if(!open || !reader)return
+    reader.busy++
+    return ()=>{reader.busy--}
+  },[reader,open])
+}
+
+export function useRound(id:string,active:boolean,collapsible:boolean) {
+  const reader=useContext(ReadingContext)!
+  const result=useRef<React.ComponentRef<typeof View>>(null)
+  const [finishing,finish]=useState(active)
+  const [expanded,set]=useState(()=>reader.choices.get(id) ?? active)
+  const anchor=useRef<number|undefined>(undefined)
+  useLayoutEffect(()=>{
+    if(active){finish(true);return}
+    if(!finishing)return
+    if(!shouldFold(reader.following(),reader.busy>0,reader.choices.get(id)===true)){
+      reader.choices.set(id,true)
+      finish(false)
+      set(true)
+      return
+    }
+    if(!collapsible || !result.current)return
+    reader.before()
+    anchor.current=result.current.getBoundingClientRect().y
+    finish(false)
+    set(false)
+  },[active,collapsible,reader,id,finishing])
+  useLayoutEffect(()=>{
+    if(expanded || anchor.current==null || !result.current)return
+    const before=anchor.current
+    anchor.current=undefined
+    reader.correct(before,result.current.getBoundingClientRect().y)
+  },[expanded,finishing,reader])
+  return {result,heading:collapsible && !finishing,expanded:!collapsible || finishing || expanded,toggle(){
+    reader.hold()
+    reader.choices.set(id,!expanded)
+    set(!expanded)
+  }}
+}
+
 const Hold = createContext(() => {})
 export function useDisclosure() {
   const [open, set] = useState(false)
@@ -45,7 +97,8 @@ function cellBody({item}:{item:Cell}) {
   // Recycled cells must not carry local disclosure, media or selection state across messages.
   return <View key={item.id} style={{paddingBottom:12}}>{item.node}</View>
 }
-export function Reader({ children, position, latest, jump, stream, bars }: {
+export function Reader({ children, position, latest, jump, stream, bars, activeId }: {
+  activeId?:string
   bars?:Bars
   stream?:import('./timeline').Timeline
   children: ReactNode, position: ReadingPosition, latest: string, jump?:string
@@ -81,12 +134,34 @@ export function Reader({ children, position, latest, jump, stream, bars }: {
   const end=useRef(0)
   const offset=useRef(position.offset??0)
   const [loaded,markLoaded]=useState(false)
+  const [padding,pad]=useState(0)
+  const folding=useRef(false)
   useEffect(()=>()=>{ if(frame.current!=null)cancelAnimationFrame(frame.current) },[])
   const hold=useCallback(()=>{
     following.current=false
     restoring.current=false
     position.offset=offset.current
   },[position])
+  const reader=useMemo<Reading>(()=>({
+    choices:new Map(),busy:0,following:()=>following.current,hold,
+    before(){
+      folding.current=true
+      if(frame.current!=null) cancelAnimationFrame(frame.current)
+      frame.current=undefined
+    },
+    correct(before,after){
+      const next=foldPosition(offset.current,before,after)
+      if(next.padding)pad(n=>n+next.padding)
+      scroll.current?.scrollToOffset({offset:next.offset,animated:false})
+      requestAnimationFrame(()=>{folding.current=false})
+    }
+  }),[hold])
+  const previous=useRef(activeId)
+  useLayoutEffect(()=>{
+    if(previous.current && previous.current!==activeId && (!following.current || reader.busy))reader.choices.set(previous.current,true)
+    if(activeId && previous.current!==activeId)pad(0)
+    previous.current=activeId
+  },[activeId,reader])
   function remember(y:number){
     offset.current=y
     if(!data.length||following.current||restoring.current)return
@@ -117,14 +192,17 @@ export function Reader({ children, position, latest, jump, stream, bars }: {
   function resize(){
     if(following.current) return layout()
     // Keep the same top cell and inset as the keyboard or composer resizes.
-    if(restoring.current || !position.anchor) return
+    if(folding.current || restoring.current || !position.anchor) return
     const index=data.findIndex(cell=>cell.id===position.anchor)
     const top=index>=0 ? scroll.current?.getLayout(index)?.y : undefined
-    if(top!=null)scroll.current?.scrollToOffset({offset:top+(position.inset??0),animated:false})
+    if(top!=null){
+      const y=top+(position.inset??0)
+      if(Math.abs(y-offset.current)>0.5)scroll.current?.scrollToOffset({offset:y,animated:false})
+    }
   }
   useLayoutEffect(()=>{updateRetention();layout()},[bottom,top])
   function layout(){
-    if(!data.length||!ready.current||!following.current||frame.current!=null)return
+    if(folding.current||!data.length||!ready.current||!following.current||frame.current!=null)return
     frame.current=requestAnimationFrame(()=>{
       frame.current=undefined
       if(following.current)scroll.current?.scrollToEnd({animated:false})
@@ -155,15 +233,16 @@ export function Reader({ children, position, latest, jump, stream, bars }: {
       layout()
     }
   },[loaded,latest,target,jump,position,data.length])
+  useLayoutEffect(()=>{if(!following.current)resize()},[data])
   useEffect(()=>stream?.subscribe(()=>{
     if(!following.current)setSeen('')
   }),[stream])
   const unread=seen!==latest
-  return <Hold.Provider value={hold}>
+  return <ReadingContext.Provider value={reader}><Hold.Provider value={hold}>
     <View style={{ flex: 1 }}>
       <FlashList ref={scroll} data={data} keyExtractor={cellKey} renderItem={cellBody}
         contentContainerStyle={{paddingHorizontal:sizes.margin}}
-        ListHeaderComponent={<View style={{height:space.start}}/>}
+        ListHeaderComponent={<View style={{height:space.start+padding}}/>}
         ListFooterComponent={<View style={{height:space.end}}/>}
         automaticallyAdjustsScrollIndicatorInsets={false} scrollIndicatorInsets={{top,bottom}}
         contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive"
@@ -184,10 +263,10 @@ export function Reader({ children, position, latest, jump, stream, bars }: {
         onMomentumScrollEnd={({nativeEvent:e})=>{
           if(e.contentSize.height-e.layoutMeasurement.height-e.contentOffset.y<28)follow()
         }}
-        onLayout={resize} onContentSizeChange={layout}/>
+        onLayout={resize} onContentSizeChange={resize}/>
       {away && <BottomArrow bottom={space.arrow} unread={unread} onPress={()=>follow(true)}/>}
     </View>
-  </Hold.Provider>
+  </Hold.Provider></ReadingContext.Provider>
 }
 
 export function BottomArrow({unread,onPress,bottom=12}:{bottom?:number,unread:boolean,onPress():void}) {

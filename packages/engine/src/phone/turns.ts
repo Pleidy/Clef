@@ -1,6 +1,10 @@
-import type { AdminResult, ExternalTurn } from '@clef/contracts'
-import { withContent } from '@clef/provider-admin'
-import { recordedTurns } from '@clef/provider-admin/turns'
+import { viewedImage } from './preview.ts'
+import { createHash } from 'node:crypto'
+import { recordedProcess, type TurnProcess } from '@clef/product/process'
+import type { AdminResult, ExternalImage, ExternalTurn } from '@clef/contracts'
+import { desktopContent, photoSource, withContent } from '@clef/provider-admin'
+import { recordedTurns, toolImages } from '@clef/provider-admin/turns'
+import { boundProcess } from './process.ts'
 import { clip } from '../projections/operation.ts'
 
 type Detail = Extract<AdminResult,{kind:'detail'}>
@@ -70,21 +74,62 @@ function pageTurn(source:ExternalTurn,before=source.process.length) {
   return turn
 }
 
-export function turnPage(detail:Detail,offset=0,processTurn?:number,before?:number) {
-  const all=recordedTurns(detail.messages.map(withContent),detail.clearedAt,detail.live?.active)
+// Only process/ requests opt into desktop ordering and tool metadata. The v31 turn schema stays unchanged.
+export async function turnPage(detail:Detail,offset=0,processTurn?:number,before?:number,remember?:(images:ExternalImage[])=>void) {
+  const all=recordedTurns(detail.messages.map(remember ? desktopContent : withContent),detail.clearedAt,
+    detail.live?.active,remember ? detail.session.driver : undefined)
   const turns:ExternalTurn[]=[]
+  let next:number|null
   if (processTurn!=null) {
     const source=all.find(t=>t.number===processTurn)
     if (source) turns.push(pageTurn(source,before))
-    return {turns,next:source ? (before ?? source.processCount)-turns[0].process.length || null : null}
+    next=source ? (before ?? source.processCount)-turns[0].process.length || null : null
+  } else {
+    let index=Math.min(offset || all.length,all.length), remaining=1024*1024
+    while (index>0 && turns.length<10) {
+      const turn=pageTurn(all[index-1])
+      remaining-=bytes(turn)
+      if (remaining<0 && turns.length) break
+      turns.unshift(turn)
+      index--
+    }
+    next=index || null
   }
-  let index=Math.min(offset || all.length,all.length), remaining=1024*1024
-  while (index>0 && turns.length<10) {
-    const turn=pageTurn(all[index-1])
-    remaining-=bytes(turn)
-    if (remaining<0 && turns.length) break
-    turns.unshift(turn)
-    index--
+  if (!remember) return {turns,next}
+
+  const pictures:Record<number,Record<number,string[]>>={}
+  const processes:Record<number,TurnProcess>={}
+  const images:ExternalImage[]=[]
+  for (const turn of turns) {
+    const source=all.find(t=>t.number===turn.number)!
+    const first=Math.min(before ?? turn.processCount,turn.processCount)-turn.process.length
+    const refs:Record<number,string[]>={}
+    const full=processTurn==null && (turn.omittedProcess || turn.process.some(p=>p.kind==='tool' && p.summaryLength))
+    const start=full ? 0 : first
+    for (let i=start; i<first+turn.process.length; i++) {
+      const item=source.process[i]
+      if (item.kind!=='tool') continue
+      const keys:string[]=[]
+      for (const image of toolImages.get(item.tool) ?? []) {
+        const inline=photoSource.get(image)
+        if (!inline) continue
+        const file=createHash('sha256').update(image.file).digest('hex')+'.'+image.name.split('.').at(-1)
+        const asset={file,name:'图片.'+file.split('.').at(-1)}
+        photoSource.set(asset,inline)
+        images.push(asset)
+        keys.push(file)
+      }
+      if (item.tool.name==='view_image' && item.tool.status==='done' && await viewedImage(detail.session.cwd,item.tool.summary)) keys.push(item.tool.summary)
+      if (!keys.length) continue
+      refs[i]=keys
+      if (i>=first) (pictures[turn.number] ??= {})[i-first]=keys
+    }
+    if (full) {
+      const complete=source.status==='completed' && !source.error && !source.process.some(p=>p.kind==='question' && !p.question.answer)
+      processes[turn.number]=boundProcess(recordedProcess(source,refs).snapshot(complete))
+    }
   }
-  return {turns,next:index || null}
+  if (images.length) remember(images)
+  const extra=Object.keys(pictures).length || Object.keys(processes).length ? {pictures,processes} : undefined
+  return {turns,next,extra}
 }

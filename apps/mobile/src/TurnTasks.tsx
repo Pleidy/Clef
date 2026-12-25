@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
-import { Modal, Pressable, Text, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, Modal, Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ExternalAgent, ExternalTool } from '@clef/contracts'
-import type { AgentTree, TurnChild } from './dispatch'
+import { pollAgents, runningChildren, turnChildren, type Dispatch, type AgentTree, type TurnChild } from './dispatch'
 import type { Client } from './client'
+import { Sheet } from './Sheet'
+import { useDismissal } from './Motion'
 import { NativeChat } from './DispatchPanel'
 import { Recorded } from './Recorded'
 import { refreshTurns, type TurnPage } from './reading'
@@ -15,20 +17,27 @@ type Props={client:Client,session:string}
 type Page=AgentTree & TurnPage & {messages?:{role:'assistant'|'user'|'tool',text:string,steer?:boolean,tools?:ExternalTool[]}[]}
 const labels={running:'进行中',completed:'已完成',stopped:'已停止',failed:'失败',missing:'没有留下记录'}
 
-export function useAgents(client:Client,session:string,running:boolean,count:number) {
+function useForeground(){
+  const [active,set]=useState(AppState.currentState==='active')
+  useEffect(()=>{const sub=AppState.addEventListener('change',s=>set(s==='active'));return ()=>sub.remove()},[])
+  return active
+}
+
+function useAgents(client:Client,session:string,running:boolean,count:number) {
+  const foreground=useForeground()
   const [tree,set]=useState<AgentTree>({agents:[]})
   useEffect(()=>{
-    if(!client.contentEnabled || !client.online)return
+    if(!client.contentEnabled || !client.online || !foreground || !session)return
     let live=true,timer:ReturnType<typeof setTimeout>
     async function load(){
       const page:Page=await client.tool({kind:'subagents',session}).catch(()=>undefined)
       if(!live || !page)return
       set(old=>JSON.stringify(old)===JSON.stringify(page)?old:page)
-      if(running)timer=setTimeout(load,5000)
+      if(pollAgents(foreground,running,page))timer=setTimeout(load,5000)
     }
     void load()
     return ()=>{live=false;clearTimeout(timer)}
-  },[client,session,client.online,running,count])
+  },[client,session,client.online,running,count,foreground])
   return tree
 }
 
@@ -42,12 +51,13 @@ function Row({child,press}:{child:TurnChild,press():void}){
 }
 
 function Detail({client,session,agent,enter,back,close}:Props & {agent:ExternalAgent,enter(agent:ExternalAgent):void,back():void,close():void}){
+  const foreground=useForeground()
   const [page,set]=useState<Page>()
   const [note,report]=useState('正在读取…')
   const id=agent.nativeId
   const current=page?.agents.find(a=>a.nativeId===id) ?? agent
   useEffect(()=>{
-    if(!client.online)return
+    if(!client.online || !foreground)return
     let live=true,timer:ReturnType<typeof setTimeout>
     async function load(){
       try{
@@ -74,7 +84,7 @@ function Detail({client,session,agent,enter,back,close}:Props & {agent:ExternalA
     }
     void load()
     return ()=>{live=false;clearTimeout(timer)}
-  },[client,session,id,agent.status,client.online])
+  },[client,session,id,agent.status,client.online,foreground])
   async function earlier(){
     const value:Page=await client.tool({kind:'subagents',session,agent:id,turnOffset:page!.next!}).catch(()=>undefined)
     if(!value?.turns)return report('无法读取更早对话')
@@ -88,33 +98,54 @@ function Detail({client,session,agent,enter,back,close}:Props & {agent:ExternalA
       <Text numberOfLines={2} style={[s.text,{flex:1}]}>{current.name} · {labels[current.status]}</Text>
       <Pressable accessibilityLabel="关闭子任务" style={s.tap} onPress={close}><Icon name="xmark"/></Pressable>
     </View>
-    <Recorded client={client} session={session} turns={page?.turns ?? []} note={client.online?note:'等待重新连接…'}
+    <Recorded agent={child=>{const a=page?.agents.find(v=>v.nativeId===child);if(a)enter(a)}} client={client} session={session} turns={page?.turns ?? []} note={client.online?note:'等待重新连接…'}
       more={page?.next!=null?earlier:undefined}
       process={(processTurn,before)=>client.tool({kind:'subagents',session,agent:id,processTurn,before}).catch(()=>undefined)}
       replace={turn=>set(old=>old && old.revision===page?.revision ?
         {...old,turns:old.turns?.map(t=>t.number===turn.number?turn:t)}:old)}>
-      {page?.agents.filter(a=>a.parentId===id).map(a=><Row key={a.nativeId} child={{agent:a}} press={()=>enter(a)}/>)}
+
     </Recorded>
   </SafeAreaView>
 }
-export function TurnTasks({client,session,items}:Props & {items:TurnChild[]}){
+export function useTurnTasks(client:Client,session:string,active:boolean,tasks:Dispatch[]){
+  const tree=useAgents(client,session,active,tasks.length)
+  const items=turnChildren(tasks,tree,[{id:'all'}])
+  const children=[...items.values()].flat()
+  const {running,label}=runningChildren(children)
+  const [list,show]=useState(false)
+  const {modal,dismiss}=useDismissal()
   const [stack,set]=useState<TurnChild[]>([])
-  const [expanded,expand]=useState(false)
   const back=()=>set(stack.slice(0,-1))
   const close=()=>set([])
   const current=stack.at(-1)
-  return <View style={{gap:8}}>
-    <Text style={s.caption}>派出 {items.length} 个子任务</Text>
-    {(expanded?items:items.slice(0,3)).map(child=><Row key={child.agent?.nativeId??child.task!.key} child={child}
-      press={()=>child.task?.session?client.view(child.task.session.session):set([child])}/>)}
-    {!expanded && items.length>3 && <Pressable accessibilityRole="button" hitSlop={8}
-      style={{alignSelf:'flex-start',minHeight:28,justifyContent:'center'}} onPress={()=>expand(true)}>
-      <Text style={s.caption}>还有 {items.length-3} 个</Text>
-    </Pressable>}
+  const latest=useRef(children)
+  latest.current=children
+  const enter=useCallback((child:TurnChild)=>{
+    if(child.task?.session)client.view(child.task.session.session)
+    else set([child])
+  },[client])
+  const agent=useCallback((id:string)=>{
+    const child=latest.current.find(c=>c.agent?.nativeId===id || 'agy:'+c.agent?.nativeId===id ||
+      c.task?.session?.session===id || c.task?.native?.info.childId===id)
+    if(child)enter(child)
+  },[enter])
+  const task=current?.task && tasks.find(t=>t.key===current.task?.key) || current?.task
+  const indicator=!active && running.length>0 && <Pressable accessibilityRole="button"
+    accessibilityLabel={label} accessibilityState={{expanded:list}} onPress={()=>show(true)}
+    style={[s.row,{marginLeft:'auto',gap:4,minHeight:44,flexShrink:1}]}>
+    <Text style={[s.summary,{flexShrink:1}]}>{label}</Text><Icon name="chevron.right" size={12} color={colors.muted}/>
+  </Pressable>
+  const panel=<>
+    {list && <Sheet title="进行中的任务" modal={modal} close={()=>show(false)}>
+      {running.map(child=><Row key={child.agent?.nativeId??child.task!.key} child={child}
+        press={()=>dismiss(()=>{show(false);enter(child)})}/>)}
+      {!running.length && <Text style={s.caption}>已全部完成</Text>}
+    </Sheet>}
     {current && <Modal presentationStyle="fullScreen" onRequestClose={back}>
       {current.agent?<Detail key={current.agent.nativeId} client={client} session={session} agent={current.agent}
         enter={agent=>set([...stack,{agent}])} back={back} close={close}/>:
-        <NativeChat task={current.task!} parent="主会话" client={client} close={close} back={back}/>}
+        <NativeChat task={task!} parent="主会话" client={client} close={close} back={back}/>}
     </Modal>}
-  </View>
+  </>
+  return {agent,indicator,panel}
 }

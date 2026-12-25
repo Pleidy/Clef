@@ -1,3 +1,4 @@
+import { photoSource, type InlinePhoto } from '@clef/provider-admin'
 import { turnPage } from './turns.ts'
 import { filePatch } from '../checkpoints/index.ts'
 import { clip } from '../projections/operation.ts'
@@ -29,7 +30,8 @@ type Input = Extract<PhoneFrame,{ type:'phone.action' }>
 export function mobileActions(ledger: Ledger, device: PairedDevice, online: () => boolean,
     sessions: Map<string, Row>, catalog: () => LocalCatalog, send: (value: PhoneFrame) => void, directory:string,
     publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
-    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,images:Map<string,import('@clef/provider-admin').InlinePhoto|undefined>}|undefined}, rounds=()=>false) {
+    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false) {
+  const childPhotos=new Map<string,Map<string,InlinePhoto>>()
   const by = actor('mobile',device.deviceId)
   const live = () => online() && device.status === 'active'
   const guard = () => {
@@ -99,12 +101,13 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     const row = sessionId && sessions.get(sessionId)
     if (a.kind==='paths' || a.kind==='preview') {
       const external=preview?.root(a.session)
+      const small=request.startsWith('picture/')
       const state=ledger.desktopState()
       const turn=row ? state.turns[state.attempts[row.attempt]?.currentTurnId] : undefined
       const root=external?.cwd ?? turn?.workspaceId
       if (a.kind==='preview' && a.uploaded) {
-        const inline=external?.images.get(a.path)
-        if(inline)return {asset:await preview!.media.embedded(a.path,inline)}
+        const inline=external?.images.get(a.path) ?? (row && childPhotos.get(a.session)?.get(a.path))
+        if(inline)return {asset:await preview!.media.embedded(a.path,inline,small)}
       }
       if (!root || root==='unresolved') throw Error('无法读取会话目录')
       if (a.kind==='paths') {
@@ -122,11 +125,44 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
       if(a.uploaded && !uploaded)throw Error('图片不可用')
       const target=await readable(base,a.path)
       if (/\.(png|jpe?g|gif|webp|heic|pdf|docx?|xlsx?|pptx?)$/i.test(target)) {
-        const asset=await preview!.media.preview(base,target)
+        const asset=await preview!.media.preview(base,target,small)
         if(!asset)throw Error('无法预览此文件')
         return {asset}
       }
       return sourceWindow(target,a.line)
+    }
+    if (a.kind === 'subagents') {
+      const sessionId=a.session
+      const external=preview?.root(sessionId)
+      const driver=external?.driver
+      if(!external && (!row || row.continuation))throw Error('该会话不可用，请返回主会话')
+      const byTurn=rounds() && a.offset==null
+      const process=byTurn && a.agent && request.startsWith('process/')
+      const result = driver==='claude'||driver==='codex'||driver==='agy'
+        ? await ledger.admin.externalAgents(driver,sessionId,a.agent) : process ? await ledger.admin.subagentTurns(sessionId,a.agent!,request)
+        : (await ledger.admin.request({type:'provider.admin', requestId:request,
+          command:{kind:'subagents',sessionId,watch:a.agent?[{nativeId:a.agent,...(byTurn?{turns:true}:{offset:a.offset??0,limit:32})}]:[]}})).result
+      if (result.kind!=='subagents') return {agents:[]}
+      const detail = result.updates[0]?.detail
+      if(detail && external)detail.session={...detail.session,cwd:external.cwd}
+      const agents = []
+      let bytes=0
+      for (const agent of result.agents) {
+        bytes+=Buffer.byteLength(JSON.stringify(agent))
+        if(bytes>128*1024)break
+        agents.push(agent)
+      }
+      if (byTurn && detail) {
+        const {extra,...page}=await turnPage(detail,a.turnOffset,a.processTurn,a.before,process ? images=>{
+          const files=external?.images ?? childPhotos.get(sessionId) ?? new Map<string,InlinePhoto>()
+          for (const image of images) files.set(image.file,photoSource.get(image)!)
+          if(!external)childPhotos.set(sessionId,files as Map<string,InlinePhoto>)
+        } : undefined)
+        return {rootId:result.rootId,agents,revision:result.updates[0].revision,...page,...extra}
+      }
+      return {rootId:result.rootId,agents,next:detail?.next,messages:detail?.messages.map(m=>({
+        role:m.role,text:clip(m.text,32768),...(rounds() && m.steer && {steer:true}),tools:m.meta?.tools?.slice(-40).map(t=>({...t,summary:clip(t.summary,512)})),
+      }))}
     }
     if (sessionId && (!row || row.continuation)) throw Error('该会话不可用，请返回主会话')
     if (a.kind==='files') {
@@ -167,24 +203,6 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     const task = attempt && state.tasks[attempt.taskId]
     if (!attempt || !task) throw Error('任务已更新，请重新打开')
     if ('turn' in a && (state.turns[a.turn]?.sessionId !== sessionId || (state.turns[a.turn] as TurnData).hidden)) throw Error('该轮次不属于本会话')
-    if (a.kind === 'subagents') {
-      const byTurn=rounds() && a.offset==null
-      const {result} = await ledger.admin.request({type:'provider.admin', requestId:request,
-        command:{kind:'subagents',sessionId,watch:a.agent?[{nativeId:a.agent,...(byTurn?{turns:true}:{offset:a.offset??0,limit:32})}]:[]}})
-      if (result.kind!=='subagents') return {agents:[]}
-      const detail = result.updates[0]?.detail
-      const agents = []
-      let bytes=0
-      for (const agent of result.agents) {
-        bytes+=Buffer.byteLength(JSON.stringify(agent))
-        if(bytes>128*1024)break
-        agents.push(agent)
-      }
-      if (byTurn && detail) return {rootId:result.rootId,agents,revision:result.updates[0].revision,...turnPage(detail,a.turnOffset,a.processTurn,a.before)}
-      return {rootId:result.rootId,agents,next:detail?.next,messages:detail?.messages.map(m=>({
-        role:m.role,text:clip(m.text,32768),...(rounds() && m.steer && {steer:true}),tools:m.meta?.tools?.slice(-40).map(t=>({...t,summary:clip(t.summary,512)})),
-      }))}
-    }
     if (a.kind === 'diff' && a.path) {
       const patch = await filePatch(state,state.turns[a.turn] as TurnData,a.path,a.merge)
       return {diff:patch && clip(patch,128*1024),more:!!patch && Buffer.byteLength(patch)>128*1024}

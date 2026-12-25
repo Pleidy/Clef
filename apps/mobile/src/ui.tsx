@@ -48,10 +48,7 @@ export const s = StyleSheet.create({
   drawer: {...edge,flex:1,backgroundColor:c.page,borderTopRightRadius:sizes.drawer,borderBottomRightRadius:sizes.drawer,paddingHorizontal:16,boxShadow:shadow.drawer},
   chatRow: {gap:3,borderRadius:16},
   drawerTitle: {fontSize:15.5,lineHeight:22,fontWeight:'500',color:ink},
-  processTabs: {gap:4,padding:3,borderRadius:16,backgroundColor:c.rail,marginBottom:12},
-  tab: {flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:13},
-  tabPicked: {boxShadow:shadow.control,backgroundColor:c.surface},
-  step: { minHeight:56,gap:10,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:c.line },
+  summary: { fontSize:15,lineHeight:22,color:muted },
   decision: { flex:1,paddingHorizontal:8,backgroundColor:c.rail,borderRadius:14 },
   drawerLabel: { fontSize: 15, lineHeight: 21, color: ink },
   drawerAction: { minHeight: 44, gap: 9 },
@@ -108,9 +105,13 @@ export function Glass({children,radius=sizes.status,style}:{children:ReactNode,r
   </View>
 }
 
-export function Fade({top=false,capsule=false,paddingBottom=0}:{top?:boolean,capsule?:boolean,paddingBottom?:number}) {
+export function Fade({top=false,capsule=false,running=false,paddingBottom=0}:{top?:boolean,capsule?:boolean,running?:boolean,paddingBottom?:number}) {
   const bg=(useColorScheme()==='dark'?dark:light).page
   const {glass}=useEffects()
+  if(running)return <View pointerEvents="none" style={{position:'absolute',top:8,bottom:8-sizes.capsule,left:-sizes.margin,right:-sizes.margin,backgroundColor:c.page}}>
+    <View style={{position:'absolute',left:0,right:0,bottom:'100%',height:sizes.dockFade,
+      backgroundImage:'linear-gradient(to top, '+bg+', '+bg+'00)'}}/>
+  </View>
   // The capsule's own height bounds this ramp. 93% over the Dock's 55% gives 97%.
   if(capsule) return glass ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,{
     left:-sizes.margin,right:-sizes.margin,backgroundImage:'linear-gradient(to bottom, '+bg+'00, '+bg+'ee)'

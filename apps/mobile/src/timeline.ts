@@ -1,3 +1,4 @@
+import type { TurnProcess, ProcessStep } from '@clef/product/process'
 import type { ReadingPosition } from './reading'
 import type { AgentViewEvent, Cursor, Decision, MessageBlock } from '@clef/contracts'
 import type { PhoneActivity, PhoneChild, PhoneFrame, PhoneSteer } from '@clef/contracts'
@@ -64,8 +65,64 @@ export class Timeline {
   constructor(host: string, sessionId: string) {
     this.cursor = { host, stream: 'session/' + sessionId, generation: 0, seq: 0 }
   }
+  processes = new Map<string, TurnProcess>()
+  details = new Map<string, ProcessStep[]>()
+  pictures = new Map<string, PhoneActivity['assets'][number]>()
+  processEnabled: boolean | undefined = false
+  private fragments = new Map<string,string>()
+  startSubscription(declare: boolean) {
+    this.fragments.clear()
+    this.pictures.clear()
+    this.processEnabled = declare ? undefined : false
+    if (!declare) this.processes.clear()
+  }
+  processItem({ref, text, failed, more, offset}: Extract<PhoneFrame,{type:'phone.item'}>) {
+    if (ref === 'process/') {
+      this.processEnabled = !failed
+      if (failed) this.processes.clear()
+    } else {
+      const id = ref.slice(8)
+      const body = offset ? this.fragments.get(id)! + text : text
+      if (more) { this.fragments.set(id,body); return }
+      this.fragments.delete(id)
+      const { from, ...next }: TurnProcess = JSON.parse(body)
+      if (from) {
+        const base = this.processes.get(id)
+        if (!base || base.segments.length < from) return
+        next.segments.unshift(...base.segments.slice(0,from))
+      }
+      this.processes.set(id,next)
+      for (const key of this.details.keys()) {
+        const [, index, turn] = key.split('/')
+        if (turn === id && Number(index) >= (from ?? 0)) this.details.delete(key)
+      }
+    }
+    this.activityVersion++
+  }
+  process(turnId: string) {
+    const process = this.processes.get(turnId)
+    if (!process || !this.blocks.size) return process
+    const messages = new Map<string,string>()
+    for (const b of this.blocks.values()) if (b.turnId === turnId && b.kind === 'text')
+      messages.set(b.messageId, (messages.get(b.messageId) ?? '') + b.text)
+    if (!messages.size) return process
+    const segments = process.segments.slice()
+    // Some providers reuse the same message across multiple operations.
+    const ends = new Map<string,number>()
+    for (let i = segments.length-1; i >= 0; i--) {
+      const segment = segments[i], id = segment.messageId
+      if (!id || !messages.has(id)) continue
+      if (segment.text != null) { messages.delete(id); continue }
+      segments[i] = { ...segment, text:messages.get(id)!.slice(segment.start ?? 0, ends.get(id)) }
+      ends.set(id, segment.start ?? 0)
+      if (!segment.start) messages.delete(id)
+    }
+    for (const [messageId,text] of messages) segments.push({messageId,text,counts:[]})
+    return {...process,segments}
+  }
   refreshAssets() {
-    const ids = new Set([...this.children.values()].map(child=>child.info.turnId))
+    const ids = new Set<string>()
+    for (const child of this.children.values()) if(child.activity?.assets.length)ids.add(child.info.turnId)
     for (const [id,data] of this.activity) if (data.endedAt && data.assets.length) ids.add(id)
     return [...ids]
   }
@@ -100,6 +157,10 @@ export class Timeline {
       this.childRevision++
       this.children.clear()
       this.failedItems.clear()
+      this.processes.clear()
+      this.details.clear()
+      this.pictures.clear()
+      this.fragments.clear()
       this.rows.clear()
       this.steers.clear()
       this.pendingSteers.clear()
@@ -115,6 +176,11 @@ export class Timeline {
       if (event.kind === 'state') this.turnId = event.id
       if (event.kind === 'result' && event.state === 'completion' || event.kind === 'error') {
         // Older pages can arrive after the active turn's live snapshot.
+        // Preserve the live layout until the archived overview replaces it.
+        if (this.turnId) {
+          const process = this.process(this.turnId)
+          if (process) this.processes.set(this.turnId,process)
+        }
         for (const [key, block] of this.blocks) {
           if (!this.turnId || block.turnId === this.turnId) this.blocks.delete(key)
         }
@@ -144,7 +210,7 @@ export class Timeline {
     const old=this.activity.get(value.turnId)
     if(!earlier && value.omittedSteps && old?.subscriptionId===value.subscriptionId && old.omittedSteps===0)
       earlier=old.steps
-    if(earlier){
+    if(earlier && earlier.length){
       const steps=[...new Map([...earlier,...value.steps].map(s=>[s.id,s])).values()]
       value={...value,steps,omittedSteps:Math.max(0,value.stepCount!-steps.length)}
     }
@@ -152,9 +218,31 @@ export class Timeline {
     this.activityVersion++
   }
   item(ref: string, text: string) {
+    if (/^(segment|body|picture|original)\//.test(ref)) {
+      if (ref.startsWith('body/')) {
+        const [,index,id] = ref.split('/')
+        const segment = this.processes.get(id)?.segments[Number(index)]
+        if (segment) {
+          const value=this.processes.get(id)!
+          const segments=value.segments.slice()
+          segments[Number(index)]={...segment,text,truncated:false}
+          this.processes.set(id,{...value,segments})
+        }
+      } else if (ref.startsWith('segment/')) {
+        this.details.set(ref,JSON.parse(text))
+        const id=ref.split('/')[2]
+        const process=this.processes.get(id)
+        if(process)this.processes.set(id,{...process})
+      }
+      else this.pictures.set(ref,JSON.parse(text))
+      this.failedItems.delete(ref)
+      this.activityVersion++
+      return
+    }
     if (ref.startsWith('steps/')) {
       const activity=this.activity.get(ref.slice(6))
-      if(activity)this.updateActivity(activity,JSON.parse(text))
+      const earlier=JSON.parse(text)
+      if(activity && earlier.length)this.updateActivity(activity,earlier)
       this.failedItems.delete(ref)
       return
     }

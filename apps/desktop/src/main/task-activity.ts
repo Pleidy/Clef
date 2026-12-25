@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto'
 import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { open, readFile, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
-import { editTarget, shellBody, toolUpdates } from '../resources'
+import { shellBody, toolUpdates } from '../resources'
 import { localSocketPath } from '@clef/wire'
 import { normalizeQuestions, parseSystemNotification } from '@clef/contracts'
 import { previewBuffer, previewToolImage } from './attachment-preview'
-import { toolCategory, type TurnActivity } from '../ports'
+import { operation, type TurnActivity } from '../ports'
 
 // The engine streams message text and terminal bytes separately. Only extract public activity
 // fields from this turn's archive. Never forward handshake, stderr or reasoning frames.
@@ -39,29 +39,6 @@ async function image(root: string, path: string, id: string) {
   const info = await stat(file)
   if (!info.isFile() || info.size > 64 * 1024 * 1024) return
   return { file, format, picture: { artifactId: id, ref, localPath: ref, summary: basename(ref) } }
-}
-
-type Input = Parameters<typeof editTarget>[2] & { pattern?: string; url?: string }
-type CommandAction = { type: string; path?: string; query?: string }
-function operation(tool: string, input?: Input, kind?: string, locations?: string[], actions?: CommandAction[]): Pick<Step, 'category' | 'paths' | 'query'> {
-  if (actions?.length) {
-    if (actions.every(a => a.type === 'read' && a.path)) return { category: 'read', paths: actions.map(a => a.path!) }
-    if (actions.every(a => a.type === 'search' || a.type === 'listFiles'))
-      return { category: 'search', query: actions.map(a => a.query ?? a.path).filter(Boolean).join('、') }
-    return {}
-  }
-  const category = toolCategory(tool)
-  if (category === 'internal' || category === 'background') return { category }
-  if (tool === 'Bash' && input?.run_in_background) return { category: 'background' }
-  if (kind === 'search' || category === 'search')
-    return { category: 'search', query: input?.query ?? input?.pattern ?? input?.url ?? input?.path }
-  const { path, edit } = editTarget(kind, tool, input)
-  if (edit && path) return { paths: [path] }
-  if (kind === 'read' || category === 'read') {
-    const paths = path ? [path] : locations
-    if (paths?.length) return { category: 'read', paths }
-  }
-  return {}
 }
 
 const completed = new Map<string, TurnActivity>()

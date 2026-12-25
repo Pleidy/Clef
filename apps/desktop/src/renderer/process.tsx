@@ -9,7 +9,8 @@ import { requestText, type ProcessAction, type Route, type SessionRow } from '..
 import { childState } from './child-model'
 import { sessionRoute } from './tree'
 import { t, summary } from './language'
-import { classify, isImpact, summarize } from './summary'
+import { runningLabel, description, fitSummary, isImpact, processElapsed, processHeading, summarize, finalStart, dispatchIds } from '../ports'
+export { finalStart }
 import './process.css'
 
 type FileActions = Pick<MessageProps,'onOpenFile'|'onRevealFile'>
@@ -20,36 +21,11 @@ export type Action = ProcessAction & {
 export type Part = Action | { body: ReactNode; text?: string }
 
 export function elapsed(ms: number) {
-  const s = Math.floor(ms / 1000)
-  return (s >= 60 ? Math.floor(s / 60) + t(' 分 ', 'm ') : '') + s % 60 + t(' 秒', 's')
+  return processElapsed(ms, t)
 }
 
 export function operationLabel(action: Action) {
-  switch (classify(action)) {
-    case 'read': return t('正在读取文件','Reading files')
-    case 'edit': return t('正在编辑文件','Editing files')
-    case 'search': return /web/i.test(action.name) ? t('正在搜索网页','Searching the web') : t('正在搜索','Searching')
-    case 'agent': return t('正在等待子代理','Waiting for subagents')
-    case 'delete': return t('正在删除','Deleting')
-    case 'push': return t('正在推送','Pushing')
-    case 'publish': return t('正在发布','Publishing')
-    case 'stop': return t('正在停止','Stopping')
-    default: return t('正在运行命令','Running command')
-  }
-}
-
-function description(a: Action) {
-  if (a.category === 'thinking') return t('思考过程','Thinking') + ' · ' + a.value.slice(0,80)
-  if (a.category === 'plan') return t('进度清单','Progress')
-  const kind = classify(a)
-  const label = kind === 'agent' ? t('子代理','Subagent') : kind === 'read' ? t('读取','Read') :
-    kind === 'edit' ? t('编辑','Edit') : kind === 'search' ? t('搜索','Search') :
-    kind === 'background' ? t('后台命令','Background command') :
-    kind === 'delete' ? t('删除','Delete') : kind === 'push' ? t('推送','Push') :
-    kind === 'publish' ? t('发布','Publish') : kind === 'stop' ? t('停止','Stop') :
-    /^git (diff|status|log)\b/.test(a.command ?? '') ? t('查看 Git 记录','View Git history') :
-    a.command?.startsWith('ssh ') ? t('远程命令','Remote command') : t('运行','Run')
-  return label + ' · ' + (a.paths?.join(t('、',', ')) || a.value || a.command || a.name)
+  return runningLabel(action, t)
 }
 
 function StepRow({ action, query }: { action: Action; query:string }) {
@@ -65,7 +41,7 @@ function StepRow({ action, query }: { action: Action; query:string }) {
   const expanded = open || !!query && [command,value,output,error].some(s=>s?.toLowerCase().includes(query))
   return <>
     <button ref={row} className="step-row" onClick={action.open ?? (()=>set(!open))} aria-expanded={action.open ? undefined : expanded}>
-      <span className="clip">{description(action)}</span>{ms != null && ms >= 1000 && <time>{elapsed(ms)}</time>}
+      <span className="clip">{description(action, t)}</span>{ms != null && ms >= 1000 && <time>{elapsed(ms)}</time>}
     </button>
     {expanded && <div className="op-detail">
       {approvals?.map(d => d.state.status === 'delivered' && <div className="decision-history" key={d.requestId}>
@@ -92,14 +68,12 @@ function SummaryLine({ items, round, expanded, toggle, images, files }: {
     const line = ref.current!
     const text = line.querySelector('span')!
     function fit() {
-      let visible = items
-      text.textContent = label
-      for (const key of ['background','search','read','command','edit','agent']) {
-        if (line.scrollWidth <= line.clientWidth || visible.length===1) break
-        if (!visible.some(item=>item.category===key)) continue
-        visible = visible.filter(item=>item.category!==key)
-        text.textContent = visible.map(item=>item.text).join(comma)+'…'
-      }
+      text.textContent = fitSummary(items, {
+        order: ['background','search','read','command','edit','agent'], ellipsis: true
+      }, candidate => {
+        text.textContent = candidate
+        return line.scrollWidth <= line.clientWidth
+      }, en())
     }
     if (items.length===1) return
     const observer=new ResizeObserver(fit)
@@ -128,18 +102,6 @@ function Segment({ items, touch, files }: {items:Action[]; files?:FileActions; t
       toggle={()=>{ touch(); set(!open) }}/>
     {expanded && <div className="step-list">{items.map((a,i)=><StepRow key={i} action={a} query={query}/>)}</div>}
   </div>
-}
-
-export function finalStart(parts: Part[]) {
-  const last = parts.findLastIndex(p=>!('body' in p) && p.category !== 'thinking' && p.category !== 'plan' && p.category !== 'internal')
-  if (last < 0) return -1
-  let length = 0
-  for (let i=last+1;i<parts.length;i++) {
-    const p = parts[i]
-    if ('body' in p && p.text) length += p.text.trim().length
-  }
-  if (!length || length < 60 && parts.some((p,i)=>i<last && 'body' in p && (p.text?.trim().length ?? 0)>=200)) return -1
-  return last+1
 }
 
 export function Process({ parts, completed, ms, files, reveal=false }: {
@@ -181,7 +143,7 @@ export function Process({ parts, completed, ms, files, reveal=false }: {
     }
   }
   flush()
-  const heading = ms != null ? t('已处理 ','Processed in ') + elapsed(ms) : t('处理过程','Activity')
+  const heading = processHeading(ms, t)
   return <div className="turn-process" ref={root}>
     {start >= 0 && !transition && !kept && <SummaryLine round expanded={show} toggle={()=>toggle(!show)}
       items={[{category:'time',text:heading},...summarize(actions,en()).filter(a=>isImpact(a.category))]}/>}
@@ -213,8 +175,6 @@ export function Running({ active, start, label, operation, waiting }: {
 }
 
 export function dispatched(action: Action, rows: SessionRow[]) {
-  if (!action.output || action.status === 'failed' || !(/(?:^|__)agent_(?:start|review|run|batch)$/.test(action.name) ||
-    /\bclef\s+(?:agent[_ -])?(?:start|run|review|batch)\b/.test(action.command ?? ''))) return []
-  const ids = new Set(Array.from(action.output.matchAll(/\bsession(?:_id|Id)?["']?\s*[:=]\s*["']?([\w.-]+)/g), m => m[1]))
+  const ids = new Set(dispatchIds(action))
   return rows.filter(row => ids.has(row.session))
 }

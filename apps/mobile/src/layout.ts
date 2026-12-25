@@ -62,3 +62,12 @@ export function fileSections(text:string) {
   if(start<text.length)sections.push({text:text.slice(start)})
   return sections
 }
+
+export function foldPosition(offset:number, before:number, after:number) {
+  const target=offset+after-before
+  return {offset:Math.max(0,target),padding:Math.max(0,-target)}
+}
+
+export function shouldFold(following:boolean,modal:boolean,expanded:boolean) {
+  return following && !modal && !expanded
+}

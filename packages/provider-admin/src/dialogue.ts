@@ -54,6 +54,22 @@ function imageData(part:RecordLine){
   }
 }
 
+// Desktop addresses a recorded range. Phone previews read the same bytes via an opaque reference.
+export function toolImageSource(line:Buffer,file:string,ino:number,position:number) {
+  return (tool:ExternalTool,part:RecordLine)=>{
+    const image=imageData(part)
+    if (!image?.data) return
+    const at=line.indexOf(image.data)
+    if (at<0) return
+    const ref=JSON.stringify([file,ino,position+at,image.data.length])
+    const item={file:ref,name:image.mime.split('/')[1]}
+    photoSource.set(item,source(file,ino,position+at,Buffer.byteLength(image.data,'base64'),ref,false))
+    const images=desktopImages.get(tool) ?? []
+    images.push(item)
+    desktopImages.set(tool,images)
+  }
+}
+
 // Large Codex prompts can contain tens of MB of base64. Keep the data in the
 // original buffer, passing only its byte offset through the JSON decoder.
 function promptJson(line:Buffer,images:Map<string,Buffer>) {
@@ -649,17 +665,7 @@ export function dialogueCache() {
           continue
         }
         const before = detail.messages.length
-        // Only byte ranges cross the local desktop connection. Keep the phone projection unchanged.
-        if (claude && r.type==='user') r.recordImage=(tool:ExternalTool,part:RecordLine)=>{
-          const image=imageData(part)
-          if (!image?.data) return
-          const at=line.indexOf(image.data)
-          if (at<0) return
-          const ref=JSON.stringify([file,ino,position+at,image.data.length])
-          const images=desktopImages.get(tool) ?? []
-          images.push({file:ref,name:image.mime.split('/')[1]})
-          desktopImages.set(tool,images)
-        }
+        if (claude && r.type==='user') r.recordImage=toolImageSource(line,file,ino,position)
         changed = Math.min(changed, state.append([r]))
         if (detail.messages.length > before || r.photoMessage || r.userMessage) {
           const message=r.photoMessage ?? r.userMessage ?? detail.messages[before]

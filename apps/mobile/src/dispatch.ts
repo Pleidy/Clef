@@ -84,3 +84,13 @@ export function turnChildren(tasks:Dispatch[],tree:AgentTree,turns:{id:string,st
   for(const group of groups.values())group.sort((a,b)=>priority(a)-priority(b))
   return groups
 }
+
+export function runningChildren(items:TurnChild[]) {
+  const running=items.filter(c=>c.agent ? c.agent.status==='running' : c.task && current(c.task))
+  const agents=running.filter(c=>c.agent || c.task?.native).length
+  const sessions=running.length-agents
+  return {running,label:[agents && agents+' 个子代理',sessions && sessions+' 个子会话'].filter(Boolean).join('、')+'进行中'}
+}
+export function pollAgents(foreground:boolean, parentRunning:boolean, tree:AgentTree) {
+  return foreground && (parentRunning || tree.agents.some(a=>a.status==='running'))
+}

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readdir, readFile, stat, realpath } from 'node:fs/promises'
 import { missingBase, rolloutFile, rolloutFiles, rolloutHeader, rolloutId, rolloutPath } from './codex.ts'
-import { claudeMessage, dialogueCache, dispatch, photos, phoneOutputs, desktopTools, desktopCommentary, desktopImages } from './dialogue.ts'
+import { claudeMessage, dialogueCache, dispatch, photos, photoSource, phoneOutputs, desktopTools, desktopCommentary, desktopImages } from './dialogue.ts'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
@@ -767,7 +767,9 @@ async function readDialogue(row: Row, result: Detail, recent: boolean | 'content
 export function withContent(message:Message):Message {
   const images=photos.get(message)
   const tails=phoneOutputs.get(message)
-  return {...message,...(images && {meta:{...message.meta,images}}),...(tails && {outputs:{...tails,...message.outputs}})}
+  const result={...message,...(images && {meta:{...message.meta,images}}),...(tails && {outputs:{...tails,...message.outputs}})}
+  if (desktopCommentary.has(message)) desktopCommentary.add(result)
+  return result
 }
 
 export function desktopContent(message:Message):Message {
@@ -776,7 +778,11 @@ export function desktopContent(message:Message):Message {
   if (!result.meta?.tools?.some(t=>desktopTools.has(t)||desktopImages.has(t))) return result
   const images:ExternalImage[]=[]
   const tools=result.meta.tools.map((tool,slot)=>{
-    for (const image of desktopImages.get(tool) ?? []) images.push({name:slot+'.'+image.name,file:image.file})
+    for (const image of desktopImages.get(tool) ?? []) {
+      const tagged={name:slot+'.'+image.name,file:image.file}
+      photoSource.set(tagged,photoSource.get(image)!)
+      images.push(tagged)
+    }
     const detail=desktopTools.get(tool)
     if (!detail) return tool
     if (detail.name==='read_file') {

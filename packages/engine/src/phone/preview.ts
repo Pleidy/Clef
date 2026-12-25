@@ -13,6 +13,12 @@ export async function readable(root:string, path:string) {
   return target
 }
 
+export async function viewedImage(root:string, path:string) {
+  if (!root || !/\.(png|jpe?g|webp|gif)$/i.test(path)) return
+  const file = await readable(root,path).catch(()=>undefined)
+  if (file && (await stat(file)).size <= 64*1024*1024) return path
+}
+
 export async function sourceWindow(target:string, line=1) {
   await using file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   const first = Math.max(1,line-60)

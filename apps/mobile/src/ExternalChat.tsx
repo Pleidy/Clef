@@ -1,3 +1,6 @@
+import { useTurnTasks } from './TurnTasks'
+import type { Dispatch } from './dispatch'
+import { externalTurn } from './conversation'
 import { MessageBoundary, Recorded } from './Recorded'
 import { useEffect, useRef, useState, useSyncExternalStore, useMemo, type ReactNode } from 'react'
 import { Keyboard, Pressable, Text, View } from 'react-native'
@@ -6,18 +9,18 @@ import type { PhoneExternal } from '@clef/contracts'
 import type { Client } from './client'
 import type { Session } from './tasks'
 import { ComposerCard, confirmStop } from './ComposerCard'
-import { ComposerStatus } from './ComposerStatus'
+import { ComposerStatus, Running } from './ComposerStatus'
 import { Dock } from './Reader'
 import { Sheet } from './Sheet'
 import { colors } from './theme'
 import { Button, Icon, s } from './ui'
 
-type Props = { top:number, own?:Session; parentButton:ReactNode; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
+type Props = { tasks:Dispatch[], top:number, own?:Session; parentButton:ReactNode; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
 
 export function ExternalChat(props: Props) {
   return <MessageBoundary text="原会话显示失败，请重新打开。未接管原会话。"><ExternalBody {...props}/></MessageBoundary>
 }
-function ExternalBody({ top, client, session, onLink, own, parentButton, connection }: Props) {
+function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, connection }: Props) {
   const id = session.session
   const [bottom,measure]=useState(0)
   const key = 'external/' + id
@@ -97,6 +100,9 @@ function ExternalBody({ top, client, session, onLink, own, parentButton, connect
   const stale = blocked || history?.ticket!==confirmation?.ticket || draft!==confirmation?.draft
   const driverName = agy ? 'Antigravity' : history?.driver === 'gemini' ? 'Gemini CLI' : history?.driver === 'claude' ? 'Claude Code' : 'Codex'
   const turns=useMemo(()=>history?historyTurns(history):[],[history])
+  const last=turns.at(-1)
+  const active=last?.status==='running' || !!history?.live?.active
+  const children=useTurnTasks(client,history && history.driver!=='gemini'?id:'',active,tasks)
   const retry=()=>{version.current=undefined; refresh(r=>r+1)}
   const action = status.action==='connect' ? connection : status.action==='retry' ? retry :
     status.action==='stop' && own && client.canDecide ? () => confirmStop(client,own) : undefined
@@ -115,13 +121,15 @@ function ExternalBody({ top, client, session, onLink, own, parentButton, connect
     </View>
   </View>
   return <View style={{ flex: 1 }}>
-    <Recorded bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
+    {children.panel}
+    <Recorded agent={children.agent} tasks={children.indicator} bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
       note={!turns.length && history?'暂无可显示的对话':undefined}
       more={history?.next!=null?earlier:undefined}
       process={(processTurn,before)=>client.history(id,0,undefined,undefined,{processTurn,before})}
       replace={turn=>setHistory(last=>last && last.revision===history?.revision ?
         {...last,turns:last.turns?.map(t=>t.number===turn.number?turn:t)}:last)}/>
     <Dock top={top} measure={measure} readOnly={blocked}>
+    {active && history?.state!=='busy' && <Running label={last && externalTurn(last).running} startedAt={last?.startedAt ?? history?.live?.startedAt}/>}
     {blocked ? <>
       <ComposerStatus client={client} id={key} session={own} connection={connection} standalone external={bar}/>
       {parentButton}

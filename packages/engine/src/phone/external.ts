@@ -15,8 +15,8 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 // Never accept a driver, path or run identifier from the phone. A ticket only covers
 // the exact external master and history revision just displayed on this connection.
 export function externalReader(ledger: Ledger, allowed: (id: string) => string | undefined,
-  control: () => boolean, send: (frame: PhoneExternal) => void, modern = () => false,
-  remember?: (session:string,cwd:string,images:ExternalImage[])=>void, rounds=()=>false) {
+  control: () => boolean, send: (frame: PhoneExternal|Extract<PhoneFrame,{type:'phone.result'}>) => void, modern = () => false,
+  remember?: (session:string,cwd:string,images:ExternalImage[],driver:NativeHistorySession['driver'])=>void, rounds=()=>false) {
   const tickets = new Map<string, { id: string; expires: number; expected: NativeHistorySession }>()
   const query = async (command: ProviderAdminCommand, verify?: (target: NativeHistorySession) => boolean) =>
     (await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command }, verify)).result
@@ -48,6 +48,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
       const source = allowed(session)
       const current = await resolve(session)
       const { driver, writer } = current
+      const rememberFiles = (images:ExternalImage[])=>remember?.(session,current.cwd,images,driver)
       if (submit) {
         const expected = ticket!.expected
         if (driver === 'agy' || current.loadSession === false || writer || expected.driver !== driver || expected.cwd !== current.cwd || expected.updatedAt !== current.updatedAt ||
@@ -60,7 +61,8 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         result.state = 'running'
         result.sent = true
       } else {
-        const prefix = driver === 'agy' && byTurn ? 'agy2/' : ''
+        const process=byTurn && request.startsWith('process/')
+        const prefix = (process ? 'process/' : '') + (driver === 'agy' && byTurn ? 'agy2/' : '')
         const version = prefix + current.updatedAt
         const same = processTurn==null && !turnOffset && (recent || byTurn) && !offset && (revision === version ||
           (driver === 'agy' && revision === version + '/active' && Date.now() - current.updatedAt <= 600000))
@@ -75,7 +77,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         if (page.kind !== 'detail' || page.session.nativeId !== session || page.session.driver !== driver || !allowed(session)) throw Error()
         if (modern()) {
           result.copyAt = page.copyAt
-          if (!byTurn) remember?.(session,current.cwd,page.messages.flatMap(m=>m.meta?.images ?? []))
+          if (!byTurn) rememberFiles(page.messages.flatMap(m=>m.meta?.images ?? []))
         }
         result.driver = driver
         result.state = driver === 'agy' || current.loadSession === false || page.session.loadSession === false || current.cwd === 'unresolved' ? 'readonly' : writer || page.session.writer ? 'busy' : !control() ? 'readonly' : 'available'
@@ -89,9 +91,14 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
           if (!same) {
             if (driver==='codex' && current.loadSession===false && page.messages[0]?.text===missingHistory)
               result.error='缺少更早的会话记录，仅可查看'
-            const batch=turnPage(page,turnOffset,processTurn,before)
+            const {extra,...batch}=await turnPage(page,turnOffset,processTurn,before,process ? rememberFiles : undefined)
+            if (extra) {
+              const data=JSON.stringify(extra)
+              for (let i=0;i<data.length;i+=24000)
+                send({type:'phone.result',request,data:data.slice(i,i+24000),more:i+24000<data.length})
+            }
             Object.assign(result,batch)
-            remember?.(session,current.cwd,batch.turns.flatMap(t=>[...t.images ?? [],...t.process.flatMap(p=>p.kind==='steer'?p.images ?? []:[])]))
+            rememberFiles(batch.turns.flatMap(t=>[...t.images ?? [],...t.process.flatMap(p=>p.kind==='steer'?p.images ?? []:[])]))
             if (page.live) result.live={active:page.live.active,startedAt:page.live.startedAt,phase:page.live.phase,focus:page.live.focus && clip(page.live.focus,800)}
           }
           return send(result)

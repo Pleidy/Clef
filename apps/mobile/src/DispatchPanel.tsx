@@ -1,13 +1,13 @@
 import { Process } from './Process'
-import { timeDivider } from './conversation'
+import { nativeTurn,timeDivider } from './conversation'
 import { Acknowledgement } from './Acknowledgement'
 import { useDismissal, useEffects, KeyboardPadding } from './Motion'
 import { useEffect, useRef, useState } from 'react'
 import { useWindowDimensions, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Client } from './client'
-import { Response } from './Markdown'
-import { Prompt, ReplyFooter } from './MessageTools'
+import { Running } from './ComposerStatus'
+import { Prompt } from './MessageTools'
 import { Dock, Reader } from './Reader'
 import { Attachments } from './Activity'
 import { current, elapsed, filters, filterTasks, compactTokens, type Dispatch, type TaskList } from './dispatch'
@@ -49,29 +49,12 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
   const [bottom,measureBottom]=useState(0)
   const running = current(task)
   const { info, lines: messages, activity } = task.native!
-  const lines: NonNullable<typeof info.line>[] = []
-  const grouped = new Map<string, NonNullable<typeof info.line>>()
-  for (const line of messages.values()) {
-    const id = line.id.replace(/\/\d+$/, '')
-    const previous = grouped.get(id)
-    if (previous && previous.kind === line.kind) previous.text += line.text
-    else {
-      const entry = { ...line }
-      grouped.set(id, entry)
-      lines.push(entry)
-    }
-  }
-  const latest = lines.at(-1)
+  const turn=nativeTurn(task.native!)
+  const latest=[...messages.values()].at(-1)
   useEffect(() => {
-    if (!client.subscribed(info.subscriptionId)) return
     const id = requestAnimationFrame(()=>client.requestChildAssets(info))
     return () => cancelAnimationFrame(id)
-  }, [client, info.subscriptionId, info.turnId, info.childId, info.state, latest?.id, latest?.text])
-  const prompt = lines[0]?.kind === 'prompt' ? lines.shift()?.text : task.title
-  const body=lines.filter(line=>line.kind==='text').map(line=>line.text).join('\n\n')
-  const lastReply=lines.findLast(line=>line.kind==='text' && line.text.trim())
-  const process=<Process client={client} native={lines} activity={activity} startedAt={task.startedAt} endedAt={task.endedAt}
-    running={running?'正在处理':undefined} status={info.state==='stopped'?'已停止':task.state==='失败'?'失败':undefined}/>
+  }, [client, client.currentSubscription, info.subscriptionId, info.turnId, info.childId, info.state, latest?.id, latest?.text])
   return <SafeAreaView edges={['left','right']} style={s.root}>
     <View style={[s.floatingTop,{paddingTop:safe.top,left:safe.left,right:safe.right}]} onLayout={e=>measureTop(e.nativeEvent.layout.height)}>
       <Fade top/>
@@ -89,19 +72,13 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
         {task.startedAt!=null && <Text style={[s.caption,{alignSelf:'center'}]}>{timeDivider(task.startedAt)}</Text>}
         <Text style={[s.caption,{alignSelf:'flex-end'}]}>主会话派发</Text>
         <Attachments input client={client} activity={activity}/>
-        {!!prompt && <Prompt text={prompt}/>}
-        {!running && process}
+        {!!turn.user && <Prompt text={turn.user}/>}
       </View>
-      {lines.map(line=>line.kind==='text' ? <Response key={line.id} activity={activity} text={line.text}/> :
-        line.kind==='prompt' ? <Prompt key={line.id} text={line.text}/> : null)}
-      <View key="results" style={{gap:8}}>
-        <Attachments client={client} activity={activity} body={body}/>
-        {!running && lastReply && <ReplyFooter text={lastReply.text}/>}
-      </View>
+      <Process key={turn.id} client={client} session={client.selected!} turn={turn} activity={activity} reply/>
     </Reader>
     <Dock top={top} measure={measureBottom}>
+    {running && <Running label={turn.running} startedAt={turn.startedAt}/>}
     <Glass style={{gap:8,padding:12}}>
-      {running && <View style={s.row}>{process}</View>}
       <Text style={[s.caption,{textAlign:'center'}]}>{[task.route,task.model,task.effort,compactTokens(task.tokens)].filter(Boolean).join(' · ')}</Text>
       <Text style={[s.caption, { textAlign: 'center' }]}>{running ? '原生子会话由主会话控制' : '原生子会话已结束，可回看记录'}</Text>
       <Acknowledgement client={client} id={task.noteId}/>

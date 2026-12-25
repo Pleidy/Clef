@@ -6,8 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import type { AdminResult, ExternalAgent, ProviderAdminCommand } from '@clef/contracts'
 import { readConfig } from './auth.ts'
 import { userText } from './content.ts'
-import { claudeMessage, claudeTimeline, dialogue, dialogueCache } from './dialogue.ts'
-import { rolloutPath, rolloutFile } from './codex.ts'
+import { claudeMessage, claudeTimeline, dialogue, dialogueCache, toolImageSource } from './dialogue.ts'
+import { rolloutPath, rolloutFile, lines as archiveLines } from './codex.ts'
 import { entries, historyPage, withContent, readRecords, transcript } from './history.ts'
 import { AdminError } from './network.ts'
 
@@ -142,7 +142,16 @@ async function parseLog(driver: Driver, file: string, nativeId: string, revision
       status:detail.live?.active ? 'running' : detail.messages.length ? detail.messages.at(-1)?.state : terminal ?? 'stopped',
       operations:detail.messages.reduce((sum,m)=>sum+(m.meta?.tools?.length ?? 0),0)}
   }
-  const rows: Line[] = await readRecords(file)
+  const rows: Line[] = driver==='agy' ? await readRecords(file) : []
+  if (driver==='claude') {
+    const {ino}=await stat(file)
+    for await (const {line,position} of archiveLines(file)) {
+      let row
+      try {row=JSON.parse(line!.toString())} catch {continue}
+      if (row.type==='user') row.recordImage=toolImageSource(line!,file,ino,position)
+      rows.push(row)
+    }
+  }
   const lines = driver === 'agy' ? rows : claudeTimeline(rows)
   const detail: Detail = { kind: 'detail', session, messages: [], next: null }
   if (driver === 'agy') {

@@ -9,7 +9,7 @@ import { active, command, empty, heads, rejection, launchKey, settle, type Draft
 import type { storage as deviceStorage } from './storage'
 import { connectionHint, failureCause, needsAction, type Cause } from './connection'
 import { Downloads } from './downloads'
-import { numberedAnswer, replyContext, sendMode } from './conversation'
+import { attachProcesses, numberedAnswer, replyContext, sendMode } from './conversation'
 import { Timeline } from './timeline'
 import { defaultView, rememberActivity } from './session-list'
 
@@ -100,6 +100,7 @@ export class Client {
   private histories = new Map<string, Timeline>()
   private activityDirty = false
   private subscription?: string
+  get currentSubscription(){return this.subscription}
   private link?: MobileLink
   local = empty()
   route: Transport = { kind: 'direct' }
@@ -144,8 +145,12 @@ export class Client {
   private downloads = new Downloads()
   subscribed(id: string) { return this.online && (this.subscription === id || id==='preview' && this.contentEnabled) }
   requestChildAssets(info: Extract<PhoneFrame, { type: 'phone.child' }>) {
-    if (this.protocol < PHONE_CHILD_ASSETS_VERSION || !this.subscribed(info.subscriptionId)) return
+    if (this.protocol < PHONE_CHILD_ASSETS_VERSION || !this.online || !this.subscription) return
     const { subscriptionId, turnId, childId } = info
+    if (this.subscription!==subscriptionId) {
+      this.link?.send({type:'phone.refreshAssets',subscriptionId:this.subscription,turnIds:[turnId]})
+      return
+    }
     this.link?.send({ type: 'phone.childAssets', subscriptionId, turnId, childId })
   }
   listRevision=0
@@ -273,10 +278,16 @@ export class Client {
     promise.catch(()=>{if(this.infoCache?.promise===promise)this.infoCache=undefined})
     return promise
   }
-  tool(action: PhoneAction): Promise<any> {
+  async externalPicture(session:string, path:string, original:boolean): Promise<PhoneActivity['assets'][number]> {
+    const uploaded = /^[a-f0-9]{64}\.\w+$/.test(path)
+    const result = await this.tool({kind:'preview',session,path,uploaded},!original)
+    return result.asset
+  }
+  tool(action: PhoneAction, small = false): Promise<any> {
     return new Promise((resolve,reject)=>{
       if (!this.online || !this.enhanced) return reject(Error('请连接电脑后重试。'))
-      const request = randomId()
+      const prefix = action.kind==='subagents' && action.agent ? 'process/' : action.kind==='preview' && small ? 'picture/' : ''
+      const request = (this.protocol >= 31 ? prefix : '') + randomId()
       const link = this.link
       let text = ''
       const timer = setTimeout(()=>{ this.pendingTools.delete(request); reject(Error('未收到结果，请核对后再操作')) },action.kind==='subagents' && action.agent ? 120000 : 60000)
@@ -302,6 +313,7 @@ export class Client {
             if (chat) delete chat.name
             this.persist()
           }
+          if (action.kind === 'subagents' && value.turns) attachProcesses(value.turns,value)
           resolve(value)
         } catch(e){ reject(e) }
       })
@@ -314,11 +326,16 @@ export class Client {
   history(session: string, offset = 0, submit?: { ticket: string; prompt: string }, revision?: string, process?:{processTurn:number,before:number}) {
     return new Promise<PhoneExternal | undefined>(resolve => {
       if (!this.online || this.protocol < PHONE_LIST_VERSION || (submit && !this.canDecide)) return resolve(undefined)
-      const request = randomId()
-      const timer = setTimeout(() => { this.historyRequests.delete(request); resolve(undefined) }, submit ? 25000 : 120000)
+      const request = (this.protocol >= 31 ? 'process/' : '') + randomId()
+      // Opted-in engines send optional metadata before the ordinary v31 history page.
+      let extra = ''
+      this.pendingTools.set(request, chunk => { extra += chunk })
+      const timer = setTimeout(() => this.historyRequests.get(request)?.(), submit ? 25000 : 120000)
       this.historyRequests.set(request, value => {
         clearTimeout(timer)
         this.historyRequests.delete(request)
+        this.pendingTools.delete(request)
+        if (value?.turns && extra) attachProcesses(value.turns, JSON.parse(extra))
         resolve(value?.session === session ? value : undefined)
       })
       if (!this.link?.send({ type: 'phone.history', session, request, ...(this.turnHistory ? process ?? {turnOffset:offset} : {offset}), submit, ...(this.enhanced && {recent:true,revision}) })) this.historyRequests.get(request)?.()
@@ -714,6 +731,7 @@ export class Client {
     this.waiting.clear()
     for (const finish of this.historyRequests.values()) finish()
     this.infoCache=undefined
+    this.cancelItems()
     for (const finish of this.pendingTools.values()) finish('',false,true)
   }
   private offline(failures?: ReadonlyMap<Route, unknown>) {
@@ -1111,6 +1129,10 @@ export class Client {
         }
         this.flush()
       } else if (data.type === 'phone.view' && data.page.requestId === this.subscription) {
+        if (this.declareProcess) {
+          this.declareProcess = false
+          this.link?.send({type:'phone.read', subscriptionId:data.page.requestId!, ref:'process/'})
+        }
         this.timeline?.apply(data)
         for (const [id, item] of this.confirmed) {
           if (!item.activity.assets.length && this.timeline?.rows.has(id)) this.confirmed.delete(id)
@@ -1131,6 +1153,11 @@ export class Client {
         if (data.page.more && data.page.events?.length) this.read()
         this.fetchMissing()
       } else if (data.type === 'phone.item' && data.subscriptionId === this.subscription) {
+        if (data.ref.startsWith('process/')) {
+          this.timeline?.processItem(data)
+          if (!data.more) this.renderSoon()
+          return
+        }
         const read = this.reading
         if (!read || read.ref !== data.ref || !this.timeline) return
         if (data.failed || (data.offset ?? 0) !== read.text.length) {
@@ -1144,6 +1171,10 @@ export class Client {
           }
           if (this.timeline.rows.get(read.ref)?.text === undefined) this.timeline.item(read.ref, read.text)
         }
+        const request=this.requested.get(read.ref)
+        this.requested.delete(read.ref)
+        if (read.stale || this.timeline.failedItems.has(read.ref)) request?.reject()
+        else request?.resolve()
         this.reading = undefined
         this.fetchMissing()
       } else if (data.type === 'phone.blocks' && data.subscriptionId === this.subscription) {
@@ -1225,14 +1256,30 @@ export class Client {
     }
     return ready.promise
   }
+  private declareProcess = false
   private missing = new Set<string>()
+  private requested = new Map<string,{resolve:()=>void,reject:()=>void,promise:Promise<void>}>()
+  requestItem(ref:string) {
+    const old=this.requested.get(ref)
+    if(old)return old.promise
+    if(!this.subscription || !this.online)return Promise.reject(Error('等待重新连接'))
+    let resolve!:()=>void, reject!:()=>void
+    const promise=new Promise<void>((ok,no)=>{resolve=ok;reject=()=>no(Error('读取失败'))})
+    this.requested.set(ref,{promise,resolve,reject})
+    this.read(ref)
+    return promise
+  }
+  private cancelItems(){
+    for(const item of this.requested.values())item.reject()
+    this.requested.clear()
+  }
   private reading?: { ref: string, text: string, stale?: boolean }
   private fetchMissing() {
     if (this.reading || !this.subscription || !this.online) return
     for (const ref of this.missing) {
       this.missing.delete(ref)
       const row = this.timeline?.rows.get(ref)
-      if (!ref.startsWith('steers/') && !ref.startsWith('steps/') && (!row || row.text !== undefined)) continue
+      if (!/^(steers|steps|segment|body|picture|original)\//.test(ref) && (!row || row.text !== undefined)) continue
       this.reading = { ref, text: '' }
       this.link?.send({ type: 'phone.read', subscriptionId: this.subscription, ref })
       break
@@ -1243,7 +1290,8 @@ export class Client {
     if (!ref) return void this.link?.send({ type: 'phone.more', subscriptionId: this.subscription })
     this.timeline?.failedItems.delete(ref)
     if (this.timeline) this.timeline.revision++
-    this.missing.add(ref)
+    if (ref.startsWith('original/')) this.missing = new Set([ref, ...this.missing])
+    else this.missing.add(ref)
     this.fetchMissing()
     this.changed()
   }
@@ -1258,6 +1306,7 @@ export class Client {
     this.confirmed.clear()
     this.selected = sessionId
     this.alerts=this.alerts.filter(a=>a.session!==sessionId)
+    this.cancelItems()
     this.reading = undefined
     this.missing.clear()
     this.subscription = undefined
@@ -1270,6 +1319,8 @@ export class Client {
       this.timeline!.queue = []
       if (this.online) {
         this.subscription = randomId()
+        this.declareProcess = this.protocol >= 31
+        this.timeline!.startSubscription(this.declareProcess)
         this.link?.send({ type: 'command', operationId: randomId(), body: {
           kind: 'subscribe', subscriptionId: this.subscription, cursor: this.timeline!.resumeCursor(),
         } })

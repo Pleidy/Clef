@@ -18,10 +18,10 @@ const native = () => requireNativeModule<{
   open(uri: string, share: boolean): Promise<boolean>
 }>('ClefPreview')
 
-export function Attachments({ client, activity, body, photos, process = false, input = false, onMenu }: { onMenu?:MessageMenu, body?:string, client: Client, activity?: PhoneActivity, photos?: Photo[], input?: boolean, process?:boolean }) {
+export function Attachments({ client, activity, body, photos, input = false, onMenu }: { onMenu?:MessageMenu, body?:string, client: Client, activity?: PhoneActivity, photos?: Photo[], input?: boolean }) {
   const {assets,pictures}=useMemo(()=>{
     const source=photos?.map((p):Asset=>({name:p.name ?? '照片.'+p.extension,id:p.file,size:p.size,input:true})) ?? activity?.assets ?? []
-    const assets=turnAssets(source,body??'',input?'input':process?'process':'result')
+    const assets=turnAssets(source,body??'',input?'input':'result')
     const images=assets.filter(({asset})=>isImage(asset))
     const pictures:Picture[]=images.map(({asset,index})=>{
       if(photos)return {name:asset.name,load:async()=>image(photos[index]).uri}
@@ -35,15 +35,13 @@ export function Attachments({ client, activity, body, photos, process = false, i
         invalidate:small=>discard(small && cached(thumb)?thumb:full)}
     })
     return {assets,pictures}
-  },[client,activity?.assets,activity?.subscriptionId,activity?.turnId,photos,input,body,process])
+  },[client,activity?.assets,activity?.subscriptionId,activity?.turnId,photos,input,body])
   if(!activity && !photos)return null
   const documents = assets.filter(x => !isImage(x.asset))
   const files = input ? documents : distinctFiles(documents)
   if (!pictures.length && !files.length) return null
   return <View style={{gap:8}}>
-    {process && !!pictures.length && <><View style={s.line}/><Text style={s.text}>过程图片</Text></>}
     {!!pictures.length && <PictureRow pictures={pictures} left={!input} onMenu={onMenu}/>}
-    {process && !!files.length && <Text style={s.text}>过程文件</Text>}
     {files.map(item=><Attachment key={item.asset.id} client={client} {...item} onMenu={onMenu}
       activity={activity} photo={photos?.[item.index]}/>)}
   </View>

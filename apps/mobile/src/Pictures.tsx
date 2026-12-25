@@ -6,6 +6,7 @@ export { remotePicture, type Picture } from './attachments'
 import type { Client } from './client'
 import { preview } from './storage'
 import { colors, sizes } from './theme'
+import { useReadingModal } from './Reader'
 import { imageRow } from './layout'
 import { messageActions, type MessageMenu } from './MessageTools'
 import { Icon, s } from './ui'
@@ -42,6 +43,7 @@ function Slide({picture,width,height,loaded}:{picture:Picture,width:number,heigh
 }
 
 export function Gallery({pictures,start,close}:{pictures:Picture[],start:number,close():void}) {
+  useReadingModal(true)
   const {width} = useWindowDimensions()
   const [height,measure] = useState(0)
   const [index,select] = useState(start)
@@ -59,7 +61,7 @@ export function Gallery({pictures,start,close}:{pictures:Picture[],start:number,
           initialNumToRender={1} windowSize={3} showsHorizontalScrollIndicator={false}
           getItemLayout={(_,i)=>({index:i,length:width,offset:width*i})}
           onMomentumScrollEnd={e=>select(Math.round(e.nativeEvent.contentOffset.x/width))}
-          renderItem={({item,index:i})=><Slide picture={item} width={width} height={height} loaded={url=>update(old=>({...old,[i]:url}))}/>}/>}
+          renderItem={({item,index:i})=>Math.abs(i-index)<=1?<Slide picture={item} width={width} height={height} loaded={url=>update(old=>({...old,[i]:url}))}/>:<View style={{width,height}}/>}/>}
       </View>
       <View style={[s.row,{justifyContent:'space-evenly'}]}>
         <Pressable disabled={!uri} style={s.tap} accessibilityRole="button" accessibilityLabel="保存到相册"

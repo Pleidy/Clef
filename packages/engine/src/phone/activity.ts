@@ -1,3 +1,6 @@
+import { viewedImage } from './preview.ts'
+import { imageData, processes } from './process.ts'
+import { TurnRecorder } from '../projections/process.ts'
 import { boundedStep, clip, operationDetails } from '../projections/operation.ts'
 import type { TurnData } from '../session-features/state.ts'
 import { toolUpdates } from '@clef/product'
@@ -29,6 +32,11 @@ type PublicItem = Parameters<typeof operationDetails>[0] & { details?: Partial<S
 // Handles live only for one authenticated subscription. Neither a path nor a raw
 // provider frame ever travels back from the phone to select a local file.
 export function activity(directory: string, subscriptionId: string, send: (value: PhoneFrame) => void, dispatch = false, cacheable = false, protocol = 27) {
+  const process = processes(subscriptionId, send)
+  function publish(value:PhoneActivity) {
+    if (!process.enabled) return send(value)
+    send({...value,steps:[],omittedSteps:undefined,stepCount:undefined})
+  }
   const modern = protocol >= 28
   const sources = new Map<string, Source>()
   const turns = new Map<string, PhoneActivity>()
@@ -88,6 +96,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
       return true
     }
     if (dispatch && (item.tool === 'Agent' || item.tool === 'Task' || item.type === 'subAgentActivity' || item.type === 'collabAgentToolCall')) return false
+    if (process.enabled) return false
     const title = Object.hasOwn(labels, item.type) && labels[item.type]
     if (!title || !item.id) return false
     const detail = item.type === 'commandExecution' && item.status === 'failed' && item.exitCode != null
@@ -115,7 +124,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
     step(value, entry)
     return true
   }
-  async function add(value: PhoneActivity, name: string, input: boolean, size: number, version: string | Buffer, read: Read, purpose: Purpose = 'process') {
+  async function add(value: PhoneActivity, name: string, input: boolean, size: number, version: string | Buffer, read: Read, purpose: Purpose = 'process', small = false) {
     if (size > limit || !size) return
     if (value.assets.length >= 24) {
       const index = value.assets.findLastIndex(a => !a.input && a.purpose === 'process')
@@ -124,6 +133,15 @@ export function activity(directory: string, subscriptionId: string, send: (value
       sources.delete(removed.id)
       const preview = removed.image?.preview
       if (preview) { sources.delete(preview.id); retained -= preview.size }
+    }
+    if (small) {
+      const revision = createHash('sha256').update(version).update('/small').digest('hex')
+      const info = await thumbnail(revision, () => read(0,size), 260)
+      const jpeg = info?.jpeg
+      if (!jpeg) return
+      const id = randomUUID()
+      sources.set(id, { size: jpeg.length, read: async (o,n) => jpeg.subarray(o,o+n) })
+      return { id, name, input, size: jpeg.length, purpose, revision, image:{width:info.width, height:info.height} }
     }
     const id = randomUUID()
     sources.set(id, { size, read })
@@ -148,7 +166,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
     value.assets.push(asset)
     return asset
   }
-  async function file(value: PhoneActivity, root: string, path: string, input = false, purpose: Purpose = 'process') {
+  async function file(value: PhoneActivity, root: string, path: string, input = false, purpose: Purpose = 'process', small = false) {
     if (!root || typeof path !== 'string' || !path || !input && !/\.(png|jpe?g|heic|gif|webp|html?|svg|pdf|docx?|xlsx?|pptx?|csv|md|txt|json|zip|mp[34]|m4a|mov|wav|rtf)$/i.test(path)) return
     const base = await realpath(root)
     const target = await realpath(resolve(base, path))
@@ -166,7 +184,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
         const { bytesRead } = await handle.read(buffer, 0, length, offset)
         return buffer.subarray(0, bytesRead)
       } finally { await handle.close() }
-    }, purpose)
+    }, purpose, small)
     if (modern && asset && !input) asset.path = clip(path,1024)
     return asset
   }
@@ -213,7 +231,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
       if (!root || typeof path !== 'string' || !path) continue
       const target = await realpath(resolve(root, path)).catch(() => undefined)
       if (!target) continue
-      const purpose = results.has(path) ? 'result' : 'process'
+      const purpose = results.has(path) || process.enabled && /\.(png|jpe?g|heic|gif|webp)$/i.test(path) ? 'result' : 'process'
       if (seen.has(target)) {
         if (protocol >= 29 && purpose === 'result') {
           const existing = value.assets.find(a => a.path === target)
@@ -295,7 +313,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
         await file(value, join(directory, 'attachments'), ref, true).catch(() => {})
       }
     }
-    if (value.assets.length && alive()) send(value)
+    if (value.assets.length && alive()) publish(value)
   }
   async function history(t: Turn, artifacts: string[], alive: () => boolean, refs: string[] = []) {
     const value = current(t)
@@ -304,11 +322,20 @@ export function activity(directory: string, subscriptionId: string, send: (value
     const files = new Set(artifacts)
     const messages = protocol >= 29 ? answerMessages(t) : undefined
     const children = dispatch ? new ChildThreads(t.startedAt) : undefined
-    for await (const frame of frames(directory, t.turnId)) {
+    const recorder = protocol >= 31 ? new TurnRecorder(t.turnId) : undefined
+    const cursor = recorder && { offset: 0, length: 0 }
+    for await (const frame of frames(directory, t.turnId, cursor)) {
       if (!alive()) return
-      if (children?.observe(frame)) continue
+      const childFrame = children?.observe(frame)
+      const type = frame?.params?.item?.type
+      if (childFrame && type !== 'collabAgentToolCall' && type !== 'subAgentActivity') continue
+      const updates = childFrame ? [] : tools(frame)
+      const path = recorder && type === 'imageView' && frame.method === 'item/completed'
+        ? await viewedImage(t.workspaceId,frame.params.item.path) : undefined
+      recorder?.observe(frame, updates, (t as TurnData).steers, cursor, path)
+      if (childFrame) continue
       messages?.observe(frame)
-      for (const update of tools(frame)) {
+      for (const update of updates) {
         accept(value, update, update.status !== 'running')
         if (update.status === 'completed') for (const change of update.changes ?? []) files.add(change.path)
       }
@@ -316,7 +343,7 @@ export function activity(directory: string, subscriptionId: string, send: (value
       if (frame?.method === 'item/completed' && item) {
         accept(value, item, true)
         await generated(value, t, item, frame.params.threadId)
-        if (item.type === 'imageView' && item.path) files.add(item.path)
+        if (item.type === 'imageView' && item.path && !process.enabled) files.add(item.path)
         if (item.type === 'fileChange' && Array.isArray(item.changes)) for (const c of item.changes) files.add(c.path)
       }
     }
@@ -327,25 +354,45 @@ export function activity(directory: string, subscriptionId: string, send: (value
         children.finish(t.endedAt)
         children.follow(child(t.turnId))()
       }
-      send(value)
+      publish(value)
+      if (recorder) process.finish(t.turnId, recorder, t.status === 'ended' && t.outcome?.work === 'succeeded')
     }
   }
+
+  async function picture(t: Turn, index: number, original: boolean) {
+    const source = process.get(t.turnId)?.pictures[index]
+    if (!source) return
+    const value: PhoneActivity = { type:'phone.activity', turnId:t.turnId, subscriptionId, steps:[], assets:[] }
+    if ('path' in source) {
+      if (!/\.(png|jpe?g|heic|gif|webp)$/i.test(source.path)) return
+      return file(value, t.workspaceId, source.path, false, 'process', !original)
+    }
+    const bytes = await imageData(directory, t.turnId, source)
+    return add(value, '图片.png', false, bytes.length, bytes, async (o,n) => bytes.subarray(o, o+n), 'process', !original)
+  }
+  let pending: NodeJS.Timeout | undefined
   return {
-    history, inputs, child, childAssets,
+    history, inputs, child, childAssets, process, picture,
     earlier(turnId:string) { return JSON.stringify([...(prior.get(turnId)?.values() ?? [])]) },
-    async embedded(key:string,source:Source) {
+    async embedded(key:string,source:Source,small=false) {
       const asset=await add({type:'phone.activity',turnId:'preview',subscriptionId,steps:[],assets:[]},
-        '图片.'+key.split('.').at(-1),false,source.size,key,source.read)
+        '图片.'+key.split('.').at(-1),false,source.size,key,source.read,'process',small)
       if(!asset)throw Error('无法预览此图片')
       return asset
     },
-    async preview(root:string, path:string) {
-      return file({type:'phone.activity',turnId:'preview',subscriptionId,steps:[],assets:[]},root,path)
+    async preview(root:string, path:string,small=false) {
+      return file({type:'phone.activity',turnId:'preview',subscriptionId,steps:[],assets:[]},root,path, false, 'process', small)
     },
-    start(t: Turn) { send(current(t)) },
+    stop() { clearTimeout(pending); process.stop() },
+    start(t: Turn) { publish(current(t)) },
     live(t: Turn, item: PublicItem, done: boolean, silent = false) {
       const value = current(t)
-      if (accept(value, item, done) && !silent) send(value)
+      if (!accept(value, item, done) || silent) return
+      if (!process.enabled) send(value)
+      else pending ??= setTimeout(() => {
+        pending = undefined
+        if (!value.endedAt) publish(value)
+      }, 50)
     },
     async download(id: string, offset: number) {
       const source = sources.get(id)

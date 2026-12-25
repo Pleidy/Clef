@@ -31,7 +31,7 @@ export function Decide({ client, request, children }: { client: Client, request:
   const riskLabel = risk === 'high' ? '高风险' : '普通风险'
   const detailsButton = <Pressable accessibilityRole="button" accessibilityState={{expanded:details}} hitSlop={4}
     style={[s.row,{minHeight:44,gap:8}]} onPress={showDetails}>
-    <Text style={s.caption}>查看原始请求</Text><Icon name={details ? 'chevron.up' : 'chevron.right'} size={12}/>
+    <Text style={s.caption}>查看原始请求</Text><Icon name={details ? 'chevron.up' : 'chevron.right'} size={12} color={colors.muted}/>
   </Pressable>
   const original = details && <View style={s.inset}>
     <Text selectable style={s.mono}>{raw}</Text>

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { anchorOffset, draftRow, fileReference, fileSections, imageRow, modelWidth, readingSpace, titleWidth } from '../src/layout'
+import { foldPosition, shouldFold, anchorOffset, draftRow, fileReference, fileSections, imageRow, modelWidth, readingSpace, titleWidth } from '../src/layout'
 
 vi.mock('react-native', () => ({ DynamicColorIOS: ({light}:{light:string})=>light }))
 
@@ -47,4 +47,15 @@ it('recognizes only standalone quoted absolute file references outside code',()=
 it('gives effort, permission and the arrow priority over the model name',()=>{
   expect(modelWidth(354,154)).toBe(180)
   expect(modelWidth(284,264)).toBe(0)
+})
+
+it('keeps the final line fixed on collapse, adding top space only when scrolling cannot compensate',()=>{
+  expect(shouldFold(true,false,false)).toBe(true)
+  expect(shouldFold(false,false,false)).toBe(false)
+  expect(shouldFold(true,true,false)).toBe(false)
+  expect(shouldFold(true,false,true)).toBe(false)
+  for(const offset of [0,60,650]){
+    const next=foldPosition(offset,400,100)
+    expect(100+next.padding+offset-next.offset).toBe(400)
+  }
 })

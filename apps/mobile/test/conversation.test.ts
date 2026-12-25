@@ -1,18 +1,10 @@
 import { expect, it } from 'vitest'
-import { groups } from '@clef/product/process'
 import type { MessageBlock, PhoneActivity } from '@clef/contracts'
-import { failureReason, numberedAnswer, primaryAction, sendMode, processSummary, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
+import { compactLine, detailGroups, withEarlierSteps, attachProcesses, externalTurn, nativeTurn, sessionTurns, streamingTurn, failureReason, numberedAnswer, primaryAction, sendMode, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
 import { Timeline } from '../src/timeline'
+import { prependProcess } from '../src/reading'
 
 const question = { options: ['蓝色', '绿色'] }
-it('keeps unknown, failed and destructive actions separate on mobile',()=>{
-  const command=(value:string,status='done')=>({name:'Bash',command:value,value,status})
-  const tool={name:'custom',value:'custom',status:'done'}
-  const rows=groups([tool,tool,command('test a'),command('test b','failed'),command('test c'),
-    command('cp --force a b'),command('git rm file'),command('npm publish'),command('git push'),
-    command('pnpm lint'),command('pnpm build')],'mobile')
-  expect(rows.map(r=>r.length)).toEqual([1,1,1,1,1,1,1,1,1,2])
-})
 const group = { id: 'q', items: [question] }
 const activity: PhoneActivity = { type: 'phone.activity', turnId: 't', subscriptionId: 's', assets: [], steps: [], questions: [group] }
 function history() {
@@ -81,15 +73,6 @@ it('splits live blocks and archived text identically, placing unpositioned steer
   expect(splitTurn('第一段后续', [old, { ...message, offset: 3 }])).toMatchObject(live)
 })
 
-it('counts operations and changed files and applies the ten second and failure rules', () => {
-  const value = { ...activity, startedAt: 1000, steps: [{ id: 'r', title: '思考摘要', state: 'done' }] }
-  expect(processSummary(value, false, 10999).visible).toBe(false)
-  expect(processSummary(value, false, 11000)).toEqual({ seconds: 10, operations: 0, files: 0, visible: true })
-  expect(processSummary(undefined, true).visible).toBe(true)
-  expect(processSummary({ ...value, endedAt: 3000, fileCount: 25, steps: [...value.steps,
-    { id: 'op', title: '修改文件', state: 'done' }] }, false)).toEqual({ seconds: 2, operations: 1, files: 25, visible: true })
-})
-
 it('shows the first time, ten minute gaps and local date changes', () => {
   const at = new Date(2026, 1, 2, 0, 1).getTime()
   expect(timeDivider(at, undefined, at)).toBe('00:01')
@@ -134,7 +117,7 @@ it('merges earlier steps by ID and keeps them when the live window moves',()=>{
   const h=history()
   const step=(id:string)=>({id,title:'运行命令',state:'done'})
   h.updateActivity({...activity,stepCount:3,omittedSteps:2,steps:[step('c')]})
-  expect(processSummary(h.activity.get('t'),false).operations).toBe(3)
+  expect(h.activity.get('t')!.stepCount).toBe(3)
   h.item('steps/t',JSON.stringify([step('a'),step('b')]))
   h.updateActivity({...activity,stepCount:4,omittedSteps:2,steps:[step('c'),step('d')]})
   expect(h.activity.get('t')).toMatchObject({omittedSteps:0,steps:['a','b','c','d'].map(step)})
@@ -144,4 +127,124 @@ it('explains API failures and gives the computer-side action',()=>{
   expect(failureReason('API error 429')).toContain('在电脑上重试')
   expect(failureReason('authentication_failed')).toContain('登录')
   expect(failureReason('billing_error')).toContain('额度')
+})
+
+it('keeps message offsets and steers stable across live updates and the final archived answer',()=>{
+  const h=history()
+  h.queue=[{messageId:'q',prompt:'下一轮',steer:false}]
+  h.steers.set('t',[{messageId:'s',prompt:'插话'}])
+  const frame={type:'phone.item' as const,subscriptionId:'n',ref:'process/t'}
+  const segment={messageId:'m',counts:[]}
+  h.processItem({...frame,text:JSON.stringify({segments:[segment],finalStart:0,collapsible:false})})
+  h.append({sessionId:'s',turnId:'t',kind:'text',messageId:'m',blockId:'b',version:1,mode:'final',text:'核查结果'})
+  h.processItem({...frame,text:JSON.stringify({from:1,segments:[{steerId:'s',counts:[]},{...segment,start:2}],finalStart:2,collapsible:false})})
+  const turns=sessionTurns(h)
+  expect(turns[0].segments).toMatchObject([{text:'核查'},{exchange:{prompt:'插话'}},{text:'结果'}])
+  expect(turns[1]).toMatchObject({id:'q',status:'queued',user:'下一轮'})
+  h.processItem({...frame,text:JSON.stringify({segments:[{...segment,text:'核查'},{counts:[],steerId:'s'},
+    {counts:[],text:'结果'},{counts:[],text:'要点'}],finalStart:2,collapsible:true})})
+  h.blocks.clear()
+  h.rows.set('o',{kind:'result',id:'o',state:'completion',cursor:h.cursor,revision:2,text:'要点'})
+  expect(sessionTurns(h)[0]).toMatchObject({result:['结果','要点'],collapsible:true})
+})
+
+it('uses the full recorded overview while loading older process steps and preserves their images',async()=>{
+  const source:import('@clef/contracts').ExternalTurn={number:8,status:'completed',user:'请检查',answer:'结果',
+    files:[],operations:1,fileCount:0,omittedOperations:1,omittedFiles:0,omittedProcess:2,processCount:3,
+    process:[{kind:'commentary',text:'结论'}]}
+  const overview={segments:[{messageId:'0',text:'核查',images:['i'],counts:[{category:'read' as const,count:1,failed:0}]},
+    {messageId:'2',text:'结论',counts:[]},{messageId:'3',text:'结果',counts:[]}],finalStart:1,collapsible:true}
+  attachProcesses([source],{processes:{8:overview}})
+  expect(externalTurn(source).result).toEqual(['结论','结果'])
+  const earlier:typeof source={...source,process:[{kind:'commentary',text:'核查'},
+    {kind:'tool',tool:{name:'Read',status:'done',summary:'a.png'}}]}
+  attachProcesses([earlier],{pictures:{8:{1:['i']}}})
+  const pages:number[]=[]
+  const shown:number[]=[]
+  const {turn:joined}=await withEarlierSteps(source,[0],async(number,before)=>{
+    pages.push(before)
+    expect(number).toBe(8)
+    return {turns:[{...earlier,process:[earlier.process[before-1]]}],next:before-1}
+  },rows=>{shown.push(rows.length);return true})
+  expect(shown).toEqual([0,1])
+  expect(pages).toEqual([2])
+  expect(joined).toEqual(prependProcess(source,earlier.process.slice(1),1))
+  const turn=externalTurn(joined)
+  expect(externalTurn(joined)).toBe(turn)
+  await withEarlierSteps(joined,[0],async()=>{throw Error('已齐全，不应再读')},rows=>{
+    expect(rows.map(r=>r.value)).toEqual(['a.png'])
+    return true
+  })
+  expect(turn.segments[0].steps).toMatchObject([{images:['i'],category:'read'}])
+  expect(turn.result).toEqual(['结论','结果'])
+})
+
+it('builds the same process and final result shape for native child lines',()=>{
+  const h=history()
+  for(const [id,kind,text] of [['a/0','prompt','检查'],['b/0','step','运行命令 · 完成'],
+    ['c/0','text','第一'],['c/8000','text','句'],['d/0','text','第二句']] as const){
+    h.child({type:'phone.child',turnId:'t',childId:'c',subscriptionId:'n',title:'任务',state:'completed',line:{id,kind,text}})
+  }
+  const turn=nativeTurn([...h.children.values()][0])
+  expect(turn).toMatchObject({user:'检查',result:['第一句','第二句'],collapsible:true,finalStart:1})
+  expect(turn.segments[0].counts).toEqual([{category:'command',count:1,failed:0}])
+})
+
+it('retains summaries on resume, requests only asset rebinding and replays unfinished turns',()=>{
+  const h=history()
+  h.cursor.seq=5
+  h.rows.set('t',{...h.rows.get('t')!,text:'检查',cursor:{...h.cursor,seq:4}})
+  h.activity.set('old',{...activity,endedAt:1})
+  h.child({type:'phone.child',turnId:'old',childId:'c',subscriptionId:'s',title:'任务',state:'completed'})
+  h.activity.set('image',{...activity,endedAt:1,assets:[{id:'one',name:'photo.png',size:2,input:false}]})
+  h.processes.set('old',{segments:[],finalStart:0,collapsible:false})
+  h.startSubscription(true)
+  expect(h.refreshAssets()).toEqual(['image'])
+  expect(h.processes.has('old')).toBe(true)
+  expect(h.resumeCursor().seq).toBe(3)
+  const frame={type:'phone.item' as const,subscriptionId:'s',ref:'process/t'}
+  h.processItem({...frame,text:JSON.stringify({from:1,segments:[]})})
+  expect(h.processes.has('t')).toBe(false)
+  h.processItem({...frame,text:JSON.stringify({segments:[0,0,2].map(start=>({counts:[],start,messageId:'m'})),finalStart:2,collapsible:false})})
+  h.append({sessionId:'s',turnId:'t',kind:'text',messageId:'m',blockId:'b',version:1,mode:'final',text:'核对结果'})
+  expect(h.process('t')?.segments.map(s=>s.text)).toEqual([undefined,'核对','结果'])
+})
+
+it('merges notes, protects impact categories and reserves the gallery width without ellipses',()=>{
+  const counts=[{category:'command' as const,count:1,failed:0}]
+  expect([...detailGroups([{counts:[],plan:true},{counts},{counts:[],thinking:true}])]).toEqual([[1,[0,1,2]]])
+  const items=[{category:'command',text:'已运行 5 个命令（1 个失败）'},{category:'read',text:'已读取 2 个文件'},
+    {category:'delete',text:'已删除 1 项'},{category:'push',text:'已推送 1 次'}]
+  expect(compactLine(items,7,358,1)).toEqual({text:'已删除 1 项，已推送 1 次',visible:3,extra:4,lines:1})
+  expect(compactLine(items,2,259,1)).toMatchObject({visible:1,extra:0})
+  expect(compactLine(items,7,358,1.25).lines).toBe(2)
+})
+
+it('reuses completed turns and recomputes only the streaming turn',()=>{
+  const h=history()
+  h.rows.set('live',{id:'live',kind:'state',cursor:h.cursor,revision:2})
+  const before=sessionTurns(h)
+  h.append({sessionId:'s',turnId:'live',kind:'text',messageId:'m',blockId:'b',version:1,mode:'delta',text:'核对'})
+  const live=streamingTurn(h,before[1])
+  const after=sessionTurns(h)
+  expect(live.segments).toEqual(after[1].segments)
+  expect(live.segments.at(-1)?.text).toBe('核对')
+  expect(after[0]).toBe(before[0])
+  expect(after[1]).not.toBe(before[1])
+})
+
+it('shows current external steps immediately and stops paging when that segment is complete',async()=>{
+  const command={kind:'tool',tool:{name:'exec_command',status:'done',summary:'pwd'}} as const
+  const source:import('@clef/contracts').ExternalTurn={number:1,status:'completed',answer:'结果',
+    files:[],operations:3,fileCount:0,omittedOperations:2,omittedFiles:0,omittedProcess:4,processCount:5,process:[command]}
+  const counts=[{category:'command' as const,count:1,failed:0}]
+  attachProcesses([source],{processes:{1:{segments:[
+    {messageId:'0',text:'检查',counts},{messageId:'2',text:'核对',counts:[{...counts[0],count:2}]},{messageId:'5',text:'结果',counts:[]}
+  ],collapsible:true,finalStart:2}}})
+  const actions:string[]=[]
+  await withEarlierSteps(source,[1],async(_,before)=>{
+    actions.push('read '+before)
+    return {turns:[{...source,process:[command]}],next:before-1}
+  },steps=>{actions.push(steps.map(s=>s.id).join(','));return true})
+  expect(actions).toEqual(['4','read 4','3,4'])
 })

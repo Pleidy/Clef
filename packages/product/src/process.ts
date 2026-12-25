@@ -19,18 +19,6 @@ export function category(a: ProcessAction) {
   if (actionKind(a.name, a.command) === 'read') return 'read'
   return a.command ? 'command' : 'tool/' + a.name
 }
-export function groups<T extends ProcessAction>(items: T[], platform: 'desktop' | 'mobile' = 'desktop') {
-  const rows: T[][] = []
-  let prev = ''
-  for (const item of items) {
-    const key = category(item)
-    const single = key==='separate' || platform==='mobile' && (key.startsWith('tool/') || item.status==='failed')
-    if (single || key !== prev) rows.push([])
-    rows.at(-1)!.push(item)
-    prev = single ? '' : key
-  }
-  return rows
-}
 export function describe(items: ProcessAction[], t: (zh:string,en:string)=>string = zh=>zh) {
   const current = items.findLast(a => a.status === 'running')
   const first = current ?? items[0], kind = category(first)
@@ -55,3 +43,7 @@ export function describe(items: ProcessAction[], t: (zh:string,en:string)=>strin
     repeat: count > 1 && (n === 1 || kind.startsWith('tool/')) ? count : 0 }
 }
 
+export type { ProcessStep, ProcessSegment, TurnProcess } from './segments.ts'
+export * from './summary.ts'
+export { recordedProcess } from './recorded.ts'
+export { ProcessLog } from './segments.ts'

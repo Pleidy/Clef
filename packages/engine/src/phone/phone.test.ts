@@ -400,7 +400,7 @@ it('sends steers in v30 process order while preserving installed phone messages'
   const request={type:'phone.history',session:'s',request:'r',recent:true} as const
   await reader(30)(request)
   expect(PhoneFrame.parse(send.mock.lastCall![0])).toMatchObject({turns:[{user:'first',answer:'done',process:[{kind:'steer',text:'more',images:[image]}]}]})
-  expect(remember).toHaveBeenCalledWith('s','/tmp',[image])
+  expect(remember).toHaveBeenCalledWith('s','/tmp',[image],'codex')
   for (const version of [21,29,30]) {
     await reader(version)({...request,offset:0})
     const frame=send.mock.lastCall![0]

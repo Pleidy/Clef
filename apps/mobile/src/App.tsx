@@ -304,7 +304,7 @@ function Screens() {
     </View>
     <PageView {...(!floating && {bottom:safe.bottom})} style={{ flex: 1 }}>
       <View style={{flex:1}}>
-      {!home && (selected?.external && !pairing ? <ExternalChat top={top} own={own} parentButton={parentButton} connection={()=>showConnection(true)} onLink={onLink} key={selected.session} client={client} session={selected}/> :
+      {!home && (selected?.external && !pairing ? <ExternalChat tasks={tasks} top={top} own={own} parentButton={parentButton} connection={()=>showConnection(true)} onLink={onLink} key={selected.session} client={client} session={selected}/> :
         selected && !pairing && client.timeline ? <Task bars={{top,bottom}} tasks={tasks} onLink={onLink} key={selected.session} client={client} session={selected} tools={openTools}/> :
         <ScrollView key={page} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
           {pairing ? <Pair client={client}/> : page === '设置' ? <>

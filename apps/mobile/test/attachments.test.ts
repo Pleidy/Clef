@@ -124,3 +124,18 @@ it('renews an inline image handle after a failed download and on reconnect for t
   await picture.load()
   expect(download.mock.calls.map(c=>c[1])).toEqual(['stale','small','new'])
 })
+
+it('starts both neighbouring originals while the current gallery image is still downloading',async()=>{
+  const gate=Promise.withResolvers<void>()
+  const download=vi.fn(async(_s,_id,_size,_offset,write)=>{
+    await gate.promise
+    write(btoa('hello'),5)
+  })
+  const client={subscribed:()=>true,download} as unknown as Client
+  const reads=['current','left','right'].map(id=>fetchAttachment(client,'s',
+    item({...base,id,name:id+'.png'}),()=>{}))
+  const started=download.mock.calls.length
+  gate.resolve()
+  await Promise.all(reads)
+  expect(started).toBe(3)
+})

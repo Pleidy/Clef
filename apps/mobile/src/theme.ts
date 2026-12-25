@@ -5,7 +5,7 @@ export const light = { ...base, page:'#F9F9FA', surface:'#FFFFFF', rail:'#F0F2F6
   soft:'#525967', muted:'#656D7B', blue:'#1265DA', accent:'#1265DA', selection:'#E5EFFF', promptBackground:'#E5EFFF',
   promptInk:'#132E52', line:'rgba(31,46,70,.11)', disabled:'#E9ECF0', glass:'#FFFFFF', send:'#1265DA', dim:'#C3C8D1',
   frost:'rgba(255,255,255,.78)', edge:'rgba(25,42,66,.13)', shine:'rgba(255,255,255,.9)',
-  red:'#B52E43', amber:'#905000', green:'#12684D', purple:'#8048A6', code:'#245EAA' }
+  add:'#E1F4E6', remove:'#FFE8E8', red:'#B52E43', amber:'#905000', green:'#12684D', purple:'#8048A6', code:'#245EAA' }
 export const dark = { ...night, page:'#141518', surface:'#222429', rail:'#2B2E35', active:'#30333A', ink:'#F3F4F7',
   soft:'#C3C8D1', muted:'#A8AFBC', blue:'#86B9FF', accent:'#86B9FF', selection:'#1D3656', promptBackground:'#1D3656',
   promptInk:'#E6F1FF', line:'rgba(233,239,255,.12)', disabled:'#44474E', glass:'#32353C', send:'#1265DA', dim:'#646975',

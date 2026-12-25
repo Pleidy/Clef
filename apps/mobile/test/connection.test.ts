@@ -3,6 +3,7 @@ import { ready } from 'react-native-libsodium'
 import { PROTOCOL_VERSION, type Decision } from '@clef/contracts'
 import type { Events, Transport, Pairing } from '../src/transport'
 import { Client, decisionKey, pendingTitle } from '../src/client'
+import { externalTurn, sessionTurns } from '../src/conversation'
 import { empty, launchKey, type Local } from '../src/tasks'
 import type { PhoneSummary } from '../../../packages/contracts/src/phone.ts'
 
@@ -559,5 +560,83 @@ it('expands a numbered draft at send time and rejects a quick reply answered els
   expect(client.canReply(session)).toBe(false)
   client.send({ text: '２' }, { ...session, state: 'running' }, undefined, 'steer')
   expect(send.mock.lastCall![0]).toMatchObject({ body: { prompt: '绿色', mode: 'steer' } })
+  client.disconnect()
+})
+
+it('declares once per subscription and keeps pushed process pages separate from chunked reads',async()=>{
+  const {client,events,send}=await connected()
+  client.view('s')
+  const subscriptionId = send.mock.lastCall![0].body.subscriptionId
+  const cursor = {host:'one',stream:'session/s',seq:1,generation:1}
+  const page = {type:'agent.page',requestId:subscriptionId,cursor,events:[{id:'t',kind:'state',cursor,revision:1}]}
+  events.message({type:'phone.view',page,results:{t:'请求'}})
+  events.message({type:'phone.view',page:{...page,events:[]},results:{}})
+  expect(send.mock.calls.filter(([m])=>m.ref==='process/')).toHaveLength(1)
+  const item={type:'phone.item',subscriptionId}
+  events.message({...item,ref:'process/',text:''})
+  const ref='segment/0/t'
+  client.read(ref)
+  expect(send.mock.lastCall![0]).toMatchObject({type:'phone.read',ref})
+  events.message({...item,ref,text:'[',more:true})
+  expect(send.mock.lastCall![0]).toMatchObject({type:'phone.read',ref,offset:1})
+  const process={segments:[{messageId:'m',text:'核对',counts:[],images:['0']}],finalStart:1,collapsible:false}
+  const body=JSON.stringify(process)
+  events.message({...item,ref:'process/t',text:body.slice(0,8),more:true})
+  events.message({...item,ref:'process/t',text:body.slice(8),offset:8})
+  events.message({...item,ref,text:'{"id":"a"}]',offset:1})
+  expect(sessionTurns(client.timeline!)[0].segments[0]).toMatchObject({text:'核对',steps:[{id:'a'}]})
+  client.read('picture/0/t')
+  events.message({...item,ref:'picture/0/t',text:'{"id":"new"}'})
+  expect(client.timeline!.pictures.get('picture/0/t')?.id).toBe('new')
+  client.view('other')
+  events.message({...item,ref:'process/t',text:'{}'})
+  expect(client.timeline!.processes.size).toBe(0)
+  client.view('s')
+  expect(client.timeline!.pictures.size).toBe(0)
+  expect(client.timeline!.processes.get('t')).toEqual(process)
+  const resumed=send.mock.lastCall![0].body.subscriptionId
+  events.message({type:'phone.view',page:{...page,requestId:resumed},results:{}})
+  events.message({...item,subscriptionId:resumed,ref:'process/',text:''})
+  const loaded=client.requestItem(ref)
+  expect(send.mock.lastCall![0]).toMatchObject({subscriptionId:resumed,ref})
+  events.message({...item,subscriptionId:resumed,ref,text:'[{"id":"new"}]'})
+  await loaded
+  expect(sessionTurns(client.timeline!)[0].segments[0].steps).toEqual([{id:'new'}])
+  client.disconnect()
+})
+
+it('falls back to one step group when a v31 computer rejects the process declaration',async()=>{
+  const {client,events,send}=await connected()
+  client.view('s')
+  const subscriptionId = send.mock.lastCall![0].body.subscriptionId
+  const cursor = {host:'one',stream:'session/s',seq:2,generation:1}
+  events.message({type:'phone.view',page:{type:'agent.page',requestId:subscriptionId,cursor,
+    events:[{id:'t',kind:'state',cursor:{...cursor,seq:1},revision:1},
+      {id:'o',kind:'result',cursor,revision:2,state:'completion'}]},results:{t:'核对',o:'没有问题'}})
+  events.message({type:'phone.item',subscriptionId,ref:'process/',text:'',failed:true})
+  events.message({type:'phone.activity',subscriptionId,turnId:'t',assets:[],steps:[
+    {id:'a',tool:'Read',detail:'work.ts',title:'调用工具',state:'done'},
+    {id:'b',title:'运行命令',state:'done',command:'git push'}]})
+  expect(client.online).toBe(true)
+  expect(sessionTurns(client.timeline!)[0]).toMatchObject({
+    finalStart:1,collapsible:true,result:['没有问题'],segments:[
+      {counts:[{category:'read',count:1},{category:'push',count:1}]},{text:'没有问题'}]})
+  client.disconnect()
+})
+
+it('correlates optional external process metadata with the requested history page',async()=>{
+  const {client,events,send}=await connected()
+  const history=client.history('external')
+  const request=send.mock.lastCall![0].request
+  expect(request).toMatch(/^process\//)
+  const data=JSON.stringify({pictures:{0:{0:['a.png']}}})
+  events.message({type:'phone.result',request,data:data.slice(0,8),more:true})
+  events.message({type:'phone.result',request,data:data.slice(8),more:false})
+  events.message({type:'phone.external',request,session:'external',state:'busy',messages:[],next:null,
+    turns:[{number:0,status:'completed',answer:'结果',files:[],operations:1,fileCount:0,omittedOperations:0,
+      omittedFiles:0,omittedProcess:0,processCount:1,
+      process:[{kind:'tool',tool:{name:'Read',summary:'a.png',status:'done'}}]}]})
+  const result=externalTurn((await history)!.turns![0])
+  expect(result.segments[0]).toMatchObject({images:['a.png'],counts:[{category:'read',count:1}]})
   client.disconnect()
 })

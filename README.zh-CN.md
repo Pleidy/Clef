@@ -2,7 +2,7 @@
 
 **面向 Apple 芯片 Mac 的本地优先 AI Agent 编排器、iPhone 协同端与原生低延迟远程控制工具。**
 
-`v1.0.0` · `Build 10080` · `Wire v31` · [English](README.md)
+`v1.0.0` · `Build 10081` · `Wire v31` · [English](README.md)
 
 ---
 
@@ -18,7 +18,7 @@ Clef 将多执行端编程 Agent 统一托管在本地后台引擎（`clefd`）�
 
 - **多执行端本地编排**：统一调度 Codex、Claude Code、Antigravity、OpenCode、Pi 与 DSH。桌面窗口关闭不中断执行，本地引擎 `clefd` 持续维护任务账本与输出流。
 - **工作树隔离与审阅合并**：支持在独立 Git 工作树中执行修改，按轮次查看差异与检查状态后再确认合并；支持分叉、回退，以及阻塞审批与内联快捷选项回复。
-- **手机对话**按轮显示外部会话和子代理。每轮一行过程，点开可查看命令、输出和本轮文件改动。连续同类操作可展开，搜索结果按会话归组。
+- **手机对话**在段落间用一行小结概括操作，点开可看明细。正常结束后，过程收成「已处理 …」，下方保留结果和文件改动。
 - **端到端加密 iPhone 协同与同步**：在局域网或 Tailscale 下通过 2 分钟有效期的扫码邀请与 6 位验证码双向确认配对。实时消息流、审批确认、快捷回复、标题、分组、置顶、归档、手动排序与「已了解」状态在控制设备间同步；支持受信任 HTTPS 局域网网页端与自建 WSS 中继。
 - **原生 iPhone 控制 Mac（Remote Control）**：基于 Swift 原生构建（`ScreenCaptureKit`、`VideoToolbox`、`CGEvent`、`AVSampleBufferDisplayLayer`），支持直连与 `/clef-remote` 端到端加密中继：
   - 硬件加速 HEVC / H.264 Retina 画面推流（匹配显示器实际刷新率、原生全屏零拷贝直通、GPU 本地丝滑缩放平移）

@@ -1,5 +1,8 @@
-import type { MessageBlock, PhoneActivity, PhoneSteer, QuickQuestion } from '@clef/contracts'
-import type { Timeline } from './timeline'
+import type { ExternalTurn, ExternalImage, MessageBlock, PhoneActivity, PhoneSteer, QuickQuestion } from '@clef/contracts'
+import { fitSummary, tally, mobileOmission, ProcessLog, recordedProcess, toolCategory, type ProcessSegment, type ProcessStep, type TurnProcess } from '@clef/product/process'
+import type { NativeThread, Timeline } from './timeline'
+import { prependProcess, type TurnPage, groupFiles, stopReceipt } from './reading'
+import type { Session } from './tasks'
 
 export type Group = NonNullable<PhoneActivity['questions']>[number]
 export type Question = { turnId: string, group: Group, body: string }
@@ -130,15 +133,6 @@ export function splitTurn(body: string, steers: PhoneSteer[], blocks: MessageBlo
   return parts
 }
 
-type ProcessData = Partial<Pick<PhoneActivity, 'startedAt'|'endedAt'|'steps'|'omittedSteps'|'files'|'fileCount'>> & { operations?: number }
-export function processSummary(activity: ProcessData | undefined, failed: boolean, now = Date.now()) {
-  const elapsed = activity?.startedAt == null ? 0 : (activity.endedAt ?? now) - activity.startedAt
-  const seconds = Math.max(0, Math.floor(elapsed / 1000))
-  const operations = activity?.operations ?? activity?.steps?.reduce((n,s)=>n+Number(s.title !== '思考摘要'),activity.omittedSteps ?? 0) ?? 0
-  const files = activity?.fileCount ?? activity?.files?.length ?? 0
-  return { seconds, operations, files, visible: failed || operations > 0 || seconds >= 10 || (activity?.startedAt == null && files > 0) }
-}
-
 export function timeDivider(current: number, previous?: number, now = Date.now()) {
   const date = new Date(current)
   const changed = previous != null && date.toDateString() !== new Date(previous).toDateString()
@@ -159,4 +153,289 @@ export function failureReason(error='') {
   if (/timeout|timed out|connection|network|fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|超时|网络/i.test(error)) return '连接服务失败，请在电脑上检查网络后重试。'
   if (/context.length|context.window|too many tokens|上下文/i.test(error)) return '对话过长，请在电脑上缩短上下文后重试。'
   return '服务未能完成请求，请在电脑上查看详情并重试。'
+}
+
+type Exchange = Extract<ExternalTurn['process'][number], {kind:'steer'|'question'}> | PhoneSteer
+export type ConversationSegment = ProcessSegment & {
+  exchange?: Exchange
+  steps?: ProcessStep[]
+  ref?: string
+}
+type Status = ExternalTurn['status'] | 'queued' | 'waiting' | 'interrupted'
+type Asset = PhoneActivity['assets'][number]
+export type ConversationTurn = Omit<TurnProcess, 'segments'|'from'> & {
+  id: string
+  user?: string
+  inputs: (Asset | ExternalImage)[]
+  segments: ConversationSegment[]
+  result: string[]
+  files: NonNullable<PhoneActivity['files']> | ExternalTurn['files']
+  fileCount: number
+  missing?: number
+  images: Asset[]
+  status: Status
+  error?: string
+  startedAt?: number
+  endedAt?: number
+  durationMs?: number
+}
+
+function turnData(id:string, user:string|undefined, status:Status, process:TurnProcess, activity?:PhoneActivity):ConversationTurn {
+  return {
+    ...process, id, user, status, collapsible: status === 'completed' && process.collapsible,
+    result: process.segments.slice(process.finalStart).flatMap(s => s.text ? [s.text] : []),
+    files: activity?.files ?? [], fileCount: activity?.fileCount ?? activity?.files?.length ?? 0,
+    inputs: activity?.assets.filter(a=>a.input) ?? [],
+    images: activity?.assets.filter(a=>!a.input && a.purpose !== 'process') ?? [],
+    startedAt: activity?.startedAt, endedAt: activity?.endedAt,
+  }
+}
+
+function legacyStep(step:PhoneActivity['steps'][number]):ProcessStep {
+  const {id,title,tool,detail,command,state:status,durationMs:ms,error,output,additions,deletions} = step
+  const name = tool ?? title
+  const category = toolCategory(name) ?? (title==='思考摘要' ? 'thinking' : title==='执行计划' ? 'plan' :
+    title==='生成图片' ? 'image' : title==='查看图片' ? 'read' : title==='修改文件' ? 'edit' :
+    title==='搜索' || title==='搜索网页' ? 'search' : title==='子任务' || title==='协作任务' ? 'agent' : undefined)
+  const paths = detail && (category==='read' || category==='edit') ? detail.split('、') : undefined
+  return { id,name,category,paths,status,value:detail ?? command ?? name,command,ms,error,output,additions,deletions }
+}
+
+// Old peers know the order of messages but not where tools ran. Keep their steps together.
+function ordinary(history:Timeline,id:string,user:string|undefined,status:Status,body?:string) {
+  const activity = history.activity.get(id)
+  const steers = history.steers.get(id) ?? []
+  const process = history.process(id)
+  const log = new ProcessLog()
+  if (!process) {
+    if (history.processEnabled === false) {
+      for (const step of activity?.steps ?? []) log.step(legacyStep(step))
+    }
+    const blocks = body == null ? [...history.blocks.values()].filter(b=>b.turnId===id) : []
+    for (const [i,part] of splitTurn(body ?? '',steers,blocks,activity?.messageBreaks).entries()) {
+      if (part.kind==='steer') log.steer(part.message.messageId)
+      else log.body(String(i),part.text)
+    }
+  }
+  const turn = turnData(id,user,status,process ?? log.snapshot(status==='completed'),activity)
+  if (process && body && !process.segments.some(s=>s.messageId || s.text)) {
+    turn.segments = [...turn.segments,{text:body,counts:[]}]
+    turn.result = [body]
+  }
+  turn.segments = turn.segments.map((s,i)=>{
+    const ref = 'segment/'+i+'/'+id
+    const exchange = steers.find(m=>m.messageId===s.steerId)
+    return process ? {...s,exchange,ref,steps:history.details.get(ref)} : {...s,exchange,steps:log.details(i)}
+  })
+  if (!process && history.processEnabled===false && turn.segments.length) {
+    const first = turn.segments[0]
+    if (activity?.omittedSteps) first.ref='steps/'+id
+    const images = activity?.assets.filter(a=>a.purpose==='process') ?? []
+    if (images.length) {
+      first.images = images.slice(0,3).map(a=>a.id)
+      first.imageCount = images.length
+    }
+  }
+  return turn
+}
+
+export function streamingTurn(history:Timeline, turn:ConversationTurn) {
+  const live=ordinary(history,turn.id,turn.user,turn.status)
+  return {...turn,segments:live.segments,finalStart:live.finalStart,result:live.result,running:live.running}
+}
+
+const cachedTurns = new WeakMap<object,{key:unknown[];turn:ConversationTurn}>()
+export function sessionTurns(history:Timeline, session?:Session, prompts:Record<string,string> = {}) {
+  const rows = [...history.rows.values()]
+  const files = groupFiles(rows)
+  const queue = new Map(history.queue.map(m=>[m.messageId,m]))
+  const turns: ConversationTurn[] = []
+  const current = session?.currentTurn ?? rows.findLast(r=>r.kind==='state')?.id
+  let id = '', user:string|undefined, body:string|undefined, error:string|undefined, status:Status = 'running'
+  function flush() {
+    if (!id || queue.has(id)) return
+    const paths = files.get(id)
+    const row = history.rows.get(id)!
+    const key = [user,status,body,error,history.activity.get(id),history.processes.get(id),history.steers.get(id),
+      history.processEnabled,paths && [...paths].join('\n'),id === current && history.streamVersion()]
+    const cached = cachedTurns.get(row)
+    if (cached && key.every((v,i)=>v===cached.key[i])) {
+      turns.push(cached.turn)
+      return
+    }
+    const turn = ordinary(history,id,user,status,body)
+    cachedTurns.set(row,{key,turn})
+    if (error) turn.error = error
+    if (!turn.fileCount && paths) {
+      turn.files = Array.from(paths,path=>({path,additions:null,deletions:null}))
+      turn.fileCount = paths.size
+    }
+    turns.push(turn)
+  }
+  for (const row of rows) {
+    if (row.kind==='state') {
+      flush()
+      id = row.id
+      user = (prompts[id] ?? row.text)?.replace(/^(?:照片附件|附件) · .*$/gm,'').trim()
+      body = error = undefined
+      const state = id===current ? session?.state ?? row.state : row.state
+      status = state==='failed' || state==='waiting' || state==='queued' || state==='interrupted' ? state :
+        state==='stopped' || state==='archived' ? 'stopped' : state==='succeeded' || state==='ended' ? 'completed' : 'running'
+    } else if (row.kind==='error') {
+      status = stopReceipt(row) ? 'stopped' : 'failed'
+      error = row.text
+    } else if (row.state==='completion') {
+      body = row.text
+      if (status==='running') status = 'completed'
+    }
+  }
+  flush()
+  for (const {messageId,prompt} of queue.values()) {
+    turns.push(turnData(messageId,prompt,'queued',{segments:[],finalStart:0,collapsible:false},history.activity.get(messageId)))
+  }
+  return turns
+}
+
+type PageExtras = { pictures?:Record<number,Record<number,string[]>>, processes?:Record<number,TurnProcess> }
+type RecordedTurn = ExternalTurn & { overview?:TurnProcess }
+
+// Attach by object before prependProcess changes the page-relative indices.
+export function attachProcesses(turns:RecordedTurn[], extras:PageExtras) {
+  for (const turn of turns) {
+    const overview = extras.processes?.[turn.number]
+    if (overview) turn.overview = overview
+    for (const [i,images] of Object.entries(extras.pictures?.[turn.number] ?? {})) {
+      const item = turn.process[Number(i)]
+      if (item?.kind==='tool') Object.assign(item.tool,{images})
+    }
+  }
+}
+
+const recordedCache = new WeakMap<RecordedTurn,ConversationTurn>()
+export function externalTurn(source:RecordedTurn):ConversationTurn {
+  const cached=recordedCache.get(source)
+  if (cached) return cached
+  const log = recordedProcess(source)
+  const pending = source.process.some(item=>item.kind==='question' && !item.question.answer)
+  const status = pending ? 'waiting' : source.status
+  const visible = log.snapshot(status==='completed' && !source.error)
+  const turn = turnData(String(source.number),source.user,status,source.overview ?? visible)
+  const sections = new Map(visible.segments.map((s,i)=>[s.messageId ?? s.steerId,i]))
+  // A page may begin in the middle of a segment, before its next message.
+  if (source.overview && sections.has(undefined)) {
+    const head=turn.segments.findLast(s=>Number(s.messageId ?? s.steerId ?? -1)<source.omittedProcess)
+    const key=head?.messageId ?? head?.steerId
+    if(key!=null) {
+      sections.set(key,sections.get(undefined)!)
+      sections.delete(undefined)
+    }
+  }
+  turn.segments = turn.segments.map(s=>{
+    const item = source.process[Number(s.steerId)-source.omittedProcess]
+    const exchange = item?.kind==='question' || item?.kind==='steer' ? item : undefined
+    const index = sections.get(s.messageId ?? s.steerId)
+    return {...s,exchange,steps:index == null ? undefined : log.details(index)}
+  })
+  const {files,fileCount,error,startedAt,endedAt,durationMs} = source
+  Object.assign(turn,{files,fileCount,error,startedAt,endedAt,durationMs,inputs:source.images ?? []})
+  if (source.omittedOperations) turn.missing=source.omittedOperations
+  recordedCache.set(source,turn)
+  return turn
+}
+
+export function nativeTurn({info,lines,activity}:NativeThread):ConversationTurn {
+  const grouped = new Map<string,NonNullable<typeof info.line>>()
+  for (const line of lines.values()) {
+    const id = line.id.replace(/\/\d+$/,'')
+    const last = grouped.get(id)
+    if (last) last.text += line.text
+    else grouped.set(id,{...line})
+  }
+  const log = new ProcessLog()
+  let prompt:string|undefined
+  const messages = new Map<string,PhoneSteer>()
+  for (const [id,{kind,text}] of grouped) {
+    if (kind==='text') log.body(id,text)
+    if (kind==='prompt') {
+      if (!prompt) prompt = text
+      else { messages.set(id,{messageId:id,prompt:text}); log.steer(id) }
+    }
+    if (kind==='summary') log.step({id,name:'thinking',category:'thinking',status:'done',value:text})
+    if (kind==='step') log.step(legacyStep({id,title:text.replace(/( · (完成|失败)|…)$/,''),
+      state:text.endsWith('…')?'running':text.endsWith(' · 失败')?'failed':'done'}))
+  }
+  const turn = turnData(info.childId,prompt ?? info.title,info.state,log.snapshot(info.state==='completed'),activity)
+  turn.segments.forEach((s,i)=>{ s.steps = log.details(i); s.exchange = messages.get(s.steerId ?? '') })
+  return {...turn, startedAt:info.startedAt, endedAt:info.endedAt}
+}
+
+export async function withEarlierSteps(turn:RecordedTurn,indices:number[],read:(turn:number,before:number)=>Promise<TurnPage|undefined>,
+  display:(steps:ProcessStep[])=>boolean) {
+  const initial=turn
+  while(true) {
+    const data=externalTurn(turn)
+    const parts=indices.map(index=>data.segments[index])
+    const steps=parts.flatMap(part=>part.steps ?? [])
+    if (!display(steps)) return {turn:initial,missing:0}
+    if (!turn.omittedProcess) break
+    const complete=parts.every(part=>{
+      const rows=part.steps ?? []
+      const actual=tally(rows)
+      return actual.length===part.counts.length && part.counts.every((c,i)=>actual[i]?.category===c.category && actual[i].count===c.count && actual[i].failed===c.failed) &&
+        (!part.thinking || rows.some(s=>s.category==='thinking')) && (!part.plan || rows.some(s=>s.category==='plan')) &&
+        (!part.imageCount || rows.reduce((n,s)=>n+(s.images?.length ?? 0),0)>=part.imageCount)
+    })
+    if (complete && (turn.overview || parts[0].messageId || parts[0].steerId)) break
+    const page=await read(turn.number,turn.omittedProcess)
+    const earlier=page?.turns?.[0]
+    if(!earlier) throw Error('读取失败')
+    if(!earlier.process.length)return {turn,missing:turn.omittedOperations}
+    turn=prependProcess(turn,earlier.process,page?.next)
+  }
+  return {turn,missing:0}
+}
+
+export function detailGroups(segments:ConversationSegment[]) {
+  const groups = new Map<number, number[]>()
+  let previous:number|undefined
+  const notes:number[]=[]
+  for (const [i,s] of segments.entries()) {
+    if (s.counts.length) {
+      groups.set(i,[...notes.splice(0),i])
+      previous=i
+    } else if (s.thinking || s.plan) {
+      if (previous == null) notes.push(i)
+      else groups.get(previous)!.push(i)
+    }
+  }
+  return groups
+}
+
+export function compactLine(items:Parameters<typeof fitSummary>[0], pictures:number, width:number, scale:number) {
+  const lines=scale>1 ? 2 : 1
+  // The vocabulary is fixed. Reserve a full em for CJK punctuation as well as ideographs.
+  function fits(text:string,n:number,maxLines=lines) {
+    const available=(width-n*44-16)/scale
+    let used=0, rows=1
+    for(const char of text) {
+      const glyph=char===' '?4:/[0-9]/.test(char)?9:15
+      if(used+glyph>available){rows++;used=0}
+      used+=glyph
+    }
+    return rows<=maxLines
+  }
+  let visible=Math.min(pictures,3)
+  let text=fitSummary(items,mobileOmission,line=>fits(line,visible))
+  while(visible && !fits(text,visible)) visible--
+  if(visible<Math.min(pictures,3))text=fitSummary(items,mobileOmission,line=>fits(line,visible))
+  if(lines===2 && !fits(text,visible,1)){
+    // Keep a category together when both lines fit at a comma.
+    for(let i=text.lastIndexOf('，');i>0;i=text.lastIndexOf('，',i-1)){
+      if(fits(text.slice(0,i+1),visible,1) && fits(text.slice(i+1),visible,1)){
+        text=text.slice(0,i+1)+'\n'+text.slice(i+1)
+        break
+      }
+    }
+  }
+  return {text,visible,extra:visible>1?pictures-visible:0,lines}
 }

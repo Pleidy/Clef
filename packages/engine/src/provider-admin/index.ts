@@ -302,6 +302,15 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       return { type: 'provider.health' as const, requestId, driver, installed, version, loggedIn: authorized }
     },
     externalState:cached.externalState,
+    // Keep the local tool and image associations that disappear on wire serialization.
+    externalAgents(driver:'claude'|'codex'|'agy',sessionId:string,agent?:string) {
+      const roots=driver==='agy'?agyRoots:[cli.root(driver,'native_env')]
+      if(driver==='codex')roots.push(...settings.read().codexHistoryRoots ?? [])
+      return agents(driver,roots,sessionId,undefined,agent?[{nativeId:agent,turns:true}]:[])
+    },
+    subagentTurns(sessionId:string,nativeId:string,requestId:string) {
+      return perform({type:'provider.admin',requestId,command:{kind:'subagents',sessionId,watch:[{nativeId,turns:true}]}})
+    },
     turnHistory(session:NativeHistorySession) {
       return copies.detail(session.driver,session.nativeId,0,Infinity)
     },
