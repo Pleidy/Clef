@@ -36,6 +36,20 @@ export function boundaryViolations(cwd: string) {
       }
     }
   }
+  for (const root of ['apps/desktop/src','packages/engine/src']) {
+    const registries = root.startsWith('apps') ? ['main.ts','renderer.ts'] : ['index.ts']
+    const owner = (path:string) => path.match(/(?:^|\/)extensions\/([^/]+)\//)?.[1]
+    for (const file of globSync(root+'/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}', {cwd,exclude:['**/*.test.*','**/*.spec.*']})) {
+      if (registries.some(name=>file===root+'/extensions/'+name)) continue
+      const source=readFileSync(join(cwd,file),'utf8')
+      for (const {fileName,pos} of ts.preProcessFile(source,true,true).importedFiles) {
+        const target=owner(fileName.startsWith('.') ? join(dirname(file),fileName) : fileName)
+        if (target && target!==owner(file)) {
+          errors.push(`${file}:${source.slice(0,pos).split('\n').length}  禁止直接导入扩展 ${fileName}`)
+        }
+      }
+    }
+  }
   return errors
 }
 

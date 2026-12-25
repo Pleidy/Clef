@@ -1,4 +1,4 @@
-import { useEvidence } from './modeldial-view'
+import { useEvidence } from './extension-slots'
 import { useModelCatalog } from './model-catalog'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { allowedExecution, Button, Check, ChevronDown, Choice, draftFor, Composer, Folder, Input, SquareTerminal, type Submission } from '@clef/desktop-ui'

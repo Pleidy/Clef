@@ -1,3 +1,4 @@
+import { ExtensionHeader } from './extension-page'
 import { quotaPercent } from '../metric-sources'
 import { MetricOptions, useMetrics } from './monitor'
 import { useEffect, useRef, useState } from 'react'
@@ -107,7 +108,7 @@ export default function Usage() {
   })
   useEffect(() => { void refresh() }, [route])
   return <>
-    <div className="pref-title"><h1>{t('用量与额度', 'Usage & quotas')}</h1>
+    <ExtensionHeader>
       <label className="pref-select">
         <select aria-label={t('执行端', 'Provider')} value={route} onChange={e => select(e.target.value)}>
           <option value="">{t('全部执行端', 'All providers')}</option>
@@ -116,9 +117,7 @@ export default function Usage() {
         </select><ChevronDown size={14}/>
       </label>
       <Button onClick={() => refresh(true)} disabled={busy}><RefreshCw size={14}/>{t('刷新', 'Refresh')}</Button>
-    </div>
-    <p className="pref-summary">{t('刷新只读取本地数据。下方执行端明细统计 Clef 会话，外部记录计入总览和菜单栏。',
-      'Refresh reads local data only. Provider details cover Clef sessions. External usage is included in Home and the menu bar.')}</p>
+    </ExtensionHeader>
     <output>{message}</output>
     <MetricOptions s={metrics}/>
     {usage && <>

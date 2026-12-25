@@ -24,9 +24,9 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
   useEffect(() => {
     void api.showTree(true)
     const content=document.querySelector('.sh-tray-inner')
-    if(!content||!api.metrics)return
+    if(!content)return
     const resize=new ResizeObserver(()=>{
-      void api.metrics({action:'resize',height:Math.ceil(content.getBoundingClientRect().height)+28})
+      void api.popup({action:'resize',height:Math.ceil(content.getBoundingClientRect().height)+28})
     })
     resize.observe(content)
     return ()=>resize.disconnect()
@@ -61,7 +61,7 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
     </div>
     <SessionActivity s={metrics}/>
     <footer>
-      <button onClick={() => void api.metrics({action:'settings'})}><Settings/>{t('设置', 'Settings')}</button>
+      <button onClick={() => void api.popup({action:'settings'})}><Settings/>{t('设置', 'Settings')}</button>
     </footer>
   </div></div>
 }

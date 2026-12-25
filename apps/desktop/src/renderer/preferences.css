@@ -9,11 +9,11 @@
 .prefs-dialog > header { display:flex; align-items:center; justify-content:space-between; padding:0 14px 0 22px; font-size:15px; border-bottom:1px solid var(--clef-line) }
 .prefs-dialog > header button { display:grid; place-items:center; width:30px; height:30px; border-radius:8px }
 .prefs-dialog .prefs { grid-template-columns:215px minmax(0,1fr); --clef-primary:#2178da; --clef-on-primary:white; min-height:0 }
-.prefs-sidebar { display:flex; flex-direction:column; gap:8px; padding:16px 12px 11px; border-right:1px solid var(--clef-line); min-height:0 }
+.prefs-sidebar { display:flex; flex-direction:column; gap:8px; padding:14px 12px 8px; border-right:1px solid var(--clef-line); min-height:0 }
 .prefs-sidebar .rail-search { margin:0 0 6px; flex:none; height:32px; background:var(--clef-rail) }
 .prefs-sidebar .rail-search input { font-size:13px }
 .prefs-sidebar nav { overflow:auto; scrollbar-width:thin; flex:1; overscroll-behavior:contain }
-.prefs-sidebar nav > div + div { margin-top:5px; padding-top:5px; border-top:1px solid var(--clef-line) }
+.prefs-sidebar nav > div + div { margin-top:2px; padding-top:2px; border-top:1px solid var(--clef-line) }
 .prefs-sidebar button { display:flex; gap:12px; align-items:center; height:34px; padding:0 11px; font-size:13px; width:100%; border-radius:8px }
 .prefs-sidebar nav button { height:32px }
 .prefs-sidebar button:hover,.prefs-dialog > header button:hover { background:var(--clef-rail) }
@@ -74,3 +74,27 @@
 .prefs-dialog .pref-select select { height:34px; font-family:inherit }
 .prefs-dialog .profile-fast { font-weight:400 }
 .prefs-dialog .prefs .pref-page button.accent { color:white; background:var(--clef-primary) }
+
+.prefs-sidebar nav h3 { margin:0; padding:0 11px; color:var(--clef-muted); font-size:12px; font-weight:500; line-height:20px }
+.prefs-sidebar nav button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.prefs-sidebar nav button svg,.prefs-sidebar nav small { flex:none }
+.prefs-sidebar nav button:has([data-phase=disabled]) { color:var(--clef-muted) }
+.prefs-sidebar nav small { margin-left:auto; color:var(--clef-muted); font-size:11px }
+.extension-error { margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--clef-amber); box-shadow:0 0 0 3px color-mix(in srgb,var(--clef-amber) 15%,transparent) }
+.extension-header { margin-bottom:18px }
+.extension-header .pref-title { min-height:34px }
+.extension-header .pref-title > label:not(.pref-select) { display:flex; align-items:center; gap:10px; margin-left:10px; color:var(--clef-muted); font-size:13px }
+.extension-header .pref-title + .pref-summary { display:block; margin:0 }
+.extension-confirm button { display:flex; align-items:center; gap:6px; padding:7px 12px; border-radius:8px; background:var(--clef-rail); font-size:13px }
+.extension-page[aria-busy=true] { pointer-events:none }
+.extension-page[aria-busy=true] :is(.extension-header button,.extension-header ~ *) { opacity:.5 }
+.extension-retained,.extension-failure { display:flex; align-items:center; gap:14px; color:var(--clef-muted); font-size:13px }
+.extension-retained button { color:var(--clef-red) }
+.extension-failure { border-top:1px solid var(--clef-line); padding-top:20px; color:inherit }
+.extension-failure button { color:var(--clef-primary) }
+.extension-confirm { background:var(--clef-surface); color:var(--clef-ink); width:354px; margin:auto; padding:20px; border:1px solid var(--clef-line); border-radius:14px; box-shadow:0 12px 42px #0002 }
+.extension-confirm::backdrop { background:#14152650 }
+.extension-confirm p { font-size:13px; line-height:1.6; margin:10px 0 20px }
+.extension-confirm footer { display:flex; justify-content:flex-end; gap:8px }
+.extension-confirm button[data-action] { background:var(--clef-primary); color:white }
+.extension-confirm button[data-action=clear] { background:var(--clef-red) }

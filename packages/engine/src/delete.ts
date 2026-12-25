@@ -10,7 +10,7 @@ import { removeWorktree, type Worktree } from '@clef/workspace'
 import { projectNames, scratch, temporary } from './projects/index.ts'
 import type { SessionData, TurnData } from './session-features/state.ts'
 import type { BatchTurn } from './commands/queries.ts'
-import type { preferences } from './phone/preferences.ts'
+import type { preferences } from './preferences.ts'
 
 export function continuation(run: string) {
   const match = /^clef-external\/([^/]+)\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.exec(run)

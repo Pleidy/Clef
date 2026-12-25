@@ -1,0 +1,103 @@
+import { existsSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { expect, it, vi } from 'vitest'
+import { extensionHost, type MainExtension } from '../src/main/extensions'
+import * as registry from '../src/extensions/main'
+import { fileSettings } from '../src/main/settings'
+
+const temp=()=>mkdtempDisposableSync(join(tmpdir(),'clef-ext-'))
+function entry(id:string,log:string[],requires:string[]=[],enabled=false):MainExtension {
+  return {
+    manifest:{id,name:[id,id],summary:['',''],keywords:'',requires,
+      data:{files:[],settings:[],storage:[],services:[],description:['','']}},
+    initial:()=>enabled,
+    start(){
+      log.push('+'+id)
+      return {async stop(){log.push('-'+id)}}
+    },
+  }
+}
+function context(directory:string) {
+  return {
+    directory,store:fileSettings(directory),keychain:{get:vi.fn(),set:vi.fn(),delete:vi.fn()},
+    publish:vi.fn(),notify:vi.fn(),open:vi.fn(),t:(zh:string)=>zh,
+    usage:{network:()=>false,all:()=>true,sample:vi.fn(),reporting:vi.fn()},
+  }
+}
+it('starts requirements first, stops dependents first and waits for asynchronous shutdown',async()=>{
+  using dir=temp()
+  const log:string[]=[]
+  const base=entry('base',log)
+  const child=entry('child',log,['base'],true)
+  const host=extensionHost([child,base],context(dir.path))
+  await host.initialize()
+  expect(log).toEqual(['+base','+child'])
+  await host.manage('base','disable')
+  expect(log.slice(-2)).toEqual(['-child','-base'])
+  const gate=Promise.withResolvers<void>()
+  child.start=()=>{log.push('+child');return {stop:()=>gate.promise}}
+  await host.manage('child','enable')
+  expect(log.slice(-2)).toEqual(['+base','+child'])
+  const stopping=host.manage('base','disable')
+  await Promise.resolve()
+  expect(host.states()).toMatchObject({base:{phase:'stopping'},child:{phase:'stopping'}})
+  gate.resolve()
+  await stopping
+  expect(log.at(-1)).toBe('-base')
+  expect(JSON.parse(readFileSync(join(dir.path,'extensions.json'),'utf8'))).toEqual({version:4,enabled:{child:false,base:false}})
+})
+it('isolates start and stop failures and permits retry',async()=>{
+  using dir=temp()
+  const log:string[]=[]
+  const failing=entry('broken',log,[],true)
+  let reject=true
+  failing.start=()=>{throw Error()}
+  const host=extensionHost([failing,entry('ok',log,[],true)],context(dir.path))
+  await host.initialize()
+  expect(host.states()).toMatchObject({broken:{phase:'failed'},ok:{phase:'running'}})
+  failing.start=()=>({async stop(){if(reject)throw Error()}})
+  await host.manage('broken','enable')
+  expect(host.states().broken.phase).toBe('running')
+  await host.manage('broken','disable')
+  expect(host.states()).toMatchObject({broken:{phase:'stopFailed'},ok:{phase:'running'}})
+  reject=false
+  await host.manage('broken','disable')
+  expect(host.states().broken.phase).toBe('disabled')
+})
+it('imports legacy flags only on first launch',async()=>{
+  using dir=temp()
+  const ctx=context(dir.path)
+  const entries=Object.values(registry).map(entry=>({...entry,start:undefined}))
+  const write=(name:string,value:object)=>writeFileSync(join(dir.path,name+'.json'),JSON.stringify(value))
+  write('modeldial',{data:{enabled:true}})
+  write('live-report',{enabled:true})
+  write('settings',{remoteControl:{enabled:true}})
+  await extensionHost(entries,ctx).initialize()
+  write('modeldial',{data:{enabled:false}})
+  write('live-report',{enabled:false})
+  write('settings',{})
+  await extensionHost(entries,ctx).initialize()
+  expect(JSON.parse(readFileSync(join(dir.path,'extensions.json'),'utf8')).enabled)
+    .toEqual({modeldial:true,report:true,phone:true,remote:true,usage:true})
+})
+it('clears only declared data after disabling',async()=>{
+  using dir=temp()
+  const ctx=context(dir.path)
+  const ext=entry('example',[],[],true)
+  ext.manifest.data={files:['owned.json'],settings:['shortcut'],services:['report'],storage:[],description:['','']}
+  ext.accounts=()=>['example']
+  for(const name of ['owned.json','keep.json'])writeFileSync(join(dir.path,name),'{}')
+  await ctx.store.write({...await ctx.store.read(),shortcut:'A',project:'keep'})
+  const host=extensionHost([ext],ctx)
+  await host.initialize()
+  await host.manage('example','clear')
+  expect(existsSync(join(dir.path,'owned.json'))).toBe(true)
+  await host.manage('example','disable')
+  await host.manage('example','clear')
+  expect(existsSync(join(dir.path,'owned.json'))).toBe(false)
+  expect(existsSync(join(dir.path,'keep.json'))).toBe(true)
+  expect(await ctx.store.read()).toMatchObject({project:'keep'})
+  expect(await ctx.store.read()).not.toHaveProperty('shortcut')
+  expect(ctx.keychain.delete).toHaveBeenCalledExactlyOnceWith({service:expect.stringMatching(/\.report$/),account:'example'})
+})

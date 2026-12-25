@@ -1,11 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { DesktopNotice, ProjectList, ServiceStatus } from '@clef/contracts'
+import { extensions } from '../extensions/renderer'
+import { ExtensionPage,phaseText } from './extension-page'
+import { useExtensions } from './extension-state'
 import { ShellPage } from './onboarding'
 import type { Counts, Route, SessionRow, SettingsPage } from '../ports'
 import { useTask } from './actions'
 import {
   Activity, ArrowUpRight, BatteryCharging, Bell, Boxes, ChevronDown, ChevronRight, Download, HardDrive,
-  History, Layers, LayoutGrid, Settings as Gear, Search, X, Monitor, Smartphone, Sparkles, SquareTerminal,
+  History, Layers, LayoutGrid, Settings as Gear, Search, X, Sparkles, SquareTerminal,
 } from '@clef/desktop-ui'
 import type { Master } from './model'
 import { Diagnostics, Notifications, Power, Storage } from './settings-data'
@@ -19,18 +22,8 @@ import { canLeaveProfile } from './profile-guard'
 const api = window.clef
 const NativeHistory = lazy(() => import('./native-history'))
 const Providers = lazy(() => import('./providers'))
-const ReportPage=lazy(()=>import('./report-page'))
-function Radio({size}:{size:number}){
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.48M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14M7.76 16.24a6 6 0 0 1 0-8.48"/>
-  </svg>
-}
-const ModelDial = lazy(()=>import('./modeldial-page'))
-const Usage = lazy(() => import('./usage'))
 const Integrations = lazy(() => import('./integrations'))
-const Remote = lazy(() => import('./remote-settings'))
 const Triggers = lazy(() => import('./triggers'))
-const Phone = lazy(() => import('./phone-settings'))
 
 function Projects() {
   const [projects, set] = useState<ProjectList>([])
@@ -80,11 +73,10 @@ function directory() {
   return [
     [t('会话', 'Sessions'), [
       ['providers', SquareTerminal, t('执行端', 'Providers')], ['models', Boxes, t('模型服务', 'Model services')],
-      ['modeldial', Activity, t('模型评测','Model insights')],
-      ['report', Radio, t('实时上报','Live reporting')], ['history', History, t('原生历史', 'Native history')],
+      ['history', History, t('原生历史', 'Native history')],
     ]],
     [t('设备与数据', 'Devices & data'), [
-      ['phone', Smartphone, t('手机与中继', 'Phone & relay')], ['remote', Monitor, t('远程控制', 'Remote control')], ['power', BatteryCharging, t('电源与休眠', 'Power & sleep')],
+      ['power', BatteryCharging, t('电源与休眠', 'Power & sleep')],
       ['storage', HardDrive, t('存储', 'Storage')],
     ]],
     [t('应用', 'Application'), [
@@ -94,8 +86,9 @@ function directory() {
     ]],
     [t('其他设置', 'More settings'), [
       ['appearance', LayoutGrid, t('外观与项目', 'Appearance & projects')], ['general', Gear, t('通用', 'General')],
-      ['usage', Activity, t('用量与额度', 'Usage & quotas')], ['integrations', Layers, t('集成', 'Integrations')],
+      ['integrations', Layers, t('集成', 'Integrations')],
     ]],
+    [t('扩展','Extensions'),extensions.map(({manifest,Icon})=>[manifest.id,Icon,t(...manifest.name)] as const)],
   ] as const
 }
 
@@ -121,13 +114,17 @@ export function SettingsLocation({ route, open }: { route: Route; open(route: Ro
 }
 
 const keywords: Partial<Record<SettingsPage,string>> = {
-  report:'Agent Speed Codex Radar 速蹬雷达 排行榜 昵称 实时上报 live reporting',
-  modeldial:'ModelDial 能力榜单 模型对比 稳定监测 降智 编排推荐 benchmarks status',
+  ...Object.fromEntries(extensions.map(({manifest})=>[manifest.id,manifest.keywords])),
   models:'接口 服务商 API 地址 密钥 模型目录 model services',
   providers:'快捷配置 思考强度 默认模型 别名 行为约束 权限 快速模式 instructions permissions effort 认证 网络 密钥 代理端 登录 安装 codex claude endpoint network key',
   appearance:'项目 文件夹 主题 深色 语言 theme language project',
-  remote:'控制电脑 触控板 键盘 手机 Tailscale remote trackpad keyboard', phone:'扫码 配对 设备 pairing relay', power:'睡眠 唤醒 sleep', history:'接管 导入 native',
+  power:'睡眠 唤醒 sleep', history:'接管 导入 native',
   diagnostics:'日志 引擎 连接 logs', storage:'清理 缓存 cache', notifications:'提醒 声音 sound',
+}
+function ExtensionBadge({phase}:{phase:import('../ports').ExtensionStates[string]['phase']}) {
+  if(phase==='running')return null
+  return phase==='failed'||phase==='stopFailed'?<i className="extension-error" title={phaseText(phase)}/>:
+    <small data-phase={phase}>{phaseText(phase)}</small>
 }
 function present(node: HTMLDialogElement | null) {
   if (!node) return
@@ -139,6 +136,8 @@ export default function Settings({ close, counts, service, online, route, open, 
   close?(): void; counts: Counts; service?: ServiceStatus; online?: boolean; route: Route; open(route: Route): void; languageChanged(): void
   records: SessionRow[]; masters: Map<string, Master>; last?: SessionRow; previous?: Route; notices: DesktopNotice[]; visible: boolean
 }) {
+  const states=useExtensions()
+  const entry=extensions.find(e=>e.manifest.id===currentPage(route))
   const [query, search] = useState('')
   const filter = query.trim().toLowerCase()
   const [provider, choose] = useState(route.claudeNetwork ? 'claude' : 'codex')
@@ -167,8 +166,11 @@ export default function Settings({ close, counts, service, online, route, open, 
       <nav aria-label={t('设置目录', 'Settings')}>
         {!results.length && <small>{t('没有匹配的设置','No matching settings')}</small>}
         {results.map(group => <div key={group.name} aria-label={group.name}>
+          {group.name===t('扩展','Extensions')&&<h3>{group.name}</h3>}
           {group.items.map(([id, Icon, title]) => <button key={id} aria-current={id === page} onClick={() => select(id)}>
-            <Icon size={16}/>{title}</button>)}
+            <Icon size={16}/><span>{title}</span>
+            {states[id]?.managed&&<ExtensionBadge phase={states[id].phase}/>}
+          </button>)}
         </div>)}
       </nav>
       <button className="setup-again" onClick={() => { if (canLeaveProfile()) open({panel:'welcome'}) }}>
@@ -184,16 +186,12 @@ export default function Settings({ close, counts, service, online, route, open, 
               {page === 'appearance' && <Appearance languageChanged={languageChanged}/>}
               {page === 'general' && <ShellPage route={route} online={online} open={open} configure={configure}/>}
             </div>}
-            {page === 'report' && <ReportPage open={open}/>}
-            {page === 'modeldial' && <ModelDial open={open}/>}
-            {page === 'usage' && <Usage/>}
+            {entry&&<ExtensionPage entry={entry} entries={extensions} states={states} open={open} visible={visible}/>}
             {page === 'integrations' && <Integrations/>}
             {page === 'history' && <NativeHistory upgrade={() => configure('gemini')} open={(runId, sessionId) => open({ panel: 'session', runId, sessionId })}/>}
             {(page === 'providers' || page === 'models') &&
               <Providers claudeNetwork={route.claudeNetwork} routeId={provider} select={choose} profiles={page === 'models'} visible={visible}
                 tryProfile={prompt => open({ panel:'new', query:prompt })}/>}
-            {page === 'phone' && <Phone visible={visible} remote={()=>select('remote')}/>}
-            {page === 'remote' && <Remote phone={()=>select('phone')}/>}
             {page === 'power' && <Power running={counts.running} visible={visible} records={records} masters={masters} open={open}/>}
             {page === 'storage' && <Storage/>}
             {page === 'triggers' && <Triggers/>}

@@ -11,7 +11,7 @@ import { quotaRecovery, sessionStateLabel, status } from './model'
 import { cachedModels, useModelCatalog } from './model-catalog'
 import { selectedModels, selectedRoute, destination } from './bound-models'
 import { PaneModel } from './home/pane'
-import { useEvidence } from './modeldial-view'
+import { useEvidence } from './extension-slots'
 import { ChildResult, delegationHint, useDelegation } from './delegate'
 import './task.css'
 

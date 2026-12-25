@@ -1,3 +1,4 @@
+import { ExtensionHeader } from './extension-page'
 import { useEffect, useState } from 'react'
 import { pairingLabel } from '@clef/client-runtime'
 import { phoneLabel, phoneNote } from './phone-label'
@@ -72,13 +73,12 @@ export default function RemoteSettings({ phone }: { phone(): void }) {
     }
   }, [])
   const title = (
-    <div className="pref-title">
-      <h1>{t('远程控制', 'Remote control')}</h1>
+    <ExtensionHeader>
       <Button onClick={refresh}>
         <RefreshCw size={14} />
         {t('刷新状态', 'Refresh status')}
       </Button>
-    </div>
+    </ExtensionHeader>
   )
   if (!status)
     return (
@@ -132,12 +132,6 @@ export default function RemoteSettings({ phone }: { phone(): void }) {
   return (
     <div className="remote-page">
       {title}
-      <p className="pref-summary">
-        {t(
-          '用已配对的手机查看 Mac 画面、操作键鼠和传送文件。',
-          'View this Mac, use the keyboard and pointer, and transfer files from a paired phone.',
-        )}
-      </p>
       <section className="cf-card pref-rows remote-hero">
         <label className="pref-row pref-item">
           <span className="pref-icon tinted">

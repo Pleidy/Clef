@@ -17,10 +17,12 @@ function listen<T>(channel: string, listener: (value: T) => void) {
 }
 
 const api: DesktopApi = {
-  report: (command={op:'read'})=>invoke({method:'report',command}),
-  onReport: listener=>listen('report',listener),
-  modelDial: (command='read')=>invoke({method:'modelDial',command}),
-  onModelDial: listener=>listen('modelDial',listener),
+  extensions:()=>invoke({method:'extensions'}),
+  onExtensions:listener=>listen('extensions',listener),
+  manageExtension:(id,action)=>invoke({method:'manageExtension',id,action}),
+  extension:(id,command)=>invoke({method:'extension',id,command}),
+  onExtension:(id,listener)=>listen('extension/'+id,listener),
+  popup:command=>invoke({method:'popup',command}),
   metrics: (command = {action:'read'}) => invoke({method:'metrics', command}),
   onMetrics: listener => listen('metrics', listener),
   activityImage: (turn, artifactId, original) => invoke({ method: 'activityImage', turn, artifactId, original }),

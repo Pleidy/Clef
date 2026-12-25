@@ -1,4 +1,4 @@
-import { viewedImage } from './preview.ts'
+import { viewedImage } from '../files/preview.ts'
 import { createHash } from 'node:crypto'
 import { recordedProcess, type TurnProcess } from '@clef/product/process'
 import type { AdminResult, ExternalImage, ExternalTurn } from '@clef/contracts'

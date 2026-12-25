@@ -1,11 +1,10 @@
-import { preferences } from './preferences.ts'
 import { hkdfSync, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { scheme } from '@clef/product'
 import { join } from 'node:path'
-import { type ShellMessage, ShellRequest, WireFrame } from '@clef/contracts'
+import { type ShellMessage } from '@clef/contracts'
 import { keychainServices, macKeychain } from '@clef/keychain'
-import { listenWebSocket, Pairing, systemClock, versions, type Check, type Clock, type Json, type WireSession } from '@clef/wire'
+import { listenWebSocket, Pairing, systemClock, type Check, type Clock, type Json, type WireSession } from '@clef/wire'
 import { PhoneAdmin, PhoneFrame, nearby, type LocalCatalog, type PairedDevice, type PhoneNotice } from '@clef/contracts'
 import { issuePhoneCredential } from '@clef/relay/auth'
 import type { openLedger } from '../ledger.ts'
@@ -255,7 +254,6 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
           endpoint.allowedDevices.includes(action.deviceId) && relay
           ? relay.remoteSign(action.deviceId, action.deploymentId, action.nonce, device(action.deviceId)!.generation)
           : { error: 'not_authorized' }) })
-      case 'preferences': return notify({ type: 'phone.preferences', value: preferences(ledger, directory).apply(action.patch, action.seed) })
       case 'listen':
         cancel()
         await listen(action.address, listenError?.code === 'EADDRINUSE' ? 0 : state.port)
@@ -362,26 +360,5 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
       for (const key of secrets.values()) key.fill(0)
       secrets.clear()
     },
-  }
-}
-
-// Keep local management off the phone WebSocket and the ordinary Wire command path.
-export function desktopPeer(phones: Awaited<ReturnType<typeof phoneServer>>, link: WireSession,
-  handle: (frame: WireFrame | ShellRequest) => Promise<void>, manage: ReturnType<typeof relayClient>['manage']) {
-  let desktop = false, closed = false
-  const notify: Notify = notice => { if (!closed) link.send(notice) }
-  void link.closed.then(() => { closed = true; phones.detach(notify) })
-  return async (raw: Json) => {
-    if (desktop && manage(raw, link)) return
-    if (desktop && raw && typeof raw === 'object' && 'type' in raw && raw.type === 'phone.manage') {
-      return phones.manage(PhoneAdmin.parse(raw), notify)
-    }
-    if (desktop && raw && typeof raw === 'object' && 'type' in raw && raw.type === 'desktop.shell') {
-      return handle(ShellRequest.parse(raw))
-    }
-    const frame = WireFrame.parse(raw)
-    await handle(frame)
-    if (frame.type === 'hello') desktop = frame.client === 'desktop' &&
-      frame.versions.min <= versions.max && frame.versions.max >= versions.min
   }
 }

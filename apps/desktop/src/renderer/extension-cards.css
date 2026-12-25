@@ -1,0 +1,34 @@
+.md-scope {
+  --tint:color-mix(in srgb,var(--clef-accent) 9%,transparent);
+  color:var(--clef-ink);font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums;
+}
+.md-scope * { box-sizing:border-box }
+.md-scope h1,.md-scope h2,.md-scope h3,.md-scope p { margin:0 }
+.md-scope h1 { font-size:19px }
+.md-scope h2 { font-size:16px }
+.md-scope h3 { font-size:14px }
+.prefs .md-scope b,.md-scope b { font-weight:580 }
+.md-scope small,.md-scope p { font-size:12px;color:var(--clef-muted);overflow-wrap:anywhere }
+.md-scope button,.md-scope select { color:inherit;font:inherit;cursor:pointer }
+.md-scope button:disabled { opacity:.46;cursor:default }
+.md-scope input[type=checkbox] { margin:0;accent-color:var(--clef-accent);height:14px;width:14px;cursor:pointer }
+.md-scope label,.md-line,.md-flex,.md-group,.md-scope .md-action { display:flex;align-items:center;gap:8px;min-width:0 }
+.md-line { justify-content:space-between }
+.md-controls { flex-wrap:wrap }
+.md-scope .md-action,.md-scope select { background:var(--clef-rail);border:1px solid transparent;color:var(--clef-ink);padding:6px 11px;border-radius:8px;min-width:0;max-width:100%;min-height:32px;justify-content:center }
+.md-scope .md-action:not(:disabled):hover,.md-scope select:hover { border-color:var(--clef-line);filter:brightness(.96) }
+.md-scope .primary { --clef-on-primary:var(--clef-surface);background:var(--clef-accent);color:var(--clef-on-primary) }
+.md-scope .md-link { color:var(--clef-accent);font-size:12px;white-space:nowrap;min-width:auto;padding:0 }
+.md-scope .md-link:hover { text-decoration:underline }
+.md-scope .md-warn { color:var(--clef-amber) }
+.md-scope .md-total { font-size:28px;line-height:1.2;letter-spacing:-.6px }
+.md-page { display:grid;grid-template-columns:minmax(0,1fr);gap:16px;container-type:inline-size }
+.md-card { border-radius:13px;border:1px solid var(--clef-line);overflow:hidden;background:var(--clef-surface);min-width:0 }
+.md-block,.md-detail { display:flex;flex-direction:column;gap:15px;padding:18px;text-align:left;overflow-wrap:anywhere }
+.md-group { gap:2px;padding:3px;background:var(--clef-rail);border-radius:9px;overflow-x:auto }
+.md-group button { padding:4px 10px;font-size:12px;white-space:nowrap;color:var(--clef-muted);border-radius:6px }
+.md-group button[aria-pressed=true] { color:var(--clef-ink);background:var(--clef-surface);box-shadow:0 1px 4px #0002 }
+.md-group small { font-size:10px }
+.md-controls>div>small { display:block;margin-bottom:5px }
+.md-overlay { position:absolute;inset:0;display:grid;place-items:center;background:#11182732;z-index:5;border-radius:12px }
+.md-detail { width:min(400px,95%);padding:22px;box-shadow:0 12px 45px #0002 }

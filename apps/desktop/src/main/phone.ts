@@ -1,8 +1,32 @@
 import { hostname, networkInterfaces } from 'node:os'
-import { nearby, PhoneNotice, type PhoneAdmin, type ListPatch, type LocalCatalog } from '@clef/contracts'
-import { connectUnix, desktopSocketPath, versions, type WireSession } from '@clef/wire'
+import { Driver, nearby, PhoneNotice, type PhoneAdmin, type LocalCatalog, type ProjectList } from '@clef/contracts'
+import { openManagement } from './desktop-management'
+import { type WireSession } from '@clef/wire'
 import { clipboard } from 'electron'
-import type { PairState } from '../ports'
+import { createHash } from 'node:crypto'
+import { basename } from 'node:path'
+import { hasGeminiRoute } from '../resources'
+import type { Settings, PairState } from '../ports'
+
+function routes(settings: Settings) {
+  return [...Driver.options.filter(id => id !== 'gemini' || !hasGeminiRoute(settings.customProviders)).map(id => ({ id, ...settings.providers?.[id] })), ...settings.customProviders ?? []]
+}
+
+export function phoneCatalog(settings: Settings, projects: ProjectList): LocalCatalog {
+  const list = projects.map(({ projectId, name }) => ({ path: projectId, name }))
+  if (settings.project && !list.some(p => p.path === settings.project)) {
+    list.unshift({ path: settings.project, name: basename(settings.project) })
+  }
+  return {
+    projects: list.map(p => ({ ...p, id: createHash('sha256').update(p.path).digest('base64url'),
+      isolation: 'auto', conflictPolicy: settings.workspaceConflictPolicy ?? 'parallel' })),
+    profiles: routes(settings).filter(p => p.enabled !== false).flatMap(p => {
+      const choices = (p.modelProfiles ?? []).map(({ id, alias, model, serviceId, effort, fast, permissionMode }) =>
+        ({ routeId: p.id, profile: alias || id, model, serviceId, effort, fast, permissionMode }))
+      return choices.length ? choices : [{ routeId: p.id, model: 'defaultModel' in p ? p.defaultModel : undefined }]
+    }),
+  }
+}
 
 export function phoneAddresses() {
   return Object.entries(networkInterfaces()).flatMap(([name, entries]) =>
@@ -22,20 +46,9 @@ export function phonePairing(directory: string, publish: (event: PairState) => v
     pending?.close()
     pending = undefined
   }
-  async function open(action: PhoneAdmin['action'], receive: (notice: PhoneNotice) => void) {
-    const link = await connectUnix(desktopSocketPath(directory), {
-      onMessage(raw, source) {
-        if (raw && typeof raw === 'object' && 'type' in raw && raw.type === 'welcome') {
-          source.send({ type: 'phone.manage', action })
-        } else receive(PhoneNotice.parse(raw))
-      },
-    })
-    link.send({ type: 'hello', versions, client: 'desktop' })
-    return link
-  }
   async function status(action: PhoneAdmin['action'] = { kind: 'list' }) {
     const result = Promise.withResolvers<Extract<PhoneNotice, { type: 'phone.devices' }>>()
-    const link = await open(action, notice => {
+    const link = await openManagement(directory, action, notice => {
       if (notice.type === 'phone.devices') {
         result.resolve({ ...notice, devices: notice.devices.filter(d => d.status === 'active') })
       }
@@ -48,20 +61,13 @@ export function phonePairing(directory: string, publish: (event: PairState) => v
   }
   return {
     manage, status,
+    async catalogChanged(...args: Parameters<typeof phoneCatalog>) { await manage({ ...phoneCatalog(...args), kind: 'catalog' }) },
     async remote(action: Extract<PhoneAdmin['action'], {kind:'remoteSecrets'|'remoteRelaySign'}>) {
       const result=Promise.withResolvers<PhoneNotice>()
-      const link=await open(action,result.resolve)
+      const link=await openManagement(directory, action,result.resolve)
       const timeout=setTimeout(()=>link.close(),5000)
       void link.closed.then(()=>result.reject(Error('引擎已断开')))
       return result.promise.finally(()=>{clearTimeout(timeout);link.close()})
-    },
-    async preferences(patch: ListPatch, seed: boolean) {
-      const result = Promise.withResolvers<ListPatch>()
-      const link = await open({ kind: 'preferences', patch, seed }, notice => {
-        if (notice.type === 'phone.preferences') result.resolve(notice.value)
-      })
-      void link.closed.then(() => result.reject(Error('引擎已断开')))
-      return result.promise.finally(() => link.close())
     },
     async devices(catalog?: LocalCatalog) {
       const devices = await manage(catalog && { ...catalog, kind: 'catalog' })
@@ -72,7 +78,7 @@ export function phonePairing(directory: string, publish: (event: PairState) => v
       if (!address) throw new Error('没有局域网地址')
       const { default: qrcode } = await import('qrcode-generator')
       const result = Promise.withResolvers<string>()
-      const link = pending = await open({ kind: 'invite', address, name: hostname(), copied }, notice => {
+      const link = pending = await openManagement(directory, { kind: 'invite', address, name: hostname(), copied }, notice => {
         if (notice.type === 'phone.invite') {
           if (copied) {
             clipboard.writeText(notice.link)

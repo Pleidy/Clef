@@ -1,12 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { basename } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { projectRepositories } from './repositories'
-import { hasGeminiRoute, keychainServices } from '../resources'
+import { keychainServices } from '../resources'
 import { powerMonitor } from 'electron'
 import { z } from 'zod'
 import {
-  Driver, FeatureProgress, FileAction, FileQuery, GitAction, ProjectList,
-  ProviderAdminRequest, SessionInfo, type Command, type LocalCatalog, type PhoneAdmin,
+  FeatureProgress, FileAction, FileQuery, GitAction, ProjectList,
+  ProviderAdminRequest, SessionInfo, type Command, type PhoneAdmin,
 } from '@clef/contracts'
 import type { LocalEngine } from '@clef/client-runtime/local'
 import type { Settings, SettingsStore } from '../ports'
@@ -45,26 +44,6 @@ export const managementRequests = [
 ] as const
 type ManagementRequest = z.infer<typeof managementRequests[number]>
 
-function routes(settings: Settings) {
-  return [...Driver.options.filter(id => id !== 'gemini' || !hasGeminiRoute(settings.customProviders)).map(id => ({ id, ...settings.providers?.[id] })), ...settings.customProviders ?? []]
-}
-
-export function phoneCatalog(settings: Settings, projects: ProjectList): LocalCatalog {
-  const list = projects.map(({ projectId, name }) => ({ path: projectId, name }))
-  if (settings.project && !list.some(p => p.path === settings.project)) {
-    list.unshift({ path: settings.project, name: basename(settings.project) })
-  }
-  return {
-    projects: list.map(p => ({ ...p, id: createHash('sha256').update(p.path).digest('base64url'),
-      isolation: 'auto', conflictPolicy: settings.workspaceConflictPolicy ?? 'parallel' })),
-    profiles: routes(settings).filter(p => p.enabled !== false).flatMap(p => {
-      const choices = (p.modelProfiles ?? []).map(({ id, alias, model, serviceId, effort, fast, permissionMode }) =>
-        ({ routeId: p.id, profile: alias || id, model, serviceId, effort, fast, permissionMode }))
-      return choices.length ? choices : [{ routeId: p.id, model: 'defaultModel' in p ? p.defaultModel : undefined }]
-    }),
-  }
-}
-
 export function management(store: SettingsStore, local: LocalEngine, link: ReturnType<typeof shellLink>,
   phone: ReturnType<typeof phonePairing>, keychain:import('../ports').Keychain) {
   async function send(body: Command['body']) {
@@ -89,9 +68,10 @@ export function management(store: SettingsStore, local: LocalEngine, link: Retur
     await store.write({ ...await store.read(), project: path })
     await sync()
   }
+  const catalogChanged = new Set<(settings:Settings, projects:ProjectList)=>Promise<void>>()
   async function sync() {
     const projects = ProjectList.parse(await feature({ kind: 'projectList' }))
-    await phone.devices(phoneCatalog(await store.read(), projects))
+    for (const listener of catalogChanged) await listener(await store.read(), projects)
     return projects
   }
   async function dispatch(call: ManagementRequest) {
@@ -171,5 +151,5 @@ export function management(store: SettingsStore, local: LocalEngine, link: Retur
       }
     }
   }
-  return { dispatch, selectProject }
+  return { dispatch, selectProject, catalogChanged }
 }

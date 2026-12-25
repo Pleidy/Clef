@@ -1,6 +1,8 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
+import * as registry from '../extensions/main'
+import type { MainExtension } from './extensions'
 import { LocalIndex, desktopWindows } from './metrics-index'
 import type { MetricSettings, MetricSource, NativeStats, MeterQuota } from '../ports'
 import { readCache, runningServer } from './local-quotas'
@@ -10,7 +12,8 @@ import { activitySource } from './metric-activity'
 import { cooldownMs } from './meter'
 
 const {directory,home}=workerData
-const index=new LocalIndex(join(directory,'metrics-v1.sqlite'))
+const entries:MainExtension[]=Object.values(registry)
+const index=new LocalIndex(join(directory,'metrics-v1.sqlite'),entries.find(entry=>entry.ledger)?.ledger)
 const port=parentPort!
 const claude=join(home,'Library/Application Support/Claude')
 const watches:FSWatcher[]=[]
@@ -68,8 +71,8 @@ function publish(busy=false) {
     result.quotas.push(...status)
     if(now>=next)lookup()
   }
-  const report=index.ledger&&{since:index.ledger.since,counters:index.ledger.snapshot(),agents:index.reportAgents(now)}
-  port.postMessage({version,speeds,report,result:{...result,busy,errors,paths,failures:[...failures]}})
+  const sample=index.ledger&&{since:index.ledger.since,counters:index.ledger.snapshot(),agents:index.recentAgents(now)}
+  port.postMessage({version,speeds,sample,result:{...result,busy,errors,paths,failures:[...failures]}})
   dirty=busy
 }
 
@@ -199,8 +202,8 @@ function step(){
 }
 
 port.on('message',msg=>{
-  if('reportSince' in msg){
-    index.reporting(msg.reportSince)
+  if('sampleSince' in msg){
+    index.sampleFrom(msg.sampleSince)
     if(!msg.settings){
       if(index.ledger&&settings)publish(!!work)
       return

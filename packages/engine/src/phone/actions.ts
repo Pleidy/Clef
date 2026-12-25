@@ -3,12 +3,13 @@ import { turnPage } from './turns.ts'
 import { filePatch } from '../checkpoints/index.ts'
 import { clip } from '../projections/operation.ts'
 import { projectPath } from '../files/project.ts'
-import { readable, sourceWindow } from './preview.ts'
+import { readable, sourceWindow } from '../files/preview.ts'
 import type { activity } from './activity.ts'
 import { temporary } from '../projects/index.ts'
 import { history, type SessionData, type TurnData } from '../session-features/state.ts'
 import { settings, owner } from '../provider-env/settings.ts'
-import { Driver, PhoneInsights } from '@clef/contracts'
+import { modelInsights } from '../extensions/index.ts'
+import { Driver } from '@clef/contracts'
 import { targets } from '../delete.ts'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -40,14 +41,7 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
   async function execute(a: PhoneAction, request: string) {
     if(a.kind==='modelInsights'){
       if(!live())return {}
-      try{
-        const file=join(directory,'modeldial.json')
-        if((await stat(file)).size>1024*1024)return {}
-        const cache=JSON.parse(await readFile(file,'utf8'))
-        if(cache.version!==1||cache.data?.enabled!==true||!live())return {}
-        const {status,board,failed}=cache.data
-        return PhoneInsights.parse({status:failed?.status?undefined:status,board:failed?.board?undefined:board})
-      }catch{return {}}
+      return modelInsights(directory, live)
     }
     if(a.kind==='profile') return ledger.serial(async () => {
       guard()

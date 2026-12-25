@@ -7,6 +7,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 import type { Preferences, Route, SettingsStore } from '../ports'
 import { cliName, productName } from '../resources'
+import { listPreferences } from './desktop-management'
 import { management, managementRequests } from './management'
 import { registerProjectMcp } from './integrations'
 import type { shellLink } from './link'
@@ -71,7 +72,7 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
     return true
   }
   return {
-    register,
+    register, catalogChanged: manage.catalogChanged,
     async dispatch(call: ShellCall, away?: { from: number; to: number }) {
       switch (call.method) {
         case 'openLink': {
@@ -171,7 +172,7 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
           return registerProjectMcp(project, call.driver, nodePath, mcpPath, directory)
         }
         case 'detect': return link.detect(call.driver)
-        case 'listPreferences': return phone.preferences(call.patch, call.seed)
+        case 'listPreferences': return listPreferences(directory, call.patch, call.seed)
         case 'publishPhoneCatalog': return phone.devices(call.catalog)
         case 'startPair': return phone.start(call.address, call.copied)
         case 'confirmPair': return phone.confirm(call.code)

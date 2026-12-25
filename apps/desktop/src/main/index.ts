@@ -1,6 +1,5 @@
-import { liveReport } from './report'
-import { modelDial } from './modeldial'
-import { warning, platforms } from '../modeldial'
+import * as registry from '../extensions/main'
+import { extensionHost } from './extensions'
 import { monitor } from './metrics'
 import { titleFor } from './meter'
 import { trayImage } from './tray-metrics'
@@ -122,13 +121,14 @@ const link = shellLink(directory, center.receive, event => publish('terminal', e
 },()=>{publish('settingsChanged',true);remote.refresh()},remote.devices,remote.offline)
 const actions = shellActions(directory, store, local, link, center, phone, navigate, path => service.update(path), t, keychain, remote)
 
+actions.catalogChanged.add(phone.catalogChanged)
+
 let sessions: Sessions | undefined
 let initial: SessionEvent[] | undefined
 let window: BrowserWindow | undefined
 let popup: BrowserWindow | undefined
 
-let reporting:ReturnType<typeof liveReport>
-let dial:ReturnType<typeof modelDial>
+let extensions:ReturnType<typeof extensionHost>
 let metrics: ReturnType<typeof monitor> | undefined
 const feed = new GaugeFeed(summaries, command=>link.query({type:'provider.admin',requestId:randomUUID(),command}),
   ids=>{
@@ -180,7 +180,7 @@ function send(win: BrowserWindow, channel: string, data: unknown) {
 
 function publish(channel: string, data: unknown) {
   if (window) send(window, channel, data)
-  if (popup && (channel === 'modelDial' || channel === 'counts' || channel === 'service')) send(popup, channel, data)
+  if (popup && (channel.startsWith('extension/') || channel === 'extensions' || channel === 'counts' || channel === 'service')) send(popup, channel, data)
 }
 
 function publishCounts(next: Counts) {
@@ -305,12 +305,8 @@ function createWindow(menu: boolean) {
   const view = menu ? new Sessions(local, event => send(win, 'sessions', event)) : sessions ?? startOverview()
   const brainRoot = join(process.env.HOME ?? app.getPath('home'), '.gemini', 'antigravity', 'brain')
   contents.ipc.handle('desktop', desktopHandler(contents, page, {
-    report:cmd=>reporting.command(cmd),
-    modelDial:cmd=>{
-      if(cmd==='open')setImmediate(()=>navigate({panel:'settings',settingsPage:'modeldial'}))
-      return dial.command(cmd)
-    },
-    metrics: async cmd=>{
+    extensions,
+    popup:cmd=>{
       if(cmd.action==='resize'){
         if(menu&&popup===win){
           const height=Math.min(cmd.height,screen.getDisplayMatching(tray.getBounds()).workArea.height-12)
@@ -318,12 +314,14 @@ function createWindow(menu: boolean) {
         }
         return
       }
+      setImmediate(()=>navigate({panel:'settings',settingsPage:'usage'}))
+    },
+    metrics: async cmd=>{
       if(cmd.action==='gaugeSize' && cmd.preview){
         const snapshot=await metrics?.command(cmd)
-        if(snapshot)gauge.update(snapshot,language==='en',locked,warning(dial.command('read')))
+        if(snapshot)gauge.update(snapshot,language==='en',locked,!!extensions.alarm())
         return
       }
-      if(cmd.action==='settings')setImmediate(()=>navigate({panel:'settings',settingsPage:'usage'}))
       if(cmd.action==='home')setImmediate(()=>navigate({panel:'home'}))
       return metrics?.command(cmd)
     },
@@ -423,16 +421,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('activate', openWindow)
   app.on('window-all-closed', () => { /* The menu bar remains available. */ })
   startOverview()
-  app.whenReady().then(() => {
-    dial=modelDial(directory,s=>publish('modelDial',s),(id,active)=>{
-      if(locked||!Notification.isSupported())return
-      const n=new Notification({title:platforms[id]+' · ModelDial',
-        body:active?t('服务或群体实测出现异常，点击查看。','Service or group signal changed. View details.'):t('监测已恢复正常','Monitoring has returned to normal'),silent:true})
-      n.on('click',()=>navigate({panel:'settings',settingsPage:'modeldial'}))
-      n.show()
-    })
+  app.whenReady().then(async () => {
     protocol.handle('clef-preview', previewResponse)
-    openWindow()
     const assets = app.isPackaged ? process.resourcesPath : join(import.meta.dirname, '../../assets')
     if (!app.isPackaged) app.dock?.setIcon(join(import.meta.dirname, '../../src/renderer/clef.png'))
     const trayIcon = nativeImage.createFromPath(join(assets, 'tray.png'))
@@ -442,8 +432,9 @@ if (!app.requestSingleInstanceLock()) {
     metrics=monitor(directory,process.env.HOME??app.getPath('home'),link,summaries,(snapshot,detail)=>{
       const title=titleFor(snapshot,language==='en')
       const q=snapshot.settings.weekly&&pinnedQuota(snapshot.quotas,snapshot.settings.pin)
-      const alarm=warning(dial.command('read'))
-      const tooltip=(title?' · '+title+(q?' · '+quotaName(q):''):'')+(alarm?t(' · 模型监测异常',' · Model alert'):'')
+      const alert=extensions?.alarm()
+      const alarm=!!alert
+      const tooltip=(title?' · '+title+(q?' · '+quotaName(q):''):'')+(alert?' · '+alert:'')
       if(lastTitle!==tooltip){
         const icon=title&&trayImage(snapshot,language==='en',alarm)
         tray.setImage(icon||trayIcon)
@@ -454,9 +445,29 @@ if (!app.requestSingleInstanceLock()) {
       if(popup)send(popup,'metrics',{...snapshot,data:{...snapshot.data,daily:{}},
         history:Object.fromEntries(Object.entries(snapshot.history).sort(([a],[b])=>b.localeCompare(a)).slice(0,7))})
       if(window&&detail)send(window,'metrics',snapshot)
-      gauge.update(snapshot,language==='en',locked,warning(dial.command('read')))
+      gauge.update(snapshot,language==='en',locked,alarm)
     })
-    reporting=liveReport({directory,keychain,metrics,change:s=>publish('report',s)})
+    const open=(id:string)=>navigate({panel:'settings',settingsPage:id as keyof typeof registry})
+    let lastAlarm:string|undefined
+    extensions=extensionHost(Object.values(registry),{
+      directory,store,keychain,usage:metrics,t,open,
+      publish(channel,value) {
+        publish(channel,value)
+        const alarm=extensions.alarm()
+        if (alarm!==lastAlarm) {
+          lastAlarm=alarm
+          metrics?.redraw()
+        }
+      },
+      notify(id,title,body) {
+        if(locked||!Notification.isSupported())return
+        const notice=new Notification({title,body,silent:true})
+        notice.on('click',()=>open(id))
+        notice.show()
+      },
+    })
+    await extensions.initialize()
+    openWindow()
     tray.on('click', toggleTray)
     menus()
     tray.on('right-click', () => tray.popUpContextMenu(trayMenu))
@@ -499,20 +510,16 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on('lock-screen', () => {
       locked=true
       gauge.collapse()
-      void reporting.suspend(true)
-      dial.suspend(true)
+      extensions.suspend(true)
       metrics?.suspend(true)
       tray.setTitle('');tray.setImage(trayIcon);tray.setToolTip(productName);lastTitle=''
       popup?.close()
       void metrics?.command({action:'read'}).then(s=>gauge.update(s,false,true))
       leave()
     })
-    powerMonitor.on('suspend',()=>void reporting.suspend(true))
-    powerMonitor.on('suspend',()=>{gauge.collapse();dial.suspend(true);metrics?.suspend(true)})
-    powerMonitor.on('resume',()=>{if(!locked){dial.suspend(false);metrics?.suspend(false)}})
-    powerMonitor.on('unlock-screen', () => { locked = false; dial.suspend(false); metrics?.suspend(false); returned() })
-    powerMonitor.on('resume',()=>{if(!locked)void reporting.suspend(false)})
-    powerMonitor.on('unlock-screen',()=>void reporting.suspend(false))
+    powerMonitor.on('suspend',()=>{gauge.collapse();extensions.suspend(true);metrics?.suspend(true)})
+    powerMonitor.on('resume',()=>{if(!locked){extensions.suspend(false);metrics?.suspend(false)}})
+    powerMonitor.on('unlock-screen', () => { locked = false; extensions.suspend(false); metrics?.suspend(false); returned() })
     powerMonitor.on('on-ac', updatePower)
     powerMonitor.on('on-battery', updatePower)
     publishCounts(counts)
@@ -522,7 +529,7 @@ if (!app.requestSingleInstanceLock()) {
     }).catch(() => console.warn('无法恢复桌面设置'))
     app.once('will-quit', event => {
       event.preventDefault()
-      void Promise.allSettled([remote.stop(),reporting.stop()]).finally(() => setImmediate(() => app.quit()))
+      void Promise.allSettled([remote.stop(),extensions.stop()]).finally(() => setImmediate(() => app.quit()))
       setPreventSleep(false)
       void relayLink?.then(link => link.close(), () => {})
       triggers.close()
@@ -533,7 +540,6 @@ if (!app.requestSingleInstanceLock()) {
       phone.close()
       actions.register('')
       unsubscribe?.()
-      dial?.stop()
       metrics?.stop()
       tray.destroy()
     })

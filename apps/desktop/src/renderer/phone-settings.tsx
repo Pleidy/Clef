@@ -1,3 +1,4 @@
+import { ExtensionHeader } from './extension-page'
 import { useEffect, useState } from 'react'
 import { pairingLabel } from '@clef/client-runtime'
 import { Button, ChevronRight, ChevronDown, Link2, Pencil, QrCode, RefreshCw, Smartphone, Tag, Wifi } from '@clef/desktop-ui'
@@ -81,10 +82,9 @@ export default function PhoneSettings({ visible, remote }: { visible: boolean; r
     return () => { off(); void api.cancelPair() }
   }, [])
   return <div className="phone-page">
-    <div className="pref-title"><h1>{t('手机与中继', 'Phone & relay')}</h1>
+    <ExtensionHeader>
       <Button disabled={busy || pairing} onClick={() => run(refresh)}><RefreshCw size={14}/>{t('刷新状态', 'Refresh status')}</Button>
-    </div>
-    <p className="pref-summary">{t('在同一局域网或组网内配对，外出时通过中继连接。', 'Pair on a LAN or overlay network, then use the relay when away.')}</p>
+    </ExtensionHeader>
     <div className="pref-head"><h2>{t('配对手机', 'Pair phone')}</h2></div>
     <div className="pref-row phone-address">
       <label className="pref-select"><Wifi size={16}/>

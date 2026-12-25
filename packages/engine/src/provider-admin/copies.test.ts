@@ -7,7 +7,7 @@ import { openStore } from '@clef/store'
 import { taskLabel } from '@clef/wire'
 import { expect, it, vi } from 'vitest'
 import { clean, deletion, targets } from '../delete.ts'
-import { preferences } from '../phone/preferences.ts'
+import { preferences } from '../preferences.ts'
 import { copyPath, masterCopies } from './copies.ts'
 import { providerAdmin } from './index.ts'
 

@@ -1,4 +1,4 @@
-import { viewedImage } from './preview.ts'
+import { viewedImage } from '../files/preview.ts'
 import { imageData, processes } from './process.ts'
 import { TurnRecorder } from '../projections/process.ts'
 import { boundedStep, clip, operationDetails } from '../projections/operation.ts'

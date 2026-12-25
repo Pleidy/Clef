@@ -74,9 +74,12 @@ export interface Engine {
 }
 
 export type Panel = 'home' | 'welcome' | 'settings' | 'terminal' | 'inbox' | 'updates' | 'phone' | 'session'
-export type SettingsPage = 'providers' | 'models' | 'history' | 'phone' | 'remote' | 'power' | 'storage' | 'notifications' | 'triggers' | 'updates' | 'diagnostics'
-  | 'report'
-  | 'appearance' | 'general' | 'usage' | 'modeldial' | 'integrations'
+export type ExtensionStates = Record<string, {
+  phase:'disabled'|'starting'|'running'|'stopping'|'failed'|'stopFailed'
+  managed:boolean; hasData:boolean
+}>
+export type SettingsPage = 'providers' | 'models' | 'history' | 'power' | 'storage' | 'notifications' | 'triggers' | 'updates' | 'diagnostics'
+  | 'appearance' | 'general' | 'integrations' | keyof typeof import('./extensions/main')
 export type WorkerDraft = {routeId:string;model:string;effort:string}
 export { displayModel } from '@clef/desktop-ui/blocks'
 import { commandTool, describe as describeProcess, type ProcessAction } from '@clef/product/process'
@@ -275,10 +278,9 @@ export type MetricSettings = {
 }
 export type MetricFlag = Exclude<keyof MetricSettings, 'sources' | 'folders' | 'pin' | 'gaugeSize'>
 export type MetricCommand =
-  | { action:'read' | 'reload' | 'quota' | 'settings' | 'home' }
+  | { action:'read' | 'reload' | 'quota' | 'home' }
   | { action:'pin'; key:string }
   | { action:'reveal'; source:MetricSource; index:number }
-  | { action:'resize'; height:number }
   | { action:'toggle'; key: MetricFlag | MetricSource; value:boolean }
   | { action:'gaugeSize'; size:number; preview?:boolean }
   | { action:'folder'; source:MetricSource; remove?:number; reset?:boolean }
@@ -302,10 +304,12 @@ export type MetricSnapshot = {
   cooldown:number; message:string; running:number; updated:number
 }
 export interface DesktopApi extends SessionApi {
-  report(command?:import('./report').ReportCommand):Promise<import('./report').ReportState>
-  onReport(listener:(state:import('./report').ReportState)=>void):()=>void
-  modelDial(command?:import('./modeldial').DialCommand):Promise<import('./modeldial').DialState>
-  onModelDial(listener:(state:import('./modeldial').DialState)=>void):()=>void
+  extensions(): Promise<ExtensionStates>
+  onExtensions(listener:(states:ExtensionStates)=>void):()=>void
+  manageExtension(id:string, action:'enable'|'disable'|'clear'):Promise<void>
+  extension<T>(id:string,command:unknown):Promise<T>
+  onExtension<T>(id:string,listener:(value:T)=>void):()=>void
+  popup(command:{action:'resize';height:number}|{action:'settings'}):Promise<void>
   metrics(command?:MetricCommand):Promise<MetricSnapshot>
   onMetrics(listener:(data:MetricSnapshot)=>void):()=>void
   readLocalFile(request: LocalFileRequest): Promise<LocalFile>

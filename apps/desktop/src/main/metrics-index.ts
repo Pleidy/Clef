@@ -1,4 +1,4 @@
-import { ReportLedger } from './report-ledger'
+import type { UsageLedger, Agent } from './usage-source'
 import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -51,10 +51,10 @@ function lifecycle(line:Buffer,source:MetricSource){
 
 export class LocalIndex {
   db:DatabaseSync
-  ledger?:ReportLedger
-  private beforeReport
-  reporting(since?:number){
-    if(since!==this.ledger?.since)this.ledger=since==null?undefined:new ReportLedger(since)
+  ledger?:UsageLedger
+  private beforeWindow
+  sampleFrom(since?:number){
+    if(since!==this.ledger?.since)this.ledger=since==null?undefined:new this.Ledger!(since)
   }
   private selected
   private put
@@ -72,7 +72,7 @@ export class LocalIndex {
     this.dirty=new Set(this.db.prepare('SELECT DISTINCT day FROM samples').all().map(r=>String(r.day)))
   }
   private buf=Buffer.alloc(chunkSize)
-  constructor(file:string) {
+  constructor(file:string,private Ledger?:new (since:number)=>UsageLedger) {
     const db=this.db=new DatabaseSync(file)
     db.exec(`
       PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-2048;
@@ -88,7 +88,7 @@ export class LocalIndex {
       CREATE INDEX temp.time ON native(sid,start);
     `)
     this.put=db.prepare('INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-    this.beforeReport=db.prepare('SELECT 1 FROM samples WHERE id=? AND at<? LIMIT 1')
+    this.beforeWindow=db.prepare('SELECT 1 FROM samples WHERE id=? AND at<? LIMIT 1')
     this.selected=db.prepare('SELECT 1 FROM selected WHERE file=? AND source=?')
     this.recorded=db.prepare('SELECT at,ms FROM samples WHERE file=? AND id=?')
     this.putWindow=db.prepare('INSERT OR REPLACE INTO windows VALUES (?,?,?,?,?)')
@@ -323,7 +323,7 @@ export class LocalIndex {
     let ms=num(r.duration)||(state.request!=null||modern?duration(state.request,at):
       gap>=500&&gap<=120000?gap:0)
     if(this.ledger&&this.selected.get(file,source)){
-      if(!this.ledger.has(key)&&at>=this.ledger.since&&this.beforeReport.get(key,this.ledger.since))this.ledger.exclude(key)
+      if(!this.ledger.has(key)&&at>=this.ledger.since&&this.beforeWindow.get(key,this.ledger.since))this.ledger.exclude(key)
       this.ledger.record({key,at,source,input,output,cachedInput:cache,cacheWriteInput,reasoning,ms,start:state.request,
         partial:(source==='claude'||source==='desktop')&&r.message?.stop_reason===null,
         model:r.message?.model??p?.model??r.model??r.model_id??r.usage?.model??state.model,
@@ -343,8 +343,8 @@ export class LocalIndex {
     this.put.run(file,key,state.sid,source,at,localDay(at),input,output,cache,reasoning,ms)
   }
   // Report the ten-minute base set independently of the shorter tray visibility rules.
-  reportAgents(now:number){
-    const agents=new Map<string,import('./report-body').Agent>()
+  recentAgents(now:number){
+    const agents=new Map<string,Agent>()
     const rows=this.db.prepare('SELECT sid,s.source,MAX(at) AS at FROM samples s JOIN selected f ON f.file=s.file AND f.source=s.source WHERE at>? GROUP BY sid')
     for(const row of rows.iterate(now-600000)){
       const sid=String(row.sid)

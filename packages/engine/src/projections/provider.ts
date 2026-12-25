@@ -1,4 +1,4 @@
-import { viewedImage } from '../phone/preview.ts'
+import { viewedImage } from '../files/preview.ts'
 import { TurnRecorder } from './process.ts'
 import { operationDetails } from './operation.ts'
 import { ChildThreads } from './children.ts'

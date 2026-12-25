@@ -12,12 +12,13 @@ import { desktopPeer } from './projections/peer.ts'
 import { desktopPeer as shellPeer } from './terminals/desktop.ts'
 import { actor } from './decisions/wire.ts'
 import { relayClient } from './relay-client/index.ts'
-import { desktopPeer as managementPeer, phoneServer } from './phone/index.ts'
+import { managementPeer } from './management.ts'
+import { phoneServer } from './phone/index.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
 
-function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clock'], phones?: Awaited<ReturnType<typeof phoneServer>>) {
-  const versions = phones ? desktopVersions : localVersions
+function peer(ledger: Ledger, session: WireSession, desktopSocket: boolean, clock?: CommandServices['clock'], phones?: Awaited<ReturnType<typeof phoneServer>>) {
+  const versions = desktopSocket ? desktopVersions : localVersions
   let version: number | undefined
   let by: ReturnType<typeof actor> | undefined
   let shell: ReturnType<typeof shellPeer> | undefined
@@ -112,9 +113,9 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
         send({ type: 'incompatible', versions })
         return session.close()
       }
-      if (phones ? frame.client !== 'desktop' : frame.client !== 'cli' && frame.client !== 'mcp') return session.close()
+      if (desktopSocket ? frame.client !== 'desktop' : frame.client !== 'cli' && frame.client !== 'mcp') return session.close()
       const selected = Math.min(frame.versions.max, versions.max)
-      if (!phones) version = selected
+      if (!desktopSocket) version = selected
       by = actor(frame.client, session.phoneId)
       if (frame.client === 'desktop' && !session.phoneId) shell = shellPeer(ledger, session, phones)
       return send({ type: 'welcome', host: localHost, versions, version: selected })
@@ -222,7 +223,7 @@ export async function startEngine(directory: string, path = localSocketPath(dire
     const listener: Listener = {
       onSession(session) {
         if (paused) return session.close()
-        const handle = peer(ledger, session, services.clock)
+        const handle = peer(ledger, session, false, services.clock)
         peers.set(session, raw => handle(WireFrame.parse(raw)))
       },
       onMessage(data, session) {
@@ -234,7 +235,7 @@ export async function startEngine(directory: string, path = localSocketPath(dire
     const desktop = await listenUnix(desktopPath, {
       onSession(session) {
         if (paused) return session.close()
-        peers.set(session, managementPeer(mobile, session, peer(ledger, session, services.clock, mobile), relay.manage))
+        peers.set(session, managementPeer(ledger.prefs, session, peer(ledger, session, true, services.clock, mobile), mobile, relay.manage))
       },
       onMessage: listener.onMessage,
     })

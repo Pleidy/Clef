@@ -20,31 +20,22 @@ const relayAddress = z.url({ protocol: /^wss$/ }).pipe(z.string().refine(value =
 const session = z.string().min(1)
 const metricSource = z.enum(sourceIds)
 const metricRequest = z.discriminatedUnion('action', [
-  z.strictObject({action:z.enum(['read','reload','quota','settings','home'])}),
+  z.strictObject({action:z.enum(['read','reload','quota','home'])}),
   z.strictObject({action:z.literal('toggle'),key:z.enum(['enabled','cpu','memory','speed','weekly','running',
     'network','floating','gaugeDetail','animate','manual','all','codexQuota','desktopQuota','agyQuota', ...metricSource.options]),value:z.boolean()}),
   z.strictObject({action:z.literal('pin'),key:z.string().max(512)}),
   z.strictObject({action:z.literal('gaugeSize'),size:z.int().min(gaugeDiameter.min).max(gaugeDiameter.max),preview:z.boolean().optional()}),
   z.strictObject({action:z.literal('reveal'),source:metricSource,index:z.int().nonnegative()}),
-  z.strictObject({action:z.literal('resize'),height:z.int().min(100).max(4000)}),
   z.strictObject({action:z.literal('folder'),source:metricSource,remove:z.int().nonnegative().optional(),reset:z.boolean().optional()}),
-])
-const sections=z.strictObject({sources:z.boolean(),models:z.boolean(),traffic:z.boolean()})
-const username=z.string().max(128)
-const reportRequest=z.discriminatedUnion('op',[
-  z.strictObject({op:z.enum(['read','open','check','disable','pause','resume','forget','remove','cancel'])}),
-  z.strictObject({op:z.literal('preview'),username:username.optional(),sections:sections.optional(),english:z.boolean().optional()}),
-  z.strictObject({op:z.literal('service'),url:z.string().max(2048)}),
-  z.strictObject({op:z.literal('start'),username,sections}),
-  z.strictObject({op:z.literal('rename'),username}),
-  z.strictObject({op:z.literal('sections'),sections}),
 ])
 const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile']), href: z.string(), externalId: session.optional() }),
   z.strictObject({ method: z.literal('previewExternalImage'), nativeId: z.guid(), file: z.string().min(1), original: z.boolean() }),
   z.strictObject({ method: z.literal('watchExternal'), nativeId: z.guid().nullable() }),
-  z.strictObject({method:z.literal('report'),command:reportRequest}),
-  z.strictObject({method:z.literal('modelDial'),command:z.enum(['read','enable','disable','notify','mute','refresh','benchmarks','open'])}),
+  z.strictObject({method:z.literal('extensions')}),
+  z.strictObject({method:z.literal('extension'),id:session,command:z.unknown()}),
+  z.strictObject({method:z.literal('manageExtension'),id:session,action:z.enum(['enable','disable','clear'])}),
+  z.strictObject({method:z.literal('popup'),command:z.union([z.strictObject({action:z.literal('resize'),height:z.int().min(100).max(4000)}),z.strictObject({action:z.literal('settings')})])}),
   z.strictObject({ method: z.literal('metrics'), command: metricRequest }),
   z.strictObject({ method: z.literal('watchSessions') }),
   z.strictObject({ method: z.literal('showTree'), turns: z.union([z.boolean(), z.array(session)]) }),
@@ -83,8 +74,8 @@ interface Frame {
 }
 
 interface Services {
-  report?(command:import('../report').ReportCommand):unknown
-  modelDial?(command:import('../modeldial').DialCommand):unknown
+  extensions?: ReturnType<typeof import('./extensions').extensionHost>
+  popup?(command: Extract<DesktopRequest,{method:'popup'}>['command']):void
   metrics?(command: z.infer<typeof metricRequest>): Promise<unknown>
   workflows?(call: object): Promise<unknown>
   triggers?(call: object): Promise<unknown>
@@ -103,8 +94,10 @@ interface Services {
 async function dispatch(call: DesktopRequest, services: Services) {
   const { store, keychain, engine } = services
   switch (call.method) {
-    case 'report': return services.report?.(call.command)
-    case 'modelDial': return services.modelDial?.(call.command)
+    case 'extensions': return services.extensions!.states()
+    case 'extension': return services.extensions!.command(call.id,call.command)
+    case 'manageExtension': return services.extensions!.manage(call.id,call.action)
+    case 'popup': return services.popup!(call.command)
     case 'metrics': return services.metrics?.(call.command)
     case 'workflowsList': return services.workflows!({ op: 'list' })
     case 'workflowSave': return services.workflows!({ op: 'save', workflow: call.workflow })

@@ -7,7 +7,7 @@ import { attentionFor, failureId, reminderId } from '@clef/contracts'
 import { openStore } from '@clef/store'
 import { taskLabel } from '@clef/wire'
 import { clean, deletion, targets, nativeParents } from './delete.ts'
-import { preferences } from './phone/preferences.ts'
+import { preferences } from './preferences.ts'
 
 it('normalizes interrupted reminders without hiding a new decision',()=>{
   const decision = reminderId({requestId:'request',attemptId:'a',revision:1})
