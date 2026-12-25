@@ -20,7 +20,6 @@ import classic from '../../../providers/test/fixtures/gemini-0.20.0.json' with {
 import current from '../../../providers/test/fixtures/gemini-0.74.0.json' with { type: 'json' }
 import { exitNetwork, mockExit } from '../../test/trace.ts'
 import { effects } from '../effects.ts'
-import { externalReader } from '../extensions/phone/external.ts'
 import { providerAdmin } from './index.ts'
 import { credentialRef, launchAuth } from '@clef/provider-admin'
 import { startEngine } from '../server.ts'
@@ -576,34 +575,4 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
       intent:{kind:'start',input:'go',access:'read-only'}},execution,'original')
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({type:'processDied',reason:'当前 Codex CLI 读不了压缩的会话记录，请升级后再继续'}))
   } finally {await runtime.close(false)}
-})
-
-it('targets the current Claude record when a phone continues an old ID', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-continue-')
-  const directory = setup(home.path)
-  const old = randomUUID(), current = randomUUID()
-  const project = join(home.path,'.claude/projects/p')
-  const desktop = join(home.path,'Library/Application Support/Claude/claude-code-sessions')
-  mkdirSync(project,{recursive:true})
-  mkdirSync(desktop,{recursive:true})
-  writeFileSync(join(desktop,'local_test.json'),JSON.stringify({sessionId:'local_test',cliSessionId:current,priorCliSessionIds:[old]}))
-  for (const id of [old,current]) writeFileSync(join(project,id+'.jsonl'),JSON.stringify({
-    type:'user',cwd:join(home.path,id),message:{role:'user',content:id}
-  }))
-  const sent = vi.fn(), send = vi.fn()
-  const admin = providerAdmin(directory,initialState,work=>work(),async (command,target)=>{
-    sent(command.body,target)
-    return {type:'receipt',operationId:command.operationId,recordedAt:1,digest:'test',result:{status:'accepted'}}
-  })
-  const phone = externalReader({admin} as Parameters<typeof externalReader>[0],()=> 'Claude Code',()=>true,send)
-  const request = {type:'phone.history',session:old,request:'r'} as const
-  await phone(request)
-  const {ticket} = send.mock.lastCall![0]
-  await phone({...request,submit:{ticket,prompt:'continue'}})
-  expect(sent).toHaveBeenCalledWith(expect.objectContaining({projectId:join(home.path,current)}),expect.objectContaining({nativeId:current}))
-  mkdirSync(join(home.path,'.claude/sessions'))
-  writeFileSync(join(home.path,'.claude/sessions',process.pid+'.json'),JSON.stringify({sessionId:current}))
-  await phone(request)
-  expect(send.mock.lastCall![0].state).toBe('busy')
-  await admin.close()
 })

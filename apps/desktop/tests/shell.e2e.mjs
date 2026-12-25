@@ -68,6 +68,11 @@ async function until(test, label) {
   }
   throw new Error('Timeout: ' + label)
 }
+function openTray({ app }) {
+  // Keep the test popup out of macOS focus changes while Playwright clicks its controls.
+  app.once('browser-window-created', (_, win) => { win.show = win.showInactive })
+  fixture.tray.emit('click')
+}
 async function boot(version) {
   app = await _electron.launch({ executablePath, args: [join(home, 'test.mjs')], cwd: home,
     env: { HOME: home, TMPDIR: home, PATH: dirname(process.execPath) + ':/usr/bin:/bin', [dataVariable]: data,
@@ -316,7 +321,7 @@ try {
   assert.ok(await otherOption.isChecked())
   assert.equal(await answer.inputValue(), '')
   const menu = app.waitForEvent('window')
-  await app.evaluate(() => { fixture.tray.emit('click') })
+  await app.evaluate(openTray)
   const tray = await menu
   await tray.locator('.sh-tray').waitFor()
   await tray.locator('.sh-metrics b').filter({ hasText: '2' }).first().waitFor({ timeout: 3000 })
@@ -384,7 +389,7 @@ try {
   await app.evaluate(() => { fixture.notifications.filter(n => n.hasReply).at(-1).emit('reply', { reply: '保留' }) })
   const active = await run('active', '提问', '待答复')
   const updatedMenu = app.waitForEvent('window')
-  await app.evaluate(() => { fixture.tray.emit('click') })
+  await app.evaluate(openTray)
   const updatedTray = await updatedMenu
   await updatedTray.locator('.sh-metrics button').filter({ hasText: '需要你' }).locator('b').filter({ hasText: /^1$/ }).waitFor({ timeout: 3000 })
   await updatedTray.evaluate(()=>window.clef.extension('usage',{action:'toggle',key:'enabled',value:false}))

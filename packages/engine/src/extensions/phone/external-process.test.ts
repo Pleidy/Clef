@@ -1,7 +1,10 @@
 import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { initialState } from '@clef/orchestrator'
+import { providerAdmin } from '../../provider-admin/index.ts'
 import { PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type ExternalImage } from '@clef/contracts'
 import { dialogueCache, photoSource, subagentHistory } from '@clef/provider-admin'
 import { recordedProcess } from '@clef/product/process'
@@ -99,4 +102,38 @@ it('keeps checklist-only messages and sends one strict phone checklist per turn'
     expect(frames.at(-1)).toMatchObject(byTurn ? {turns:[{operations:0,process:[{kind:'steps',steps}]}]} :
       {messages:[{text:'begin'},{text:'',meta:{steps}}]})
   }
+})
+
+it('targets the current Claude record when a phone continues an old ID', async () => {
+  using home = mkdtempDisposableSync('/tmp/clef-continue-')
+  const directory = join(home.path, 'data')
+  mkdirSync(directory)
+  vi.stubEnv('HOME', home.path)
+  vi.stubEnv('CLAUDE_CONFIG_DIR', undefined)
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const old = randomUUID(), current = randomUUID()
+  const project = join(home.path,'.claude/projects/p')
+  const desktop = join(home.path,'Library/Application Support/Claude/claude-code-sessions')
+  mkdirSync(project,{recursive:true})
+  mkdirSync(desktop,{recursive:true})
+  writeFileSync(join(desktop,'local_test.json'),JSON.stringify({sessionId:'local_test',cliSessionId:current,priorCliSessionIds:[old]}))
+  for (const id of [old,current]) writeFileSync(join(project,id+'.jsonl'),JSON.stringify({
+    type:'user',cwd:join(home.path,id),message:{role:'user',content:id}
+  }))
+  const sent = vi.fn(), send = vi.fn()
+  const admin = providerAdmin(directory,initialState,work=>work(),async (command,target)=>{
+    sent(command.body,target)
+    return {type:'receipt',operationId:command.operationId,recordedAt:1,digest:'test',result:{status:'accepted'}}
+  })
+  const phone = externalReader({admin} as Parameters<typeof externalReader>[0],()=> 'Claude Code',()=>true,send)
+  const request = {type:'phone.history',session:old,request:'r'} as const
+  await phone(request)
+  const {ticket} = send.mock.lastCall![0]
+  await phone({...request,submit:{ticket,prompt:'continue'}})
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({projectId:join(home.path,current)}),expect.objectContaining({nativeId:current}))
+  mkdirSync(join(home.path,'.claude/sessions'))
+  writeFileSync(join(home.path,'.claude/sessions',process.pid+'.json'),JSON.stringify({sessionId:current}))
+  await phone(request)
+  expect(send.mock.lastCall![0].state).toBe('busy')
+  await admin.close()
 })

@@ -37,7 +37,7 @@ async function fixture(root: string, queue = false, source: 'desktop' | 'cli' = 
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ settingsVersion: 2, workspaceConflictPolicy: queue ? 'queue' : undefined,
     providers: { claude: { network: exitNetwork } }, providerPaths: { codex: driver, claude: join(root, 'claude') },
     customProviders: [{ id: 'responses', driver: 'codex', protocol: 'openai-responses', baseUrl },
-      { id: 'messages', driver: 'claude', protocol: 'anthropic', baseUrl }] }))
+      { id: 'messages', driver: 'claude', protocol: 'anthropic', baseUrl, network: exitNetwork }] }))
   const script = `#!/usr/bin/env node
 const { appendFileSync, writeFileSync, existsSync } = require('node:fs')
 const root = ${JSON.stringify(root)}
@@ -621,6 +621,7 @@ it('forks at a native turn, advertises handshake commands, waits for compaction 
 
 it('forks a Messages proxy at the assistant UUID and runs /compact on the child', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-messages-')
+  await mockExit()
   await using f = await fixture(dir.path)
   const source = await f.start('first', { execution: { routeId: 'messages', model: 'test' } })
   await f.ready(source.turnId)
@@ -800,6 +801,7 @@ it('moves a projectless session, preserves its non-Git checkpoint and continues 
 
 it('switches a desktop chat on its next turn and isolates the new provider from the old thread', async () => {
   using dir = mkdtempDisposableSync('/tmp/cf-switch-')
+  await mockExit()
   await using f = await fixture(dir.path, false, 'desktop')
   const taskId = 'existing-chat'
   const first = await f.start('hold', {taskId})

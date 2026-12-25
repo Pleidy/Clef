@@ -108,7 +108,7 @@ const tests = {
   async sessions() {
     await manage()
     await page.getByLabel('会话名称').fill('适配系统主题')
-    await click('保存',prefs.locator('.project-list'))
+    await click('重命名')
     await page.locator('.rail-chat').getByText('适配系统主题').waitFor()
     await manage()
     await click('置顶')

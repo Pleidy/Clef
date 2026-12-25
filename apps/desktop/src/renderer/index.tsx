@@ -1,5 +1,5 @@
-import { canLeaveProfile } from './profile-guard'
 import './csp'
+import { canLeaveProfile } from './profile-guard'
 import { Alongside } from './alongside'
 import { reviewNotes } from './review-notes'
 import { Boundary } from './boundary'
