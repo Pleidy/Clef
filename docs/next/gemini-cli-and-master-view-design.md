@@ -8,7 +8,7 @@
 
 ## 1. 三层整体定位（全部保留、互不冲突）
 
-1. **Gemini 桌面端（保留现有机制）**：保留 `Settings → Integrations` 中独立的「Gemini 助手（目录授权 + CLI 派发）」区块；阶段 1 先消除无本机原生历史时的主区域空白页；阶段 2 接入终端 Gemini CLI 后移除底部重复的手动 MCP 折叠块。
+1. **Gemini 桌面端（保留现有机制）**：在「设置 → 集成 → Gemini 桌面端」保留目录授权与 CLI 派发；阶段 1 先消除无本机原生历史时的主区域空白页；阶段 2 接入终端 Gemini CLI 后移除底部重复的手动 MCP 折叠块。
 2. **通用监听服务 Trigger Service（完整保留）**：保持 `triggers/inbox` + 策略审批 + `com.clef.triggers.v1.sock` 通用架构，不绑定单一厂家。
 3. **终端 Gemini CLI（阶段 2 新增标准执行端）**：作为标准 `Driver: "gemini"` 接入，包含驱动、检测与快捷安装/更新/登录、MCP 集成、本机历史读取与按版本开放接管。
 

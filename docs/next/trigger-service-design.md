@@ -202,6 +202,8 @@ CREATE INDEX IF NOT EXISTS trigger_events_status ON trigger_events(status, updat
 
 ### 7.2 独立本地控制通道（不碰 Wire `v21`）
 
+桌面入口为「设置 → 集成 → 事件监听」。
+
 - 不复用 `packages/engine/src/decisions/`（避免污染 session/turn 状态机），也不改动 `packages/contracts/test/snapshots/v21.json`。
 - `TriggerService` 在数据目录监听独立的本机控制 socket `com.clef.triggers.v1.sock`（权限 `0600`，仅桌面端主进程连接），提供 5 个极简本地 JSON-line 操作：
   1. `config.get` / `config.set`（热更新配置并启停 watcher）

@@ -2,7 +2,7 @@
 
 **Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-`v1.0.0` · `Build 10082` · `Wire v32` · [简体中文](README.zh-CN.md)
+`v1.0.0` · `Build 10083` · `Wire v32` · [简体中文](README.zh-CN.md)
 
 ---
 
@@ -83,9 +83,11 @@ Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongs
 
 ### 1. Configure Providers & Start a Task
 
-1. Open **Settings → Providers** to verify installed provider CLIs, sign-in status, and model profiles.
+1. Open **Settings → Providers & models** to verify installed provider CLIs, sign-in status, and model profiles.
 2. Select a project directory (or temporary workspace) and start a chat. Enable isolated Git worktrees when you want to review and approve changes before merging.
 3. Dispatch subtasks, respond to blocking approvals or inline quick-reply prompts, and inspect diffs and check results before confirming a merge. External Antigravity master sessions are read-only in Clef.
+
+Manage project notifications in **Settings → Projects**. Read activity is at the bottom of **Needs you**. Find updates, storage, and diagnostics in **Settings → Maintenance**.
 
 ### 2. Pair an iPhone, Browser, or Private Relay
 
