@@ -75,6 +75,7 @@
 .md-tier [data-signal=watch] { color:var(--clef-amber) }
 .md-tier [data-signal=elevated] { color:var(--clef-red) }
 .md-tier [data-signal]::before { content:'';width:6px;height:6px;border-radius:50%;background:currentColor }
+.sh-tray-inner > .md-strip { margin:10px 10px 0 }
 .md-strip { border-top:1px solid var(--clef-line);padding:5px 0 0 }
 .sh-tray .md-strip button { display:inline-flex;align-items:center;justify-content:flex-start;gap:5px;width:auto;min-height:24px;height:auto;padding:2px 0;background:none;font-size:12px }
 .sh-tray .md-strip button[aria-expanded] { flex:1 }

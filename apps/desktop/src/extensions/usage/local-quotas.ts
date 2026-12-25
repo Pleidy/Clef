@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { request } from 'node:http'
 import { quota } from './metrics-index'
-import type { MeterQuota } from '../ports'
+import type { MeterQuota } from './types'
 
 export function readCache(path:string,limit=8*1024*1024){
   const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)

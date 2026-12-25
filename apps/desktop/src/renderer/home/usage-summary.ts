@@ -1,11 +1,12 @@
-import { quotaPercent } from '../../metric-sources'
 import type { UsageReport } from '@clef/contracts'
-import type { SessionRow, NativeStats } from '../../ports'
+import type { SessionRow } from '../../ports'
 
 type Turn = Pick<UsageReport['turns'][number], 'turnId' | 'routeId' | 'updatedAt' | 'durationMs' | 'reasoning' | 'input' | 'output' | 'cacheRead' | 'estimatedUsd' | 'billedUsd'>
 type Row = Pick<SessionRow, 'turnId' | 'updatedAt' | 'state'>
 
-export function usageSummary(rows: Row[], turns: Turn[], today: boolean, now = new Date(), external?: NativeStats) {
+export type AdditionalUsage={at:number;routeId:string;input:number;output:number;cache:number;reasoning:number}
+
+export function usageSummary(rows: Row[], turns: Turn[], today: boolean, now = new Date(), additional:Iterable<AdditionalUsage> = []) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
   const isToday = (at?: number | null) => at != null && at >= start && at < end
@@ -44,21 +45,18 @@ export function usageSummary(rows: Row[], turns: Turn[], today: boolean, now = n
     if (price !== null) cost = (cost ?? 0) + price
     if (used > 0) byRoute.set(turn.routeId, (byRoute.get(turn.routeId) ?? 0) + used)
   }
-  for(const [day,sources] of Object.entries(external?.daily??{})){
-    const current=isToday(new Date(day+'T12:00:00').getTime())
-    for(const [id,values] of Object.entries(sources)){
-      const used=values.input+values.output
-      totalTokens+=used
-      if(current)todayTokens+=used
-      if(today&&!current)continue
-      input+=values.input
-      output+=values.output
-      cacheRead+=values.cache
-      if(values.cache)cacheCoverage++
-      if(values.reasoning)reasoning=(reasoning??0)+values.reasoning
-      const route=id==='Codex'?'codex':id==='Claude Code'?'claude':id
-      byRoute.set(route,(byRoute.get(route)??0)+used)
-    }
+  for(const row of additional) {
+    const current=isToday(row.at)
+    const used=row.input+row.output
+    totalTokens+=used
+    if(current)todayTokens+=used
+    if(today&&!current)continue
+    input+=row.input
+    output+=row.output
+    cacheRead+=row.cache
+    if(row.cache)cacheCoverage++
+    if(row.reasoning)reasoning=(reasoning??0)+row.reasoning
+    byRoute.set(row.routeId,(byRoute.get(row.routeId)??0)+used)
   }
   const tokens = today ? todayTokens : totalTokens
   const providers = Array.from(byRoute, ([id, used]) => ({
@@ -70,29 +68,6 @@ export function usageSummary(rows: Row[], turns: Turn[], today: boolean, now = n
     cacheHitRate: input > 0 && cacheCoverage > 0 ? Math.min(100, Math.round(cacheRead * 100 / input)) : null,
     reasoning, durationMs, avgDurationMs: durationMs === null ? null : durationMs / timed, count, coverage, cost, providers
   }
-}
-
-export function quotaSummary(q: Pick<UsageReport['quotas'][number], 'usedPercent' | 'resetsAt'>, now: number) {
-  return {
-    remaining: q.usedPercent === null ? null : quotaPercent(q.usedPercent,'remaining'),
-    minutes: q.resetsAt === null ? null : Math.max(0, Math.ceil((q.resetsAt - now) / 60000))
-  }
-}
-
-type Translate = (zh: string, en: string) => string
-
-export function windowLabel(window: string, t: Translate) {
-  if (window === 'pool') return t('共享额度', 'Shared')
-  if (window === 'weekly') return t('周额度', 'Weekly')
-  if (window === '5h') return t('5h 窗口', '5h window')
-  return window
-}
-
-export function resetLabel(minutes: number | null, t: Translate) {
-  if (minutes === null) return null
-  if (minutes < 60) return `${minutes}m ${t('后重置', 'reset')}`
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}h${minutes % 60 ? ' ' + minutes % 60 + 'm' : ''} ${t('后重置', 'reset')}`
-  return `${Math.floor(minutes / 1440)}${t('天', 'd ')}${Math.floor((minutes % 1440) / 60)}${t('时后重置', 'h reset')}`
 }
 
 export const compactTokens = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format

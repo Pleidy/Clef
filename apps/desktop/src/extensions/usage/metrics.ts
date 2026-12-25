@@ -1,3 +1,4 @@
+import type { SessionRow } from '../../ports'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -7,14 +8,14 @@ import { promisify } from 'node:util'
 import { Worker } from 'node:worker_threads'
 import { dialog, shell } from 'electron'
 import { defaults, mergeSettings } from './source-defaults'
-import { duration, speedChart, windowMs, windowRate, type SpeedTrace } from './metric-speed'
+import { duration, windowSpeed, speedChart, windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import { systemMemory } from './tray-metrics'
 import type { Sample } from './usage-source'
-import { metricSources, sourceIds, quotaKey, runningCount } from '../metric-sources'
+import { metricSources, sourceIds, quotaKey, runningCount } from './metric-sources'
 import { agyQuota } from '@clef/usage'
 import type { UsageReport } from '@clef/contracts'
-import type { MetricCommand, MetricFlag, MetricSnapshot, MetricSource, NativeStats, MeterQuota, SessionRow } from '../ports'
-import type { shellLink } from './link'
+import type { MetricCommand, MetricFlag, MetricSnapshot, MetricSource, NativeStats, MeterQuota } from './types'
+import type { shellLink } from '../../main/link'
 import { externalAgents, freshWindows, localDay, manualRead, totals, trafficSample } from './meter'
 
 const exec=promisify(execFile)
@@ -28,7 +29,7 @@ function ticks(){
   }
   return {idle,sum}
 }
-export function monitor(directory:string,home:string,link:ReturnType<typeof shellLink>,summaries:Map<string,SessionRow>,
+export function monitor(mainDirectory:string,directory:string,home:string,link:ReturnType<typeof shellLink>,summaries:Map<string,SessionRow>,
     changed:(snapshot:MetricSnapshot,details:boolean)=>void) {
   const file=join(directory,'local-metrics.json')
   const settings=defaults(home)
@@ -43,6 +44,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     if(saved.message==='paused')s.message='paused'
   }catch{ /* first start */ }
   function save(){
+    if(stopped)return
     writeFileSync(file+'.tmp',JSON.stringify({settings,manual,cooldown:s.cooldown,message:s.message}),{mode:0o600})
     renameSync(file+'.tmp',file)
   }
@@ -53,6 +55,12 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
   let network:ReturnType<typeof trafficSample>|undefined
   let sampleTimer:NodeJS.Timeout|undefined
   let sampleAbort:AbortController|undefined
+  const manualAbort=new AbortController()
+  function readProcess(file:string,args:string[],options:{timeout:number;maxBuffer:number;signal:AbortSignal}){
+    const result=exec(file,args,{...options,encoding:'utf8'})
+    trackExit(new Promise(resolve=>result.child.once('close',()=>resolve())))
+    return result
+  }
   let lastCount=0
   let sequence=0
   const live=new Map<string,Live&{trace:SpeedTrace;sid?:string}>()
@@ -82,7 +90,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       const source=identify(r.name)
       return source&&settings.sources[source]?[{source,rx:r.rx,tx:r.tx}]:[]
     })}:undefined
-    return {counters,traces,agents,network:settings.enabled&&settings.network,error:s.networkError,traffic}
+    return {sourceIds,windowSpeed,counters,traces,agents,network:settings.enabled&&settings.network,error:s.networkError,traffic}
   }
   function reporting(since?:number){
     recentAgents=undefined
@@ -155,12 +163,20 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     changed(s,detail||notify||lastCount!==count)
     lastCount=count
   }
+  const exits=new Set<Promise<void>>()
+  function trackExit(exit:Promise<void>){
+    exits.add(exit)
+    void exit.then(()=>exits.delete(exit))
+  }
+  function closeWorker(){
+    worker?.postMessage({stop:true})
+    worker=undefined
+  }
   function start(){
     if(stopped||suspended)return
     version++
     if(!settings.all){
-      void worker?.terminate()
-      worker=undefined
+      closeWorker()
       counters=[]
       recentAgents=undefined
       speeds.clear()
@@ -170,7 +186,8 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     }
     if(!worker){
       if(sampleSince!=null)sampleSince=Date.now()
-      const w=worker=new Worker(join(import.meta.dirname,'metrics-worker.js'),{workerData:{directory,home}})
+      const w=worker=new Worker(join(mainDirectory,'metrics-worker.js'),{workerData:{directory,home}})
+      trackExit(new Promise(resolve=>w.once('exit',()=>resolve())))
       w.on('message',msg=>{
         if(w!==worker||msg.version!==version)return
         if(msg.sample&&msg.sample.since===sampleSince){
@@ -272,7 +289,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     if(seq!==sequence)return
     const controller=sampleAbort=new AbortController()
     try{
-      const r=await exec('/usr/bin/nettop',['-P','-n','-x','-L','1','-J','bytes_in,bytes_out'],
+      const r=await readProcess('/usr/bin/nettop',['-P','-n','-x','-L','1','-J','bytes_in,bytes_out'],
         {timeout:3000,maxBuffer:1024*1024,signal:controller.signal})
       if(seq!==sequence)return
       s.networkReady=network!==undefined
@@ -327,7 +344,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
         else if(cmd.remove!=null){if(folders.length>1)folders.splice(cmd.remove,1)}
         else{
           const {canceled,filePaths}=await dialog.showOpenDialog({properties:['openDirectory','multiSelections']})
-          if(canceled)return s
+          if(canceled||stopped)return s
           for(const path of filePaths)if(!folders.includes(path))folders.push(path)
         }
         sources=true
@@ -340,7 +357,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
         update(true)
         const cli=[join(home,'.local/bin/agy'),'/opt/homebrew/bin/agy','/usr/local/bin/agy'].find(p=>existsSync(p))
         if(!cli)throw Error('missing')
-        const result=await exec(cli,['usage'],{timeout:10000,maxBuffer:128*1024})
+        const result=await readProcess(cli,['usage'],{timeout:10000,maxBuffer:128*1024,signal:manualAbort.signal})
         const quotas=agyQuota(result.stdout,Date.now()).filter(q=>q.usedPercent!=null&&q.usedPercent>=0&&q.usedPercent<=100)
         if(!quotas.length)throw Error('unavailable')
         manual=quotas.map(q=>({...q,routeId:'agy',remainingMs:null,stale:false}))
@@ -362,7 +379,7 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
     command,invalidate,sample,reporting,redraw:()=>changed(s,false),usage:()=>report,
     network:()=>settings.enabled&&settings.network,all:()=>settings.all,
     running(n:number){
-      if(n===s.running)return
+      if(stopped||n===s.running)return
       s.running=n
       if(n&&!fast){fast=setInterval(active,1250);void active()}
       if(!n){clearInterval(fast);fast=undefined;live.clear();known.clear();worker?.postMessage({spans})}
@@ -373,9 +390,19 @@ export function monitor(directory:string,home:string,link:ReturnType<typeof shel
       if(value===suspended)return
       suspended=value
       restartTraffic()
-      if(value){clearTimeout(speedTick);speedTick=undefined;void worker?.terminate();worker=undefined}
+      if(value){clearTimeout(speedTick);speedTick=undefined;closeWorker()}
       else{start();invalidate()}
     },
-    stop(){stopped=true;clearTimeout(speedTick);restartTraffic();clearInterval(tick);clearInterval(fast);clearTimeout(pending);void worker?.terminate()},
+    async stop(){
+      stopped=true
+      clearTimeout(speedTick)
+      clearInterval(tick)
+      clearInterval(fast)
+      clearTimeout(pending)
+      restartTraffic()
+      manualAbort.abort()
+      closeWorker()
+      await Promise.all(exits)
+    },
   }
 }

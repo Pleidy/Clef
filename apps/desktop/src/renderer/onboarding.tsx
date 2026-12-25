@@ -1,6 +1,7 @@
-import { MonitorPanel, SessionActivity, useMetrics } from './monitor'
+import { extensions } from '../extensions/renderer'
+import { useExtensions } from './extension-state'
 import { phoneLabel } from './phone-label'
-import { runningCount } from '../metric-sources'
+import { ExtensionCards } from './extension-slots'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Counts, Driver, FilePage, ProviderHealth, ProviderInspection, ServiceStatus } from '@clef/contracts'
 import { type RemoteStatus, type Preferences, type Route } from '../ports'
@@ -31,8 +32,11 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
     resize.observe(content)
     return ()=>resize.disconnect()
   }, [])
-  const metrics=useMetrics()
-  const running=metrics?runningCount(metrics):counts.running
+  const states=useExtensions()
+  const entry=extensions.find(e=>e.useTray)
+  const cards=<ExtensionCards/>
+  const tray=entry?.useTray?.(states[entry.manifest.id]?.phase==='running',cards)
+  const running=tray?.running??counts.running
   const [status,setActive]=useState<RemoteStatus>()
   const active=status?.active,stats=status?.telemetry
   useEffect(()=>{
@@ -54,12 +58,12 @@ export function TrayMenu({ counts, online }: { counts: Counts; online?: boolean 
         <button onClick={()=>void api.remoteDisconnect()}>{t('断开','Disconnect')}</button>
       </div>
     </section>}
-    <MonitorPanel s={metrics}/>
+    {tray?.top??cards}
     <div className="sh-metrics">
       <button onClick={() => api.showPanel('home')}><StatusDot state="running"/><b>{running}</b>{t('进行中', 'Running')}</button>
       <button onClick={() => api.showPanel('inbox')}><StatusDot state="waiting"/><b>{counts.needsYou}</b>{t('需要你', 'Needs you')}</button>
     </div>
-    <SessionActivity s={metrics}/>
+    {tray?.bottom}
     <footer>
       <button onClick={() => void api.popup({action:'settings'})}><Settings/>{t('设置', 'Settings')}</button>
     </footer>

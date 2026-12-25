@@ -1,14 +1,14 @@
-import { sourceIds,type SourceId } from '../../metric-sources'
+import type { usage } from '../main'
 import { sourceName,type Sections,type Service } from './types'
-import { windowSpeed } from '../../main/metric-speed'
 import { difference,fields,zero,type Counter } from './report-ledger'
 import { modelId } from './report-models'
 import { identity } from './report-protocol'
 import type { Ticket } from './report-schedule'
 
-import type { Agent, Sample } from '../../main/usage-source'
-export type { Sample, Metrics } from '../../main/usage-source'
-const order=sourceIds.map(sourceName)
+type SourceId=usage.SourceId
+type Agent=usage.Agent
+export type Sample=usage.Sample
+export type Metrics=usage.Metrics
 const tenth=(n:number)=>Math.round(n*10)/10
 const share=(n:number)=>Math.round(n*1000)/1000
 const redline=2000
@@ -22,11 +22,6 @@ function rates(g:ReturnType<typeof group>){
 function model(id:string){
   return {id,sources:[] as string[],requests:0,output:0,measuredOutput:0,measuredMs:0,generating:0}
 }
-function add(dest:ReturnType<typeof model>,from:Pick<Counter['total'],'requests'|'output'|'measuredOutput'|'measuredMs'>,sources:string[],generating=0){
-  dest.sources=[...new Set([...dest.sources,...sources])].sort((a,b)=>order.indexOf(a)-order.indexOf(b))
-  for(const k of ['requests','output','measuredOutput','measuredMs'] as const)dest[k]+=from[k]
-  dest.generating+=generating
-}
 export function measure(s:Sample,now:number){
   const all=group(),groups=new Map<SourceId,ReturnType<typeof group>>()
   function get(source:SourceId){
@@ -35,7 +30,7 @@ export function measure(s:Sample,now:number){
   }
   for(const trace of s.traces){
     if(!trace.source)continue
-    const output=windowSpeed(trace,now),total=windowSpeed(trace,now,true)
+    const output=s.windowSpeed(trace,now),total=s.windowSpeed(trace,now,true)
     for(const g of [get(trace.source),all]){
       g.output+=output.rate
       g.estimated+=output.estimatedRate
@@ -97,6 +92,13 @@ export class ReportWindow{
   }
   gap(){this.discard({counters:this.last})}
   build(s:Sample,wall:number,correction:number,ticket:Ticket,service:Service,sections:Sections,username:string,deviceId:string,run:string){
+    const {sourceIds}=s
+    const order=sourceIds.map(sourceName)
+    function add(dest:ReturnType<typeof model>,from:Pick<Counter['total'],'requests'|'output'|'measuredOutput'|'measuredMs'>,sources:string[],generating=0){
+      dest.sources=[...new Set([...dest.sources,...sources])].sort((a,b)=>order.indexOf(a)-order.indexOf(b))
+      for(const k of ['requests','output','measuredOutput','measuredMs'] as const)dest[k]+=from[k]
+      dest.generating+=generating
+    }
     const {all,get,groups,generating}=measure(s,wall)
     const use=(key:keyof Sections)=>sections[key]&&service.sections[key]
     const models=new Map<string,ReturnType<typeof model>>()

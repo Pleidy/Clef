@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { setTimeout as pause } from 'node:timers/promises'
 import { app, BrowserWindow } from 'electron'
-import { floating } from '../src/main/gauge'
-import { GaugeFeed } from '../src/main/gauge-feed'
+import { floating } from '../src/extensions/usage/gauge'
+import { GaugeFeed } from '../src/extensions/usage/gauge-feed'
 
 for (const key of ['home','appData','userData','sessionData','crashDumps','logs']) app.setPath(key,process.env.HOME)
 app.dock.hide()
@@ -22,7 +22,7 @@ app.whenReady().then(async()=>{
   feed.cards=(...args)=>cards(...args).map((c,i)=>({...c,title:i===1?'gauge 布局':'构建项目并核对窗口尺寸和实时会话页在不同分辨率下的布局与长对话滚动位置',
     answer:'报告正文与各项检查结果。\n'.repeat(48),progress:command,note:command+'\n正在执行命令'}))
   let route
-  const gauge=floating(feed,r=>{route=r},(key,value)=>{snapshot.settings[key]=value},()=>undefined)
+  const gauge=floating(import.meta.dirname,feed,r=>{route=r},(key,value)=>{snapshot.settings[key]=value},()=>undefined)
   const other=new BrowserWindow({type:'panel',show:false,frame:false,width:90,height:70})
   await other.loadURL('data:text/html,<button>Other</button>')
   other.showInactive()

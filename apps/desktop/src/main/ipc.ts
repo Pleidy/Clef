@@ -1,6 +1,5 @@
 import { AdminError, providerFetch, providerNetwork, requiresExit } from '@clef/provider-admin/network'
 import { WorkflowError } from './workflows'
-import { gaugeDiameter, sourceIds } from '../metric-sources'
 import { service, modelSettings } from './model-config'
 import { keychainServices } from '../resources'
 import { Answer, DecisionKey, MergePreview } from '@clef/contracts'
@@ -18,16 +17,6 @@ const relayAddress = z.url({ protocol: /^wss$/ }).pipe(z.string().refine(value =
 }))
 
 const session = z.string().min(1)
-const metricSource = z.enum(sourceIds)
-const metricRequest = z.discriminatedUnion('action', [
-  z.strictObject({action:z.enum(['read','reload','quota','home'])}),
-  z.strictObject({action:z.literal('toggle'),key:z.enum(['enabled','cpu','memory','speed','weekly','running',
-    'network','floating','gaugeDetail','animate','manual','all','codexQuota','desktopQuota','agyQuota', ...metricSource.options]),value:z.boolean()}),
-  z.strictObject({action:z.literal('pin'),key:z.string().max(512)}),
-  z.strictObject({action:z.literal('gaugeSize'),size:z.int().min(gaugeDiameter.min).max(gaugeDiameter.max),preview:z.boolean().optional()}),
-  z.strictObject({action:z.literal('reveal'),source:metricSource,index:z.int().nonnegative()}),
-  z.strictObject({action:z.literal('folder'),source:metricSource,remove:z.int().nonnegative().optional(),reset:z.boolean().optional()}),
-])
 const request = z.discriminatedUnion('method', [
   z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile']), href: z.string(), externalId: session.optional() }),
   z.strictObject({ method: z.literal('previewExternalImage'), nativeId: z.guid(), file: z.string().min(1), original: z.boolean() }),
@@ -36,7 +25,6 @@ const request = z.discriminatedUnion('method', [
   z.strictObject({method:z.literal('extension'),id:session,command:z.unknown()}),
   z.strictObject({method:z.literal('manageExtension'),id:session,action:z.enum(['enable','disable','clear'])}),
   z.strictObject({method:z.literal('popup'),command:z.union([z.strictObject({action:z.literal('resize'),height:z.int().min(100).max(4000)}),z.strictObject({action:z.literal('settings')})])}),
-  z.strictObject({ method: z.literal('metrics'), command: metricRequest }),
   z.strictObject({ method: z.literal('watchSessions') }),
   z.strictObject({ method: z.literal('showTree'), turns: z.union([z.boolean(), z.array(session)]) }),
   z.strictObject({ method: z.literal('showSession'), session: z.union([session, z.array(session)]).nullable(), reset: session.optional() }),
@@ -76,7 +64,6 @@ interface Frame {
 interface Services {
   extensions?: ReturnType<typeof import('./extensions').extensionHost>
   popup?(command: Extract<DesktopRequest,{method:'popup'}>['command']):void
-  metrics?(command: z.infer<typeof metricRequest>): Promise<unknown>
   workflows?(call: object): Promise<unknown>
   triggers?(call: object): Promise<unknown>
   files?: ReturnType<typeof localFiles>
@@ -98,7 +85,6 @@ async function dispatch(call: DesktopRequest, services: Services) {
     case 'extension': return services.extensions!.command(call.id,call.command)
     case 'manageExtension': return services.extensions!.manage(call.id,call.action)
     case 'popup': return services.popup!(call.command)
-    case 'metrics': return services.metrics?.(call.command)
     case 'workflowsList': return services.workflows!({ op: 'list' })
     case 'workflowSave': return services.workflows!({ op: 'save', workflow: call.workflow })
     case 'workflowDelete': return services.workflows!({ op: 'delete', id: call.id })

@@ -568,8 +568,8 @@ export default {
   canResume:directory=>savedReport(directory)?.enabled===true,
   accounts:directory=>savedReport(directory)?.profiles.map(p=>p.service.origin) ?? [],
   ledger:ReportLedger,
-  start({directory,keychain,usage,publish}) {
-    const report=liveReport({directory,keychain,metrics:usage,change:publish})
+  start({directory,keychain,dependencies,publish}) {
+    const report=liveReport({directory,keychain,metrics:dependencies.usage as import('../main').usage.UsageSource,change:publish})
     if (!report.view().enabled) void report.command({op:'open'})
     return {
       command:value=>report.command(reportRequest.parse(value)),
@@ -577,4 +577,4 @@ export default {
       stop:report.stop,
     }
   },
-} satisfies MainExtension
+} satisfies MainExtension & {ledger:typeof ReportLedger}

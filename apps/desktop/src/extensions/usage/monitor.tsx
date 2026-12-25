@@ -1,23 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Clock, RefreshCw, Database } from '@clef/desktop-ui'
-import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricFlag } from '../ports'
-import { compactTokens as compact, windowLabel } from './home/usage-summary'
-import { t } from './language'
-import { gaugeDiameter, metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from '../metric-sources'
+import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricFlag } from './types'
+import { compactTokens as compact } from '../../renderer/home/usage-summary'
+import { windowLabel } from './quotas'
+import { t } from '../../renderer/language'
+import { gaugeDiameter, metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from './metric-sources'
 import './monitor.css'
-import { ExtensionCards } from './extension-slots'
+import { manifest } from './manifest'
+
+export const readMetrics=(command:MetricCommand={action:'read'})=>window.clef.extension<MetricSnapshot>(manifest.id,command)
 
 export function useMetrics(enabled=true){
   const [data,set]=useState<MetricSnapshot>()
   useEffect(()=>{
-    if(!enabled||!window.clef?.metrics)return
+    if(!enabled)return
     let active=true
     let received=false
-    const dispose=window.clef.onMetrics(s=>{received=true;if(active)set(s)})
-    void window.clef.metrics().then(s=>{if(active&&!received)set(s)}).catch(()=>{})
+    const dispose=window.clef.onExtension<MetricSnapshot>(manifest.id,s=>{received=true;if(active)set(s)})
+    void readMetrics().then(s=>{if(active&&!received)set(s)}).catch(()=>{})
     return ()=>{active=false;dispose()}
   },[enabled])
-  return data
+  return enabled?data:undefined
 }
 
 function TrafficStatus({s}:{s:MetricSnapshot}){
@@ -43,7 +46,7 @@ function QuotaGroups({s}:{s:MetricSnapshot}){
     return <button type="button" key={key} className="mt-quota" aria-pressed={pinned} aria-label={name}
       title={[name,stamp(q.updatedAt),q.source,pinned?t('取消固定','Unpin'):t('固定到菜单栏','Pin to menu bar')].join(' · ')}
       disabled={!pinned&&(q.stale||q.usedPercent==null)}
-      onClick={()=>void window.clef.metrics({action:'pin',key:pinned?'':key})}>
+      onClick={()=>void readMetrics({action:'pin',key:pinned?'':key})}>
       {extra&&<span className="clip">{windowLabel(q.window,t)}</span>}
       {settings.weekly&&q===selected&&<i aria-hidden="true">{pinned?'✓':'•'}</i>}
       <b data-low={!q.stale&&(q.usedPercent??0)>80}>{amount}</b>
@@ -77,13 +80,12 @@ function QuotaGroups({s}:{s:MetricSnapshot}){
       </div>
     })}</div>}
     {settings.pin&&!selected&&settings.weekly&&<div className="mt-line mt-dim">{t('固定额度暂无记录','Pinned quota unavailable')}
-      <button onClick={()=>void window.clef.metrics({action:'pin',key:''})}>{t('取消固定','Unpin')}</button></div>}
+      <button onClick={()=>void readMetrics({action:'pin',key:''})}>{t('取消固定','Unpin')}</button></div>}
   </>
 }
 
-export function MonitorPanel({s}:{s?:MetricSnapshot}){
+function MonitorPanel({s,cards}:{s:MetricSnapshot;cards:ReactNode}){
   const [history,show]=useState(false)
-  if(!s?.settings.enabled)return null
   const {today,trend,rate,settings}=s
   const peak=Math.max(10,...trend)
   const points=Array.from({length:40},(_,i)=>[i*3,37-(trend[i-40+trend.length]||0)*32/peak].join(',')).join(' ')
@@ -114,7 +116,7 @@ export function MonitorPanel({s}:{s?:MetricSnapshot}){
       </div>
     </>}
     <QuotaGroups s={s}/>
-    <ExtensionCards/>
+    {cards}
     <div className="mt-line mt-sys"><span>CPU <b>{s.cpu==null?'—':s.cpu+'%'}</b></span>
       <span title={t('应用、系统常驻和压缩内存，不含可回收文件缓存','App, wired and compressed memory. Excludes file cache.')}>{t('内存','RAM')} <b>{s.memory==null?'—':s.memory+'%'}</b></span></div>
     {settings.network&&<div className="mt-list">
@@ -127,7 +129,16 @@ export function MonitorPanel({s}:{s?:MetricSnapshot}){
   </section>
 }
 
-export function SessionActivity({s}:{s?:MetricSnapshot}){
+export function useTray(enabled:boolean,cards:ReactNode){
+  const s=useMetrics(enabled)
+  return {
+    running:s?runningCount(s):undefined,
+    top:s?.settings.enabled?<MonitorPanel s={s} cards={cards}/>:cards,
+    bottom:<SessionActivity s={s}/>,
+  }
+}
+
+function SessionActivity({s}:{s?:MetricSnapshot}){
   if(!s?.settings.enabled||!s.agents.length)return null
   const english=document.documentElement.lang==='en'
   return <section className="mt mt-agents" aria-label={t('会话执行','Session activity')}>
@@ -150,13 +161,13 @@ function GaugeSlider({initial, warn}:{initial:number; warn:(failed:boolean)=>voi
     setSize(value)
     pending.current=preview ? value : null
     warn(false)
-    void window.clef.metrics({action:'gaugeSize',size:value,preview}).catch(()=>warn(true))
+    void readMetrics({action:'gaugeSize',size:value,preview}).catch(()=>warn(true))
   }
   function commit(){
     if(pending.current!==null)change(pending.current)
   }
   useEffect(()=>()=> {
-    if(pending.current!==null)void window.clef.metrics({action:'gaugeSize',size:pending.current}).catch(()=>{})
+    if(pending.current!==null)void readMetrics({action:'gaugeSize',size:pending.current}).catch(()=>{})
   },[])
   const label=t('悬浮窗大小','Gauge size')
   return <div className="mt-line mt-size">
@@ -188,7 +199,7 @@ export function MetricOptions({s}:{s?:MetricSnapshot}){
   const {settings:p}=s
   const run=async(cmd:MetricCommand)=>{
     wait(true);warn(false)
-    try{await window.clef.metrics(cmd);time(Date.now())}catch{warn(true)}finally{wait(false)}
+    try{await readMetrics(cmd);time(Date.now())}catch{warn(true)}finally{wait(false)}
   }
   const toggle=(key:Flag,title:string,disabled=false)=>{
     const value=key in p.sources?p.sources[key as MetricSource]:p[key as Exclude<Flag,MetricSource>]

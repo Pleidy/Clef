@@ -12,3 +12,9 @@ export function ExtensionCards() {
   const states=useExtensions()
   return extensions.map(({manifest,Card})=>Card&&states[manifest.id]?.phase==='running'&&<Card key={manifest.id}/>)
 }
+
+export function useOverviewExtension(){
+  const states=useExtensions()
+  const entry=extensions.find(e=>e.useOverview)
+  return {entry,enabled:!!entry&&states[entry.manifest.id]?.phase==='running'}
+}

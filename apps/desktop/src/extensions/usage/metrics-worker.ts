@@ -1,19 +1,19 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
-import * as registry from '../extensions/main'
-import type { MainExtension } from './extensions'
+import * as registry from '../main'
+import { manifest } from './manifest'
 import { LocalIndex, desktopWindows } from './metrics-index'
-import type { MetricSettings, MetricSource, NativeStats, MeterQuota } from '../ports'
+import type { MetricSettings, MetricSource, NativeStats, MeterQuota } from './types'
 import { readCache, runningServer } from './local-quotas'
-import { sourceIds } from '../metric-sources'
+import { sourceIds } from './metric-sources'
 import { TranscriptWatch } from './metric-watch'
 import { activitySource } from './metric-activity'
 import { cooldownMs } from './meter'
 
 const {directory,home}=workerData
-const entries:MainExtension[]=Object.values(registry)
-const index=new LocalIndex(join(directory,'metrics-v1.sqlite'),entries.find(entry=>entry.ledger)?.ledger)
+const entries:{manifest:{requires:readonly string[]};ledger?:ConstructorParameters<typeof LocalIndex>[1]}[]=Object.values(registry)
+const index=new LocalIndex(join(directory,'metrics-v1.sqlite'),entries.find(entry=>entry.ledger&&entry.manifest.requires.includes(manifest.id))?.ledger)
 const port=parentPort!
 const claude=join(home,'Library/Application Support/Claude')
 const watches:FSWatcher[]=[]
@@ -202,6 +202,7 @@ function step(){
 }
 
 port.on('message',msg=>{
+  if(msg.stop){index.db.close();process.exit(0)}
   if('sampleSince' in msg){
     index.sampleFrom(msg.sampleSince)
     if(!msg.settings){

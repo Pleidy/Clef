@@ -22,7 +22,7 @@ function context(directory:string) {
   return {
     directory,store:fileSettings(directory),keychain:{get:vi.fn(),set:vi.fn(),delete:vi.fn()},
     publish:vi.fn(),notify:vi.fn(),open:vi.fn(),t:(zh:string)=>zh,
-    usage:{network:()=>false,all:()=>true,sample:vi.fn(),reporting:vi.fn()},
+    desktop:undefined!,
   }
 }
 it('starts requirements first, stops dependents first and waits for asynchronous shutdown',async()=>{
@@ -30,6 +30,17 @@ it('starts requirements first, stops dependents first and waits for asynchronous
   const log:string[]=[]
   const base=entry('base',log)
   const child=entry('child',log,['base'],true)
+  const source={sample:vi.fn()}
+  base.start=({dependencies})=>{
+    expect(dependencies).toEqual({})
+    log.push('+base')
+    return {provide:source,async stop(){log.push('-base')}}
+  }
+  child.start=({dependencies})=>{
+    expect(dependencies).toEqual({base:source})
+    log.push('+child')
+    return {async stop(){log.push('-child')}}
+  }
   const host=extensionHost([child,base],context(dir.path))
   await host.initialize()
   expect(log).toEqual(['+base','+child'])
@@ -75,7 +86,6 @@ it('imports legacy flags only on first launch',async()=>{
   write('settings',{remoteControl:{enabled:true}})
   await extensionHost(entries,ctx).initialize()
   write('modeldial',{data:{enabled:false}})
-  write('live-report',{enabled:false})
   write('settings',{})
   await extensionHost(entries,ctx).initialize()
   expect(JSON.parse(readFileSync(join(dir.path,'extensions.json'),'utf8')).enabled)

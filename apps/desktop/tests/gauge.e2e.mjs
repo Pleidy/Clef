@@ -8,7 +8,7 @@ import { build } from 'vite'
 
 using dir=mkdtempDisposableSync(join(tmpdir(),'clef-gauge-'))
 for (const [input,format,entryFileNames] of [
-  ['tests/gauge-window.mjs','es','main/test.mjs'],['src/preload/gauge.ts','cjs','preload/gauge.cjs']
+  ['tests/gauge-window.mjs','es','main/test.mjs'],['src/extensions/usage/gauge-preload.ts','cjs','preload/gauge.cjs']
 ]) {
   await build({configFile:false,ssr:{noExternal:true,external:['electron']},build:{
     ssr:true,target:'node24',outDir:dir.path,emptyOutDir:false,

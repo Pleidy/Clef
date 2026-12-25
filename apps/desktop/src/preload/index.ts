@@ -23,8 +23,6 @@ const api: DesktopApi = {
   extension:(id,command)=>invoke({method:'extension',id,command}),
   onExtension:(id,listener)=>listen('extension/'+id,listener),
   popup:command=>invoke({method:'popup',command}),
-  metrics: (command = {action:'read'}) => invoke({method:'metrics', command}),
-  onMetrics: listener => listen('metrics', listener),
   activityImage: (turn, artifactId, original) => invoke({ method: 'activityImage', turn, artifactId, original }),
   turnActivity(turn, live, listener) {
     const token = crypto.randomUUID()

@@ -59,7 +59,7 @@ export function ExtensionPage({entry,entries,states,open,visible}:{
     const required=enable?others.map(name).join(t('、',', ')):title
     const dependency=others.length?t(requires+'依赖'+required+'。',requires+' requires '+required+'. '):''
     ask({action,title:enable?t('启用'+names+'？','Enable '+names+'?'):t('停用'+names+'？','Disable '+names+'?'),
-      body:(warning??'')+dependency+(enable?t('启用后可继续使用原有设置。','Your existing settings will be used.'):t('停用后数据和设置都会保留。','Your data and settings will be kept.')),
+      body:(warning??'')+dependency+(enable?t('启用后可继续使用原有设置。','Your existing settings will be used.'):entry.disableMessage?.()??t('停用后数据和设置都会保留。','Your data and settings will be kept.')),
       button:others.length>1 ? (enable?t('全部启用','Enable all'):t('全部停用','Disable all')) :
         enable?t('启用这两项','Enable both'):others.length?t('停用这两项','Disable both'):t('停用','Disable')})
   }
@@ -73,7 +73,7 @@ export function ExtensionPage({entry,entries,states,open,visible}:{
         {t('清除数据…','Clear data…')}</button></div>}
   </>
   const failed=phase==='failed'||phase==='stopFailed'
-  return <Header.Provider value={{title,summary:t(...manifest.summary),control,phase}}>
+  return <Header.Provider value={{title,summary:t(...(phase==='disabled'&&manifest.disabledSummary||manifest.summary)),control,phase}}>
     <div className="extension-page" aria-busy={busy}>
       {!state.managed||phase==='running'||phase==='stopping'?<Page open={open} visible={visible}/>:<>
         <ExtensionHeader/>

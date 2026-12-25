@@ -1,4 +1,3 @@
-.sh-tray{max-height:100vh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .mt,.mt-options{font-variant-numeric:tabular-nums}
 .mt{margin:0 10px}
 .mt-line,.mt-head,.mt-options summary,.mt-flags,.mt-switch{display:flex;align-items:center;gap:8px}
@@ -52,7 +51,7 @@
 .mt-options button{color:var(--clef-accent);justify-self:start}
 .mt-options button:disabled{opacity:.5}
 .mt-options [role=alert]{color:var(--clef-amber)}
-.mt-caption{display:flex;align-items:center;min-height:29px;margin:6px -4px 0 0;border-top:1px solid var(--clef-line);padding-top:4px}
+.mt-caption{display:flex;align-items:center;min-height:29px;margin:6px 0 0;border-top:1px solid var(--clef-line);padding-top:4px}
 .mt-caption small{margin:0 auto 0 8px;font-size:11px}
 .mt-windows{max-height:158px;overflow:auto;scrollbar-width:thin;margin:0 -4px 4px 0}
 .mt-platform,.mt-family-row{display:flex;align-items:center;min-width:0}

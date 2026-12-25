@@ -1,0 +1,39 @@
+/* Usage */
+.quota {
+  padding: 12px 0;
+  .pref-icon { width: 25px; height: 25px }
+}
+.quota-windows {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px 28px; margin-top: 10px; font-variant-numeric: tabular-nums;
+  .stretch { color: var(--clef-ink) }
+  progress { appearance: none; display: block; width: 100%; height: 7px; margin: 7px 0; border: 0; border-radius: 4px; overflow: hidden; color: inherit }
+  progress::-webkit-progress-bar { background: var(--clef-panel) }
+  progress::-webkit-progress-value { background: currentColor; border-radius: 4px }
+  small { gap: 5px }
+  [data-stale=true] { color: var(--clef-amber) }
+}
+.pref-page .usage-metrics {
+  grid-template-columns: 1.05fr 1fr 1fr .85fr; margin-top: 0; padding: 10px 0 6px; border: 0; font-variant-numeric: tabular-nums;
+  > div + div { padding-left: 18px }
+  strong { display: block; font-size: 22px; line-height: 30px; margin: 3px 0; letter-spacing: -.5px }
+  small { padding: 0 }
+}
+.usage-breakdown { gap: 6px 18px; padding: 10px 0 2px; color: var(--clef-soft) }
+.usage-breakdown:empty { display: none }
+.usage-sources {
+  summary { margin: 22px 0 4px }
+  &[open] summary { border-bottom: 1px solid var(--clef-line); padding-bottom: 8px }
+  .pref-list .pref-row { padding: 9px 0 }
+  code { width: 35% }
+}
+
+@media (max-width:960px) {
+  .pref-page .usage-metrics {
+    grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px;
+    > div:nth-child(3) { padding: 0; border: 0 }
+  }
+}
+@media (max-width:760px) {
+  .quota-windows { grid-template-columns:1fr; gap:12px }
+  .usage-sources code { width:auto }
+}

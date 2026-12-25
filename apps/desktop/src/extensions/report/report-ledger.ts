@@ -1,7 +1,7 @@
-import type { Counter, UsageRow } from '../../main/usage-source'
-export type { Counter } from '../../main/usage-source'
+import type { usage } from '../main'
+export type Counter=usage.Counter
+type UsageRow=usage.UsageRow
 import { modelId } from './report-models'
-import { duration } from '../../main/metric-speed'
 
 export function zero(){
   return {requests:0,output:0,input:0,cachedInput:0,cacheWriteInput:0,reasoning:0,measuredOutput:0,measuredMs:0}
@@ -20,7 +20,7 @@ export function difference(rows:Counter[],base:Counter[]){
 export class ReportLedger{
   private seen=new Map<string,{added:Delta;start?:number}|null>()
   private counters=new Map<string,Counter>()
-  constructor(readonly since:number){}
+  constructor(readonly since:number,private duration:(start:number,end:number)=>number){}
   has(key:string){return this.seen.has(key)}
   exclude(key:string){
     if(this.seen.size>=65536)this.seen.delete(this.seen.keys().next().value!)
@@ -38,7 +38,7 @@ export class ReportLedger{
       old={added:zero(),start:r.start??(r.ms?r.at-r.ms:undefined)}
       this.seen.set(r.key,old)
     }
-    const ms=r.partial?0:old.start==null?r.ms:duration(old.start,r.at)
+    const ms=r.partial?0:old.start==null?r.ms:this.duration(old.start,r.at)
     const value:Delta={requests:1,input:r.input,output:r.output,cachedInput:r.cachedInput,cacheWriteInput:r.cacheWriteInput,
       reasoning:r.reasoning,measuredOutput:ms?r.output:0,measuredMs:ms}
     const model=modelId(r.model,r.provider),id=r.source+':'+model

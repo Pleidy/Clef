@@ -1,20 +1,51 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { keychainServices, MissingKey, type macKeychain } from '@clef/keychain'
-import type { ExtensionStates, Settings, SettingsStore } from '../ports'
+import type { ExtensionStates, Settings, SettingsStore, SessionRow, Route, SettingsPage } from '../ports'
 import { related, type Manifest } from '../extensions/manifest'
-import type { UsageLedger, UsageSource } from './usage-source'
+import type { DesktopNotice, ListPatch } from '@clef/contracts'
+import type { shellLink } from './link'
+import type { Sessions } from './sessions'
 
-type Context = {
+type Desktop = {
+  mainDirectory:string
+  home:string
+  link:ReturnType<typeof shellLink>
+  summaries:Map<string,SessionRow>
+  notices:DesktopNotice[]
+  chats:ListPatch['chats']
+  masterTitles:Map<string,string>
+  watch(ids:string[]|null):void
+  sessions():Sessions|undefined
+  navigate(route:Route):void
+  popup():boolean
+  running():number
+  locked():boolean
+  alarm():string|undefined
+}
+
+export type Context = {
   directory:string
   keychain:ReturnType<typeof macKeychain>
-  usage:UsageSource
+  desktop:Desktop
+  dependencies:Record<string,unknown>
   open():void
-  publish(value:unknown):void
+  publish(value:unknown,target?:'popup'|'window'):void
   notify(title:string, body:string):void
   t(zh:string,en:string):string
 }
 type Runtime = {
+  provide?:unknown
+  popupSettings?:SettingsPage
+  activity?:{
+    running(count:number):void
+    invalidate():void
+    changed():void
+    expanded():boolean
+    dispose():void
+    redraw():void
+    tray():{title:string;tooltip:string;image():Electron.NativeImage|undefined}
+  }
   command?(value:unknown):unknown
   suspend?(paused:boolean):void | Promise<void>
   alarm?():string | undefined
@@ -26,13 +57,12 @@ export type MainExtension = {
   canResume?(directory:string):boolean
   start?(context:Context):Runtime | Promise<Runtime>
   accounts?(directory:string,service:string):string[]
-  ledger?:new (since:number)=>UsageLedger
 }
-type Host = Omit<Context,'open'|'publish'|'notify'> & {
+type Host = Omit<Context,'dependencies'|'open'|'publish'|'notify'> & {
   store:SettingsStore
   open(id:string):void
   notify(id:string,title:string,body:string):void
-  publish(channel:string,value:unknown):void
+  publish(channel:string,value:unknown,target?:'popup'|'window'):void
 }
 
 function failure(id:string,error:unknown) {
@@ -68,7 +98,8 @@ export function extensionHost(entries:MainExtension[], host:Host) {
       if (start) {
         const runtime=await start({
           ...host,
-          publish:value=>publish('extension/'+id,value),
+          dependencies:Object.fromEntries(manifest.requires.map(key=>[key,running.get(key)?.provide])),
+          publish:(value,target)=>publish('extension/'+id,value,target),
           open:()=>host.open(id),
           notify:(title,body)=>host.notify(id,title,body),
         })
@@ -182,6 +213,8 @@ export function extensionHost(entries:MainExtension[], host:Host) {
       return operation
     },
     command:(id:string,value:unknown)=>running.get(id)?.command?.(value),
+    activity:()=>[...running.values()].find(r=>r.activity)?.activity,
+    popupSettings:()=>[...running.values()].find(r=>r.popupSettings)?.popupSettings,
     alarm:()=>[...running.values()].find(r=>r.alarm)?.alarm?.(),
     suspend(paused:boolean) {
       for (const runtime of running.values()) void runtime.suspend?.(paused)

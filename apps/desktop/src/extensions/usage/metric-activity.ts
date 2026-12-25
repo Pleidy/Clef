@@ -1,4 +1,4 @@
-import type { MetricPhase, MetricSource } from '../ports'
+import type { MetricPhase, MetricSource } from './types'
 import { eventTime } from './source-records'
 import { createHash } from 'node:crypto'
 

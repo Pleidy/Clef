@@ -1,5 +1,5 @@
 import { ipcRenderer } from 'electron'
-import type { Card, GaugeModel, PanelModel } from '../main/gauge-model'
+import type { Card, GaugeModel, PanelModel } from './gauge-model'
 
 const el = (id: string) => document.getElementById(id)!
 function text(node: Element, value: string) {

@@ -5,6 +5,7 @@ export interface Manifest {
   id:string
   name:Label
   summary:Label
+  disabledSummary?:Label
   keywords:string
   requires:readonly string[]
   data:{

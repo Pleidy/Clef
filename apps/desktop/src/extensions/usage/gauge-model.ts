@@ -1,5 +1,5 @@
-import { metricSources, gaugeDiameter, meterPhase, phaseLabel, pinnedQuota, pinnedWindow, quotaName, quotaPercent, runningCount, trafficRates } from '../metric-sources'
-import type { MetricSnapshot } from '../ports'
+import { metricSources, gaugeDiameter, meterPhase, phaseLabel, pinnedQuota, pinnedWindow, quotaName, quotaPercent, runningCount, trafficRates } from './metric-sources'
+import type { MetricSnapshot } from './types'
 import type { UsageReport } from '@clef/contracts'
 import type { GaugeFeed } from './gauge-feed'
 import { localDay } from './meter'

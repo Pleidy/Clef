@@ -241,11 +241,11 @@ it('subscribes only to the visible detail and resumes the last complete watermar
     const subscriptions = () => frames.flatMap(f => f.type === 'command' && f.body.kind === 'subscribe' ? [f.body] : [])
     sessions.show('first')
     const traffic = frames.length
-    sessions.showGauge(['first'])
+    sessions.watchSessions(['first'])
     sessions.show(null)
     expect(sessions.showing('first')).toBe(false)
     sessions.show('first')
-    sessions.showGauge(null)
+    sessions.watchSessions(null)
     expect(frames).toHaveLength(traffic)
     const first = subscriptions()[1]
     expect(first.history).toBeDefined()
@@ -319,7 +319,7 @@ it('subscribes only to the visible detail and resumes the last complete watermar
     sessions.showTree(true)
     expect(subscriptions().slice(-2).map(s => s.cursor)).toEqual([overview.cursor, branchCursor])
 
-    sessions.showGauge(['first'])
+    sessions.watchSessions(['first'])
     sessions.show('first')
     sessions.show(null)
     sessions.showTree(false)
@@ -336,7 +336,7 @@ it('subscribes only to the visible detail and resumes the last complete watermar
       sessions.show('first')
       expect(subscriptions()).toHaveLength(count)
     }
-    sessions.showGauge(null)
+    sessions.watchSessions(null)
     expect(sessions.showing('first')).toBe(true)
   } finally {
     sessions.close()

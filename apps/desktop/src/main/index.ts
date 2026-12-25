@@ -1,11 +1,5 @@
 import * as registry from '../extensions/main'
-import { extensionHost } from './extensions'
-import { monitor } from './metrics'
-import { titleFor } from './meter'
-import { trayImage } from './tray-metrics'
-import { pinnedQuota, quotaName } from '../metric-sources'
-import { GaugeFeed } from './gauge-feed'
-import { floating } from './gauge'
+import { extensionHost, type Context } from './extensions'
 import { randomUUID } from 'node:crypto'
 import { LocalEngine } from '@clef/client-runtime/local'
 import type { ServiceStatus } from '@clef/contracts'
@@ -82,8 +76,8 @@ const triggers = triggerClient(directory, event => {
 const summaries = new Map<string, SessionRow>()
 const runs = new Map<string, Set<string>>()
 const center = notificationCenter(directory, store, local, navigate, (items, quickItems, needsYou) => {
-  feed.notices=items
-  gauge.changed()
+  desktop.notices=items
+  extensions?.activity()?.changed()
   publish('notices', items)
   publish('quickNotices', quickItems)
   if (counts.needsYou !== needsYou) publishCounts({ ...counts, needsYou })
@@ -114,8 +108,8 @@ const remote = remoteController(app.isPackaged ? join(process.resourcesPath,'rem
   setTimeout(()=>notice.close(),4000).unref()
 })
 const link = shellLink(directory, center.receive, event => publish('terminal', event), value=>{
-  feed.chats = value.chats
-  gauge.changed()
+  desktop.chats = value.chats
+  extensions?.activity()?.changed()
   center.setNoted(value.noted ?? [])
   publish('preferences',value)
 },()=>{publish('settingsChanged',true);remote.refresh()},remote.devices,remote.offline)
@@ -129,25 +123,27 @@ let window: BrowserWindow | undefined
 let popup: BrowserWindow | undefined
 
 let extensions:ReturnType<typeof extensionHost>
-let metrics: ReturnType<typeof monitor> | undefined
-const feed = new GaugeFeed(summaries, command=>link.query({type:'provider.admin',requestId:randomUUID(),command}),
-  ids=>{
+const desktop:Context['desktop']={
+  mainDirectory:import.meta.dirname,home:process.env.HOME??app.getPath('home'),link,summaries,
+  notices:[],masterTitles:new Map(),chats:undefined,
+  popup:()=>!!popup,sessions:()=>sessions,navigate,running:()=>counts.running,locked:()=>locked,alarm:()=>extensions.alarm(),
+  watch(ids){
     if (ids && !sessions) {
       startOverview()
       initial = undefined
       sessions!.showTree(false)
     }
-    sessions?.showGauge(ids)
+    sessions?.watchSessions(ids)
     if (!window && !ids) {
       sessions?.close()
       sessions=undefined
     }
-  }, ()=>sessions, ():void=>gauge.changed())
-const gauge = floating(feed, navigate, (key,value)=>{ void metrics?.command({action:'toggle',key,value}) }, ()=>metrics?.usage())
+  }
+}
 let quitting = false
 app.once('before-quit', () => {
   quitting = true
-  gauge.dispose()
+  extensions?.activity()?.dispose()
 })
 let lastTitle=''
 function popupHeight(){return Math.min(screen.getDisplayMatching(tray.getBounds()).workArea.height-12,remote.status().active?774:706)}
@@ -178,13 +174,13 @@ function send(win: BrowserWindow, channel: string, data: unknown) {
   if (!frame.isDestroyed() && frame.url === page) frame.send(channel, JSON.stringify(data))
 }
 
-function publish(channel: string, data: unknown) {
-  if (window) send(window, channel, data)
-  if (popup && (channel.startsWith('extension/') || channel === 'extensions' || channel === 'counts' || channel === 'service')) send(popup, channel, data)
+function publish(channel: string, data: unknown, target?:'popup'|'window') {
+  if (target!=='popup' && window) send(window, channel, data)
+  if (target!=='window' && popup && (channel.startsWith('extension/') || channel === 'extensions' || channel === 'counts' || channel === 'service')) send(popup, channel, data)
 }
 
 function publishCounts(next: Counts) {
-  metrics?.running(next.running)
+  extensions.activity()?.running(next.running)
   counts = next
   updatePower()
   publish('counts', counts)
@@ -258,19 +254,19 @@ function startOverview() {
   initial = []
   sessions = new Sessions(local, event => {
     if (event.kind === 'projection' && !event.session && !event.agentTurn) {
-      if (event.reset) { summaries.clear(); runs.clear(); feed.masterTitles.clear() }
-      if(event.items.some(({item})=>item.kind==='sessionSummary'&&['completed','failed','stopped'].includes(item.value.state)))metrics?.invalidate()
+      if (event.reset) { summaries.clear(); runs.clear(); desktop.masterTitles.clear() }
+      if(event.items.some(({item})=>item.kind==='sessionSummary'&&['completed','failed','stopped'].includes(item.value.state)))extensions.activity()?.invalidate()
       for (const { item } of event.items) {
         if (item.kind === 'sessionSummary') summaries.set(JSON.stringify([item.value.run, item.value.session]), item.value)
         if (item.kind === 'orchestrationRun') {
           const { masterSessionId, run } = item.value
-          if (item.value.masterTitle && !feed.masterTitles.has(masterSessionId)) feed.masterTitles.set(masterSessionId,item.value.masterTitle)
+          if (item.value.masterTitle && !desktop.masterTitles.has(masterSessionId)) desktop.masterTitles.set(masterSessionId,item.value.masterTitle)
           if (!runs.has(masterSessionId)) runs.set(masterSessionId, new Set())
           runs.get(masterSessionId)!.add(run)
         }
       }
     }
-    if (event.kind==='projection' || event.kind==='block') gauge.changed()
+    if (event.kind==='projection' || event.kind==='block') extensions?.activity()?.changed()
     if (initial) initial.push(event)
     else if (window) send(window, 'sessions', event)
   })
@@ -314,16 +310,7 @@ function createWindow(menu: boolean) {
         }
         return
       }
-      setImmediate(()=>navigate({panel:'settings',settingsPage:'usage'}))
-    },
-    metrics: async cmd=>{
-      if(cmd.action==='gaugeSize' && cmd.preview){
-        const snapshot=await metrics?.command(cmd)
-        if(snapshot)gauge.update(snapshot,language==='en',locked,!!extensions.alarm())
-        return
-      }
-      if(cmd.action==='home')setImmediate(()=>navigate({panel:'home'}))
-      return metrics?.command(cmd)
+      setImmediate(()=>navigate({panel:'settings',settingsPage:extensions.popupSettings()}))
     },
     store, keychain, engine, sessions: view, triggers: triggers.request, workflows: workflows.request,
     files: localFiles(directory, brainRoot, summaries, command =>
@@ -351,6 +338,7 @@ function createWindow(menu: boolean) {
     async shell(call) {
       if ((call.method === 'ready' || call.method === 'setLanguage') && language !== call.language) {
         language = call.language
+        extensions.activity()?.redraw()
         menus()
       }
       if (call.method === 'ready') {
@@ -389,7 +377,7 @@ function createWindow(menu: boolean) {
     if (menu) { view.close(); popup = undefined }
     else {
       window = undefined
-      if (gauge.expanded()) {
+      if (extensions.activity()?.expanded()) {
         view.show(null)
         view.showTree(false)
       } else {
@@ -429,35 +417,31 @@ if (!app.requestSingleInstanceLock()) {
     trayIcon.setTemplateImage(true)
     tray = new Tray(trayIcon)
     tray.setToolTip(productName)
-    metrics=monitor(directory,process.env.HOME??app.getPath('home'),link,summaries,(snapshot,detail)=>{
-      const title=titleFor(snapshot,language==='en')
-      const q=snapshot.settings.weekly&&pinnedQuota(snapshot.quotas,snapshot.settings.pin)
-      const alert=extensions?.alarm()
-      const alarm=!!alert
-      const tooltip=(title?' · '+title+(q?' · '+quotaName(q):''):'')+(alert?' · '+alert:'')
-      if(lastTitle!==tooltip){
-        const icon=title&&trayImage(snapshot,language==='en',alarm)
-        tray.setImage(icon||trayIcon)
-        tray.setTitle(icon?'':title,{fontType:'monospacedDigit'})
-        tray.setToolTip(productName+(remote.status().active?' · '+t('远程控制中','Remote control active'):'')+tooltip)
-        lastTitle=tooltip
-      }
-      if(popup)send(popup,'metrics',{...snapshot,data:{...snapshot.data,daily:{}},
-        history:Object.fromEntries(Object.entries(snapshot.history).sort(([a],[b])=>b.localeCompare(a)).slice(0,7))})
-      if(window&&detail)send(window,'metrics',snapshot)
-      gauge.update(snapshot,language==='en',locked,alarm)
-    })
+    function renderTray() {
+      if(locked||quitting)return
+      const item=extensions.activity()?.tray()
+      const alert=extensions.alarm()
+      const tooltip=(item?.tooltip??'')+(alert?' · '+alert:'')
+      if(lastTitle===tooltip)return
+      const icon=item?.title&&item.image()
+      tray.setImage(icon||trayIcon)
+      tray.setTitle(icon?'':item?.title??'',{fontType:'monospacedDigit'})
+      tray.setToolTip(productName+(remote.status().active?' · '+t('远程控制中','Remote control active'):'')+tooltip)
+      lastTitle=tooltip
+    }
     const open=(id:string)=>navigate({panel:'settings',settingsPage:id as keyof typeof registry})
     let lastAlarm:string|undefined
     extensions=extensionHost(Object.values(registry),{
-      directory,store,keychain,usage:metrics,t,open,
-      publish(channel,value) {
-        publish(channel,value)
+      directory,store,keychain,desktop,t,open,
+      publish(channel,value,target) {
+        publish(channel,value,target)
         const alarm=extensions.alarm()
-        if (alarm!==lastAlarm) {
+        const changed=alarm!==lastAlarm
+        if (changed) {
           lastAlarm=alarm
-          metrics?.redraw()
+          extensions.activity()?.redraw()
         }
+        if(channel==='extensions'||target==='popup'||changed)renderTray()
       },
       notify(id,title,body) {
         if(locked||!Notification.isSupported())return
@@ -488,7 +472,7 @@ if (!app.requestSingleInstanceLock()) {
         unsubscribe = engine.subscribeCounts(({ running }) => publishCounts({ ...counts, running }))
         void sessions?.connect()
         link.start()
-        metrics?.invalidate()
+        extensions.activity()?.invalidate()
         if (connected && next.phase === 'updated' && next.version === app.getVersion()) navigate({ panel: 'updates' })
         void relayLink?.then(link => link.close(), () => {})
         const watch = relay.watchRelay(value => {
@@ -509,17 +493,14 @@ if (!app.requestSingleInstanceLock()) {
     })
     powerMonitor.on('lock-screen', () => {
       locked=true
-      gauge.collapse()
       extensions.suspend(true)
-      metrics?.suspend(true)
       tray.setTitle('');tray.setImage(trayIcon);tray.setToolTip(productName);lastTitle=''
       popup?.close()
-      void metrics?.command({action:'read'}).then(s=>gauge.update(s,false,true))
       leave()
     })
-    powerMonitor.on('suspend',()=>{gauge.collapse();extensions.suspend(true);metrics?.suspend(true)})
-    powerMonitor.on('resume',()=>{if(!locked){extensions.suspend(false);metrics?.suspend(false)}})
-    powerMonitor.on('unlock-screen', () => { locked = false; extensions.suspend(false); metrics?.suspend(false); returned() })
+    powerMonitor.on('suspend',()=>{extensions.suspend(true)})
+    powerMonitor.on('resume',()=>{if(!locked){extensions.suspend(false)}})
+    powerMonitor.on('unlock-screen', () => { locked = false; extensions.suspend(false); renderTray(); returned() })
     powerMonitor.on('on-ac', updatePower)
     powerMonitor.on('on-battery', updatePower)
     publishCounts(counts)
@@ -540,7 +521,6 @@ if (!app.requestSingleInstanceLock()) {
       phone.close()
       actions.register('')
       unsubscribe?.()
-      metrics?.stop()
       tray.destroy()
     })
   })

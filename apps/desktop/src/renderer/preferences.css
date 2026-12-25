@@ -89,6 +89,7 @@
 .extension-page[aria-busy=true] { pointer-events:none }
 .extension-page[aria-busy=true] :is(.extension-header button,.extension-header ~ *) { opacity:.5 }
 .extension-retained,.extension-failure { display:flex; align-items:center; gap:14px; color:var(--clef-muted); font-size:13px }
+.extension-header + .extension-retained { border-top:1px solid var(--clef-line); margin-top:26px; padding-top:20px }
 .extension-retained button { color:var(--clef-red) }
 .extension-failure { border-top:1px solid var(--clef-line); padding-top:20px; color:inherit }
 .extension-failure button { color:var(--clef-primary) }

@@ -1,11 +1,12 @@
+import type { MetricSnapshot } from './types'
 import { parseSystemNotification } from '@clef/contracts'
 import type { AdminResult, Decision, DesktopNotice, ListPatch, NativeHistorySession, ProviderAdminCommand, SessionInfo } from '@clef/contracts'
-import { dialogue, commandTool, displayModel, operationLabel, firstSentence, currentProgress, displayedRequest, plainText, requestText, describeAction, stepTitle, type MetricSnapshot, type Route, type SessionRow, type TurnActivity } from '../ports'
+import { dialogue, commandTool, displayModel, operationLabel, firstSentence, currentProgress, displayedRequest, plainText, requestText, describeAction, stepTitle, type Route, type SessionRow, type TurnActivity } from '../../ports'
 import type { Card } from './gauge-model'
 import { hash } from './metrics-index'
-import { activity } from './task-activity'
-import { readInfo, readTurnResult } from './task-ipc'
-import type { Sessions } from './sessions'
+import { activity } from '../../main/task-activity'
+import { readInfo, readTurnResult } from '../../main/task-ipc'
+import type { Sessions } from '../../main/sessions'
 
 type Agent = MetricSnapshot['agents'][number]
 type Query = (command:ProviderAdminCommand)=>Promise<AdminResult>

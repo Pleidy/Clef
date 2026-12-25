@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { MetricSource } from '../ports'
+import type { MetricSource } from './types'
 
 export function eventTime(value:unknown){
   const n=typeof value==='number'?value:typeof value==='string'?Date.parse(value):0

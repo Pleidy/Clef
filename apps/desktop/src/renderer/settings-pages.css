@@ -1,4 +1,4 @@
-.pref-page:is([data-page=integrations],[data-page=usage],[data-page=triggers]) {
+.pref-page:is([data-page=integrations],:has(.pref-page-options),[data-page=triggers]) {
   --blue: light-dark(var(--clef-primary), #78b8ff);
   --tint: color-mix(in srgb, var(--blue) 10%, transparent);
   .pref-summary { display: block }
@@ -81,35 +81,6 @@
 }
 .prefs-dialog .pref-page .mcp-preview .cf-button[data-tone=default] { background: var(--clef-surface) }
 
-/* Usage */
-.quota {
-  padding: 12px 0;
-  .pref-icon { width: 25px; height: 25px }
-}
-.quota-windows {
-  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px 28px; margin-top: 10px; font-variant-numeric: tabular-nums;
-  .stretch { color: var(--clef-ink) }
-  progress { appearance: none; display: block; width: 100%; height: 7px; margin: 7px 0; border: 0; border-radius: 4px; overflow: hidden; color: inherit }
-  progress::-webkit-progress-bar { background: var(--clef-panel) }
-  progress::-webkit-progress-value { background: currentColor; border-radius: 4px }
-  small { gap: 5px }
-  [data-stale=true] { color: var(--clef-amber) }
-}
-.pref-page .usage-metrics {
-  grid-template-columns: 1.05fr 1fr 1fr .85fr; margin-top: 0; padding: 10px 0 6px; border: 0; font-variant-numeric: tabular-nums;
-  > div + div { padding-left: 18px }
-  strong { display: block; font-size: 22px; line-height: 30px; margin: 3px 0; letter-spacing: -.5px }
-  small { padding: 0 }
-}
-.usage-breakdown { gap: 6px 18px; padding: 10px 0 2px; color: var(--clef-soft) }
-.usage-breakdown:empty { display: none }
-.usage-sources {
-  summary { margin: 22px 0 4px }
-  &[open] summary { border-bottom: 1px solid var(--clef-line); padding-bottom: 8px }
-  .pref-list .pref-row { padding: 9px 0 }
-  code { width: 35% }
-}
-
 /* Triggers */
 .pref-page[data-page=triggers] .trigger-approval {
   border-color: color-mix(in srgb,var(--clef-amber) 26%,var(--clef-line)); padding-block: 14px; margin-bottom: 10px;
@@ -161,17 +132,12 @@
 @media (max-width: 960px) {
   .gemini .gemini-diagram { display: none }
   .prefs-dialog .prefs .mcp-targets strong { width: auto }
-  .pref-page .usage-metrics {
-    grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px;
-    > div:nth-child(3) { padding: 0; border: 0 }
-  }
 }
 @media (max-width: 760px) {
-  .quota-windows, .trigger-summary { grid-template-columns: 1fr; gap: 12px }
+  .trigger-summary { grid-template-columns: 1fr; gap: 12px }
   .mcp-preview { margin-left: 0 }
   .pref-page .mcp-targets .badges, .trigger-policy .pref-item .stretch { flex-basis: 50% }
-  .usage-sources code { width: auto }
   .trigger-limits .pref-item > .stretch { flex-basis: 100% }
   .trigger-profiles { justify-content: flex-start }
-  .pref-page:is([data-page=integrations],[data-page=usage]) .pref-head small { flex-basis: 100% }
+  .pref-page:is([data-page=integrations],:has(.pref-page-options)) .pref-head small { flex-basis: 100% }
 }

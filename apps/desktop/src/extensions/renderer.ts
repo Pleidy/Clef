@@ -1,5 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { Route, SettingsPage, TaskRoute } from '../ports'
+import type { UsageReport } from '@clef/contracts'
+import type { AdditionalUsage } from '../renderer/home/usage-summary'
 import type { Manifest } from './manifest'
 
 export interface RendererExtension {
@@ -8,6 +10,11 @@ export interface RendererExtension {
   Page:ComponentType<{open(route:Route):void;visible:boolean}>
   Intro?:ComponentType<{children:ReactNode}>
   Card?:ComponentType
+  useTray?(enabled:boolean,cards:ReactNode):{running?:number;top:ReactNode;bottom:ReactNode}
+  useOverview?(enabled:boolean,visible:boolean,report:UsageReport|undefined,navigate:(route:Route)=>void):{
+    title:string;label:string;records:Iterable<AdditionalUsage>;quotas:ReactNode;refresh():void
+  } | undefined
+  disableMessage?():string
   useEvidence?(route:TaskRoute|undefined, active:boolean):{
     score(model:string,effort?:string):ReactNode
     card(model?:string,effort?:string):ReactNode

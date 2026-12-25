@@ -1,3 +1,4 @@
+import { useOverviewExtension } from './extension-slots'
 import { operationLabel, Process, type Action, type Part } from './process'
 import { memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DecisionHistory, approved } from './decision'
@@ -25,6 +26,7 @@ export function FailureActions({ row, turn, detail, open, navigate }: {
   const { turnId, sessionId } = turn
   const entry = detail.info.turns.find(item => item.turnId === turnId)!
   const { busy, run, message } = useTask()
+  const {entry:overview,enabled}=useOverviewExtension()
   const failed = ['failed', 'unknown'].includes(turn.progress.at(-1)!)
   function retry(resume = false) {
     return run(async () => {
@@ -46,7 +48,7 @@ export function FailureActions({ row, turn, detail, open, navigate }: {
   const reset = detail.usage?.quotas.find(q => q.routeId === (row.bindingRoute ?? row.provider) && !q.stale && q.resetsAt)?.resetsAt
   const primary = action === 'network' && navigate ? <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers', claudeNetwork: true })}>
       {t('打开网络设置', 'Open network settings')}</button>
-    : action === 'quota' && navigate ? <button onClick={() => navigate({ panel: 'settings', settingsPage: 'usage' })}>{t('查看额度', 'View quotas')}</button>
+    : action === 'quota' && navigate && enabled && overview ? <button onClick={() => navigate({ panel: 'settings', settingsPage: overview.manifest.id })}>{t('查看额度', 'View quotas')}</button>
     : action === 'agy' || action === 'claude' ? <button disabled={busy} onClick={() => run(async () => {
         await admin({ kind: 'login', driver: action }, 'ok')
         return t('请在终端完成登录', 'Finish signing in from Terminal')

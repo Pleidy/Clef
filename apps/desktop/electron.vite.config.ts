@@ -1,14 +1,16 @@
+import { existsSync } from 'node:fs'
 import { defineConfig } from 'electron-vite'
 import root from '../../package.json' with { type: 'json' }
 import { productName } from './src/resources'
 
+const usage=existsSync('src/extensions/usage')
 export default defineConfig({
   main: { build: { externalizeDeps: false, minify: true,
-    rolldownOptions: { input: { index: 'src/main/index.ts', 'metrics-worker': 'src/main/metrics-worker.ts' } }
+    rolldownOptions: { input: { index: 'src/main/index.ts', ...(usage && { 'metrics-worker': 'src/extensions/usage/metrics-worker.ts' }) } }
   } },
   // Sandboxed preloads run as a single CommonJS script even in an ESM app.
   preload: {
-    build: { minify: true, rolldownOptions: { input: {index:'src/preload/index.ts',gauge:'src/preload/gauge.ts'}, output: { format: 'cjs', entryFileNames: '[name].cjs' } } }
+    build: { minify: true, rolldownOptions: { input: {index:'src/preload/index.ts',...(usage && {gauge:'src/extensions/usage/gauge-preload.ts'})}, output: { format: 'cjs', entryFileNames: '[name].cjs' } } }
   },
   renderer: {
     build: {

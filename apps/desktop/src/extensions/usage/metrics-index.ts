@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { basename, resolve } from 'node:path'
-import { metricSources } from '../metric-sources'
+import { metricSources } from './metric-sources'
 import { activityLife, activitySource, expires, transition, type Activity } from './metric-activity'
 import { chartSeconds, duration, referenceMs, windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import { snapshots, eventTime } from './source-records'
-import type { MeterQuota, MetricSource, NativeStats } from '../ports'
+import type { MeterQuota, MetricSource, NativeStats } from './types'
 
 export const hash = (id: string) => createHash('sha256').update(id).digest('hex').slice(0,32)
 const num = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : 0
@@ -54,7 +54,7 @@ export class LocalIndex {
   ledger?:UsageLedger
   private beforeWindow
   sampleFrom(since?:number){
-    if(since!==this.ledger?.since)this.ledger=since==null?undefined:new this.Ledger!(since)
+    if(since!==this.ledger?.since)this.ledger=since==null?undefined:new this.Ledger!(since,duration)
   }
   private selected
   private put
@@ -72,7 +72,7 @@ export class LocalIndex {
     this.dirty=new Set(this.db.prepare('SELECT DISTINCT day FROM samples').all().map(r=>String(r.day)))
   }
   private buf=Buffer.alloc(chunkSize)
-  constructor(file:string,private Ledger?:new (since:number)=>UsageLedger) {
+  constructor(file:string,private Ledger?:new (since:number,measure:typeof duration)=>UsageLedger) {
     const db=this.db=new DatabaseSync(file)
     db.exec(`
       PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-2048;

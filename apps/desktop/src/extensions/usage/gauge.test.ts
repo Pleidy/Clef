@@ -1,16 +1,17 @@
+import type { MetricSnapshot } from './types'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { GaugeFeed } from '../src/main/gauge-feed'
-import { hash } from '../src/main/metrics-index'
-import { activity } from '../src/main/task-activity'
-import { readInfo, readTurnResult } from '../src/main/task-ipc'
-import { panelContains, panelLayout, panelHeight, panelUsage, panelQuotas, gaugeBounds, gaugeModel, gaugeSize } from '../src/main/gauge-model'
-import { defaults, mergeSettings } from '../src/main/source-defaults'
-import { quotaKey } from '../src/metric-sources'
-import { displayModel, coordination, type MetricSnapshot, type SessionRow } from '../src/ports'
+import { GaugeFeed } from './gauge-feed'
+import { hash } from './metrics-index'
+import { activity } from '../../main/task-activity'
+import { readInfo, readTurnResult } from '../../main/task-ipc'
+import { panelContains, panelLayout, panelHeight, panelUsage, panelQuotas, gaugeBounds, gaugeModel, gaugeSize } from './gauge-model'
+import { defaults, mergeSettings } from './source-defaults'
+import { quotaKey } from './metric-sources'
+import { displayModel, coordination, type SessionRow } from '../../ports'
 import type { AdminResult, DesktopNotice, ProviderAdminCommand } from '@clef/contracts'
 
-vi.mock('../src/main/task-activity',()=>({activity:vi.fn(()=>vi.fn())}))
-vi.mock('../src/main/task-ipc',()=>({readInfo:vi.fn(),readTurnResult:vi.fn(async()=>'')}))
+vi.mock('../../main/task-activity',()=>({activity:vi.fn(()=>vi.fn())}))
+vi.mock('../../main/task-ipc',()=>({readInfo:vi.fn(),readTurnResult:vi.fn(async()=>'')}))
 
 function sample() {
   const settings = defaults('/test')
@@ -153,7 +154,7 @@ it('routes only current Clef results, using cached first sentences without readi
     rows.set(String(i),{session:String(i),turnId:'t'+i,run:'r',updatedAt:i+1,title:state,state,reused:i===4?true:undefined} as SessionRow)
   }
   const query=vi.fn()
-  const feed=new GaugeFeed(rows,query,vi.fn(),()=>({turnResult:(id:string)=>id==='3'?'保存成功。第二句。':undefined} as unknown as import('../src/main/sessions').Sessions),vi.fn())
+  const feed=new GaugeFeed(rows,query,vi.fn(),()=>({turnResult:(id:string)=>id==='3'?'保存成功。第二句。':undefined} as unknown as import('../../main/sessions').Sessions),vi.fn())
   feed.update({...sample(),agents:[]},false,100)
   const {finished}=feed.sections(false,100)
   expect(finished.map(r=>[r.state,r.result])).toEqual([['completed','保存成功。'],['failed',''],['stopped','']])

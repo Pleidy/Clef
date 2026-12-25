@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { gaugeDiameter, metricSources, sourceIds } from '../metric-sources'
-import type { MetricSettings } from '../ports'
+import { gaugeDiameter, metricSources, sourceIds } from './metric-sources'
+import type { MetricSettings } from './types'
 
 export function defaults(home:string):MetricSettings {
   const folders={} as MetricSettings['folders']

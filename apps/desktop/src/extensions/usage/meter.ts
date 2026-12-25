@@ -1,7 +1,7 @@
-import { pinnedQuota, pinnedWindow, quotaKey, quotaPercent, runningCount, trafficRates } from '../metric-sources'
+import { pinnedQuota, pinnedWindow, quotaKey, quotaPercent, runningCount, trafficRates } from './metric-sources'
 import { windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import type { UsageReport } from '@clef/contracts'
-import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from '../ports'
+import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from './types'
 
 export function localDay(at:number) {
   const d=new Date(at)

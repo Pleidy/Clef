@@ -1,4 +1,4 @@
-import type { SourceId } from '../metric-sources'
+import type { SourceId } from './metric-sources'
 import type { SpeedTrace } from './metric-speed'
 
 export type Counter={source:SourceId;model:string;total:{
@@ -10,6 +10,7 @@ export type UsageRow=Pick<Counter['total'],'input'|'output'|'cachedInput'|'cache
 }
 export type Agent={source:SourceId;at:number;phase?:string;model?:string;provider?:string}
 export type Sample={
+  sourceIds:SourceId[];windowSpeed:typeof import('./metric-speed').windowSpeed
   counters:Counter[];traces:SpeedTrace[];agents:Agent[];network:boolean;error?:boolean
   traffic?:{at:number;ms:number;rows:{source:SourceId;rx:number;tx:number}[]}
 }

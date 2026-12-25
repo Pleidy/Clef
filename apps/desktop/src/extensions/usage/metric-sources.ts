@@ -38,7 +38,7 @@ export function quotaPercent(used:number,part:'used'|'remaining'){
 }
 
 // Unfinished external turns can be silent during a tool call or a prompt.
-type ActivityView=Pick<import('./ports').MetricSnapshot,'running'|'agents'>
+type ActivityView=Pick<import('./types').MetricSnapshot,'running'|'agents'>
 export function runningCount(s:ActivityView){
   return s.running+s.agents.filter(a=>!a.provider&&(a.phase||a.rate>0)).length
 }

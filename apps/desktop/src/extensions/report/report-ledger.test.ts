@@ -2,9 +2,9 @@ import {appendFileSync,mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {expect,it} from 'vitest'
-import {LocalIndex} from '../../main/metrics-index'
+import {usage} from '../main'
 import {difference,fields,zero,ReportLedger} from './report-ledger'
-import {windowSpeed} from '../../main/metric-speed'
+const {LocalIndex,windowSpeed}=usage
 
 for(const gap of [200,800])it('Claude replacement '+gap+'ms: cumulative growth, duplicate files, cold and unlock rescans',()=>{
   const dir=mkdtempSync(join(tmpdir(),'report-')),a=join(dir,'a.jsonl'),b=join(dir,'b.jsonl')

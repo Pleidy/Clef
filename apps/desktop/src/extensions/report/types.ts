@@ -1,4 +1,5 @@
-import type { SourceId } from '../../metric-sources'
+import type { usage } from '../main'
+type SourceId=usage.SourceId
 
 export const preset='https://deng.codexradar.com'
 export const defaults={sources:true,models:true,traffic:false}

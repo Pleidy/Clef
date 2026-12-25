@@ -1,4 +1,4 @@
-import type { MetricPhase } from '../ports'
+import type { MetricPhase } from './types'
 
 // Request intervals are (at - ms, at]. Only the worker reads the transcripts.
 // The UI can advance the same window without rescanning files or polling providers.
@@ -7,7 +7,7 @@ export const referenceMs=10*60*1000
 export const chartSeconds=40
 export type SpeedSample={at:number;ms:number;out:number;inp?:number}
 export type SpeedTrace={
-  source?:import('../metric-sources').SourceId
+  source?:import('./metric-sources').SourceId
   samples:SpeedSample[] // oldest first
   phase?:MetricPhase
   start?:number

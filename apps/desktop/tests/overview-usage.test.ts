@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest'
-import { quotaPercent } from '../src/metric-sources'
-import { cleanSummary, quotaSummary, resetLabel, usageSummary, windowLabel } from '../src/renderer/home/usage-summary'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it, vi } from 'vitest'
+import { cleanSummary, usageSummary } from '../src/renderer/home/usage-summary'
 
 const now = new Date(2026, 11, 15, 18)
 const yesterday = new Date(2026, 11, 14).getTime()
@@ -38,31 +39,24 @@ it('keeps unreported telemetry distinct from zero', () => {
   expect(usageSummary([], [{ ...codex, input: null, output: null, cacheRead: null, reasoning: null, durationMs: null }], false, now))
     .toMatchObject({ successRate: null, cacheHitRate: null, reasoning: null, avgDurationMs: null, coverage: 0, cost: null, providers: [] })
 })
-it('keeps unknown quota and reset values distinct from full availability', () => {
-  expect(quotaSummary({ usedPercent: null, resetsAt: null }, 0)).toEqual({ remaining: null, minutes: null })
-  expect(quotaSummary({ usedPercent: 76, resetsAt: 90000 }, 0)).toEqual({ remaining: 24, minutes: 2 })
-})
-it('shows complementary quota values with at most one decimal place',()=>{
-  for(const [raw,used,remaining] of [[64.89164233,64.9,35.1],[99.62648333,99.6,0.4],[28,28,72],[0,0,100],[100,100,0],[1.25,1.3,98.7]]){
-    expect(quotaPercent(raw,'used')).toBe(used)
-    expect(quotaSummary({usedPercent:raw,resetsAt:null},0).remaining).toBe(remaining)
-  }
-})
-it('labels quota windows and reset times in both languages', () => {
-  const zh = (cn: string) => cn
-  const en = (_: string, english: string) => english
-  expect(windowLabel('weekly', zh)).toBe('周额度')
-  expect(windowLabel('5h', zh)).toBe('5h 窗口')
-  expect(windowLabel('daily', zh)).toBe('daily')
-  expect(windowLabel('weekly', en)).toBe('Weekly')
-  expect(windowLabel('5h', en)).toBe('5h window')
-  expect(resetLabel(null, zh)).toBeNull()
-  expect(resetLabel(45, zh)).toBe('45m 后重置')
-  expect(resetLabel(120, zh)).toBe('2h 后重置')
-  expect(resetLabel(125, en)).toBe('2h 5m reset')
-  expect(resetLabel(159 * 60, zh)).toBe('6天15时后重置')
-  expect(resetLabel(159 * 60, en)).toBe('6d 15h reset')
-})
 it('strips Markdown from delivery summaries', () => {
   expect(cleanSummary('## **完成**\n- [修改](file:///src) `app_view.ts`')).toBe('完成 修改 app_view.ts')
+})
+
+it('keeps engine status, counts, settings and Clef usage visible without local statistics',async()=>{
+  vi.stubGlobal('window',{clef:{}})
+  vi.stubGlobal('__PRODUCT_NAME__','Clef')
+  try {
+    const {TrayMenu}=await import('../src/renderer/onboarding')
+    const {default:HomePanel}=await import('../src/renderer/home-panel')
+    const tray=renderToStaticMarkup(createElement(TrayMenu,{online:true,counts:{running:3,needsYou:1}}))
+    for(const label of ['本机引擎已连接','进行中','需要你','设置'])expect(tray).toContain(label)
+    expect(tray).not.toContain('tok/s')
+    const home=renderToStaticMarkup(createElement(HomePanel,{
+      visible:true,records:[],notices:[],navigate:vi.fn(),needs:undefined!,tree:undefined!,
+    }))
+    expect(home).toContain('Clef 用量')
+    expect(home).toContain('执行统计')
+    expect(home).not.toMatch(/配额窗口|含本机记录|<small>Clef<\/small>/)
+  } finally {vi.unstubAllGlobals()}
 })

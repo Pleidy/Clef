@@ -8,6 +8,7 @@ import {productVersion} from '../../resources'
 import {defaults,type ReportState} from './types'
 import {liveReport} from './main'
 import {zero} from './report-ledger'
+import {usage} from '../main'
 import type {Sample} from './report-body'
 import {required} from './report-vectors.json'
 
@@ -21,7 +22,7 @@ async function fixture(manual=true){
   }
   const calls:string[]=[],bodies:any[]=[],errors:unknown[]=[]
   let pub:KeyObject,now=0,url='',busy:boolean|undefined=false
-  const sample:Sample={counters:[],network:false,
+  const sample:Sample={sourceIds:usage.sourceIds,windowSpeed:usage.windowSpeed,counters:[],network:false,
     traces:[{source:'codex',samples:[],start:1}],agents:[{source:'codex',phase:'generating',at:1792656931000,model:'secret-customer-model'}]}
   const wall=()=>1792656931000+now
   const name='racer-7k3m9q'

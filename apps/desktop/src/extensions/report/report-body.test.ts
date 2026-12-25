@@ -1,5 +1,5 @@
 import {it,expect} from 'vitest'
-import {sourceIds} from '../../metric-sources'
+import {usage} from '../main'
 import {defaults} from './types'
 import {ReportWindow,measure,type Sample} from './report-body'
 import {zero} from './report-ledger'
@@ -10,7 +10,9 @@ const url='http://127.0.0.1'
 const service=parseDiscovery(url,{protocol:'agent-speed-report',versions:[1],api:url,limits:{maxModels:2},
   service:{name:'fixture',terms:'https://example.org',privacy:'https://example.org'}})
 const ticket={at:5000,seq:1,windowMs:5000,activity:'active' as const,single:false}
+const {sourceIds,windowSpeed}=usage
 const fixture=():Sample=>({
+  sourceIds,windowSpeed,
   network:true,traffic:{at:5000,ms:1000,rows:[{source:'codex',rx:120,tx:40}]},
   traces:[{source:'codex',samples:[{at:5000,out:384,inp:3072,ms:3000}]}],
   agents:[{source:'claude',model:'private-model',phase:'generating',at:5000}],

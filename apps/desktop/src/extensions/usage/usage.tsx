@@ -1,14 +1,16 @@
-import { ExtensionHeader } from './extension-page'
-import { quotaPercent } from '../metric-sources'
-import { MetricOptions, useMetrics } from './monitor'
+import { ExtensionHeader } from '../../renderer/extension-page'
+import { quotaPercent } from './metric-sources'
+import { MetricOptions, useMetrics, readMetrics } from './monitor'
 import { useEffect, useRef, useState } from 'react'
 import type { UsageReport } from '@clef/contracts'
 import { Button, ChevronDown, ChevronRight, CircleAlert, Clock, Database, RefreshCw, Tag, useVisibleClock } from '@clef/desktop-ui'
-import { admin, useTask } from './actions'
-import { names, ProviderIcon, type List } from './models'
-import { compactTokens, quotaSummary, resetLabel, windowLabel } from './home/usage-summary'
-import { t } from './language'
-import './settings-pages.css'
+import { admin, useTask } from '../../renderer/actions'
+import { names, ProviderIcon, type List } from '../../renderer/models'
+import { compactTokens } from '../../renderer/home/usage-summary'
+import { quotaSummary, resetLabel, windowLabel } from './quotas'
+import { t } from '../../renderer/language'
+import '../../renderer/settings-pages.css'
+import './usage.css'
 
 const date = (time: number) => new Date(time).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })
 const exact = (n: number | null) => n === null ? '—' : n.toLocaleString(document.documentElement.lang, { maximumFractionDigits: 8 })
@@ -103,7 +105,7 @@ export default function Usage() {
   const refresh = (manual = false) => run(async () => {
     if (!list) load(await admin({ kind: 'list' }, 'list'))
     set(await admin({ kind: 'usage', routeId: route || undefined }, 'usage'))
-    if(manual)await window.clef.metrics?.({action:'reload'})
+    if(manual)await readMetrics({action:'reload'})
     if (manual) return t('已读取本地缓存', 'Local cache refreshed')
   })
   useEffect(() => { void refresh() }, [route])
@@ -118,7 +120,7 @@ export default function Usage() {
       </label>
       <Button onClick={() => refresh(true)} disabled={busy}><RefreshCw size={14}/>{t('刷新', 'Refresh')}</Button>
     </ExtensionHeader>
-    <output>{message}</output>
+    <output className="pref-page-options">{message}</output>
     <MetricOptions s={metrics}/>
     {usage && <>
       <div className="pref-head"><h2>{t('额度窗口与重置倒计时', 'Quota windows & resets')}</h2>

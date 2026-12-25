@@ -94,19 +94,19 @@ try {
   const errors = []
   page.on('pageerror', err => errors.push(err.message))
   page.setDefaultTimeout(11000)
-  await page.waitForFunction(()=>!!window.clef?.metrics)
+  await page.waitForFunction(async()=>(await window.clef?.extensions())?.usage.phase==='running')
   await page.evaluate(async()=>{
     await window.clef.providerAdmin({kind:'inspect',driver:'agy'})
     await window.clef.providerAdmin({kind:'usage'})
-    await window.clef.metrics({action:'reload'})
-    await window.clef.metrics({action:'quota'})
+    await window.clef.extension('usage',{action:'reload'})
+    await window.clef.extension('usage',{action:'quota'})
   })
   assert.equal(readFileSync(join(data,'settings.json'),'utf8').includes(fakeAgy),true)
   assert.equal(existsSync(queryLog),false)
   const windows=await page.evaluate(async()=>{
-    await window.clef.metrics({action:'toggle',key:'manual',value:true})
-    await Promise.all([window.clef.metrics({action:'quota'}),window.clef.metrics({action:'quota'})])
-    return (await window.clef.metrics({action:'toggle',key:'manual',value:false})).quotas
+    await window.clef.extension('usage',{action:'toggle',key:'manual',value:true})
+    await Promise.all([window.clef.extension('usage',{action:'quota'}),window.clef.extension('usage',{action:'quota'})])
+    return (await window.clef.extension('usage',{action:'toggle',key:'manual',value:false})).quotas
   })
   assert.equal(readFileSync(queryLog,'utf8'),'checked\n')
   assert.equal(windows.find(q=>q.routeId==='agy').usedPercent,19)

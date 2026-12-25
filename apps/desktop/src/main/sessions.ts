@@ -22,7 +22,7 @@ export class Sessions {
   private link?: WireSession
   private connected = false
   private visible = new Set<string>()
-  private gauge: Set<string> | null = null
+  private watched: Set<string> | null = null
   private results = new Map<string,Map<string,string>>()
   private decisions = new Map<string,Map<string,Decision>>()
   private messages = new Map<string, Map<string, MessageBlock>>()
@@ -298,11 +298,11 @@ export class Sessions {
 
   private syncTree() {
     if (!this.connected) return
-    if (!this.treeVisible && !this.gauge && this.summary) {
+    if (!this.treeVisible && !this.watched && this.summary) {
       this.unsubscribe(this.summary)
       this.summary = undefined
     }
-    if ((this.treeVisible || this.gauge) && !this.summary) this.summary = this.subscribe(null)
+    if ((this.treeVisible || this.watched) && !this.summary) this.summary = this.subscribe(null)
     for (const [turn, channel] of this.branches) {
       if (!this.treeVisible || !this.agentTurns.has(turn)) this.unsubscribe(channel)
     }
@@ -318,14 +318,14 @@ export class Sessions {
     this.reconcile(reset)
   }
 
-  showGauge(ids: string[] | null) {
-    this.gauge = ids && new Set(ids)
+  watchSessions(ids: string[] | null) {
+    this.watched = ids && new Set(ids)
     this.syncTree()
     this.reconcile()
   }
 
   private reconcile(reset?: string) {
-    const wanted = new Set([...this.visible, ...this.gauge ?? []])
+    const wanted = new Set([...this.visible, ...this.watched ?? []])
     for (const cache of [this.messages,this.results,this.decisions]) {
       for (const id of cache.keys()) if (!wanted.has(id)) cache.delete(id)
     }
@@ -334,7 +334,7 @@ export class Sessions {
       if (!wanted.has(id) || id === reset) this.unsubscribe(channel)
     }
     for (const id of wanted) {
-      if (!this.active.has(id)) this.subscribe(id, id === reset || !!this.gauge?.has(id) && !this.messages.has(id))
+      if (!this.active.has(id)) this.subscribe(id, id === reset || !!this.watched?.has(id) && !this.messages.has(id))
     }
   }
 

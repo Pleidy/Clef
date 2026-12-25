@@ -1,16 +1,17 @@
+import type { Route } from '../../ports'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { join } from 'node:path'
-import type { MetricSnapshot, Route } from '../ports'
+import type { MetricSnapshot } from './types'
 import type { GaugeFeed } from './gauge-feed'
 import { gaugeBounds, gaugeModel, gaugeSize, panelContains, panelLayout, panelUsage, panelQuotas, type PanelModel } from './gauge-model'
 import markup from './gauge.html?raw'
 
-function surface(bounds:Rectangle, panel:boolean) {
+function surface(mainDirectory:string,bounds:Rectangle, panel:boolean) {
   const w=new BrowserWindow({
     ...bounds, type:process.platform==='darwin'?'panel':undefined,
     frame:false, transparent:true, hasShadow:panel, resizable:false, alwaysOnTop:true, skipTaskbar:true,
     show:false, acceptFirstMouse:true,
-    webPreferences:{preload:join(import.meta.dirname,'../preload/gauge.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false},
+    webPreferences:{preload:join(mainDirectory,'../preload/gauge.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false},
   })
   w.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true,skipTransformProcessType:true})
   w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
@@ -24,7 +25,7 @@ function fit(w:BrowserWindow,b:Rectangle) {
   if (old.width!==b.width || old.height!==b.height || old.x!==b.x || old.y!==b.y) w.setBounds(b)
 }
 
-export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key:'floating'|'gaugeDetail',value:boolean)=>void,
+export function floating(mainDirectory:string,feed:GaugeFeed, navigate:(route:Route)=>void, save:(key:'floating'|'gaugeDetail',value:boolean)=>void,
   usage:()=>import('@clef/contracts').UsageReport|undefined) {
   let dial:BrowserWindow|undefined, panel:BrowserWindow|undefined
   let ready=false, loaded=false, hidden=false, disposed=false
@@ -101,7 +102,7 @@ export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key
   function toggle() {
     if (panel) return collapse()
     if (!dial || hidden) return
-    const w=panel=surface(dial.getBounds(),true)
+    const w=panel=surface(mainDirectory,dial.getBounds(),true)
     const face=dial
     const blur=()=>setImmediate(()=>{
       if (panel===w && !pinned && !w.isFocused() && !face.isFocused()) collapse()
@@ -168,7 +169,7 @@ export function floating(feed:GaugeFeed, navigate:(route:Route)=>void, save:(key
     }
     const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
     const size=gaugeSize(gaugeModel(latest,en,false))
-    const w=dial=surface(gaugeBounds(area,size),false)
+    const w=dial=surface(mainDirectory,gaugeBounds(area,size),false)
     screen.on('display-metrics-changed',present)
     screen.on('display-removed',present)
     screen.on('display-added',present)

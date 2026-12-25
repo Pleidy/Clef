@@ -9,7 +9,7 @@ it('keeps the tray on window close, relaunches after activation and quits only t
   using home = mkdtempDisposableSync(join(tmpdir(), 'next-desktop-'))
   vi.stubEnv('CLEF_DATA_DIR', home.path)
   vi.stubEnv('HOME', home.path)
-  vi.doMock('../src/main/tray-metrics',()=>({systemMemory:()=>72,trayImage:()=>undefined}))
+  writeFileSync(join(home.path,'extensions.json'),JSON.stringify({version:1,enabled:{usage:false}}))
   writeFileSync(join(home.path, 'settings.json'), JSON.stringify({ project: home.path }))
   const terminal = vi.fn()
   vi.doMock('../src/main/link', () => ({ shellLink: () => ({ terminal, unwatch() {}, start() {}, close() {} }) }))
