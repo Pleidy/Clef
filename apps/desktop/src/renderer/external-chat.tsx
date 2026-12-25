@@ -156,8 +156,8 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
       try {
         const next = await findHistory(master, query)
         if (cancelled) return
-        const key = JSON.stringify([next.driver, next.updatedAt, !!next.writer, Date.now() - next.updatedAt <= 600000])
-        const history = next.driver !== 'claude' && loaded.current?.key === key ? loaded.current.history : await dialogue(next, query, loaded.current?.history)
+        const key = JSON.stringify([next.driver, next.revision, next.updatedAt, next.writer, Date.now() - next.updatedAt <= 600000])
+        const history = loaded.current?.key === key ? loaded.current.history : await dialogue(next, query, loaded.current?.history)
         if (cancelled) return
         loaded.current = { key, history }
         setHistoryState({ status: 'ready', session: next, history })
