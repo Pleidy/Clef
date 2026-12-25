@@ -53,7 +53,9 @@
 | 4 | `index.tsx` 的总览和实时分支、`home-panel.tsx`、`onboarding.tsx` 的 Inbox / AwaySummary。 |
 | 5 | `task.tsx` 的新建和派发、`task.css`、命令面板、`workspace.tsx` 和 `files.tsx` 的搜索部分。 |
 | 6 | `decision.tsx`、`request.*`、`diff.tsx`、`session.tsx` 的合并预览与确认、`turn-content.tsx` 的 TurnMenu。 |
-| 7 | `settings.*`、`providers.tsx`、`models.tsx`、`phone-settings.tsx`、`RelayForm.tsx`、`integrations.tsx`、`native-history.tsx` 及 `onboarding.tsx` 的引导和更新。 |
+| 7 | `settings.*`、`providers.tsx`、`models.tsx`、`../extensions/phone/phone-settings.tsx`、`../extensions/phone/RelayForm.tsx`、`integrations.tsx`、`native-history.tsx` 及 `onboarding.tsx` 的引导和更新。 |
 | 8 | `index.tsx` 的 Empty / 断线状态、`onboarding.tsx` 的 TrayMenu、`terminal*.tsx`、`files.tsx` 的文件部分、主进程托盘和系统通知。 |
+
+新增扩展按[仓库结构](../../../README.zh-CN.md#仓库结构)添加目录、编写 `manifest.ts`，并在各进程的登记表中各加一行。
 
 各组新增样式和组件优先放在各自页面目录。共享文件按上表中的挂载点合并，保留按需加载、可见范围订阅、原有深链和刷新恢复。

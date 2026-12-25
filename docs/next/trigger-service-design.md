@@ -69,7 +69,7 @@
 
 ### 3.2 安全读取（防 TOCTOU）
 
-参考 `packages/engine/src/phone/activity.ts`：
+参考 `packages/engine/src/extensions/phone/activity.ts`：
 - 仅处理 `.json` 且非 `.` 开头文件；
 - 使用 `fs.open(filePath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)` 打开句柄；
 - 通过同一句柄 `fstat()` 校验为常规文件且体积 `<= 64 KB`，再限量读取内容；
@@ -159,7 +159,7 @@ interface TriggerConfig {
 ### 6.2 `session.start`（防越权派发 + 防重放）
 
 - `cwd` 必须通过 `realpath` 归属检查，位于 `sessionStart.allowedCwds` 之内（列表为空时一律拒绝）。
-- 校验 `provider` 与可选 `modelProfile` 在白名单内；由引擎构造 `dispatch` 与 `runId`（参考 `packages/engine/src/phone/tasks.ts`）。
+- 校验 `provider` 与可选 `modelProfile` 在白名单内；由引擎构造 `dispatch` 与 `runId`（参考 `packages/engine/src/extensions/phone/tasks.ts`）。
 - 权限边界：`auto` 策略**强制限制为 `read-only`**；请求读写/完整权限时即使策略为 `auto` 也强制降级为 `confirm`（或当 `maxPermissionMode === 'read-only'` 时直接 `deny`）。
 - `masterSessionId / masterTitle / masterCwd / masterSource` 仅作 UI 展示关联，不替代父子任务授权。
 - **幂等防重放**：使用确定性 `operationId = "trigger:" + id`，复用 `ledger.lookup()`；崩溃恢复时先查 `ledger.lookup(operationId)`，已受理则回填结果而不重复创建会话。

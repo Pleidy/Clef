@@ -21,8 +21,8 @@ Clef 直接实现公开协议 `agent-speed-report` v1，不依赖 Agent Speed �
 
 ## 2. 排查结论
 
-1. **接入样板是 ModelDial。** 链路为 `src/modeldial.ts`（共享类型）→ `main/modeldial.ts`（服务）→ `main/ipc.ts`、`preload/index.ts`、`ports.ts` → `renderer/modeldial-page.tsx` 与 `settings.tsx` 目录项。
-2. **Clef 已有数据源。** `main/metrics*.ts` 读取 23 种本机记录，窗口同为 3 秒，与天梯口径一致。缺四样：输入 token 速率、增量账本、逐请求模型、缓存写入量。
+1. **接入样板是 ModelDial。** 见 `src/extensions/modeldial/` 下的 `manifest.ts`、`types.ts`、`main.ts` 和 `renderer.tsx`。
+2. **Clef 已有数据源。** `src/extensions/usage/metrics*.ts` 读取 23 种本机记录，窗口同为 3 秒，与天梯口径一致。缺四样：输入 token 速率、增量账本、逐请求模型、缓存写入量。
 3. **Clef 没有价格表**，算不出 API 等价费用。协议规定缺失值不能填 0，所以费用分区整段不发。
 4. **本机 Agent Speed 正在运行且已开启上报。** 两边读的是同一批日志，同时上报会让同一份工作以两个身份各计一次。
 5. **协议把 `client.app` 固定为常量 `"AgentSpeed"`**，写别的值不符合 schema。处理见 §4.3。
@@ -42,17 +42,17 @@ Clef 直接实现公开协议 `agent-speed-report` v1，不依赖 Agent Speed �
 
 ## 4. 关键设计
 
-### 4.1 文件
+### 4.1 文件（`apps/desktop/src/extensions/report/`）
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/report.ts` | 共享类型：`ReportState`、`ReportCommand`、昵称校验、来源名映射 |
-| `src/main/report.ts` | 服务：状态、持久化、命令、定时器、互斥检测 |
-| `src/main/report-protocol.ts` | discovery 解析、规范串、签名、请求、响应分类 |
-| `src/main/report-schedule.ts` | 纯函数调度器（METRICS 11.5），注入时钟 |
-| `src/main/report-body.ts` | 采样 → 报文，舍入、排序、体积裁剪、称号 |
-| `src/main/report-models.ts` + `report-models.json` | 模型 ID 归一化。JSON 只保留上游 `prices.json` 的 id、aliases、normalize、unknown，去掉价格，附 MIT 版权说明 |
-| `src/renderer/report-page.tsx`、`report.css` | 设置页 |
+| `types.ts` | 共享类型：`ReportState`、`ReportCommand`、昵称校验、来源名映射 |
+| `main.ts` | 服务：状态、持久化、命令、定时器、互斥检测 |
+| `report-protocol.ts` | discovery 解析、规范串、签名、请求、响应分类 |
+| `report-schedule.ts` | 纯函数调度器（METRICS 11.5），注入时钟 |
+| `report-body.ts` | 采样 → 报文，舍入、排序、体积裁剪、称号 |
+| `report-models.ts` + `report-models.json` | 模型 ID 归一化。JSON 只保留上游 `prices.json` 的 id、aliases、normalize、unknown，去掉价格，附 MIT 版权说明 |
+| `report-page.tsx`、`report.css` | 设置页 |
 
 ### 4.2 数据口径
 
@@ -124,7 +124,7 @@ type Status = 'off'|'checking'|'registering'|'active'|'idle'|'paused'|'standby'|
 
 ## 5. 设置页
 
-位置：设置 → 会话分组，「模型评测」之后，名称「实时上报 / Live reporting」。版式、字号、卡片、按钮沿用 ModelDial 的 `md-*` 类和 `--clef-*` 变量，`report.css` 只补缺少的部分。
+位置：设置 → 扩展分组，「模型评测」之后，名称「实时上报 / Live reporting」。版式、字号、卡片、按钮沿用 ModelDial 的 `md-*` 类和 `--clef-*` 变量，`report.css` 只补缺少的部分。
 
 1. **未开启**：标题行右侧为开关。一张介绍卡片，说明发送什么、不发送什么，按钮「设置实时上报」。
 2. **开启确认**（同页展开）：服务卡片（名称、API 主机、说明、保留天数、条款、隐私、排行榜链接）→ 昵称与随机按钮 → 发送内容开关 → 真实报文预览 → 「开始上报」。

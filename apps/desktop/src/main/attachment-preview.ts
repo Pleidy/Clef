@@ -59,7 +59,7 @@ async function readImage(path: string, original: boolean, digest?: string) {
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > 24 * 1024 * 1024) throw Error('invalid-attachment')
     const buffer = await file.readFile()
     if (digest && createHash('sha256').update(buffer).digest('hex') !== digest) throw Error('attachment-mismatch')
-    return previewBuffer(buffer,original)
+    return await previewBuffer(buffer,original)
   } finally { await file.close() }
 }
 

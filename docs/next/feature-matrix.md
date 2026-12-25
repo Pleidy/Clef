@@ -129,12 +129,12 @@ N1 用临时 HOME、CLI 状态目录和工作区，通过 my-relay 调用 `deeps
 
 | 能力和 1.x 来源 | 取舍 | 声明或负责模块 | 验证方式 | 阶段 | 集成状态与证据 |
 | --- | --- | --- | --- | --- | --- |
-| 局域网、组网、邀请、只读和撤销 · `core/phone-pairing.mjs`、`monitor/phone-settings.js`、`monitor/mobile/pairing.js` | 保留，加入两端确认 | Device、PairingInvite、Pairing | 两端核对六位数，手机保存回执后启用，换连接、超时或撤销失效，主动只读后写入被拒 | N2 | **F59 已达成** · [手机管理](../../packages/engine/src/phone/phone.test.ts)、[手机传输](../../apps/mobile/test/phone.test.ts)、[桌面配对](../../apps/desktop/tests/shell.test.ts) |
-| 浏览器配对、Cookie、单入口和旧移动 Web 壳 · `monitor/mobile-server.mjs`、`monitor/mobile/shell.js`、`monitor/mobile/manifest.webmanifest` | 舍弃 | 加密连接、客户端运行时 | 直连、组网和已配对中继切换，旧连接不能更新状态，地址仅在授权端配置 | N2 | **F60 已达成** · [中继](../../packages/engine/src/relay-client/relay.test.ts)、[中继切换](../../apps/mobile/test/relay.test.mjs) |
+| 局域网、组网、邀请、只读和撤销 · `core/phone-pairing.mjs`、`monitor/phone-settings.js`、`monitor/mobile/pairing.js` | 保留，加入两端确认 | Device、PairingInvite、Pairing | 两端核对六位数，手机保存回执后启用，换连接、超时或撤销失效，主动只读后写入被拒 | N2 | **F59 已达成** · [手机管理](../../packages/engine/src/extensions/phone/phone.test.ts)、[手机传输](../../apps/mobile/test/phone.test.ts)、[桌面配对](../../apps/desktop/tests/shell.test.ts) |
+| 浏览器配对、Cookie、单入口和旧移动 Web 壳 · `monitor/mobile-server.mjs`、`monitor/mobile/shell.js`、`monitor/mobile/manifest.webmanifest` | 舍弃 | 加密连接、客户端运行时 | 直连、组网和已配对中继切换，旧连接不能更新状态，地址仅在授权端配置 | N2 | **F60 已达成** · [中继](../../packages/engine/src/extensions/phone/relay-client/relay.test.ts)、[中继切换](../../apps/mobile/test/relay.test.mjs) |
 | 首页、实时分组、任务时间线和会话抽屉 · `monitor/mobile/home.js`、`monitor/mobile/task.js`、`monitor/mobile/session.js` | 保留查看，舍弃首屏常驻看板 | Run、Task、Delivery、Cursor | 前台查看待办，锁屏后恢复水位，已处理提醒不重复 | N5 | **F61 已达成** · [首页](../../apps/mobile/test/tasks.test.ts)、[手机传输](../../apps/mobile/test/phone.test.ts) |
-| 新建、续接、项目与模型选择、照片附件、草稿 · `monitor/mobile/new-task.js`、`monitor/mobile/session.js` | 保留 | Execution、dispatch、resume、附件传输 | 分主机恢复草稿、上传进度和取消，失败回填不覆盖新输入 | N5 | **F62 已达成** · [手机任务](../../packages/engine/src/phone/tasks.test.ts)、[首页](../../apps/mobile/test/tasks.test.ts)、[照片](../../apps/mobile/test/photos.test.ts)。[桌面端到端](../../apps/desktop/tests/management.e2e.mjs)验证项目更名、[63A 配置](design/desktop/manage-providers-light.png)增删改与 my-relay 代理端自动发布，[配对测试](../../packages/engine/src/phone/phone.test.ts)验证在线更新且不下发项目路径。 |
+| 新建、续接、项目与模型选择、照片附件、草稿 · `monitor/mobile/new-task.js`、`monitor/mobile/session.js` | 保留 | Execution、dispatch、resume、附件传输 | 分主机恢复草稿、上传进度和取消，失败回填不覆盖新输入 | N5 | **F62 已达成** · [手机任务](../../packages/engine/src/extensions/phone/tasks.test.ts)、[首页](../../apps/mobile/test/tasks.test.ts)、[照片](../../apps/mobile/test/photos.test.ts)。[桌面端到端](../../apps/desktop/tests/management.e2e.mjs)验证项目更名、[63A 配置](design/desktop/manage-providers-light.png)增删改与 my-relay 代理端自动发布，[配对测试](../../packages/engine/src/extensions/phone/phone.test.ts)验证在线更新且不下发项目路径。 |
 | 弱网、排队、停止、快捷回复、提问与审批 · `monitor/mobile/session.js`、`monitor/mobile/device.js` | 保留，仅文字可离线排队 | OperationId、Receipt、Decision | 断线查回执、消息顺序、同题双端竞答，离线停止或审批显示未送达 | N5 | **F63 已达成** · [手机连接](../../apps/mobile/test/connection.test.ts)、[决策](../../packages/engine/src/decisions/engine.test.ts)、[外壳](../../apps/desktop/tests/shell.e2e.mjs) |
-| 审阅分支和收尾 · `monitor/mobile/task.js`、`monitor/mobile-server.mjs` | 保留决定，舍弃手机直接操作工作树 | merge、discard、MergePreview | 电脑复核提交后执行，过时预览失效，手机无独立 Git、终端或编辑操作 | N5 | **F64 已达成** · [手机管理](../../packages/engine/src/phone/phone.test.ts)、[工具](../../packages/mcp/test/tools.test.ts)、[会话](../../packages/engine/src/session-features/features.test.ts) |
+| 审阅分支和收尾 · `monitor/mobile/task.js`、`monitor/mobile-server.mjs` | 保留决定，舍弃手机直接操作工作树 | merge、discard、MergePreview | 电脑复核提交后执行，过时预览失效，手机无独立 Git、终端或编辑操作 | N5 | **F64 已达成** · [手机管理](../../packages/engine/src/extensions/phone/phone.test.ts)、[工具](../../packages/mcp/test/tools.test.ts)、[会话](../../packages/engine/src/session-features/features.test.ts) |
 
 ## 2.1.1 真实数据复验修复
 
@@ -184,7 +184,7 @@ G 组合入后，2.0.3 使用 Wire v6。桌面、引擎、CLI、MCP 和手机端
 | 编号 | 问题 | 修法与状态 | 证据 |
 | --- | --- | --- | --- |
 | 体验 1 | 刷新后列表清空 | 已修，渲染器就绪后重订总览和选中会话 | 图 06、27，`sessions.test.ts` |
-| 体验 2 | 手机并行写未隔离 | 已修，发布项目策略，按项目启动并显示位置及排队 | 引擎 `phone/tasks.test.ts`，手机 `view.test.mjs` |
+| 体验 2 | 手机并行写未隔离 | 已修，发布项目策略，按项目启动并显示位置及排队 | 引擎 `extensions/phone/tasks.test.ts`，手机 `view.test.mjs` |
 | 体验 3 | 发送失败丢草稿或照片 | 已修，失败项可重发或回填，保留新稿 | 手机 `connection.test.ts`、`tasks.test.ts` |
 | 体验 4 | 缺少全局实时视图 | 已修，恢复三视图，仅订阅可见窗格并分开保存阅读位置 | 图 03、21，`sessions.test.ts` |
 | 体验 5 | 执行、验证和合并状态混淆 | 已修，分别显示并补充活动、时间、模型、失败摘要和原项目 | 图 02、20，`projections.test.ts` |
@@ -233,7 +233,7 @@ G 组合入后，2.0.3 使用 Wire v6。桌面、引擎、CLI、MCP 和手机端
 | 性能 I8 | 瞬时订阅和输出频繁写库 | 已修，订阅回执只在连接内保存，普通输出合并提交 | `projections.test.ts`、中继重连续读 |
 | 性能 I9 | 可重建输出无限累积 | 已修，登记可完整重建的重复回放并回收，保留原始历史 | `projections.test.ts` 重启、按偏移重建，`output.test.ts` |
 | 正确性 O1 | 项目旧名称覆盖新值 | 已修，串行提交时读最新项目 | `features.test.ts` 并发重命名 |
-| 正确性 O2 | 照片只存临时句柄 | 已修，提交时转为持久附件路径 | 引擎 `phone/tasks.test.ts` 释放句柄后导出 |
+| 正确性 O2 | 照片只存临时句柄 | 已修，提交时转为持久附件路径 | 引擎 `extensions/phone/tasks.test.ts` 释放句柄后导出 |
 | 安全 O1 | Electron 启动开关过宽 | 已修，关闭三项启动入口，开启 ASAR 完整性和加载限制 | 发行包 fuses 为 `000011011` |
 | 性能 O2 | 启动全量重放 | 已改为按投影水位恢复并按需读详情，冷启动仍超目标 | 20 会话冷启动点击 1,160 ms，重开 527 ms，图 32 |
 | 性能 O3 | MCP 批次重复标识和计量不全 | 已修，按最终正文计量，批次从确认游标取标识 | 包内 stdio 17 路实测正文 8,829 B |

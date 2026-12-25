@@ -71,7 +71,7 @@
 
 - **双格式解析（`history.ts`）**：新增 `geminiRows()` 同时兼容旧版 JSON（`~/.gemini/tmp/<hash>/chats/session-*.json`）与上游新版 JSONL + `projects.json` + `.project_root`。旧版按 Clef 已知项目目录计算 SHA-256 匹配 `cwd`；无法唯一解析 `cwd` 时标为未解析且仅允许只读（不得拿缓存目录充当工作目录）。使用完整 `sessionId`，识别迁移重复记录并排除子代理历史；严格限定扫描路径隔离 `agy` 的 `antigravity/brain`。
 - **占用检测与二次复核**：因 Gemini 历史文件采用 `writeFileSync` 写完即关，不能仅凭 `lsof` 判空闲；无可靠原生锁时结合进程、工作目录、参数及 Clef 内部持有状态判断，无法排除占用一律返回 `writer: 'unknown'` 禁止接管，并在 `provider-admin/index.ts` 启动前做二次复核。
-- **统一身份与入口**：同步打通 `native-history.tsx`、`external-history.ts`、`provider-admin/index.ts`、`local-file.ts`、`phone/external.ts` 的驱动列表与唯一性校验。
+- **统一身份与入口**：同步打通 `native-history.tsx`、`external-history.ts`、`provider-admin/index.ts`、`local-file.ts`、`extensions/phone/external.ts` 的驱动列表与唯一性校验。
 
 ### 3.4 MCP 集成解耦（`packages/integrations`）
 
@@ -87,5 +87,5 @@
 
 - `PROTOCOL_VERSION = 22`，保留 `v21.json`，新增 `v22.json`；
 - `PHONE_MIN_VERSION = 21`、`PHONE_REMOTE_VERSION = 21`；本机协议 `[22, 22]`，手机应用层 `[21, 22]`；
-- `phone/peer.ts` 记录协商版本，对 `v21` 手机隐藏 Gemini 原生接管字段与枚举（避免旧端解析失败），保留子会话查看；
+- `extensions/phone/peer.ts` 记录协商版本，对 `v21` 手机隐藏 Gemini 原生接管字段与枚举（避免旧端解析失败），保留子会话查看；
 - 阶段 2 跨协议升版后本地服务自动切换为 `com.clef.clefd.v22`（`com.clef.triggers.v1.sock` 不变），需通过完整安装器（`activate.mjs`）发布，确认旧服务退出后再升级 iPhone。

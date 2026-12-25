@@ -139,7 +139,7 @@ N01–N14 中有 3 项应按发布阻断处理：
 ### R09 手机扫码无反应 · P0
 - **核实**：存在。另发现一个安全问题，见 N13。
 - **证据**
-  - 邀请链接是 `clef://pair#<base64(JSON)>`（[phone/index.ts:191–196](../../../packages/engine/src/phone/index.ts)），JSON 里含 `invitationKey`。桌面把整个链接直接编成二维码（[main/phone.ts:60–69](../../../apps/desktop/src/main/phone.ts)）。
+  - 邀请链接是 `clef://pair#<base64(JSON)>`（[extensions/phone/index.ts](../../../packages/engine/src/extensions/phone/index.ts)），JSON 里含 `invitationKey`。桌面把整个链接直接编成二维码（[extensions/phone/phone.ts](../../../apps/desktop/src/extensions/phone/phone.ts)）。
   - 只有一个网卡候选（`candidates` 只放 `state.address`）。
   - 手机工程只有 iOS（[apps/mobile/app.json](../../../apps/mobile/app.json)）。
   - 相机被拒后没有下一步提示（[App.tsx:49–58](../../../apps/mobile/src/App.tsx)：`request()` 失败直接返回）。
@@ -328,7 +328,7 @@ N01–N14 中有 3 项应按发布阻断处理：
 | **N10** | P1 | **CLI / MCP 不能撤回或编辑排队消息。** [orchestration.ts:8–11](../../../packages/client-runtime/src/orchestration.ts) 没有队列操作，桌面有（`queueEdit / queueRemove`）。主会话发出更正后，旧指令仍会按序执行（构建 1 组因此多出了已取消需求的提交 `c43fa59`） | 增加 `agent_queue`（列出、编辑、撤回、立即发送），与桌面共用引擎命令 |
 | **N11** | P2 | **权限与模式命名不一致，内部术语外露。** 「按需询问」（[composer.tsx:233](../../../packages/desktop-ui/src/composer.tsx)、[task.tsx:188](../../../apps/desktop/src/renderer/task.tsx)）、「询问」（[models.tsx:98](../../../apps/desktop/src/renderer/models.tsx)）、旧版「请求批准」并存；「单轮执行 (exec)」（`task.tsx:174–175`）、「继承 Claude Code」直接面向用户 | 建统一词表（中英），由 R07 面板统一；exec 等内部选项收进「高级」或去掉 |
 | **N12** | P2 | **原生控件残留。** 除图 6 外，还有：执行端、模型配置、隔离的原生选择框（[task.tsx:160–173](../../../apps/desktop/src/renderer/task.tsx)）；新建工具栏四个选择框（[dispatch.tsx:312–326](../../../apps/desktop/src/renderer/dispatch.tsx)）；删除配置用浏览器 `confirm()`（[models.tsx:118](../../../apps/desktop/src/renderer/models.tsx)） | 列出全部原生控件，统一替换为应用内菜单和对话框（与 R02、R07 同批） |
-| **N13** | P0 | [现有邀请](../../../packages/engine/src/phone/index.ts#L191)包含临时密钥。外部扫码器能读到链接，未证实第三方记录或上传 | 通用扫码页只使用一次性短引用。先验证首次连接、设备绑定和双端确认，不能假设握手前已有配对通道 |
+| **N13** | P0 | [现有邀请](../../../packages/engine/src/extensions/phone/index.ts)包含临时密钥。外部扫码器能读到链接，未证实第三方记录或上传 | 通用扫码页只使用一次性短引用。先验证首次连接、设备绑定和双端确认，不能假设握手前已有配对通道 |
 | **N14** | P2 | **手机端缺版本与图标治理：** `app.json` 版本 2.1.1，没有 `icon` | 并入 R01、R03 |
 
 ---

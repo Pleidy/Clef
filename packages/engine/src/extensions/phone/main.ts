@@ -34,8 +34,9 @@ export async function start({directory,ledger,paused,clock}:EngineContext){
       if(relay.manage(data,link))return true
       if(!data||typeof data!=='object'||!('type' in data)||data.type!=='phone.manage')return false
       const message=PhoneAdmin.parse(data)
-      const notify=(notice:Json)=>link.send(notice)
-      void link.closed.then(()=>mobile.detach(notify))
+      let closed=false
+      const notify=(notice:Json)=>{if(!closed)link.send(notice)}
+      void link.closed.then(()=>{closed=true;mobile.detach(notify)})
       await mobile.manage(message,notify)
       return true
     },

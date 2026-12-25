@@ -2,7 +2,7 @@
 
 **Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-`v1.0.0` · `Build 10081` · `Wire v31` · [简体中文](README.zh-CN.md)
+`v1.0.0` · `Build 10082` · `Wire v31` · [简体中文](README.zh-CN.md)
 
 ---
 
@@ -13,6 +13,7 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 - **Conversation and review** tools let you search a conversation, jump to a question, and send review comments together. Clef keeps queued messages when quota runs out and shows the full Claude plan before approval.
 - **Live sessions** adapt to the number of conversations and summarize the current turn. Handled approvals and answers appear in the timeline. The floating panel shows the current step and follows new output until you scroll up.
 - **Conversation history** shows the full activity of external master sessions and nested subagents. Completed turns collapse actions and reasoning, and Clef keeps a local copy of external master sessions that dispatched tasks. Clef reads compressed Codex logs and joins segments at their recorded cutoffs, including the history shared before a fork.
+- **Extensions** include Model insights, Live reporting, Phone & relay, Remote control, and Usage & quotas. Turn each extension on or off on its own settings page without losing its data.
 - **Model insights** are optional under **Settings → Model insights**. Clef reads the [ModelDial leaderboard](https://modeldial.com/leaderboard/coding) and [group monitoring](https://modeldial.com/status) without sending prompts, API keys or account details. Group measurements cannot diagnose an individual account. Worker recommendations require confirmation. See the [data license](https://modeldial.com/data-license) before distribution.
 - **Settings → Live reporting** lets you share generation speed and usage under a nickname. It is off by default. Preview what will be sent before you start. Clef stands by while Agent Speed is reporting.
 
@@ -60,6 +61,8 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 | `packages/remote-host` | Native macOS ARM64 remote-control helper (`clef-remote-host`) |
 | `packages/remote-bridge` | Host lifecycle manager and LAN/Tailscale candidate discovery |
 
+To add an extension, create `apps/desktop/src/extensions/<id>/` with `manifest.ts` (name, dependencies, and stored data), `main.ts`, and `renderer.tsx`. Add one export each to the parent `main.ts` and `renderer.ts`. For engine code, add `packages/engine/src/extensions/<id>/` and register it in the parent `index.ts`.
+
 ## Installation (Apple Silicon macOS)
 
 Verify the release archive and run the bundled installer from the folder containing `Clef.zip`, `Clef.app.sig`, and `SHA256SUMS`:
@@ -93,7 +96,7 @@ Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongs
 
 ### 3. Enable Native Mac Remote Control
 
-1. On the Mac, open **Settings → Remote control**, enable **Allow remote control**, authorize your paired iPhone, and grant macOS **Screen Recording** and **Accessibility** permissions (plus **Speech Recognition** if using offline dictation).
+1. On the Mac, open **Settings → Remote control**, turn on the extension, authorize your paired iPhone, and grant macOS **Screen Recording** and **Accessibility** permissions (plus **Speech Recognition** if using offline dictation).
 2. On the iPhone, open **Settings → Devices & connections** and tap **Control computer** on the authorized Mac card.
 3. Use the toolbar menu (`···`) to switch between full Retina screen streaming and zero-video **Trackpad-only** mode, adjust quality presets, toggle Privacy Screen, or transfer files and clipboard contents.
 

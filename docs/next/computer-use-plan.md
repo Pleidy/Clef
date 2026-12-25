@@ -198,7 +198,7 @@ r17         列表项「项目会话 4」    状态「等待处理」
 |---|---|---|
 | 快捷键与来源锁定 | [shell.ts](../../apps/desktop/src/main/shell.ts)、[index.ts](../../apps/desktop/src/main/index.ts) | 独立快照快捷键、冲突提示、目标冻结和请求取消，不复用先跳转首页的逻辑 |
 | 采集与系统权限 | [RemoteScreen.swift](../../packages/remote-host/Sources/RemoteHost/RemoteScreen.swift)、[RemoteTCC.swift](../../packages/remote-host/Sources/RemoteHost/RemoteTCC.swift) | 抽取单窗采集、辅助功能读取、权限诊断。显示器视频流和截图分开管理 |
-| 本机进程 | [remote.ts](../../apps/desktop/src/main/remote.ts)、[remote-bridge](../../packages/remote-bridge/src/index.ts)、[ControlPipe.swift](../../packages/remote-host/Sources/RemoteHost/ControlPipe.swift) | 本机快照按需启动，不要求手机配对、开启远程控制或网络监听。异常退出后清理待处理请求 |
+| 本机进程 | [controller.ts](../../apps/desktop/src/extensions/remote/controller.ts)、[remote-bridge](../../packages/remote-bridge/src/index.ts)、[ControlPipe.swift](../../packages/remote-host/Sources/RemoteHost/ControlPipe.swift) | 本机快照按需启动，不要求手机配对、开启远程控制或网络监听。异常退出后清理待处理请求 |
 | 附件与多窗格 | [drafts.ts](../../packages/desktop-ui/src/drafts.ts)、[task.tsx](../../apps/desktop/src/renderer/task.tsx)、[live.tsx](../../apps/desktop/src/renderer/home/live.tsx) | 在捕获请求发出时固定草稿与排序，图片和文字作为同一附件管理。保留输入焦点和阅读位置 |
 | 浏览器 | [desktop/package.json](../../apps/desktop/package.json)、[打包配置](../../apps/desktop/electron-builder.config.ts) | 建议新增 `apps/desktop/src/main/browser/`。现有 Playwright Core 为开发依赖，须在无开发依赖的签名包内验收生产路径 |
 | 文件与终端 | [files](../../packages/engine/src/files/README.md)、[terminals](../../packages/engine/src/terminals/pool.ts) | 复用工作区和任务归属，独立执行进程，按任务 ID 读取输出、退出状态和结果文件 |

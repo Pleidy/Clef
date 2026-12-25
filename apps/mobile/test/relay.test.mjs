@@ -59,6 +59,7 @@ it('keeps the encrypted old relay usable until the phone confirms the replacemen
   save('relay-devices', { roomId: 'r1', devices: [{ deviceId, generation: 1,
     keyRef: { service: keychainServices.device, account: host + '/' + deviceId } }] })
   const engine = await startEngine(dir.path)
+  const relayClient = engine.extensions.get('phone').relay
   try {
     const { port } = JSON.parse(readFileSync(join(dir.path, 'phones.json'), 'utf8'))
     const computer = { host, deviceId, key, address: 'ws://127.0.0.1:' + port }
@@ -84,9 +85,9 @@ it('keeps the encrypted old relay usable until the phone confirms the replacemen
         if (route.kind === 'relay') expect(profiles).toEqual([{ routeId: 'pi' }])
         if (path === 'old') {
           save('settings', { relay: { address: next, passwordRef: { account: 'deployment', service: keychainServices.relay } } })
-          await engine.relay.reload()
+          await relayClient.reload()
           await updated.promise
-          expect(engine.relay.status().devices[0].awaitingConfirmation).toBe(true)
+          expect(relayClient.status().devices[0].awaitingConfirmation).toBe(true)
           const data = randomBytes(98304)
           const send = part => link.send({ type:'phone.upload', id:'photo', part })
           send({ kind:'begin', name:'日志.log', extension:'log', size:data.length })
@@ -97,7 +98,7 @@ it('keeps the encrypted old relay usable until the phone confirms the replacemen
           expect(lanes).toContain('bulk')
           link.send({ type: 'phone.relaySaved', ticket: computer.credential.ticket })
           await closed.promise
-          expect(engine.relay.status().devices[0].awaitingConfirmation).toBeUndefined()
+          expect(relayClient.status().devices[0].awaitingConfirmation).toBeUndefined()
         }
       } finally { link.close() }
     }
@@ -179,11 +180,12 @@ it('round-trips ordinary chats and named shortcuts across the encrypted phone an
         if(max>=24){
           const board={published:1000,entries:[{model:'example',effort:'high',score:76,route:'internal'}]}
           save('modeldial',{version:1,data:{enabled:true,board,alerts:true}})
+          save('extensions',{version:1,enabled:{modeldial:true}})
           link.send({type:'phone.action',request:'insights',action:{kind:'modelInsights'}})
           await vi.waitFor(()=>expect(insights.get('insights')).toEqual({
             board:{published:1000,entries:[{model:'example',effort:'high',score:76}]}
           }))
-          save('modeldial',{version:1,data:{enabled:false,board}})
+          save('extensions',{version:2,enabled:{modeldial:false}})
           link.send({type:'phone.action',request:'disabled',action:{kind:'modelInsights'}})
           await vi.waitFor(()=>expect(insights.get('disabled')).toEqual({}))
         }
