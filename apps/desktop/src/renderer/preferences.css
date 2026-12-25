@@ -99,7 +99,8 @@
 .setting-line b { font-weight:550 }
 .setting-well { background:light-dark(#f7f8fa,#17181b); box-shadow:inset 0 1px #2b30420c; padding:16px 16px 14px 45px }
 [data-setting]:last-child > .setting-well { border-radius:0 0 11px 11px }
-.setting-well .setting-heading { margin:14px 0 8px; height:22px; font-weight:500 }
+.setting-well .setting-heading { margin:14px 0 8px; height:22px }
+.setting-well .setting-heading > .stretch { font-weight:500 }
 .setting-well .setting-heading:first-child { margin-top:0 }
 .setting-well .setting-card { background:light-dark(white,#25262a); border-radius:9px; box-shadow:inset 0 0 0 1px var(--edge); min-width:0 }
 .setting-grid,.setting-cells { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
@@ -171,7 +172,7 @@
 .maintenance .setting-line:has(.version-info > small) { height:76px }
 .version-info .pref-row { gap:12px }
 .version-info > small { display:block; margin-top:3px }
-.version-info .failed { color:var(--clef-red) }
+.maintenance .failed { color:var(--clef-red) }
 .maintenance .setting-line:has(.review-label) { height:56px }
 .maintenance .review-label,.maintenance .setting-line:has(.review-label) > svg { color:var(--clef-amber) }
 .diagnostic-export { position:relative }

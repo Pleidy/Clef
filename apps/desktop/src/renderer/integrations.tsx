@@ -43,7 +43,7 @@ export default function Integrations({health}:{health:ReturnType<typeof useProvi
     </SettingRow></div>
     <Heading title={t('执行端接入 Clef','Connect providers to Clef')}/>
     <div className="setting-box">
-      {targets.filter(p=>health[p.driver]?.installed).map(({driver,mcp,...features})=>{
+      {targets.filter(p=>health[p.driver]?.installed!==false).map(({driver,mcp,...features})=>{
         const active=Object.entries({mcp,...features}).filter(([,on])=>on).map(([key])=>entries[key])
         const id='connect-'+driver
         return <SettingRow key={driver} id={id} title={names[driver]} icon={<SquareTerminal size={17}/>}
@@ -63,7 +63,7 @@ export default function Integrations({health}:{health:ReturnType<typeof useProvi
             <Heading title={mcp?t('移除预览','Preview removal'):t('接入预览','Preview setup')}/>
             <div className="setting-card mcp-preview">
               <div className="setting-cells pair">{preview.changes.map(c=>
-                <Cell key={c.path+c.entry} label={labels[c.action]+t('',' ')+entries[c.entry]}><span className="clip" title={c.path}>{c.path}</span></Cell>)}</div>
+                <Cell key={c.path+c.entry} label={labels[c.action]+(c.entry==='mcp'?' ':t('',' '))+entries[c.entry]}><span className="clip" title={c.path}>{c.path}</span></Cell>)}</div>
               <Foot note={preview.changes.some(c=>c.action==='conflict')?t('冲突项将保留原文件。','Conflicting files will be preserved.'):
                 t('应用后，重新打开执行端生效。','Restart the provider after applying changes.')}>
                 <Button onClick={()=>show()}>{t('取消','Cancel')}</Button>

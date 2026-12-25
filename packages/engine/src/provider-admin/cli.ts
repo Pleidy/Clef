@@ -205,8 +205,8 @@ export function cliAdmin(directory: string, home: string, settings: ReturnType<t
         if (!(error instanceof AdminError)) throw error
         const { file, modified } = await cli.resolve(directory, driver, refresh)
         const previous: Declaration = await readConfig(statePath(driver))
-        const version = file && file === previous.file && modified === previous.modified ? previous.inspection?.version ?? null : null
-        return { driver, installed: !!file, runnable: false, version, source: null, authorized: null,
+        const cached = file && file === previous.file && modified === previous.modified ? previous.inspection : undefined
+        return { driver, installed: !!file, runnable: false, version: cached?.version ?? null, source: cached?.source ?? null, authorized: null,
           environmentConfigured: false, modelUsable: null, updatedAt: Date.now(), reason: error.message }
       }
     }

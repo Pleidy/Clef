@@ -112,7 +112,7 @@ export default function Providers({ providers,visible,open }: {providers:ReturnT
           provider={provider} info={info} identity={identity} network={route.network} reload={setList} inspected={inspected}/>
         return <SettingRow key={id} id={id} title={name} icon={<SquareTerminal size={16}/>} hint={hint} actions={<>
           <DefaultModel {...props} runnable={!!info?.runnable}/>
-          <small className={warning?'clip provider-status warning':'clip provider-status'} title={status}>{status}</small>
+          <small className={warning||info?.reason==='exit-blocked'||info?.reason==='exit-unavailable'?'clip provider-status warning':'clip provider-status'} title={status}>{status}</small>
           <input className="switch" type="checkbox" aria-label={t('启用 ','Enable ')+name} disabled={busy} checked={item.enabled!==false}
             onChange={e=>{
               const enabled=e.target.checked

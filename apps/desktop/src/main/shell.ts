@@ -1,5 +1,6 @@
 import { Answer, Driver, ListPatch, TerminalCommand } from '@clef/contracts'
 import type { LocalEngine } from '@clef/client-runtime/local'
+import { WorkflowError } from './workflows'
 import { localFile, parseRoute } from './routes'
 import { app, dialog, globalShortcut, Menu, shell } from 'electron'
 import { lstat, stat, writeFile } from 'node:fs/promises'
@@ -172,7 +173,11 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
           const { filePaths } = await dialog.showOpenDialog({ title: t('选择已签名的本地更新包', 'Choose a signed local update'),
             properties: ['openFile'], filters: [{ name: productName, extensions: ['app'] }] })
           if (!filePaths[0]) return false
-          update(filePaths[0])
+          try { update(filePaths[0]) }
+          catch (error) {
+            const reason = (error as Error).message
+            throw new WorkflowError(reason === '引擎未连接' ? t(reason, 'Engine disconnected') : reason)
+          }
           return true
         }
         default: return manage.dispatch(call)

@@ -21,7 +21,7 @@ export function delegationHint(routes: TaskRoute[], prompt: string, target: stri
   return <div className="delegate-hint" role="status">{p ? <>
     <b>{t('子会话','Child')}　{r.name} · {p.alias}</b>
     <span>{[p.model, p.effort, p.permissionMode].filter(Boolean).join(' · ')}</span></> :
-    t('找不到快捷配置，请核对名称。','Unknown profile. Check its name.')}</div>
+    t('找不到配置，请核对名称。','Unknown profile. Check its name.')}</div>
 }
 
 export function useDelegation(sessions?: SessionRow[]) {
@@ -38,7 +38,7 @@ export function useDelegation(sessions?: SessionRow[]) {
     if (busy.current) throw new Error(t('请先确认当前的派发方案', 'Confirm the pending proposal first'))
     const { route, profile: name, preset } = intent
     if (!route) throw new Error(t('请明确子会话的执行端，可选 ', 'Choose one provider for the child session · ') + setup.routes.map(p => '@' + p.name).join('、'))
-    if (name && !preset) throw new Error(t('找不到快捷配置，请核对名称。','Unknown profile. Check its name.'))
+    if (name && !preset) throw new Error(t('找不到配置，请核对名称。','Unknown profile. Check its name.'))
     if (!name && intent.provider && sessions?.some(row => !row.reused && row.title.toLowerCase() === intent.provider.toLowerCase()))
       throw new Error(t('已有同名会话。请打开原会话，或用不同的执行端 ID 明确指定新任务。','A session has this name. Open it or specify a unique provider ID.'))
     if (!intent.jobs[0]) throw new Error(t('要让子会话处理什么？', 'What should the child session do?'))

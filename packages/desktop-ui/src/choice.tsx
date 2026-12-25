@@ -114,7 +114,7 @@ export function EffortChoice({ values, value, change }: { values: string[]; valu
   return <Choice label={t('思考强度','Reasoning effort')} title={t('思考强度','Reasoning effort')} value={value ?? ''} change={change}
     choices={values.filter(Boolean).map(id => ({ id, label: id }))}/>
 }
-export function AccessChoice({ values, value, change, locked }: { locked?: boolean; values: string[]; value?: string; change(mode: string): void }) {
+export function AccessChoice({ values, value, change, locked, children }: { children?: ReactNode; locked?: boolean; values: string[]; value?: string; change(mode: string): void }) {
   const t = labels(undefined)
   const choices = [
     { id: 'ask', icon: <Hand/>, label: t('请求批准','Request approval'), detail: t('将执行端的审批请求交给你','Send approval requests to you') },
@@ -123,7 +123,7 @@ export function AccessChoice({ values, value, change, locked }: { locked?: boole
   ].map(o => !locked && values.includes(o.id) ? o :
     { ...o, disabled: true, detail: locked ? o.detail : t('当前执行端不支持此审批方式','Unavailable on this provider') })
   return <Choice permission title={locked ? t('当前会话暂时无法更改权限。','Permissions cannot be changed right now.') : t('如何批准 Clef 的操作？','Approve Clef actions')} label={t('权限','Permissions')} value={value ?? ''} choices={choices} change={change}>
-    {value === 'full-access' ? t('完全访问','Full access') : choices.find(o => o.id === value)?.label ?? (value ? t('受限 · ', 'Restricted · ') + (value === 'plan' ? t('仅规划','Planning only') : t('仅可查看','View only')) : t('跟随默认','Default'))}
+    {value === 'full-access' ? t('完全访问','Full access') : choices.find(o => o.id === value)?.label ?? (value ? t('受限 · ', 'Restricted · ') + (value === 'plan' ? t('仅规划','Planning only') : t('仅可查看','View only')) : t('跟随默认','Default'))}{children}
   </Choice>
 }
 

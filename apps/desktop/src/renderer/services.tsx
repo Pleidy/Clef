@@ -152,7 +152,7 @@ export function Bindings({ endpoint, data, save, close, network }: {
         <span>{t('已选','Selected')} <b>{checked.length}</b> / {selected.models.length}</span></div>
       <div className="svc-search"><Input leading={<Search size={15}/>} type="text" placeholder={t('搜索模型名称或 ID','Search models')} value={query} onChange={e=>search(e.target.value)}/>
         <div><button type="button" aria-pressed={!only} onClick={()=>filter(false)}>{t('全部','All')}</button><button type="button" aria-pressed={only} onClick={()=>filter(true)}>{t('已选 ','Selected ')}{checked.length}</button></div></div>
-      {missing && <div className="svc-warning">{t('请先更换快捷配置使用的模型。','Change the model in this profile first.')}「{missing.alias}」 · {missing.model}
+      {missing && <div className="svc-warning">{t('请先更换配置使用的模型。','Change the model in this profile first.')}「{missing.alias}」 · {missing.model}
         <Button onClick={()=>check([...new Set([...checked,...(current?.models.filter(m=>used(m).length)??[])])])}>{t('恢复勾选','Restore')}</Button></div>}
       <div className="svc-items">{models.map(m=><label className="svc-line" key={m}>
         <input type="checkbox" checked={checked.includes(m)} onChange={e=>check(e.target.checked?[...checked,m]:checked.filter(x=>x!==m))}/>

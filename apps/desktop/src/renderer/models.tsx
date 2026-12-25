@@ -59,7 +59,7 @@ export function DefaultModel({routeId,profiles,groups,save,runnable}:ProfileData
   return <div className="default-model" onClick={e=>{
     if(!groups&&!catalog&&!busy&&(e.target as Element).closest('.cf-choice'))void load()
   }}>
-    <Choice label={t('默认模型','Default model')} search value={groups?JSON.stringify([current.serviceId,model]):model??''}
+    <Choice label={t('默认模型','Default model')} reason={model&&displayModel(model)} search value={groups?JSON.stringify([current.serviceId,model]):model??''}
       choices={groupChoices(groups)??catalog?.models.map(m=>({id:m.id,label:displayModel(m.id)}))??[]}
       change={value=>run(async()=>{
         const [serviceId,id]:[string|undefined,string]=groups?JSON.parse(value):[undefined,value]
@@ -210,7 +210,7 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
             </div>}
             <div><span className="pref-label">{t('权限','Permissions')}</span>
               <AccessChoice values={[...CHAT_APPROVAL_MODES]}
-                value={permission} change={value => { mark(true); setPermission(value) }}/><ChevronDown size={13}/>
+                value={permission} change={value => { mark(true); setPermission(value) }}><ChevronDown size={13}/></AccessChoice>
             </div>
             <label className="pref-row profile-fast">{t('快速模式', 'Fast mode')}<input className="switch" type="checkbox" name="fast" defaultChecked={edit.fast}/></label>
             <label>{t('行为约束','Instructions')}<input className="switch" name="guardrails" type="checkbox" checked={rules} onChange={e=>enable(e.target.checked)}/>

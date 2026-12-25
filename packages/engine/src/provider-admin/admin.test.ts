@@ -113,7 +113,8 @@ it('uses desktop Wire to inspect, disable and verify a saved service by route ID
     expect(result).toMatchObject({ kind: 'catalog', authorized: true, modelListed: true, modelUsable: null })
     expect(paths).toEqual(['GET /v1/models'])
     expect((readFileSync(file, 'utf8') + JSON.stringify(result)).includes(key)).toBe(false)
-    const claude = join(home.path, 'claude')
+    mkdirSync(join(home.path, '.local'), { recursive: true })
+    const claude = join(home.path, '.local', 'claude')
     writeFileSync(claude, `#!/bin/sh
 echo called >> "$HOME/started"
 [ -z "\${CLAUDE_CONFIG_DIR+x}" ] || exit 1
@@ -154,7 +155,7 @@ esac
     delete config.providers.claude.network
     writeFileSync(file, JSON.stringify(config))
     expect(await request({ kind: 'inspect', driver: 'claude' }))
-      .toMatchObject({ version: '2.0.1', runnable: false, reason: 'exit-required' })
+      .toMatchObject({ version: '2.0.1', source: 'script', runnable: false, reason: 'exit-required' })
     expect(readFileSync(join(home.path, 'started'), 'utf8')).toBe(started)
     config.providers.claude.network = exitNetwork
     writeFileSync(file, JSON.stringify(config))

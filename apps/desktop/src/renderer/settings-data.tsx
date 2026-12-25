@@ -82,13 +82,14 @@ function Updates({service}:{service?:ServiceStatus}){
   const [result,set]=useState<Awaited<ReturnType<typeof api.checkUpdate>>>()
   const [time,stamp]=useState('')
   const {run,busy,message}=useTask()
+  const installTask=useTask()
   const phase=service?.phase??'ready'
-  const disabled=busy||phase==='trial'||phase==='waiting'
+  const disabled=busy||installTask.busy||phase==='trial'||phase==='waiting'
   const pending=service?.pending??''
   const available=result?.state==='available'&&!disabled
   const failure=phase==='rolledBack'||phase==='rejected'
   const status={
-    ready:t('运行正常','Running normally'),
+    ready:'',
     waiting:pending?t('等待当前任务结束后更新至 ','Waiting for active tasks before updating to ')+pending:t('旧版本正在收尾','Previous version finishing up'),
     trial:t('正在试运行 ','Testing ')+pending+t(' · 暂停接收新任务',' · New tasks paused'),
     updated:t('更新成功 · 工作区已重新打开','Update installed · Workspace reopened'),
@@ -104,7 +105,10 @@ function Updates({service}:{service?:ServiceStatus}){
     result?.state==='unpublished'?t('暂无已发布的版本','No release available'):status
   const install=t('选择更新包…','Choose package…')
   function choose(){
-    void run(async()=>{if(await api.installUpdate())set(undefined)})
+    void installTask.run(async()=>{
+      try { if(await api.installUpdate())set(undefined) }
+      catch(error){ return (error as Error).message }
+    })
   }
   return <>
     <SettingRow id="updates" icon={<Download size={17}/>}
@@ -116,6 +120,7 @@ function Updates({service}:{service?:ServiceStatus}){
         stamp(new Date().toTimeString().slice(0,5))
       })}>{t('检查更新','Check for updates')}</button>}/>
     <SettingRow id="package" icon={<Box size={17}/>} title={t('安装本地更新包','Install a local update')}
+      hint={installTask.message&&<span className="failed" title={installTask.message}>{installTask.message}</span>}
       actions={available?<Button tone="primary" onClick={choose}>{install}</Button>:
         <button className="pref-link" disabled={disabled} onClick={choose}>{install}</button>}/>
   </>

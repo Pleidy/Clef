@@ -108,8 +108,9 @@ export function ProviderState({ info, credential }: { info?: ProviderInspection 
 
 export function ProviderDiagnostic({ info }: { info?: ProviderInspection | null }) {
   if (!info?.reason && !info?.repairCommand) return null
-  return <span className="provider-diagnostic">
-    {info.reason && (exitHint(info.reason) ?? info.reason)}
+  const exit = info.reason && exitHint(info.reason)
+  return <span className={exit?'provider-diagnostic warning':'provider-diagnostic'}>
+    {exit ?? info.reason}
     {info.repairCommand && <code>{info.repairCommand}</code>}
   </span>
 }
