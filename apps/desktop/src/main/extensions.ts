@@ -114,8 +114,9 @@ export function extensionHost(entries:MainExtension[], host:Host) {
   }
   function initialize() {
     const settingsFile=join(directory,'settings.json')
-    const settings:Settings=existsSync(settingsFile)?JSON.parse(readFileSync(settingsFile,'utf8')):
-      {providerKeys:{},preventSleep:false,idleSleep:false}
+    let settings:Settings={providerKeys:{},preventSleep:false,idleSleep:false}
+    try { settings=JSON.parse(readFileSync(settingsFile,'utf8')) }
+    catch { /* Use initial settings when the file is missing or unreadable. */ }
     try {
       const saved=JSON.parse(readFileSync(file,'utf8'))
       if(saved.enabled) ({version,enabled}=saved)
@@ -174,12 +175,12 @@ export function extensionHost(entries:MainExtension[], host:Host) {
     if (!entry.start) return
     if (action==='clear') return clear(entry)
     const enable=action==='enable'
-    const order=related(manifests,id,enable).filter(key=>enable ? !running.has(key) && states[key].phase!=='running' : enabled[key])
+    const order=related(manifests,id,enable).filter(key=>enable ? !running.has(key) && states[key].phase!=='running' : states[key].phase!=='disabled')
+    for (const key of order) enabled[key]=enable
+    save()
     for (const key of order) states[key].phase=enable?'starting':'stopping'
     broadcast()
     if (enable) {
-      for (const key of order) enabled[key]=true
-      save()
       for (const key of order) {
         if(quitting)return
         await start(key)
@@ -190,7 +191,6 @@ export function extensionHost(entries:MainExtension[], host:Host) {
         try {
           await running.get(key)?.stop(false)
           running.delete(key)
-          enabled[key]=false
           states[key]={...states[key],phase:'disabled',hasData:hasData(registry.get(key)!.manifest,settings)}
         } catch (error) {
           failure(key,error)
@@ -199,11 +199,11 @@ export function extensionHost(entries:MainExtension[], host:Host) {
           break
         }
       }
-      save()
     }
     broadcast()
   }
   let pending=Promise.resolve()
+  let shutdown:Promise<void>|undefined
   return {
     initialize,
     states:()=>states,
@@ -219,12 +219,20 @@ export function extensionHost(entries:MainExtension[], host:Host) {
     suspend(paused:boolean) {
       for (const runtime of running.values()) void runtime.suspend?.(paused)
     },
-    async stop() {
-      quitting=true
-      if(Object.values(states).some(s=>s.phase==='stopping'))await pending
-      for (const [id,runtime] of [...running].reverse()) {
-        try { await runtime.stop(true) } catch (error) { failure(id,error) }
-      }
+    stop() {
+      return shutdown??=quit()
     },
+  }
+  async function quit(){
+    quitting=true
+    let timer:NodeJS.Timeout
+    const limit=new Promise<void>(resolve=>{timer=setTimeout(resolve,2000)})
+    try{await Promise.race([limit,stopAll()])}finally{clearTimeout(timer!)}
+  }
+  async function stopAll(){
+    if(Object.values(states).some(s=>s.phase==='stopping'))await pending
+    for (const [id,runtime] of [...running].reverse()) {
+      try { await runtime.stop(true) } catch (error) { failure(id,error) }
+    }
   }
 }

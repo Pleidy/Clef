@@ -52,6 +52,7 @@ it('starts requirements first, stops dependents first and waits for asynchronous
   expect(log.slice(-2)).toEqual(['+base','+child'])
   const stopping=host.manage('base','disable')
   await Promise.resolve()
+  expect(JSON.parse(readFileSync(join(dir.path,'extensions.json'),'utf8')).enabled).toEqual({base:false,child:false})
   expect(host.states()).toMatchObject({base:{phase:'stopping'},child:{phase:'stopping'}})
   gate.resolve()
   await stopping
@@ -164,4 +165,27 @@ it('does not connect on restart when reporting setup was unfinished',async()=>{
   await host.initialize()
   expect(start).not.toHaveBeenCalled()
   expect(host.states().report.phase).toBe('disabled')
+})
+
+it('initializes despite unreadable desktop settings',async()=>{
+  using dir=temp()
+  writeFileSync(join(dir.path,'settings.json'),'{')
+  const host=extensionHost([entry('first',[],[],true)],context(dir.path))
+  await host.initialize()
+  expect(host.states().first.phase).toBe('running')
+})
+it('bounds shutdown during an unfinished disable',async()=>{
+  using dir=temp()
+  const stuck=entry('stuck',[],[],true)
+  stuck.start=()=>({stop:()=>new Promise(()=>{})})
+  const host=extensionHost([stuck],context(dir.path))
+  await host.initialize()
+  void host.manage('stuck','disable')
+  await Promise.resolve()
+  vi.useFakeTimers()
+  try{
+    const quit=host.stop()
+    await vi.advanceTimersByTimeAsync(2000)
+    await quit
+  }finally{vi.useRealTimers()}
 })
