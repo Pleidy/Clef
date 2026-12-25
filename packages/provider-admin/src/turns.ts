@@ -1,5 +1,8 @@
+import { bookkeeping, type Checklist } from './checklist.ts'
+export { bookkeeping, claudeChecklist, planSteps, type Checklist } from './checklist.ts'
 import { parseSystemNotification, type AdminResult, type ExternalFileChange, type ExternalTurn, type ExternalImage } from '@clef/contracts'
 
+export const turnChecklist = new WeakMap<ExternalTurn,Checklist>()
 export const toolImages=new WeakMap<object,ExternalImage[]>()
 export const missingHistory='更早的记录已不在这台电脑上'
 
@@ -37,6 +40,7 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
     }
     const files = new Map<string,ExternalFileChange>()
     let final = -1
+    let plan: Checklist | undefined
     const turn:ExternalTurn={number:start, cleared:cuts.has(start), startedAt:first.at, status:'completed', process:[], operations:0,
       files:[], fileCount:0, processCount:0, omittedOperations:0, omittedFiles:0, omittedProcess:0}
     for (let index=from;index<end;index++) {
@@ -61,11 +65,12 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
         turn.process.push({kind:'commentary',text:m.text})
       }
       for (const [slot,tool] of (meta?.tools ?? []).entries()) {
+        if (bookkeeping(tool.name)) continue
         if (driver==='claude' && !user && meta?.images) toolImages.set(tool,meta.images.filter(i=>i.name.startsWith(slot+'.')))
         turn.process.push({kind:'tool',tool,exitCode:m.exitCodes?.[slot],output:m.outputs?.[slot],outputLength:m.outputLengths?.[slot]})
         turn.operations++
       }
-      if (meta?.steps?.length) turn.process.push({kind:'steps',steps:meta.steps})
+      if (meta?.steps) plan={steps:meta.steps,...m.plan}
       for (const question of m.questions ?? []) turn.process.push({kind:'question',question})
       for (const file of meta?.files ?? []) mergeChange(files,file)
       if (!textFirst && !user && !note && m.text && !m.questions && !m.error) {
@@ -81,6 +86,10 @@ export function recordedTurns(messages:Detail['messages'], clearedAt?:number[], 
     }
     if (!running) for (const item of turn.process) {
       if (item.kind === 'tool' && item.tool.status === 'running') item.tool = {...item.tool,status:'stopped'}
+    }
+    if (plan?.steps.length) {
+      turnChecklist.set(turn,plan)
+      turn.process.push({kind:'steps',steps:plan.steps})
     }
     turn.files = [...files.values()]
     turn.fileCount = files.size

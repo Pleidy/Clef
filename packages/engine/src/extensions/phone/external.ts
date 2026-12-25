@@ -1,3 +1,4 @@
+import { parseSystemNotification } from '@clef/contracts'
 import { missingHistory } from '@clef/provider-admin/turns'
 import { turnPage } from './turns.ts'
 import { clip } from '../../projections/operation.ts'
@@ -109,10 +110,16 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
           tools:page.live.tools?.slice(-80).map(t=>({...t,name:clip(t.name,128),summary:clip(t.summary,800)}))} : page.live
         if (page.files) result.files = modern() ? files(page.files) : page.files
         if (modern() && page.files && page.files.length>80) result.fileCount=page.files.length
-        let remaining=64*1024, bytes=0
+        let remaining=64*1024, bytes=0, sentSteps=false
         for (let i=page.messages.length-1;i>=0;i--) {
-          const { role, text, meta, outputs }=page.messages[i]
-          if (role === 'tool' || (!text.trim() && !meta?.tools?.length && !meta?.thinking && !(role === 'user' && meta?.images?.length))) continue
+          const { role, text, outputs }=page.messages[i]
+          let {meta}=page.messages[i]
+          if (role==='user' && !page.messages[i].steer && !parseSystemNotification(text)) sentSteps=false
+          if (meta?.steps) {
+            if (sentSteps) meta={...meta,steps:undefined}
+            sentSteps=true
+          }
+          if (role === 'tool' || (!text.trim() && !meta?.tools?.length && !meta?.steps?.length && !meta?.thinking && !(role === 'user' && meta?.images?.length))) continue
           // Installed phones only understand the original three tool states.
           const tools = meta?.tools?.map(tool => ({ ...tool, status: tool.status === 'stopped' ? 'failed' as const : tool.status }))
           if (modern()) {

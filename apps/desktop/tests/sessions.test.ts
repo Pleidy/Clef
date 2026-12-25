@@ -381,7 +381,16 @@ it('expires quick replies after an answer, another message or a new operation an
     expect(currentProgress(activity,text,undefined,false)).toBe('正在输出回答')
   activity.steps[0].title='检查当前目录'
   expect(currentProgress(activity,'A：成立。',undefined,false)).toBe('检查当前目录')
-  activity.steps.push({id:'p',kind:'plan',title:'plan',current:'核对',status:'success'})
-  expect(currentProgress(activity,'正在检查。',undefined,false)).toBe('核对')
+  activity.plan={steps:[{title:'核对',status:'in_progress'},{title:'整理',status:'in_progress'}],current:0}
+  expect(currentProgress(activity,'正在检查。',undefined,false)).toBe('1/2 · 核对')
   expect(activityLabel({...row,activity:undefined,failure:'commandExecution · exit 1'})).toBe('命令失败，退出码 1')
+})
+
+it('keeps plan-only dialogue and centers long checklists at either end and in the middle', async()=>{
+  const {dialogue, checklistRange}=await import('../src/ports')
+  const session={nativeId:'sample',driver:'claude',origin:'tui',title:'',cwd:'sample',updatedAt:1,writer:null} as const
+  const messages=[{role:'assistant' as const,text:'',meta:{steps:[{title:'scan',status:'in_progress' as const}]}}]
+  expect((await dialogue(session,async()=>({kind:'detail',session,next:null,messages}))).messages).toEqual(messages)
+  expect([0,5,11].map(i=>checklistRange(12,i))).toEqual([[0,5],[3,8],[7,12]])
+  expect(checklistRange(8,3)).toEqual([0,8])
 })

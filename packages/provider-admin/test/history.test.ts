@@ -431,3 +431,55 @@ it('keeps Claude titles stable across tool calls and prefers the latest rename, 
   expect((await history.detail('desktop',0,0)).session.title).toBe('桌面会话标题')
   expect((await history.detail('local_1')).messages[0].text).toBe(ask.message.content)
 })
+
+it('applies acknowledged checklist edits across turns, a fork and an incremental read', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-plans-')
+  const root = join(dir.path,'.claude')
+  const local = 'local_'+randomUUID(), old=randomUUID(), next=randomUUID()
+  const file = (id:string)=>join(root,'projects/p',id+'.jsonl')
+  const info = join(dir.path,'Library/Application Support/Claude/claude-code-sessions',local+'.json')
+  const row = <T extends {role:string}>(uuid:string,message:T)=>({type:message.role,uuid,message,cwd:dir.path})
+  const update = (id:string,input:object,fail=false,name='update_plan')=>[
+    row(id,message('assistant',[tool(id,'mcp__ccd_turn__'+name,input)])),
+    row(id+'r',message('user',[{type:'tool_result',tool_use_id:id,is_error:fail}]))]
+  const items = ['one','two','three','four'].map(content=>({content,status:'pending'}))
+  const status = (m:{meta?:{steps?:{status:string}[]}})=>m.meta?.steps?.map(s=>s.status)
+  const shared = [row('q',user('begin')),...update('none',{advance:true}),...update('a',{items,intro:'scan',scope:'turn'}),
+    ...update('b',{advance:true}),...update('c',{start:3}),...update('d',{start:2}),...update('e',{advance:true},true)]
+  write(file(old),...shared)
+  write(info,{sessionId:local,cliSessionId:old})
+  const history=nativeHistory(root,'claude',owner)
+  const first=await history.detail(old)
+  expect(first.live?.tools).toEqual([])
+  expect(first.live?.steps?.map(s=>s.status)).toEqual(['in_progress','in_progress','in_progress','pending'])
+  expect(first.messages.at(-1)).toMatchObject({plan:{intro:'scan',current:1}})
+  expect(status(first.messages[1])).toEqual(items.map(s=>s.status))
+  const more=[...update('f',{done:[1,0,8]}),...update('g',{},true,'wrap_up'),...update('h',{},false,'wrap_up'),row('u',user('continue'))]
+  write(file(next),...shared,...more)
+  write(info,{sessionId:local,cliSessionId:next,priorCliSessionIds:[old],rewindEdges:[{parent:old,child:next,forkPoint:'er'}]})
+  const page=await history.detail(old)
+  expect(page.live?.steps).toBeUndefined()
+  const turns=recordedTurns(page.messages,page.clearedAt,true,'claude')
+  expect(turns.map(t=>t.operations)).toEqual([0,0])
+  expect(turns[0].process).toMatchObject([{kind:'steps',steps:[{status:'done'},{status:'done'},{status:'done'},{status:'pending'}]}])
+  expect(turns[1].process).toEqual([])
+  const append=(rows:object[])=>appendFileSync(file(next),rows.map(r=>JSON.stringify(r)+'\n').join(''))
+  append([...update('i',{done:[2],start:4}),...update('j',{start:9}),...update('k',{done:[3]})])
+  const delta=await history.detail(old,0,100,false,page.revision)
+  expect(delta.replaceFrom).toBe(page.messages.length)
+  expect(status(delta.messages[0])).toEqual(['done','done','in_progress','in_progress'])
+  expect(delta.messages[0].meta?.steps).not.toBe(delta.messages.at(-1)?.meta?.steps)
+  expect(delta.live?.steps?.map(s=>s.status)).toEqual(['done','done','done','in_progress'])
+  append([...update('l',{items}),...update('m',{advance:true}),...update('n',{advance:true})])
+  const last=await history.detail(old)
+  expect(last.messages.at(-1)?.plan?.intro).toBeUndefined()
+  expect(last.live?.steps?.map(s=>s.status)).toEqual(['done','in_progress','pending','pending'])
+  expect(recordedTurns(last.messages,undefined,true,'claude')[1].process).toHaveLength(1)
+})
+
+it('omits only the two CCD bookkeeping tools from recorded operations',()=>{
+  const tools=['update_plan','wrap_up','other'].map(name=>({name:'mcp__ccd_turn__'+name,summary:'',status:'done' as const}))
+  const [turn]=recordedTurns([{role:'assistant',text:'',meta:{tools}}])
+  expect(turn.operations).toBe(1)
+  expect(turn.process).toEqual([{kind:'tool',tool:tools[2]}])
+})

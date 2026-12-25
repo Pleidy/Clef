@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import {
-  Driver, ProviderAdminResult, type AdminResult, type Command, type NativeHistorySession,
+  Driver, ProviderAdminResult, parseDesktopAdminReply, type AdminResult, type Command, type NativeHistorySession,
   type ProviderAdminRequest, type Receipt, type ReceiptError, type SessionOwnership, type SessionSummary,
 } from '@clef/contracts'
 import { IntegrationError, integrations } from '@clef/integrations'
@@ -360,7 +360,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       const response = { type: 'provider.admin.result' as const, requestId: frame.requestId }
       try {
         const result = frame.command.kind === 'catalog' ? await readCatalog(frame, frame.command.routeId) : await perform(frame, verify)
-        return ProviderAdminResult.parse({ ...response, result })
+        return parseDesktopAdminReply({ ...response, result })
       } catch (error) {
         const code = error instanceof AdminError || error instanceof IntegrationError ? error.message :
           error instanceof MissingKey ? 'missing-key' : 'provider-admin-failed'

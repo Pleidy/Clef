@@ -323,3 +323,27 @@ it('previews a Claude user image through the registered desktop range', async()=
   expect(image.file).not.toContain(file)
   expect(await previewExternalImage(home.path,session.nativeId,image.file,true)).toBe('data:image/png;base64,'+data)
 })
+
+it('continues a checklist from an earlier archive without applying wrap-up to the saved steps',async()=>{
+  using home=mkdtempDisposableSync('/tmp/clef-checklist-')
+  vi.stubEnv(dataVariable,home.path)
+  try {
+    mkdirSync(join(home.path,'outputs'))
+    function write(id:string,updates:object[]){
+      const raw=updates.flatMap((input,i)=>[
+        {type:'assistant',message:{content:[{type:'tool_use',name:'mcp__ccd_turn__'+('wrap' in input?'wrap_up':'update_plan'),id:String(i),input}]}},
+        {type:'user',message:{content:[{type:'tool_result',tool_use_id:String(i),is_error:'error' in input}]}}
+      ]).map(frame=>JSON.stringify(frame)+'\n').join('')
+      const content=gzipSync(raw)
+      const header=Buffer.alloc(8)
+      header.writeUInt32BE(Buffer.byteLength(raw))
+      header.writeUInt32BE(content.length,4)
+      writeFileSync(join(home.path,'outputs',createHash('sha256').update(id).digest('hex')+'.blocks'),Buffer.concat([header,content]))
+    }
+    write('first',[{items:[{content:'one',status:'in_progress'},{content:'two',status:'pending'}],intro:'scan'},{wrap:true}])
+    write('next',[{start:2},{done:[1],error:true}])
+    const value=await new Promise<TurnActivity>(send=>activity(home.path,'next',false,send,[],async()=>['first']))
+    expect(value.steps).toEqual([])
+    expect(value.plan).toMatchObject({intro:'scan',current:1,steps:[{status:'in_progress'},{status:'in_progress'}]})
+  } finally { vi.unstubAllEnvs() }
+})

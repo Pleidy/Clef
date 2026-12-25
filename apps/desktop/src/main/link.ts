@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { FilePage, ProviderAdminResult, ItemPage, type FileQuery, type ProviderAdminRequest, type ItemRequest,
+import { FilePage, ProviderAdminResult, parseDesktopAdminReply, ItemPage, type FileQuery, type ProviderAdminRequest, type ItemRequest,
   ProviderHealth, ShellMessage, Welcome, type DesktopNotice, type QuickNotice, type ShellRequest, type TerminalCommand,
   type TerminalEvent, type TerminalTab } from '@clef/contracts'
 import { connectUnix, localHost, desktopSocketPath, versions, type WireSession } from '@clef/wire'
@@ -50,7 +50,7 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[], q
         if (typeof value === 'object' && value && 'type' in value &&
           (value.type === 'provider.admin.result' || value.type === 'files.page' || value.type === 'item.page')) {
           const response = value.type === 'files.page' ? FilePage.parse(value) :
-            value.type === 'item.page' ? ItemPage.parse(value) : ProviderAdminResult.parse(value)
+            value.type === 'item.page' ? ItemPage.parse(value) : parseDesktopAdminReply(value)
           requests.get(response.requestId)?.resolve(response)
           requests.delete(response.requestId)
           return

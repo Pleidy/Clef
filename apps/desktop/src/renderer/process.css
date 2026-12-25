@@ -36,3 +36,5 @@
 .running-line {color:var(--clef-muted);line-height:20px}
 .dispatch-list button,.dispatch-list b {gap:9px;min-height:31px;line-height:20px;color:var(--clef-soft)}
 .dispatch-list button:hover {background:var(--clef-panel)}
+.running-line.planned span:not(.clip),.external-status:has(.planned)>:is(.clip,button) {flex:none;white-space:nowrap}
+.external-status .running-line.planned {min-width:0;flex:0 1 auto}

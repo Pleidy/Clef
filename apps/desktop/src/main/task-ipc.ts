@@ -158,7 +158,7 @@ export function checkoutRoot(workspace: string) {
 
 export function taskActions(store: SettingsStore, emit: (token: string, value: TurnActivity) => void,
   confirm?: (session: string, workspace: string, checkout: string) => void) {
-  const turns = new Map<string, { workspace: string; checkout: string; images?:string[] }>()
+  const turns = new Map<string, { workspace: string; checkout: string; images?:string[]; earlier:()=>Promise<string[]> }>()
   const watchers = new Map<string, () => void>()
   const roots = new Set<string>()
   const attachmentRoot = join(dirname(desktopSocketPath()), 'attachments')
@@ -194,7 +194,7 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         const images = changes?.files.filter(file => /\.(png|jpe?g|webp|gif)$/i.test(file.path))
           .map(file => resolve(roots.checkout, file.path))
         roots.images = images
-        watchers.set(call.token, activity(roots.workspace, call.turn, call.live, value => emit(call.token, { ...value, verification }), images))
+        watchers.set(call.token, activity(roots.workspace, call.turn, call.live, value => emit(call.token, { ...value, verification }), images, roots.earlier))
         return
       }
       case 'previewAttachment': {
@@ -248,8 +248,9 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         const checkout = checkoutRoot(info.workspaceId)
         confirm?.(call.sessionId, info.workspaceId, checkout)
         roots.add(info.workspaceId)
-        for (const turn of info.turns) {
-          turns.set(turn.turnId, { workspace: info.workspaceId, checkout })
+        const ids=info.turns.map(t=>t.turnId)
+        for (const [index, turn] of info.turns.entries()) {
+          turns.set(turn.turnId, { workspace: info.workspaceId, checkout, earlier:async()=>ids.slice(0,index) })
           const prefix = '附件 · ' + attachmentRoot + '/'
           const refs = [turn.input, ...turn.steers?.map(v => v.prompt) ?? []].flatMap(text =>
             text.split('\n').filter(line => line.startsWith(prefix)).map(line => line.slice(prefix.length)))

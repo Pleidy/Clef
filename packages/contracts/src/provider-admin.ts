@@ -149,7 +149,7 @@ export const ExternalAgent = z.strictObject({
 export type ExternalAgent = z.infer<typeof ExternalAgent>
 const change = z.strictObject({ path: id, entry: id, action: z.enum(["add", "remove", "unchanged", "conflict"]) })
 const status = z.strictObject({ driver: target, mcp: z.boolean(), skill: z.boolean(), statusLine: z.boolean(), extension: z.boolean() })
-export const ProviderAdminResult = z.strictObject({
+const adminReply = <T extends z.ZodObject>(detail: T) => z.strictObject({
   type: z.literal("provider.admin.result"), requestId: id,
   result: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("error"), code: id }),
@@ -177,5 +177,14 @@ export const ProviderAdminResult = z.strictObject({
     z.strictObject({ kind: z.literal("applied"), transactionId: z.uuid().nullable(), changes: z.array(change) }),
   ]),
 })
-export type ProviderAdminResult = z.infer<typeof ProviderAdminResult>
+export const ProviderAdminResult = adminReply(detail)
+// Only the desktop admin socket carries checklist presentation metadata. The
+// shared WireFrame and strict phone schemas keep their original message shape.
+const desktopReply = adminReply(detail.extend({ messages: z.array(item.extend({
+  plan: z.strictObject({ intro: z.string().optional(), current: count.optional() }).optional(),
+})) }))
+export function parseDesktopAdminReply(value: unknown) {
+  return desktopReply.parse(value)
+}
+export type ProviderAdminResult = z.infer<typeof desktopReply>
 export type AdminResult = ProviderAdminResult["result"]

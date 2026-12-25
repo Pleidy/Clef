@@ -3,12 +3,13 @@ import type { SessionProps } from '../session'
 import { Elapsed, Icon } from '../ui'
 import type { Decision } from '@clef/contracts'
 import { t } from '../language'
-import { RichText } from '../prompt'
+import { ChecklistRows } from '../checklist'
+import type { Checklist } from '@clef/provider-admin/turns'
 import { requestText } from '../../ports'
 import { status } from '../model'
 import { providerName, State, StopTask } from './parts'
 
-export type PaneProgress = { turnId: string; text: string; count: number; files?: number; plan?: string }
+export type PaneProgress = { turnId: string; text: string; count: number; files?: number; plan?: Checklist }
 
 export function PaneHeading({ row, selection, open, tool, progress, pending }: Pick<SessionProps, 'row' | 'selection' | 'open' | 'tool'> & {
   progress?: PaneProgress; pending?: Decision
@@ -16,7 +17,7 @@ export function PaneHeading({ row, selection, open, tool, progress, pending }: P
   const prompt = pending?.prompt
   const waiting = prompt?.kind === 'approval' ? t('等你批准','Approval needed') :
     prompt ? t('等你回答','Reply needed') : undefined
-  const action = pending ? requestText(pending) : progress?.text ?? t('正在处理','Working')
+  const action = progress?.plan ? progress.text : pending ? requestText(pending) : progress?.text ?? t('正在处理','Working')
   const master = selection?.master
   const run = master?.runs.find(r => r.run === row.run)
   return <><header className="pane-heading">
@@ -39,7 +40,7 @@ export function PaneHeading({ row, selection, open, tool, progress, pending }: P
   <div className="pane-progress">
     {progress?.plan ? <details className="pane-focus">
       <summary title={action}><Icon name={waiting ? 'waiting' : 'clock'}/><b className="clip">{action}</b><ChevronRight size={13}/></summary>
-      <RichText text={progress.plan}/>
+      <ChecklistRows steps={progress.plan.steps}/>
     </details> : <span className="pane-focus" title={action}><Icon name={waiting ? 'waiting' : 'clock'}/><b className="clip">{action}</b></span>}
     {row.startedAt != null && <span>{t('已用 ', 'Elapsed ')}<Elapsed row={row}/></span>}
     {progress && <span>{progress.count}{t(' 项操作', progress.count === 1 ? ' action' : ' actions')}</span>}

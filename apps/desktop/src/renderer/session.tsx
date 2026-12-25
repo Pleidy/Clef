@@ -1,3 +1,4 @@
+import { ChecklistCard } from './checklist'
 import { displayedRequest } from '../ports'
 import { sections } from '@clef/desktop-ui/blocks'
 import { Running, Dispatch } from './process'
@@ -45,8 +46,8 @@ export function stallHint(row: SessionRow) {
   return t('执行端已连续 5 分钟没有返回事件', 'No provider events for 5 minutes')
 }
 
-function Timeline({ reading, onProgress, progress, pendingChildren, onLink, interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onAgent, onFiles, onOperation }: {
-  progress?: PaneProgress; onProgress?(progress: PaneProgress): void
+function Timeline({ reading, onProgress, latest, onVisible, pendingChildren, onLink, interrupted, disconnected, browse, selection, view, visible, row, detail, open, inspect, target, onAgent, onFiles, onOperation }: {
+  latest?: {turnId:string; activity:TurnActivity}; onVisible(visible:boolean):void; onProgress?(progress: PaneProgress): void
   reading?: boolean; pendingChildren?: SessionRow[]; onLink(href: string): void; interrupted: boolean; disconnected: boolean; browse?(file: FileLocation): void
   onOperation(operation?: {label:string; startedAt?:number}): void; selection?: Selection; target?: Route; onAgent(id: string): void; onFiles(files: TurnChanges['files']): void
   view: View; row: SessionRow; visible: boolean; detail?: TaskInfo; open: OpenTask; inspect?(action: TurnAction): void
@@ -115,7 +116,7 @@ function Timeline({ reading, onProgress, progress, pendingChildren, onLink, inte
     const questions = [displayedRequest(entry?.input ?? '', row.title).text, ...entry?.steers?.map(m => m.prompt) ?? []].filter(Boolean)
     if (onProgress && id === row.turnId && !first) items.push({key:id + '/current', height:26,
       content:<div className="clear-line">{t('本轮对话','Current turn')}</div>})
-    items.push({ key: id, live: phase === 'running' || phase === 'waiting' || phase === 'responding', reply: messages.some(b => b.kind === 'text'), activity: visible && !!detail && !disconnected, questions, search: () => sections(messages).map(m => m.text), height: 185, content: <TurnContent targeted={target?.turnId === id} stepId={target?.turnId === id ? target.stepId : undefined} onLink={onLink} master={inspect && first && selection?.master?.id !== row.session ? selection?.master?.title : undefined}
+    items.push({ key: id, live: phase === 'running' || phase === 'waiting' || phase === 'responding', reply: messages.some(b => b.kind === 'text'), activity: visible && !!detail && !disconnected, questions, search: () => sections(messages).map(m => m.text), height: 185, content: <TurnContent currentActivity={id===latest?.turnId ? latest.activity : undefined} targeted={target?.turnId === id} stepId={target?.turnId === id ? target.stepId : undefined} onLink={onLink} master={inspect && first && selection?.master?.id !== row.session ? selection?.master?.title : undefined}
       pending={pendingTurns.has(id)} records={records.get(id)} onProgress={id === row.turnId ? onProgress : undefined}
       handoff={handoff} compact={compact} open={open} inspect={inspect} row={row}
       turn={turn} agentId={target?.turnId === id ? target.agentId : undefined} messages={messages} outputs={outputs}
@@ -137,9 +138,12 @@ function Timeline({ reading, onProgress, progress, pendingChildren, onLink, inte
     } else if (!handoff && turn.result && turn.result !== phases[phase] && !messages.some(block => block.kind === 'text')) {
       step(id + '/summary', t('执行结果', 'Result'), hint ?? turn.result)
     }
-    if (phase === 'running' && (!inspect || row.stalled) && !disconnected) items.push({ key: id + '/activity', height: 34,
-      content: <div className="flex turn-activity"><StatusDot state={row.stalled ? "waiting" : "running"}/>{progress?.plan ? progress.text : activityLabel(row)}</div> })
+    const plan = id===row.turnId && latest?.turnId===id && latest.activity.plan?.steps.length &&
+      entry && ['running','waiting','responding'].includes(entry.status) ? latest.activity.plan : undefined
+    if (!plan && phase === 'running' && (!inspect || row.stalled) && !disconnected) items.push({ key: id + '/activity', height: 34,
+      content: <div className="flex turn-activity"><StatusDot state={row.stalled ? "waiting" : "running"}/>{activityLabel(row)}</div> })
     if (turn.checks === 'passed' && !handoff) step(id + '/checks', checkLabel(turn.checks))
+    if (plan && !onProgress) items.push({key:id+'/plan',height:230,content:<ChecklistCard plan={plan} onVisible={onVisible}/>})
   }
   const requests = new Set<string>()
   for (const request of view.decisions(row.attempt)) if (request.state.status === 'pending') requests.add(decisionId(request))
@@ -312,6 +316,15 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
     return taskAction({kind:'resume', sessionId:child.session, attemptId:child.attempt}).catch(e => setMessage(String(e)))
   }
   const [selectedAgent, selectAgent] = useState<string>()
+  // Keep the live subscription when Virtual unmounts the latest turn.
+  const [latest,setLatest]=useState<{turnId:string; activity:TurnActivity}>()
+  const [planVisible,setPlanVisible]=useState(false)
+  const entry=detail?.info.turns.find(t=>t.turnId===row.turnId)
+  const live=!!entry && ['running','waiting','responding'].includes(entry.status)
+  useEffect(()=>{
+    if (live && visible && !disconnected) return window.clef.turnActivity(row.turnId,true,activity=>setLatest({turnId:row.turnId,activity}))
+  },[live,visible,disconnected,row.turnId])
+  const currentActivity=live && latest?.turnId===row.turnId ? latest.activity : undefined
   const [summary, setSummary] = useState<PaneProgress>()
   const progress = summary?.turnId === row.turnId ? summary : undefined
   const [operation, setOperation] = useState<{label:string; startedAt?:number}>()
@@ -355,7 +368,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
   const decisions = items.filter(d => d.prompt.kind !== 'worktree' && (d.state.status === 'pending' || d.state.status === 'decided'))
   const childRequests = notices.filter(n => n.decision?.state.status === 'pending' && pendingChildren?.some(r => r.session === n.delivery.sessionId))
   const pending = [...childRequests.map(n => n.decision!), ...decisions.filter(d => d.state.status === 'pending')]
-  const pendingDecision = pane && !!pending.length
+  const pendingDecision = pane ? !!pending.length : !!currentActivity?.plan?.steps.length && pending.some(d=>d.prompt.kind==='approval')
   decisions.sort((a, b) => Number(b.state.status === 'pending') - Number(a.state.status === 'pending'))
   const usage = detail?.usage?.turns.find(u => u.turnId === row.turnId)
   if (target?.agentId?.startsWith('history/') && selection) return <AgentPage key={target.agentId}
@@ -386,7 +399,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
             {t('停止', 'Stop')}</button>
         </div>}
         {!pane && !view.turns.size && !disconnected && !error ? <Loading selection={selection}/> :
-        <Timeline progress={progress} onProgress={pane ? setSummary : undefined} reading={!pane && !beside} pendingChildren={pendingChildren} onLink={pane || beside ? window.clef.openLink : viewer.open} interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onAgent={id=>{selectAgent(id);showChildren()}} onFiles={setFiles} onOperation={setOperation} target={reviewing && reviewing.turnId === row.turnId ? reviewing : target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
+        <Timeline latest={latest} onVisible={setPlanVisible} onProgress={pane ? setSummary : undefined} reading={!pane && !beside} pendingChildren={pendingChildren} onLink={pane || beside ? window.clef.openLink : viewer.open} interrupted={interrupted} disconnected={disconnected} browse={browse} selection={selection} onAgent={id=>{selectAgent(id);showChildren()}} onFiles={setFiles} onOperation={setOperation} target={reviewing && reviewing.turnId === row.turnId ? reviewing : target} view={view} row={row} detail={detail} visible={visible} open={open} inspect={pane ? undefined : inspect}/>}
         {row.origin !== 'provider' && (childRequests.length > 0 || decisions.length > 0) && <Requests pending={pending}>
           {!!pendingChildren?.length && <ChildRequests rows={pendingChildren} items={childRequests} open={open}/>}
           {decisions.map(d => <DecisionCard key={decisionId(d)} decision={d} row={row} pane={pane}/>)}
@@ -398,7 +411,7 @@ export function SessionPage({ beside, panel, indexes, right, disconnected = fals
         </div>}
         {message && <p role="status">{message}</p>}
         {error && !disconnected && <p role="alert">{error}</p>}
-        {!pane && !pendingDecision && <Running active={row.state === 'running'} start={row.startedAt}
+        {!pane && !pendingDecision && <Running plan={planVisible ? undefined : currentActivity?.plan} active={row.state === 'running'} start={row.startedAt}
           operation={operation} label={row.activity ? activityLabel(row) : undefined}
           waiting={runningChildren}/>}
         {!pendingDecision && (row.origin === 'provider' ? <p className="handled">{t('原生代理 · 仅可查看', 'Native agent · Read only')}</p> :

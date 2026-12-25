@@ -1,3 +1,4 @@
+import { bookkeeping } from '@clef/provider-admin/turns'
 import type { MetricSnapshot } from './types'
 import { parseSystemNotification } from '@clef/contracts'
 import type { AdminResult, Decision, DesktopNotice, ListPatch, NativeHistorySession, ProviderAdminCommand, SessionInfo } from '@clef/contracts'
@@ -198,7 +199,10 @@ export class GaugeFeed {
         data.cancel=undefined
       }
       if (session && turnId && !data.cancel && (detail || !entry.ended && entry.phase!=='waiting')) {
-        data.cancel = activity('',turnId,!entry.ended,value=>{ data.activity=value; this.changed() })
+        data.cancel = activity('',turnId,!entry.ended,value=>{ data.activity=value; this.changed() },[],async()=>{
+          const info:SessionInfo=await readInfo({kind:'sessionInfo',sessionId:session})
+          return info.turns.slice(0,info.turns.findIndex(t=>t.turnId===turnId)).map(t=>t.turnId)
+        })
       }
       if (session && detail && data.user===undefined) {
         data.user=''
@@ -336,15 +340,15 @@ export class GaugeFeed {
         approved:decisions.some(v=>v.stepId===s.id && v.state.status==='delivered' && v.state.result.choice.kind==='approve'),
         command:!!s.command,status:s.status,title:cut(s.command && (s.title===s.command || s.title==='commandExecution') ?
           t('运行了 ','Ran ')+s.command : clean(stepTitle(s,t)),1600)
-      })) ?? recent.flatMap(m=>m.meta?.tools ?? []).filter(s=>s.status!=='running'||!live?.tools?.length).slice(-3).map(s=>({
+      })) ?? recent.flatMap(m=>m.meta?.tools ?? []).filter(s=>!bookkeeping(s.name) && (s.status!=='running'||!live?.tools?.length)).slice(-3).map(s=>({
         command:commandTool.test(s.name),status:s.status,
         title:cut(s.summary && commandTool.test(s.name) ? s.summary : clean(operationLabel({...s,value:s.summary},t)),1600),
       }))
       const active=d?.activity?.steps.findLast(s=>s.kind==='tool' && s.status==='running')
-      const tool=live?.tools?.findLast(s=>s.status==='running')
+      const tool=live?.tools?.findLast(s=>s.status==='running' && !bookkeeping(s.name))
       const command=active?.command ?? (tool && commandTool.test(tool.name) ? tool.summary : undefined)
       const action=live?.phase==='thinking'?'reasoning':stepsCommand?'commandExecution':row?.activity ?? (raw?'agentMessage':undefined)
-      const progress=currentProgress(d?.activity,d?.full ? undefined : raw || d?.activity?.progress,action,en,live)
+      const progress=currentProgress(d?.activity,d?.full ? undefined : raw || d?.activity?.progress,action,en,live,recent.findLast(m=>m.meta?.steps)?.plan?.current)
       const completed=phase==='completed' ? firstSentence(clean((result || raw)
         .replace(/^[ \t]*(?:#{1,6}\s+.*|\|.*\|)[ \t]*$/gm,'')).replace(/^(?:已完成|Completed)(?:[。.:：!！\s]+|$)/i,'')) : ''
       const failure=row?.failure ?? recent.at(-1)?.error

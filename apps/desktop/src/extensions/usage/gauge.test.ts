@@ -324,14 +324,14 @@ it('reads only visible brief activities, at most eight, without subscribing to o
   const stop=vi.fn()
   vi.mocked(readInfo).mockClear()
   vi.mocked(activity).mockClear().mockImplementation((_,id,_live,send)=>{
-    send({steps:[{id,kind:'tool',title:'pnpm test',command:'pnpm test',status:'running'},
-      {id:'plan',kind:'plan',title:'计划',status:'success',current:id==='0'?'**核对布局**':undefined}],images:[],messages:[]})
+    send({steps:[{id,kind:'tool',title:'pnpm test',command:'pnpm test',status:'running'}],
+      plan:id==='0'?{steps:[{title:'**核对布局**',status:'in_progress'}]}:undefined,images:[],messages:[]})
     return stop
   })
   feed.update(s,false,100)
   feed.select(0,10,false)
   expect(activity).toHaveBeenCalledTimes(8)
-  expect(feed.cards(false,100).slice(0,2).map(c=>c.progress)).toEqual(['核对布局','pnpm test'])
+  expect(feed.cards(false,100).slice(0,2).map(c=>c.progress)).toEqual(['1/1 · 核对布局','pnpm test'])
   feed.select(7,10,false)
   expect(stop).toHaveBeenCalledTimes(7)
   expect(activity).toHaveBeenCalledTimes(10)

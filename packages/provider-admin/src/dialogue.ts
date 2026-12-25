@@ -1,3 +1,4 @@
+import { bookkeeping, claudeChecklist, planSteps } from './checklist.ts'
 import { setImmediate } from 'node:timers/promises'
 import { chunks, lines, rolloutSources, rolloutFile, rolloutId, type HistoryBase } from './codex.ts'
 import { createHash } from 'node:crypto'
@@ -152,6 +153,7 @@ export function appendDialogue(result:Detail) {
   type Message = Detail['messages'][number]
   type Operation = NonNullable<ReturnType<typeof completedItem>>
   type Call = {tool:ExternalTool, at:number, files:Change[], meta:ExternalMessageMeta, index:number, slot:number, wrapper?:boolean, inner?:Operation[]}
+  const checklist = claudeChecklist()
   const calls = new Map<string,Call>()
   const processes = new Map<string,string>()
   const hidden = new Map<string,{tool:ExternalTool,at:number}>()
@@ -421,11 +423,18 @@ export function appendDialogue(result:Detail) {
       }
       const parts: RecordLine[] = claude ? Array.isArray(item.content) ? item.content : [] : [item]
       const meta: ExternalMessageMeta = {}
+      let plan:Message['plan']
       const asks:NonNullable<Message['questions']>[]=[]
       for (const part of parts) {
         if (['tool_result', 'function_call_output', 'custom_tool_call_output'].includes(part.type)) {
           const output = part.output ?? part.content
           const id=part.tool_use_id ?? part.call_id
+          const update=checklist.result(id,part.is_error,!!steps)
+          if (update) {
+            steps=meta.steps=update.steps
+            plan={intro:update.intro,current:update.current}
+            continue
+          }
           const tool=calls.get(id)?.tool
           if (tool && Array.isArray(output)) for (const image of output) {
             if (image.type==='image') r.recordImage?.(tool,image)
@@ -453,6 +462,10 @@ export function appendDialogue(result:Detail) {
             try { input = JSON.parse(input) } catch { input = { input } }
           }
           const id=part.call_id ?? part.id
+          if (bookkeeping(name)) {
+            checklist.call(id,name,input)
+            continue
+          }
           if (name==='AskUserQuestion' || name==='request_user_input_async') {
             const group=(input.questions ?? []).map((q:RecordLine)=>({title:q.question ?? q.title,
               options:(q.options ?? []).map((o:RecordLine|string)=>typeof o==='string'?o:o.label)}))
@@ -475,9 +488,7 @@ export function appendDialogue(result:Detail) {
           calls.set(id,call)
           known.set(id,call)
           if (name === 'TodoWrite' || name === 'update_plan') {
-            steps = meta.steps = (input.todos ?? input.plan ?? []).map((s: RecordLine) => ({
-              title: s.content ?? s.step, status: s.status === 'completed' ? 'done' : s.status,
-            }))
+            steps = meta.steps = planSteps(input.todos ?? input.plan ?? [])
           }
         }
       }
@@ -508,10 +519,10 @@ export function appendDialogue(result:Detail) {
           list.push(current)
           candidates.set(turnId,list)
         }
-      } else if (text || meta.thinking || meta.tools) {
-        if (item.role === 'user') continue
-        last = { role: 'assistant', text, ...time, ...(item.phase==='commentary' && {commentary:true}), ...(Object.keys(meta).length && { meta }) }
-        if (claude && text && meta.tools?.length &&
+      } else if (text || meta.thinking || meta.tools || meta.steps) {
+        if (item.role === 'user' && !plan) continue
+        last = { role: 'assistant', text, ...time, ...(plan && {plan}), ...(item.phase==='commentary' && {commentary:true}), ...(Object.keys(meta).length && { meta }) }
+        if (claude && text &&
             parts.findLastIndex(p=>p.type==='text') < parts.findIndex(p=>p.type==='tool_use'))
           desktopCommentary.add(last)
         result.messages.push(last)

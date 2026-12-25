@@ -1,5 +1,5 @@
 import { tokens as shellTokens } from './checks.ts'
-import { editTarget } from './tools.ts'
+import { editTarget, planTool } from './tools.ts'
 
 const order = ['command', 'read', 'search', 'edit', 'agent', 'background', 'delete', 'push', 'publish', 'stop'] as const
 export type Category = typeof order[number]
@@ -229,7 +229,7 @@ export function processHeading(ms?: number | null, t: Translate = zh => zh) {
 export const commandTool = /^(Bash|exec_command|shell|shell_command|run_command|commandExecution)$/i
 
 export function toolCategory(name: string) {
-  return /^(ToolSearch|TodoWrite|update_plan|update_steps|write_todos|ExitPlanMode|EnterPlanMode|AskUserQuestion)$/i.test(name) ? 'internal'
+  return planTool(name) || /^(ToolSearch|TodoWrite|update_plan|update_steps|write_todos|ExitPlanMode|EnterPlanMode|AskUserQuestion)$/i.test(name) ? 'internal'
     : /^(read|read_file|view_file|view_image)$/i.test(name) ? 'read'
     : /^(edit|write|multiedit|apply_patch|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(name) ? 'edit'
     : /^(grep|glob|search|search_web|websearch|webfetch|list_dir|list_directory|find_by_name|search_file_content|grep_search|file_search|ls|find)$/i.test(name) ? 'search'

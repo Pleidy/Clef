@@ -1,0 +1,24 @@
+.checklist {
+  border:1px solid var(--clef-line); border-radius:12px; background:var(--clef-surface);
+  padding:10px 14px; color:var(--clef-muted); font:400 13px/20px -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif
+}
+.check-step {display:flex; gap:8px; padding:3px 0; align-items:flex-start; color:var(--clef-muted)}
+.check-step svg {flex:none; margin-top:3px}
+.check-step[data-active=true] {color:var(--clef-ink)}
+.check-step[data-active=true] svg {color:var(--clef-soft)}
+.check-step span,.check-intro {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere}
+.check-intro {color:var(--clef-soft); margin:2px 0 6px}
+.more-steps {display:flex; align-items:center; gap:4px; padding:3px 0 3px 22px; font-size:12px}
+.pane-focus .check-step {padding:2px 0; line-height:16px}
+.pane-focus .check-step span {-webkit-line-clamp:1}
+.pane-focus .check-step svg {width:12px; height:12px; margin:2px 2px 0}
+.pane-focus summary+.check-step {margin-top:4px}
+@keyframes checklist-spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:no-preference) {
+  .check-step {transition:color 140ms}
+  .check-step circle {transition:opacity 140ms}
+  .check-step[data-active=true] svg {animation:checklist-spin 900ms linear infinite}
+}
+.timeline [data-index]:has(> .checklist) {padding-top:8px}
+.external-chat .timeline [data-index]:has(> .checklist) {padding-top:2px}
+.timeline [data-index]:has(> .dispatch-list) + [data-index]:has(> .checklist) {padding-top:0}

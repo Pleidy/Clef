@@ -41,6 +41,10 @@ export function editTarget(kind?: string, tool?: string, input?: Input) {
   return { path, edit }
 }
 
+export function planTool(name?:string) {
+  return name==='mcp__ccd_turn__update_plan' || name==='mcp__ccd_turn__wrap_up'
+}
+
 // ACP updates and Pi/Claude results can carry only the original call ID.
 export function toolUpdates() {
   const active = new Map<string, Tool>()
@@ -140,7 +144,7 @@ export function toolUpdates() {
       add(call.toolCallId ?? call.id, call, step.step_type === 'tool_result')
     } else if (!frame.parent_tool_use_id && Array.isArray(frame.message?.content)) {
       for (const block of frame.message.content) {
-        if (block.type === 'tool_use') add(block.id, block)
+        if (block.type === 'tool_use' && !planTool(block.name)) add(block.id, block)
         if (block.type === 'tool_result' && block.tool_use_id && active.has(block.tool_use_id)) {
           const tool = active.get(block.tool_use_id)!
           const text = Array.isArray(block.content) ? block.content.map(part => part.text).join('\n') : block.content

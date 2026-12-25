@@ -64,3 +64,19 @@ it.each([undefined,'继续'])('keeps the question visible and waits for its answ
     expect(html.includes('round-summary')).toBe(!!answer)
   } finally {vi.unstubAllGlobals()}
 })
+
+it('shows one collapsed checklist after a stop, error or missing answer and folds a finished plan',()=>{
+  vi.stubGlobal('document',{documentElement:{lang:'zh-CN'}})
+  try {
+    for(const state of ['stopped','failed','completed'] as const){
+      const meta={steps:[{title:'scan',status:'done' as const},{title:'review',status:'in_progress' as const}]}
+      const show=(text:string)=>{
+        const turns=recordedTurns([{role:'assistant',text:'',meta},{role:'assistant',text:'',meta,state},{role:'assistant',text}])
+        const [{content}]=recordedItems({id:'s',turns,rows:[],navigate:vi.fn(),open:vi.fn()})
+        return renderToStaticMarkup(content)
+      }
+      expect(show('').match(/任务清单 · 已完成 1\/2</g)).toHaveLength(1)
+      expect(show('result')).toContain(state==='completed'?'round-summary':'任务清单 · 已完成 1/2')
+    }
+  } finally { vi.unstubAllGlobals() }
+})

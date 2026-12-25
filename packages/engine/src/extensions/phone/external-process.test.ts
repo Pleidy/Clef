@@ -82,3 +82,19 @@ it('keeps Codex commandActions totals and imageView paths across v31 external pr
   const older=await turnPage(detail,0,0,2,()=>{})
   expect(older.turns[0].process.map(p=>p.kind==='tool' && p.tool.summary)).toEqual(['a0','a1'])
 })
+
+it('keeps checklist-only messages and sends one strict phone checklist per turn',async()=>{
+  const steps=[{title:'scan',status:'in_progress'}]
+  const detail={kind:'detail',session:{...session,driver:'claude'},next:null,
+    messages:[{role:'user',text:'begin'},...[1,2].map(()=>({role:'assistant',text:'',plan:{intro:'local only',current:0},meta:{steps}}))]}
+  const admin={request:async({command}:{command:{driver:string}})=>({result:command.driver==='claude'?detail:{kind:'error',code:'unknown-native-session'}}),
+    turnHistory:async()=>detail}
+  for(const byTurn of [false,true]){
+    const frames:PhoneFrame[]=[]
+    await externalReader({admin} as never,()=> 'Claude Code',()=>false,f=>frames.push(PhoneFrame.parse(f)),()=>true,undefined,()=>byTurn)(
+      {type:'phone.history',session:'root',request:'process/check'})
+    expect(JSON.stringify(frames)).not.toContain('local only')
+    expect(frames.at(-1)).toMatchObject(byTurn ? {turns:[{operations:0,process:[{kind:'steps',steps}]}]} :
+      {messages:[{text:'begin'},{text:'',meta:{steps}}]})
+  }
+})

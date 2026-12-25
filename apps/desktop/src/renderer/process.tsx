@@ -1,3 +1,6 @@
+import type { Checklist } from '@clef/provider-admin/turns'
+import { currentStep } from '../ports'
+import { ChecklistCard } from './checklist'
 import type { Decision } from '@clef/contracts'
 import { Result } from './decision'
 import { OpenBeside } from './alongside'
@@ -104,13 +107,16 @@ function Segment({ items, touch, files }: {items:Action[]; files?:FileActions; t
   </div>
 }
 
-export function Process({ parts, completed, ms, files, reveal=false }: {
-  parts:Part[]; completed:boolean; files?:FileActions; ms?:number|null; reveal?:boolean
+export function Process({ parts, completed, ms, files, reveal=false, plan, answer }: {
+  plan?:Checklist; answer?:boolean; parts:Part[]; completed:boolean; files?:FileActions; ms?:number|null; reveal?:boolean
 }) {
   const reading = useContext(ReadingPosition)
   const jumping = useContext(Reveal)
   const [manual,toggle] = useState<boolean>()
-  const start = completed ? finalStart(parts) : -1
+  const [open,setOpen] = useState(false)
+  let start = completed ? finalStart(parts) : -1
+  if (completed && plan && answer && start<0 && parts.every(p=>'body' in p || p.category==='thinking'))
+    start=parts.length-1
   const root = useRef<HTMLDivElement>(null)
   const [finishing, finish] = useState(false)
   const transition = start>=0 && reading?.live && !finishing
@@ -133,6 +139,10 @@ export function Process({ parts, completed, ms, files, reveal=false }: {
     ops=[]
   }
   for (const [i,part] of parts.entries()) {
+    if (i===start && show && plan) {
+      flush()
+      content.push(<ChecklistCard key="plan" plan={plan} still/>)
+    }
     if ('body' in part) {
       if (!show && i<start && part.text != null) continue
       flush()
@@ -148,6 +158,11 @@ export function Process({ parts, completed, ms, files, reveal=false }: {
     {start >= 0 && !transition && !kept && <SummaryLine round expanded={show} toggle={()=>toggle(!show)}
       items={[{category:'time',text:heading},...summarize(actions,en()).filter(a=>isImpact(a.category))]}/>}
     {content}
+    {plan && start<0 && <>
+      <SummaryLine items={[{category:'plan',text:t('任务清单 · 已完成 ','Checklist · Completed ')+
+        plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]} expanded={open} toggle={()=>setOpen(!open)}/>
+      {open && <ChecklistCard plan={plan} still full/>}
+    </>}
   </div>
 }
 export function Dispatch({ rows, navigate }: { rows: SessionRow[], navigate(route: Route): void }) {
@@ -160,13 +175,19 @@ export function Dispatch({ rows, navigate }: { rows: SessionRow[], navigate(rout
       {labels[childState(r)]} <ChevronRight size={14}/>
     </button><OpenBeside row={r}/></div>)}</section>
 }
-export function Running({ active, start, label, operation, waiting }: {
+export function Running({ active, start, label, operation, waiting, plan }: {
+  plan?:Checklist
   active?: boolean; start?: number; label?: string; operation?: { label:string; startedAt?:number }; waiting:number
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const now = useVisibleClock(ref, !!active || waiting > 0)
   if (!active && !waiting) return null
   const duration = operation?.startedAt != null ? now-operation.startedAt : 0
+  const index=plan ? currentStep(plan) : -1
+  if (plan && index>=0) return <div ref={ref} className="running-line planned" role="status">
+    <span>{index+1}/{plan.steps.length} ·&nbsp;</span><span className="clip">{plan.steps[index].title}</span>
+    {active && start != null && <span>&nbsp;· {t('本轮 ', 'This turn ')}{elapsed(Math.max(0,now-start))}</span>}
+  </div>
   return <div ref={ref} className="running-line" role="status">
     <span className="clip">{operation?.label || (waiting ? t('等待子会话','Waiting for children') : label || t('思考中', 'Thinking'))}
       {duration > 60000 && ' '+elapsed(duration)}

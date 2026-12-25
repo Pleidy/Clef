@@ -108,12 +108,20 @@ export function Virtual({ reading, load, items, className, position, follow, tar
   function pause(el: HTMLDivElement) {
     if (!follow) return
     anchor.current=undefined
+    if (items.at(-1)?.key.endsWith('/plan')) {
+      const bounds=el.getBoundingClientRect()
+      for (const block of el.querySelectorAll<HTMLElement>('.turn-process .du-block')) {
+        const rect=block.getBoundingClientRect()
+        if (rect.bottom>bounds.top && rect.top<bounds.bottom) { remember(block); break }
+      }
+    }
     rememberLatest()
     position.scroll = el.scrollTop
     show(el.scrollHeight > el.clientHeight)
   }
   function latest() {
     const el = container.current!
+    anchor.current=undefined
     position.cursor = position.scroll = undefined
     el.style.paddingBottom = ''
     el.scrollTop = el.scrollHeight
@@ -135,6 +143,9 @@ export function Virtual({ reading, load, items, className, position, follow, tar
     const el = container.current!
     if (!follow) return
     el.style.paddingBottom = ''
+    const mark=anchor.current
+    if (position.scroll !== undefined && mark?.node.isConnected)
+      position.scroll=Math.max(0,el.scrollTop+mark.node.getBoundingClientRect().top-mark.top)
     if (position.scroll === 0 && el.scrollHeight <= el.clientHeight) position.scroll = position.cursor = undefined
     if (position.scroll !== undefined && position.scroll + el.clientHeight > el.scrollHeight) {
       const bottom = parseFloat(getComputedStyle(el).paddingBottom)
@@ -181,7 +192,7 @@ export function Virtual({ reading, load, items, className, position, follow, tar
       if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pause(e.currentTarget)
     }}
     onClickCapture={e => {
-      if ((e.target as Element).closest('details > summary, .step-row, .segment-summary, .round-summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
+      if ((e.target as Element).closest('details > summary, .step-row, .more-steps, .segment-summary, .round-summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
     }}
     onScroll={e => {
       const el = e.currentTarget
@@ -192,6 +203,7 @@ export function Virtual({ reading, load, items, className, position, follow, tar
       previous.current = el.scrollTop
       if ((gap < 1 && position.scroll === undefined) || (down && gap <= 40)) {
         el.style.paddingBottom = ''
+        anchor.current=undefined
         position.scroll = position.cursor = undefined
         show(false)
       } else pause(el)

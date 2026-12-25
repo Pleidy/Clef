@@ -1,5 +1,7 @@
 // The last strict local clients speak v31. Paths cross array elements implicitly.
 export const localFields = [
+  { message: 'provider.admin.result', field: 'result.messages.plan', since: 32 },
+  { message: 'provider.admin.result', field: 'result.updates.detail.messages.plan', since: 32 },
   { message: 'Decision', field: 'stepId', since: 31 },
 ]
 

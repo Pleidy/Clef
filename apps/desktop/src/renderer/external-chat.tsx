@@ -1,4 +1,4 @@
-import { recordedTurns, missingHistory } from '@clef/provider-admin/turns'
+import { bookkeeping, recordedTurns, missingHistory, turnChecklist } from '@clef/provider-admin/turns'
 import { FileViewer, useFileViewer } from './file-viewer'
 import { PanelResizer } from './layout'
 import { Changes, recordedAction, recordedItems } from './recorded'
@@ -210,7 +210,11 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
     finally { send(false); refresh(n => n + 1) }
   }
 
-  const current = live?.tools?.findLast(tool => tool.status === 'running')
+  const [planVisible,setPlanVisible]=useState(false)
+  const turns=recordedTurns(messages,history?.clearedAt,live?.active,session?.driver)
+  const last=turns.at(-1)
+  const plan=last?.status==='running' ? turnChecklist.get(last) : undefined
+  const current = live?.tools?.findLast(tool => tool.status === 'running' && !bookkeeping(tool.name))
   const waiting = rows.filter(r => r.state === 'running').length
   const prior = new Set(history?.priorIds)
   prior.delete(id)
@@ -218,7 +222,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
   if (history?.clearedAt?.length) prior.add(id)
   const earlier = records.filter(r => !r.reused && r.masterSessionId && prior.has(r.masterSessionId) && r.session !== r.masterSessionId)
   const others = [...masters?.values() ?? []].filter(m => !m.row && m.id !== id && m.runs.some(r => r.rows.length))
-  const items: ListItem[] = recordedItems({ id, turns:recordedTurns(messages,history?.clearedAt,live?.active,session?.driver), rows, navigate, open: viewer.open, workspace, resolveFile, preview })
+  const items: ListItem[] = recordedItems({ id, turns, onVisible:setPlanVisible, rows, navigate, open: viewer.open, workspace, resolveFile, preview })
   if (!items.length && !missing) items.push({ key:'empty', height:80, content:<p className="external-empty">
     {message || t('暂无可显示的对话。','No messages yet.')}</p> })
   const driver = agy ? 'Antigravity' : session?.driver === 'gemini' ? 'Gemini CLI' : session?.driver === 'claude' ? 'Claude Code' : session?.driver === 'codex' ? 'Codex' : master.source || 'CLI'
@@ -259,14 +263,14 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
           new Date(history.copyAt).toLocaleString(document.documentElement.lang) + t(' 存的副本','')}</div>}
         {!!earlier.length && <PreviousTasks rows={earlier} navigate={navigate}/>}
         {overview ? <ExternalOverview {...{ rows, notices, visible, navigate }}/> :
-          <Virtual reading className="timeline" arrivals={{replies:items.map(item => item.key),requests:new Set()}} items={items} position={position.current} follow/>}
+          <Virtual reading className="timeline" arrivals={{replies:turns.map(turn => String(turn.number)),requests:new Set()}} items={items} position={position.current} follow/>}
         {own && pending.length > 0 && <Requests pending={pending}>
           {pending.map(decision => <DecisionCard key={decision.requestId} decision={decision} row={own}/>)}
         </Requests>}
         {(failure || own?.failure) && <small role="alert" title={own?.failure}>{failure || (own?.failure && explanation(own.failure))}</small>}
         {!missing && <div className="external-status flex" title={status}>
-          <Running active={live?.active} waiting={waiting} start={live?.startedAt}
-            operation={current && {label:operationLabel(recordedAction(current)), startedAt: messages.findLast(m=>m.meta?.tools?.some(tool=>tool.status==='running'))?.at}}/>
+          <Running plan={planVisible ? undefined : plan} active={live?.active} waiting={waiting} start={live?.startedAt}
+            operation={current && {label:operationLabel(recordedAction(current)), startedAt: messages.findLast(m=>m.meta?.tools?.some(tool=>tool.status==='running' && !bookkeeping(tool.name)))?.at}}/>
           <span className="stretch"/>
           {upgrade && <button onClick={() => navigate({ panel: 'settings', settingsPage: 'providers' })}>
             {t('升级 Gemini CLI', 'Upgrade Gemini CLI')}</button>}

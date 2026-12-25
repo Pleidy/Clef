@@ -1,4 +1,6 @@
-import { missingHistory, missingStart, toolImages } from '@clef/provider-admin/turns'
+import type { ListItem } from './ui'
+import { ChecklistCard } from './checklist'
+import { missingHistory, missingStart, toolImages, turnChecklist } from '@clef/provider-admin/turns'
 import { memo, Suspense } from 'react'
 import { type ExternalTurn, type ExternalFileChange } from '@clef/contracts'
 import { MessageBlocks, DiffViewer, ExternalLink, type Preview } from '@clef/desktop-ui'
@@ -17,16 +19,21 @@ type Props = {
   resolveFile?: (text: string) => string | undefined
 }
 
-export function recordedItems({ turns, ...props }: Omit<Props,'turn'> & { turns:ExternalTurn[] }) {
-  return turns.map(turn => ({
+export function recordedItems({ turns, onVisible, ...props }: Omit<Props,'turn'> & { turns:ExternalTurn[]; onVisible?(visible:boolean):void }) {
+  const items:ListItem[] = turns.map(turn => ({
     live:turn.status==='running', reply: !!turn.answer,
     questions: turn.user ? [turn.user] : [],
     search: () => [turn.answer ?? '',turn.error ?? '',...turn.process.flatMap(item =>
       item.kind==='tool' ? [item.tool.summary,item.output ?? ''] :
-      item.kind==='steps' ? item.steps.map(s=>s.title) :
+      item.kind==='steps' ? (turn.status==='running' ? [] : item.steps.map(s=>s.title)) :
       item.kind==='question' ? [item.question.title ?? '',item.question.answer ?? ''] : [item.text])],
     key: String(turn.number), height: 194, content: <RecordedTurn {...props} turn={turn}/>
   }))
+  const last=turns.at(-1)
+  const plan=last?.status==='running' && turnChecklist.get(last)
+  if (plan) items.push({key:last.number+'/plan',height:230,search:()=>plan.steps.map(s=>s.title),
+    content:<ChecklistCard plan={plan} onVisible={onVisible}/>})
+  return items
 }
 
 const RecordedTurn = memo(function RecordedTurn({ id, turn, rows, navigate, open, workspace, resolveFile, preview }: Props) {
@@ -73,7 +80,7 @@ const RecordedTurn = memo(function RecordedTurn({ id, turn, rows, navigate, open
         pending ||= !item.question.answer
         parts.push({body:<RecordedQuestion question={item.question}/>})
         break
-      case 'steps': parts.push({name:'plan',category:'plan',status:'done',value:item.steps.map(s=>s.title).join('\n')}); break
+      case 'steps': break
     }
   }
   if (answer) parts.push({body:text(answer,'final'),text:answer})
@@ -82,7 +89,7 @@ const RecordedTurn = memo(function RecordedTurn({ id, turn, rows, navigate, open
     {turn.cleared && <div className="clear-line">{t('对话已清空','Conversation cleared')}</div>}
     {turn.user!==undefined && <UserPrompt text={turn.user} onLink={open} resolveFile={resolveFile} preview={preview}
       attachments={turn.images?.map(img => ({id:img.file,name:img.name,image:true}))}/>}
-    <div className="turn-response"><Process parts={parts} completed={turn.status==='completed' && !pending && !turn.error}
+    <div className="turn-response"><Process parts={parts} plan={turn.status!=='running' ? turnChecklist.get(turn) : undefined} answer={!!answer} completed={turn.status==='completed' && !pending && !turn.error}
       ms={ms ?? (turn.endedAt != null && turn.startedAt != null ? turn.endedAt-turn.startedAt : undefined)}/>
       {turn.status==='stopped' && <small role="status">{t('已停止','Stopped')}</small>}
       {turn.status==='failed' && <div role="status" data-status="failed">{t('失败','Failed')} · {turn.error}</div>}

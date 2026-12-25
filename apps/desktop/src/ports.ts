@@ -1,3 +1,5 @@
+import { bookkeeping, type Checklist } from '@clef/provider-admin/turns'
+export { bookkeeping, claudeChecklist, planSteps, type Checklist } from '@clef/provider-admin/turns'
 import { isHiddenUserEnvelope, type NativeHistorySession } from '@clef/contracts'
 import type { TriggerConfig } from '@clef/engine/src/triggers/schema.ts'
 import type { WorkflowPreset } from '@clef/engine/src/workflows/schema.ts'
@@ -84,7 +86,7 @@ export async function dialogue({ nativeId, driver }: NativeHistorySession, query
     if (result.kind !== 'detail' || result.session.nativeId !== nativeId || result.session.driver !== driver) throw Error('unverified')
     if (!offset && prior && result.replaceFrom != null) messages = prior.messages.slice(0, result.replaceFrom)
     for (const message of result.messages) {
-      if (message.role === 'tool' || (!message.text.trim() && !message.meta?.tools?.length && !message.meta?.thinking && !(message.role === 'user' && message.meta?.images?.length))) continue
+      if (message.role === 'tool' || (!message.text.trim() && !message.meta?.tools?.length && !message.meta?.steps && !message.meta?.thinking && !(message.role === 'user' && message.meta?.images?.length))) continue
       // Codex records environment and instruction envelopes as user messages.
       if (!message.human && message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
       messages.push(message)
@@ -336,7 +338,8 @@ export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' |
 export interface TurnActivity {
   progress?: string
   verification?: import('@clef/product').Verification
-  steps: { id: string; current?: string; kind: 'tool' | 'plan' | 'agent'; title: string; status: 'success' | 'failed' | 'running'
+  plan?: Checklist
+  steps: { id: string; kind: 'tool' | 'plan' | 'agent'; title: string; status: 'success' | 'failed' | 'running'
     tool?: string; category?: 'read' | 'search' | 'background' | 'internal' | 'planText' | 'image'
     paths?: string[]; query?: string; nativeId?: string
     startedAt?: number; endedAt?: number; durationMs?: number; launched?: boolean; error?: string; exitCode?: number; command?: string; output?: string
@@ -354,15 +357,28 @@ export function firstSentence(text: string) {
   return text.trim().split(/(?<=[。！？!?])|(?<=\.)\s|\n/, 1)[0]
 }
 
+export function checklistRange(length:number, current:number) {
+  if (length<=8) return [0,length]
+  const start=Math.max(0,Math.min(current-2,length-5))
+  return [start,start+5]
+}
+
+export function currentStep(plan:Checklist) {
+  return plan.current ?? plan.steps.findLastIndex(s=>s.status==='in_progress')
+}
+
 export function currentProgress(activity: TurnActivity | undefined, progress: string | undefined, action: string | undefined, en: boolean,
-  live?: History['live']) {
+  live?: History['live'], current?:number) {
   const t = (zh:string, english:string) => en ? english : zh
-  const planned = activity?.steps.find(s => s.kind === 'plan' && s.current)?.current ||
-    live?.steps?.find(s => s.status === 'in_progress')?.title || live?.focus
-  if (planned) return plainText(planned)
+  const plan = activity?.plan ?? (live?.steps && {steps:live.steps,current})
+  if (plan) {
+    const index=currentStep(plan)
+    if (index>=0) return (index+1)+'/'+plan.steps.length+' · '+plainText(plan.steps[index].title)
+  }
+  if (live?.focus) return plainText(live.focus)
   const step = activity?.steps.findLast(s => s.kind === 'tool' && s.status === 'running')
   if (step && step.title !== step.command && step.title !== 'commandExecution') return plainText(stepTitle(step,t))
-  const tool = live?.tools?.findLast(s => s.status === 'running')
+  const tool = live?.tools?.findLast(s => s.status === 'running' && !bookkeeping(s.name))
   if (tool && !commandTool.test(tool.name)) return plainText(operationLabel({ ...tool, value:tool.summary },t))
   const command = step?.command || tool?.summary
   const writing = t('正在输出回答','Writing a reply')
