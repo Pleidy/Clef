@@ -115,8 +115,9 @@ export function Process({ parts, completed, ms, files, reveal=false, plan, answe
   const [manual,toggle] = useState<boolean>()
   const [open,setOpen] = useState(false)
   let start = completed ? finalStart(parts) : -1
-  if (completed && plan && answer && start<0 && parts.every(p=>'body' in p || p.category==='thinking'))
-    start=parts.length-1
+  if (plan && start>=0) start=parts.findIndex((p,i)=>i>=start && 'body' in p)
+  else if (completed && plan && answer && parts.every(p=>'body' in p || p.category==='thinking'))
+    start=parts.findLastIndex(p=>'body' in p)
   const root = useRef<HTMLDivElement>(null)
   const [finishing, finish] = useState(false)
   const transition = start>=0 && reading?.live && !finishing

@@ -1,10 +1,12 @@
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { recordedTurns } from '@clef/provider-admin/turns'
 import { recordedItems } from '../src/renderer/recorded'
 import { it, expect, vi } from 'vitest'
 import type { SessionRow } from '../src/ports'
 import { summary } from '../src/renderer/language'
-import { dispatched, finalStart, elapsed, type Part } from '../src/renderer/process'
+import { dispatched, finalStart, elapsed, Process, type Part } from '../src/renderer/process'
+import { FindText } from '../src/renderer/reading'
 import { childPhase } from '../src/renderer/child-model'
 
 const tool = (name:string, value = name, command?:string) => ({ name, value, command, status:'done' })
@@ -20,6 +22,19 @@ it('keeps every paragraph after the last operation and ignores internal steps',(
   expect(finalStart([body('文'.repeat(200)),bash('test'),body('好了')])).toBe(-1)
   expect(finalStart([body('文'.repeat(200)),bash('test'),body('文'.repeat(60))])).toBe(2)
   expect(elapsed(312000)).toBe('5 分 12 秒')
+})
+it.each([true,false])('keeps thinking with the command and one checklist before the answer (command: %s)',withCommand=>{
+  vi.stubGlobal('document',{documentElement:{lang:'zh-CN'}})
+  try {
+    const thought={...tool('reason','核对结果'),category:'thinking'}
+    const result={body:'最终正文',text:'最终正文'}
+    const parts=withCommand ? [bash('lint'),thought,result] : [thought,result,thought]
+    const html=renderToStaticMarkup(createElement(FindText.Provider,{value:'lint'},
+      createElement(Process,{parts,completed:true,answer:true,reveal:true,plan:{steps:[{title:'执行检查',status:'done'}]}})))
+    if (withCommand) expect(html).toMatch(/lint.*思考过程 · 核对结果.*执行检查/s)
+    expect(html.match(/class="checklist"/g)).toHaveLength(1)
+    expect(html).toMatch(/执行检查.*最终正文/s)
+  } finally {vi.unstubAllGlobals()}
 })
 it('only links dispatch receipts with matching child IDs',()=>{
   const rows = [{session:'a'},{session:'ab'}] as SessionRow[]
