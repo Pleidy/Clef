@@ -15,7 +15,7 @@ import { SessionPanel } from '../panel'
 import { Icon } from '../ui'
 import { Request } from '../request'
 import { Question } from './question'
-import { type Away, ClockTime, QuickRequests, type HomeData, Path, State } from './parts'
+import { type Away, ActivityRow, ClockTime, QuickRequests, type HomeData, Path, State } from './parts'
 import './inbox.css'
 
 function Source({ item, row, open, visible }: { item: PendingNotice; row: SessionRow; open(): void; visible: boolean }) {
@@ -156,15 +156,10 @@ function ReadActivity({open}:{open(route:Route):void}) {
   }}>
     <summary><History size={14}/>{t('已读动态','Read activity')}<ChevronRight size={14}/></summary>
     {!history.length&&<p>{t('暂无已读动态','No read activity')}</p>}
-    {history.map(({sessionId,turnId,attemptId,title,kind,at})=>{
-      const date=new Date(at)
-      return <button key={turnId+at} onClick={()=>open({panel:'session',sessionId,turnId,attemptId})}>
-        <span className="clip">{title}</span>
-        {{completed:t('已完成','Completed'),failed:t('失败','Failed'),escalation:t('需要关注','Needs attention'),
-          answered:t('已回答','Answered'),approved:t('已批准','Approved'),merged:t('已合并','Merged')}[kind]}
-        <span>{date.toDateString()===new Date().toDateString()?t('今天','Today'):(date.getMonth()+1)+'/'+date.getDate()} <ClockTime at={at}/></span>
-        <ArrowUpRight size={14}/>
-      </button>
-    })}
+    {history.map(({sessionId,turnId,attemptId,title,kind,at})=>
+      <ActivityRow key={turnId+at} title={title} at={at} open={()=>open({panel:'session',sessionId,turnId,attemptId})}
+        status={{completed:t('已完成','Completed'),failed:t('失败','Failed'),escalation:t('需要关注','Needs attention'),
+          answered:t('已回答','Answered'),approved:t('已批准','Approved'),merged:t('已合并','Merged')}[kind]}/>
+    )}
   </details>
 }

@@ -8,11 +8,19 @@ import type { Route, SessionRow } from '../ports'
 import { perform, useTask } from './actions'
 import { t } from './language'
 import type { Master } from './model'
-import { Foot, Heading, SettingRow } from './setting-row'
+import { ActivityRow } from './home/parts'
+import { Foot, Heading, SettingRow, useExpansion } from './setting-row'
 
 declare const __PRODUCT_VERSION__:string
-const api = window.clef
-type Sessions = { records: SessionRow[]; masters: Map<string, Master>; open(route: Route): void }
+export function interruptedSessions(records: SessionRow[], attention: ServiceStatus['attention']) {
+  const latest = new Map(records.filter(row=>!row.reused).map(row=>[row.session,row]))
+  return attention.flatMap(({sessionId,turnId,reason})=>{
+    const row = latest.get(sessionId)
+    return row?.turnId===turnId ? [{row,reason,at:row.providerEndedAt!,field:encodeURIComponent(turnId)}] : []
+  }).sort((a,b)=>b.at-a.at)
+}
+
+type Sessions = { interrupted: ReturnType<typeof interruptedSessions>; masters: Map<string, Master>; open(route: Route): void }
 
 function Source({ row, masters }: { row: SessionRow; masters: Map<string, Master> }) {
   if (!row.masterSessionId) return <>{t('独立会话', 'Standalone')} · {(row.projectRoot ?? row.projectId).split('/').at(-1)}</>
@@ -29,6 +37,7 @@ function bytes(value: number) {
 }
 
 function Storage() {
+  const api = window.clef
   const [copies, setCopies] = useState(true)
   const [usage, set] = useState<StorageUsage>()
   const [time, stamp] = useState('')
@@ -79,6 +88,7 @@ function Storage() {
 }
 
 function Updates({service}:{service?:ServiceStatus}){
+  const api = window.clef
   const [result,set]=useState<Awaited<ReturnType<typeof api.checkUpdate>>>()
   const [time,stamp]=useState('')
   const {run,busy,message}=useTask()
@@ -126,10 +136,29 @@ function Updates({service}:{service?:ServiceStatus}){
   </>
 }
 
-export default function Maintenance({online,service,records,masters,open}:Sessions & {online?:boolean;service?:ServiceStatus}){
+function InterruptedList({interrupted,masters,open}:Sessions) {
+  const {target}=useExpansion()
+  const [all,showAll]=useState(false)
+  const count=interrupted.length
+  const limit=8
+  const more=!all && count>limit && !interrupted.slice(limit).some(item=>target==='interrupted/'+item.field)
+  const labels={review:t('待核对','Review'),missingKey:t('缺少密钥','Missing key'),
+    resumable:t('宿主失联，可续接','Host disconnected · Resumable'),history:t('仅可查看历史','History only')}
+  return <div className="setting-card interrupted-list">
+    {interrupted.slice(0,more?limit:count).map(({row,reason,at,field})=>
+      <ActivityRow key={row.session} title={row.title} field={field} at={at} source={<Source row={row} masters={masters}/>}
+        status={<span className={reason==='history'?undefined:'warning'}>{labels[reason]}</span>}
+        open={()=>open({panel:'session',sessionId:row.session,turnId:row.turnId,runId:row.run})}/>
+    )}
+    {more&&<button className="pref-link" onClick={()=>showAll(true)}>{t('显示全部 '+count+' 个','Show all '+count)}</button>}
+  </div>
+}
+
+export default function Maintenance({online,service,interrupted,masters,open}:Sessions & {online?:boolean;service?:ServiceStatus}){
   const {run,busy,message}=useTask()
   const [archive,set]=useState<string>()
   const privacy=t('不含消息、项目路径、环境变量或密钥','Excludes messages, project paths, environment variables and keys')
+  const count=interrupted.length
   const engine=online?service:undefined
   const hint=online===undefined?t('正在连接','Connecting'):!online?t('未连接','Disconnected'):
     engine?.oldHostDraining?t('旧版本正在收尾','Previous version finishing up'):t('运行正常','Running normally')
@@ -144,15 +173,10 @@ export default function Maintenance({online,service,records,masters,open}:Sessio
         })}>{t('导出诊断包','Export diagnostics')}</button>
         <small role="tooltip" id="diagnostic-privacy">{privacy}</small>
       </div>}/>
-    {engine?.attention.map(({sessionId,turnId,reason})=>{
-      const row=records.find(r=>r.turnId===turnId&&r.session===sessionId)
-      return <SettingRow key={turnId} id={'review-'+turnId} icon={<CircleAlert size={16}/>}
-        title={<><span className="review-label">{{review:t('待核对','Review'),missingKey:t('缺少密钥','Missing key'),
-          resumable:t('宿主失联，可续接','Host disconnected · Resumable'),history:t('仅可查看历史','History only')}[reason]}</span>
-          <span className="clip" title={sessionId+' · '+turnId}>{row?.title??sessionId}</span></>}
-        hint={row&&<Source row={row} masters={masters}/>}
-        actions={<button className="pref-link" onClick={()=>open({panel:'session',sessionId,turnId,runId:row?.run})}>{t('打开会话','Open session')}</button>}/>
-    })}
+    {count>0&&<SettingRow id="interrupted" icon={<CircleAlert size={17}/>}
+      title={t(count+' 个会话曾中断',count+(count===1?' interrupted session':' interrupted sessions'))}>
+      <InterruptedList interrupted={interrupted} masters={masters} open={open}/>
+    </SettingRow>}
     {archive&&<div className="pref-row export-result"><code className="saved clip stretch">{archive}</code>
       <button className="pref-link" onClick={()=>run(async()=>{await perform({kind:'export.reveal',ref:archive})})}>{t('在访达中显示','Show in Finder')}</button></div>}
     <output>{message}</output>

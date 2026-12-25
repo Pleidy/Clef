@@ -11,7 +11,7 @@ import {
 } from '@clef/desktop-ui'
 import type { Master } from './model'
 import { General, Projects } from './preferences'
-import Maintenance from './settings-data'
+import Maintenance, { interruptedSessions } from './settings-data'
 import { WelcomePanel } from './welcome'
 import { t } from './language'
 import './settings.css'
@@ -125,11 +125,12 @@ export default function Settings({ close, service, online, route, open, language
   const pages = groups.flatMap(([,items])=>[...items])
   const title = pages.find(([id])=>id===page)?.[2]
   const missing=providers.list?.providers.some(p=>providers.health[p.driver]?.installed===false)
+  const interrupted = online && service ? interruptedSessions(records,service.attention) : []
   const results = [
     ...pages.map(([id,,name])=>({id,name,words:extensions.find(e=>e.manifest.id===id)?.manifest.keywords??'',key:''})),
     ...folders.map(({projectId,name})=>({id:'projects' as const,key:'project-'+encodeURIComponent(projectId),name,words:projectId})),
-    ...(service?.attention??[]).map(({turnId,sessionId})=>({id:'maintenance' as const,key:'review-'+turnId,
-      name:records.find(r=>r.turnId===turnId&&r.session===sessionId)?.title??sessionId,words:'核对 会话 review session'})),
+    ...interrupted.map(({row,field})=>({id:'maintenance' as const,key:'interrupted/'+field,
+      name:row.title,words:'中断 核对 会话 review interrupted session'})),
     ...sections().filter(([,key])=>key!=='uninstalled'||missing).map(([id,key,name,words])=>({id,name,words,key})),
     ...['Codex','Claude','Antigravity','OpenCode','pi','dsh','Gemini'].flatMap(name=>{
       const id = name==='Antigravity'?'agy':name.toLowerCase()
@@ -176,7 +177,7 @@ export default function Settings({ close, service, online, route, open, language
                 {page==='projects'&&<Projects/>}
                 {page==='integrations'&&<Integrations health={providers.health}/>}
                 {page==='general'&&<General visible={visible} languageChanged={languageChanged}/>}
-                {page==='maintenance'&&<Maintenance online={online} service={service} records={records} masters={masters} open={open}/>}
+                {page==='maintenance'&&<Maintenance online={online} service={service} interrupted={interrupted} masters={masters} open={open}/>}
               </SettingsRows>}
           </>}
         </Suspense>

@@ -6,7 +6,6 @@
 .default-model .cf-options .model-refresh { border-top:1px solid var(--clef-line); border-radius:0; color:var(--clef-soft); margin-top:4px }
 .provider-status { flex:none }
 .setting-well .provider-diagnostic { margin-bottom:12px }
-.setting-box .warning { color:light-dark(#a36214,#efa957) }
 .setting-grid > .setting-card { padding:8px 16px; min-height:62px }
 .setting-grid > .setting-card > .pref-row { height:24px; margin-bottom:2px }
 .setting-grid > .setting-card > small { display:block }

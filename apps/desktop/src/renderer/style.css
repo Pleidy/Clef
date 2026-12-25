@@ -20,6 +20,9 @@ button:disabled { opacity: .5; cursor: default }
 button:focus-visible { outline: 2px solid var(--clef-accent); outline-offset: -2px }
 svg, .dot { flex: none }
 .stretch { flex: 1 }
+.activity-row { display:flex; align-items:center; width:100%; height:46px; gap:16px; border-bottom:1px solid var(--clef-line); color:var(--clef-muted); font-size:12px; white-space:nowrap }
+.activity-row > :first-child { flex:1; text-align:left; font-size:13px; color:var(--clef-ink) }
+.activity-row:hover > :first-child { color:var(--clef-accent) }
 .clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .brand, .connection, .side-row, .back, .heading, .search,
 .provider, .badge { display: flex; align-items: center }

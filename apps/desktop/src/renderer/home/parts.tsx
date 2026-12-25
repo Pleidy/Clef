@@ -1,8 +1,9 @@
+import type { ReactNode } from 'react'
 import type { collectNeeds } from '../../needs'
 import { Acknowledgement } from '../Acknowledgement'
 import { QuickReply } from '../quick-reply'
 import { quickKey, quickRoute } from '../../ports'
-import { Check, ChevronRight, Layers, StatusDot, type DotState } from '@clef/desktop-ui'
+import { ArrowUpRight, Check, ChevronRight, Layers, StatusDot, type DotState } from '@clef/desktop-ui'
 import type { DesktopNotice, TurnChanges } from '@clef/contracts'
 import type { DesktopApi, Route, SessionRow } from '../../ports'
 import { stateCount, states, type Overview, type TreeRun } from '../model'
@@ -45,6 +46,19 @@ export function time(at: number) {
 
 export function ClockTime({ at }: { at?: number }) {
   return at !== undefined && <time title={new Date(at).toLocaleString(globalThis.document?.documentElement.lang)}>{time(at)}</time>
+}
+
+export function ActivityRow({title, source, status, at, field, open}: {
+  title:string; source?:ReactNode; status:ReactNode; at:number; field?:string; open():void
+}) {
+  const date = new Date(at)
+  return <button className="activity-row" data-field={field} onClick={open}>
+    <span className="clip" title={title}>{title}</span>
+    {source && <span className="clip">{source}</span>}
+    {status}
+    <span>{date.toDateString()===new Date().toDateString()?t('今天','Today'):(date.getMonth()+1)+'/'+date.getDate()} <ClockTime at={at}/></span>
+    <ArrowUpRight size={14}/>
+  </button>
 }
 
 export function Path({ tree, row }: { tree: HomeData['tree']; row?: SessionRow }) {

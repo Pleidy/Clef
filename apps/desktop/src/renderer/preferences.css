@@ -95,6 +95,7 @@
 .setting-line svg,.setting-heading svg:not(.pref-link svg) { color:var(--clef-soft) }
 .setting-box svg,.setting-box .switch { flex:none }
 .setting-box small,.setting-foot,.setting-well .setting-heading { color:var(--clef-muted); font-size:12px; font-weight:400; line-height:18px }
+.setting-box .warning { color:light-dark(#a36214,#efa957) }
 .setting-box .clip { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .setting-line b { font-weight:550 }
 .setting-well { background:light-dark(#f7f8fa,#17181b); box-shadow:inset 0 1px #2b30420c; padding:16px 16px 14px 45px }
@@ -173,8 +174,12 @@
 .version-info .pref-row { gap:12px }
 .version-info > small { display:block; margin-top:3px }
 .maintenance .failed { color:var(--clef-red) }
-.maintenance .setting-line:has(.review-label) { height:56px }
-.maintenance .review-label,.maintenance .setting-line:has(.review-label) > svg { color:var(--clef-amber) }
+.interrupted-list { padding:0 16px }
+.interrupted-list .activity-row { height:40px; gap:12px }
+.interrupted-list .activity-row:last-child { border:0 }
+.interrupted-list .clip + .clip { max-width:30%; margin-right:auto }
+.interrupted-list .activity-row > :first-child { flex:0 1 auto }
+.interrupted-list .pref-link { height:40px; width:100%; text-align:center }
 .diagnostic-export { position:relative }
 .diagnostic-export small { position:absolute; bottom:calc(100% + 8px); right:0; background:var(--clef-ink); color:var(--clef-surface); padding:6px 10px; border-radius:7px }
 .diagnostic-export:not(:hover,:focus-within) small { display:none }
