@@ -155,12 +155,12 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         const id = tags.master_session_id
         const borrowed = continuation(state.tasks[state.attempts[row.attemptId].taskId].runId)
         if (borrowed) {
-          external.set(borrowed, tags.master_source && tags.master_source !== 'Clef' ? tags.master_source :
+          external.set(ledger.aliases.get(borrowed) ?? borrowed, tags.master_source && tags.master_source !== 'Clef' ? tags.master_source :
             nativeDriver(config, row.execution?.routeId ?? '') === 'gemini' ? 'Gemini CLI' : row.execution?.routeId === 'codex' ? 'Codex' : 'Claude Code')
           continue
         }
         if (id && !external.has(id) && !row.parentSessionId && !state.sessions[id] && !parents.has(id) && tags.master_source !== 'Mobile' && tags.master_source !== 'Clef')
-          external.set(id, tags.master_source || 'CLI')
+          external.set(ledger.aliases.get(id) ?? id, tags.master_source || 'CLI')
       }
     }
     const all = sessionRows(state)
@@ -173,7 +173,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         const tags = readLabel(row.title)
         const master = tags.master_session_id
         const borrowed = continuation(row.run)
-        const parent = parentOf(source,row.run,parents)
+        const parent = parentOf(source,row.run,parents,ledger.aliases)
         const projection = ledger.desktop.sessionSummary(row.session)
         const project = task.worktree?.project ?? task.workspaceId
         const published = projects.get(project)
@@ -200,7 +200,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
           title: projection?.title || tags.title || row.provider,
           isolation: task.worktree ? 'worktree' : state.sessions[row.session].shared ? 'shared' : 'project',
         }
-        if (parent && (master === parent || borrowed) && !state.sessions[parent] && !masters.has(parent)) {
+        if (parent && (master === parent || master && ledger.aliases.get(master) === parent || borrowed) && !state.sessions[parent] && !masters.has(parent)) {
           const provider = external.get(parent) ?? tags.master_source ?? 'Clef'
           masters.set(parent, { session: parent, attempt: row.attempt, provider, ...(version<30 || !external.has(parent) ? {state:'succeeded'} : {}), run: row.run,
             title: tags.master_title || tags.run_title || provider + ' · ' + parent.slice(0, 8),

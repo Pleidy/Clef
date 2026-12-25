@@ -24,7 +24,7 @@ import { providerKeys } from '../lifecycle/keys.ts'
 import { cliAdmin } from './cli.ts'
 import { adminSettings } from './settings.ts'
 
-export type Takeover = NativeHistorySession & { rollout?: string; fork?: boolean }
+export type Takeover = NativeHistorySession & { revision?: string; rollout?: string; fork?: boolean }
 type Dispatch = (command: Command, target: Takeover) => Promise<Receipt | ReceiptError>
 type Serial = <T>(callback: () => Promise<T>) => Promise<T>
 type Measured = Turn & { usage?: UsageSample }
@@ -158,7 +158,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
     })
     return usageReport(rows, now())
   }
-  async function perform({ requestId, command: c }: ProviderAdminRequest, verify?: (target: NativeHistorySession) => boolean): Promise<AdminResult> {
+  async function perform({ requestId, command: c }: ProviderAdminRequest, verify?: (target: Takeover) => boolean): Promise<AdminResult> {
     switch (c.kind) {
       case 'list': return settings.list()
       case 'settingsPatch': return serial(async () => {
@@ -356,7 +356,7 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       return totals
     },
     cachedCatalog(routeId: string) { return catalogEntry(routeId).result },
-    async request(frame: ProviderAdminRequest, verify?: (target: NativeHistorySession) => boolean): Promise<ProviderAdminResult> {
+    async request(frame: ProviderAdminRequest, verify?: (target: Takeover) => boolean): Promise<ProviderAdminResult> {
       const response = { type: 'provider.admin.result' as const, requestId: frame.requestId }
       try {
         const result = frame.command.kind === 'catalog' ? await readCatalog(frame, frame.command.routeId) : await perform(frame, verify)
@@ -405,7 +405,8 @@ export function providerAdmin(directory: string, read: () => State, serial: Seri
       if (!settings.enabled(routeId)) throw new AdminError('disabled')
       const driver = command.bin
       if (session.providerSessionId && !session.forkAt && !session.forkNative && (driver === 'gemini' || session.nativeHistory && (driver === 'codex' || driver === 'claude'))) {
-        await history(driver, sessionId).available(session.providerSessionId)
+        const target = await history(driver, sessionId).available(session.providerSessionId)
+        if (driver === 'claude' && target.nativeId !== session.providerSessionId) throw new AdminError('stale-session')
       }
       const native = routeId === driver ? await cli.launch(driver, net, !!session.nativeHistory) : undefined
       const env = native?.env ?? net

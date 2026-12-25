@@ -79,7 +79,7 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     const sessionId = a.session
     if (a.kind==='delete' || a.kind==='rename') return ledger.serial(async()=>{
       guard()
-      const ids = targets(ledger.desktopState(),a.session,!!a.external)
+      const ids = targets(ledger.desktopState(),a.session,!!a.external,ledger.aliases)
       if (a.external && a.kind==='rename') {
         if (!ids.size) throw Error('主会话已失效')
         ledger.prefs.apply({chats:{[a.session]:{name:a.title}}},false)

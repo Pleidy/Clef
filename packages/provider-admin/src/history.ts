@@ -447,9 +447,10 @@ async function claudeRow(file: string, desktop: () => Promise<DesktopSession[]>)
   return latest
 }
 
-type DesktopSession = { sessionId?: string; cliSessionId?: string; priorCliSessionIds?: string[]; title?: string }
+type DesktopSession = { sessionId?: string; cliSessionId?: string; priorCliSessionIds?: string[]; title?: string
+  rewindEdges?: {parent:string; child:string; forkPoint:string}[] }
 
-function desktopSessions(root: string) {
+export function desktopSessions(root: string) {
   let batch: Promise<DesktopSession[]> | undefined
   async function read() {
     const path = join(dirname(root), 'Library/Application Support/Claude/claude-code-sessions')
@@ -466,16 +467,27 @@ function desktopSessions(root: string) {
   return () => batch ??= read()
 }
 
-async function claudeRows(root: string, id?: string, desktop = desktopSessions(root)) {
-  const rows: Row[] = []
+async function claudeFiles(root:string, include:(id:string)=>boolean) {
+  const files:string[]=[]
   for (const dir of await entries(join(root, 'projects'))) {
     if (!dir.isDirectory()) continue
-    const files = (await entries(join(dir.parentPath, dir.name))).filter(entry =>
-      entry.isFile() && (id ? entry.name === id + '.jsonl' : entry.name.endsWith('.jsonl')))
-    for (let i = 0; i < files.length; i += 8) {
-      const batch = await Promise.all(files.slice(i, i + 8).map(entry => claudeRow(join(entry.parentPath, entry.name), desktop)))
-      for (const row of batch) if (row) rows.push(row)
+    for (const entry of await entries(join(dir.parentPath, dir.name))) {
+      if (entry.isFile() && entry.name.endsWith('.jsonl') && include(basename(entry.name,'.jsonl')))
+        files.push(join(entry.parentPath,entry.name))
     }
+  }
+  return files
+}
+
+async function claudeRows(root: string, id?: string, desktop = desktopSessions(root)) {
+  const rows: Row[] = []
+  const sessions = id ? [] : await desktop()
+  const prior = new Set(sessions.flatMap(s=>s.priorCliSessionIds ?? []))
+  for (const session of sessions) if (session.cliSessionId) prior.delete(session.cliSessionId)
+  const files = await claudeFiles(root,key=>id ? key===id : !prior.has(key))
+  for (let i = 0; i < files.length; i += 8) {
+    const batch = await Promise.all(files.slice(i, i + 8).map(file => claudeRow(file, desktop)))
+    for (const row of batch) if (row) rows.push(row)
   }
   return rows
 }
@@ -682,6 +694,12 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
     }
     throw new AdminError('unknown-native-session')
   }
+  async function resolve(nativeId:string) {
+    const desktop = desktopSessions(root)
+    const chain = driver === 'claude' ? await segments(desktop,nativeId) : undefined
+    const row = await find(chain?.ids.at(-1) ?? nativeId, desktop)
+    return {row, chain}
+  }
   return {
     async list(offset = 0, limit = 30) {
       const all = await rows()
@@ -690,45 +708,43 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
     },
     async available(nativeId: string, mode?: 'queue' | 'fork') {
       if (driver === 'agy') throw new AdminError('archive-read-only')
-      const desktop = desktopSessions(root)
-      const row = await find(nativeId, desktop)
+      const { row, chain } = await resolve(nativeId)
       const session = await describe(row,true)
       if (driver==='codex' && session.loadSession===false) throw new AdminError(row.root===root ? 'codex-history-missing' : 'archive-read-only')
       if (session.writer && !(mode && session.ownership?.holder && session.cwd !== 'unresolved')) throw new AdminError('native-busy')
-      const fresh = await find(nativeId, desktop)
+      const { row:fresh } = await resolve(nativeId)
       if (fresh.file !== row.file || fresh.updatedAt !== row.updatedAt || fresh.cwd !== row.cwd)
         throw new AdminError('stale-session')
-      return { ...session, rollout: row.root === root ? undefined : row.file }
+      return { ...session, revision:chain?.revision, rollout: row.root === root ? undefined : row.file }
     },
     async detail(nativeId: string, offset = 0, limit = 100, recent: boolean | 'content' = false, revision?: string) {
-      const desktop = desktopSessions(root)
-      const ids = driver === 'claude' ? await segments(desktop, nativeId) : [nativeId]
-      const rows = await Promise.all(ids.map(id => find(id, desktop)))
-      const row = rows.at(-1)!
+      const { row, chain } = await resolve(nativeId)
       const session = await describe(row,true)
-      if (nativeId !== row.nativeId) {
-        session.nativeId = nativeId
-        session.loadSession = false
-      }
+      // The request ID is the stable UI key. Ownership and launch use the current file.
+      session.nativeId = nativeId
       const result: Detail = { kind: 'detail', session, messages: [], next: null }
-      if (ids.length > 1) result.priorIds = ids.slice(0, -1)
-      if (!limit) return result
-      for (const part of rows) {
-        if (part !== rows[0]) (result.clearedAt ??= []).push(result.messages.length)
-        if (driver === 'claude' || driver === 'codex') {
-          const { detail, previous, changed } = await cached(part.file, session)
-          if (rows.length === 1) {
-            result.revision = detail.revision
-            if (revision && revision === previous) result.replaceFrom = changed
-            result.messages = detail.messages
-          } else {
-            for (const m of detail.messages) result.messages.push(m)
-          }
-          if (detail.files) result.files = (result.files ?? []).concat(detail.files)
-          result.tokens = detail.tokens
-          result.live = !session.writer && Date.now() - session.updatedAt > 600000 ? { active: false } : detail.live
-        } else await readDialogue(part, result, recent)
+      const prior = chain?.ids.slice(0,-1) ?? []
+      if (prior.length) result.priorIds = prior
+      if (!limit) {
+        if (chain) result.revision = chain.revision
+        return result
       }
+      if (driver === 'claude' || driver === 'codex') {
+        const files = prior.length ? await claudeFiles(root,id=>prior.includes(id)) : []
+        const prefix = prior.map((id,i)=>{
+          const hits = files.filter(file=>basename(file,'.jsonl')===id)
+          if (hits.length !== 1) throw new AdminError(hits.length ? 'ambiguous-native-session' : 'unknown-native-session')
+          return {path:hits[0],forkPoint:chain!.forks[i]}
+        })
+        const { detail, previous, changed } = await cached(row.file, session, false, prefix)
+        result.revision = detail.revision
+        if (revision && revision === previous) result.replaceFrom = changed
+        result.messages = detail.messages
+        result.clearedAt = detail.clearedAt
+        result.files = detail.files
+        result.tokens = detail.tokens
+        result.live = !session.writer && Date.now() - session.updatedAt > 600000 ? { active: false } : detail.live
+      } else await readDialogue(row, result, recent)
       if (driver==='gemini') {
         const tools=result.messages.at(-1)?.meta?.tools
         if (tools?.some(t=>t.status==='running')) result.live={active:true,tools:tools.filter(t=>t.status==='running') as ExternalTool[]}
@@ -738,16 +754,37 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
   }
 }
 
-async function segments(desktop: ReturnType<typeof desktopSessions>, id: string) {
-  if (!id.startsWith('local_') && !uuid.test(id)) return [id]
-  const matches: string[][] = []
-  for (const info of await desktop()) {
-    if (info.sessionId === id || info.cliSessionId === id) matches.push(info.cliSessionId ? [...(info.priorCliSessionIds ?? []), info.cliSessionId] : [])
+function matches(sessions:DesktopSession[], id:string) {
+  const direct = sessions.filter(s=>s.cliSessionId===id || s.sessionId===id)
+  return direct.length ? direct : sessions.filter(s=>s.priorCliSessionIds?.includes(id))
+}
+
+// Keep the first Clef master key for a desktop session, including its list preferences.
+export async function claudeMasters(root:string, ids:Set<string>) {
+  const aliases = new Map<string,string>()
+  if (ids.size < 2) return aliases
+  const sessions = await desktopSessions(root)()
+  const first = new Map<DesktopSession,string>()
+  for (const id of ids) {
+    const hits = matches(sessions,id)
+    if (hits.length !== 1) continue
+    const master = first.get(hits[0])
+    if (master) aliases.set(id,master)
+    else first.set(hits[0],id)
   }
-  if (matches.length > 1) throw new AdminError('ambiguous-native-session')
-  if (matches[0]?.length === 0) throw new AdminError('empty-native-session')
-  if (!matches.length && id.startsWith('local_')) throw new AdminError('unknown-native-session')
-  return matches[0] ?? [id]
+  return aliases
+}
+
+export async function segments(desktop: ReturnType<typeof desktopSessions>, id: string) {
+  const hits = uuid.test(id) || id.startsWith('local_') ? matches(await desktop(),id) : []
+  if (hits.length > 1) throw new AdminError('ambiguous-native-session')
+  const info = hits[0]
+  if (info && !info.cliSessionId) throw new AdminError('empty-native-session')
+  if (!info && id.startsWith('local_')) throw new AdminError('unknown-native-session')
+  const ids = info ? [...(info.priorCliSessionIds ?? []), info.cliSessionId!] : [id]
+  const forks = ids.slice(0,-1).map((parent,i)=>info.rewindEdges?.find(e=>e.parent===parent && e.child===ids[i+1])?.forkPoint)
+  const revision = createHash('sha256').update(JSON.stringify([ids,forks])).digest('hex')
+  return {ids,forks,revision}
 }
 
 async function readDialogue(row: Row, result: Detail, recent: boolean | 'content') {

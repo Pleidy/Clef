@@ -157,7 +157,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
         const next = await findHistory(master, query)
         if (cancelled) return
         const key = JSON.stringify([next.driver, next.updatedAt, !!next.writer, Date.now() - next.updatedAt <= 600000])
-        const history = loaded.current?.key === key ? loaded.current.history : await dialogue(next, query, loaded.current?.history)
+        const history = next.driver !== 'claude' && loaded.current?.key === key ? loaded.current.history : await dialogue(next, query, loaded.current?.history)
         if (cancelled) return
         loaded.current = { key, history }
         setHistoryState({ status: 'ready', session: next, history })
@@ -213,6 +213,7 @@ export default function ExternalChat({ masters, externalActivity, master, run, r
   const current = live?.tools?.findLast(tool => tool.status === 'running')
   const waiting = rows.filter(r => r.state === 'running').length
   const prior = new Set(history?.priorIds)
+  prior.delete(id)
   if (previous) prior.add(previous)
   if (history?.clearedAt?.length) prior.add(id)
   const earlier = records.filter(r => !r.reused && r.masterSessionId && prior.has(r.masterSessionId) && r.session !== r.masterSessionId)

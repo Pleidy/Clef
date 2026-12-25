@@ -10,6 +10,7 @@ function files(list:NonNullable<PhoneExternal['files']>) {
 }
 
 type Request = Extract<PhoneFrame, { type: 'phone.history' }>
+type Target = NativeHistorySession & { revision?:string }
 type Ledger = Awaited<ReturnType<typeof openLedger>>
 
 // Never accept a driver, path or run identifier from the phone. A ticket only covers
@@ -17,8 +18,8 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 export function externalReader(ledger: Ledger, allowed: (id: string) => string | undefined,
   control: () => boolean, send: (frame: PhoneExternal|Extract<PhoneFrame,{type:'phone.result'}>) => void, modern = () => false,
   remember?: (session:string,cwd:string,images:ExternalImage[],driver:NativeHistorySession['driver'])=>void, rounds=()=>false) {
-  const tickets = new Map<string, { id: string; expires: number; expected: NativeHistorySession }>()
-  const query = async (command: ProviderAdminCommand, verify?: (target: NativeHistorySession) => boolean) =>
+  const tickets = new Map<string, { id: string; expires: number; expected: Target }>()
+  const query = async (command: ProviderAdminCommand, verify?: (target: Target) => boolean) =>
     (await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command }, verify)).result
   async function resolve(id: string) {
     const source = allowed(id)
@@ -27,9 +28,9 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
       const result = await query({ kind: 'detail', driver, nativeId: id, limit: 0 })
       if (result.kind === 'error' && result.code === 'unknown-native-session') return
       if (result.kind !== 'detail' || result.session.nativeId !== id || result.session.driver !== driver) throw Error()
-      return result.session
+      return { ...result.session, revision:result.revision }
     }))
-    const list = hits.filter((s): s is NativeHistorySession => !!s)
+    const list = hits.filter(s=>s!==undefined)
     const current = list[0]
     if (list.length !== 1 || !current || (source === 'Antigravity' && current.driver !== 'agy') || (source === 'Codex' && current.driver !== 'codex') ||
       (source === 'Gemini CLI' && current.driver !== 'gemini') || (source === 'Claude Code' && current.driver !== 'claude')) throw Error()
@@ -51,18 +52,18 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
       const rememberFiles = (images:ExternalImage[])=>remember?.(session,current.cwd,images,driver)
       if (submit) {
         const expected = ticket!.expected
-        if (driver === 'agy' || current.loadSession === false || writer || expected.driver !== driver || expected.cwd !== current.cwd || expected.updatedAt !== current.updatedAt ||
+        if (driver === 'agy' || current.loadSession === false || writer || expected.driver !== driver || expected.revision !== current.revision || expected.cwd !== current.cwd || expected.updatedAt !== current.updatedAt ||
           !control() || !allowed(session)) throw Error()
         const response = await query({ kind: 'takeover', driver, nativeId: session, prompt: submit.prompt,
           runId: 'clef-external/' + encodeURIComponent(session) + '/' + randomUUID() }, target =>
             control() && !!source && allowed(session) === source && ticket!.expires > Date.now() && target.driver === expected.driver &&
-            target.nativeId === session && target.cwd === expected.cwd && target.updatedAt === expected.updatedAt)
+            (expected.revision ? target.revision === expected.revision : target.nativeId === session) && target.cwd === expected.cwd && target.updatedAt === expected.updatedAt)
         if (response.kind !== 'takeover' || response.receipt.type !== 'receipt' || response.receipt.result.status !== 'accepted') throw Error()
         result.state = 'running'
         result.sent = true
       } else {
         const process=byTurn && request.startsWith('process/')
-        const prefix = (process ? 'process/' : '') + (driver === 'agy' && byTurn ? 'agy2/' : '')
+        const prefix = (process ? 'process/' : '') + (driver === 'agy' && byTurn ? 'agy2/' : current.revision ? current.revision + '/' : '')
         const version = prefix + current.updatedAt
         const same = processTurn==null && !turnOffset && (recent || byTurn) && !offset && (revision === version ||
           (driver === 'agy' && revision === version + '/active' && Date.now() - current.updatedAt <= 600000))
@@ -84,8 +85,8 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
         if (result.state === 'available') {
           result.ticket = ticket && ticket.expires > Date.now() + 30000 &&
             ticket.expected.updatedAt === page.session.updatedAt && ticket.expected.cwd === page.session.cwd &&
-            ticket.expected.driver === driver ? ticket.id : randomUUID()
-          tickets.set(session, { id: result.ticket, expires: Date.now() + 120000, expected: page.session })
+            ticket.expected.revision === current.revision && ticket.expected.driver === driver ? ticket.id : randomUUID()
+          tickets.set(session, { id: result.ticket, expires: Date.now() + 120000, expected: {...page.session,revision:current.revision} })
         } else tickets.delete(session)
         if (byTurn) {
           if (!same) {

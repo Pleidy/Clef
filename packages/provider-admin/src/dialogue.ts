@@ -542,7 +542,7 @@ function startFile(session:Detail['session']) {
   return {detail,append:appendDialogue(detail),ino:0,offset:0,size:0,modified:0,compressed:false,
     first:undefined as number|undefined,last:undefined as number|undefined,
     ordinal:0,firstOrdinal:0,missing:false,base:'',model:undefined as string|undefined,
-    links:[] as RecordLine[],questions:new Set<string|null>(),rollback:[] as {message:Detail['messages'][number],tokens?:number}[],
+    inherited:new Set<string>(),cleared:false,segmentStart:0,links:[] as RecordLine[],questions:new Set<string|null>(),rollback:[] as {message:Detail['messages'][number],tokens?:number}[],
     bytes:0,expires:undefined as NodeJS.Timeout|undefined}
 }
 type FileState=ReturnType<typeof startFile>
@@ -562,6 +562,8 @@ function dialogueBytes(detail:Detail) {
   return bytes
 }
 
+type ClaudePrefix = {path:string; forkPoint?:string}[]
+
 export function dialogueCache() {
   const files=new Map<string,FileState>()
   const pending=new Map<string,Promise<Awaited<ReturnType<typeof read>>>>()
@@ -580,7 +582,7 @@ export function dialogueCache() {
     if (known.state==='running' && Date.now()-known.modified>600000) return
     if ((await stat(known.file).catch(()=>undefined))?.mtimeMs===known.modified) return known.state
   }
-  async function parse(state:FileState,path:string,file:string,ino:number,limit:number,agent:boolean) {
+  async function parse(state:FileState,path:string,file:string,ino:number,limit:number,agent:boolean,prior:ClaudePrefix) {
     const claude=state.detail.session.driver==='claude'
     const seen=new Set([path])
     let paths:Map<string,string>|undefined
@@ -599,8 +601,10 @@ export function dialogueCache() {
       }
     }
     let changed=state.detail.messages.length
-    async function segment(path:string,file:string,ino:number,start:number,end:number,cut:boolean) {
+    async function segment(path:string,file:string,ino:number,start:number,end:number,cut:boolean,forkPoint?:string) {
+      let atFork = false
       for await(const {line,position,size} of lines(file,start,end,cut,!claude)){
+        if (atFork) break
         if(!line){
           state.offset=position+size
           state.ordinal++
@@ -636,7 +640,18 @@ export function dialogueCache() {
         }
         const {detail,questions,rollback}=state
         if (claude) {
+          atFork = !!forkPoint && r.uuid === forkPoint
           if (!claudeMessage(r) && r.type !== 'system') continue
+          if (state.inherited.has(r.uuid)) {
+            state.cleared = false
+            continue
+          }
+          if (state.cleared && claudeMessage(r)) {
+            (detail.clearedAt ??= []).push(detail.messages.length)
+            detail.tokens = undefined
+            state.append = appendDialogue(detail)
+            state.cleared = false
+          }
           const ask = question(r)
           const link = { type: r.type, uuid: r.uuid, parentUuid: r.parentUuid, logicalParentUuid: r.logicalParentUuid,
             message: ask ? { role: 'user', content: 'q' } : undefined }
@@ -644,8 +659,8 @@ export function dialogueCache() {
           if (ask && questions.has(r.parentUuid)) {
             const kept = claudeTimeline(state.links)
             const surviving = new Set(kept.map(l => l.messageIndex))
-            detail.messages = detail.messages.filter((_, i) => surviving.has(i))
-            let i = 0
+            detail.messages = detail.messages.filter((_, i) => i < state.segmentStart || surviving.has(i))
+            let i = state.segmentStart
             for (const row of kept) if (row.messageIndex !== undefined) row.messageIndex = i++
             state.links = kept
             state.append = appendDialogue(detail)
@@ -701,11 +716,26 @@ export function dialogueCache() {
         }
       }
     }
+    // Parse the immutable prefix once, through the same tool/usage accumulator.
+    // A copied UUID at the beginning of the next file cancels a possible clear.
+    if (!state.detail.revision && prior.length) {
+      state.base = JSON.stringify(prior)
+      for (const part of prior) {
+        const info = await stat(part.path)
+        await segment(part.path,part.path,info.ino,0,info.size,false,part.forkPoint)
+        for (const link of state.links) if (link.uuid) state.inherited.add(link.uuid)
+        state.links = []
+        state.questions.clear()
+        state.segmentStart = state.detail.messages.length
+        state.offset = 0
+        state.cleared = !part.forkPoint
+      }
+    }
     await segment(path,file,ino,state.offset,limit,false)
     return changed
   }
 
-  async function read(key:string,path:string,session:Detail['session'],agent:boolean) {
+  async function read(key:string,path:string,session:Detail['session'],agent:boolean,prior:ClaudePrefix) {
     const codex=session.driver==='codex'
     const file=codex?rolloutFile(path)!:path
     const compressed=file.endsWith('.zst')
@@ -719,7 +749,7 @@ export function dialogueCache() {
     const previous=state.detail.revision
     let changed=state.detail.messages.length
     if(compressed ? !previous || switched : info.size>state.offset){
-      changed=await parse(state,path,file,info.ino,compressed?Infinity:info.size,agent)
+      changed=await parse(state,path,file,info.ino,compressed?Infinity:info.size,agent,prior)
       if(codex)state.bytes=dialogueBytes(state.detail)
       if(!switched || !compressed || state.offset!==state.size)state.detail.revision=createHash('sha256').update([state.base,state.missing,info.ino,info.size,info.mtimeMs].join('/')).digest('hex')
     }
@@ -743,11 +773,11 @@ export function dialogueCache() {
     }
     return {detail,previous,changed,model:state.model,first:state.first,last:state.last,terminal}
   }
-  function shared(path:string,session:Detail['session'],agent=false) {
-    const key=(agent?'agent/':'')+path
+  function shared(path:string,session:Detail['session'],agent=false,prior:ClaudePrefix=[]) {
+    const key=(agent?'agent/':'')+path+(prior.length ? JSON.stringify(prior) : '')
     let job=pending.get(key)
     if(!job){
-      job=read(key,path,session,agent).finally(()=>pending.delete(key))
+      job=read(key,path,session,agent,prior).finally(()=>pending.delete(key))
       pending.set(key,job)
     }
     return job

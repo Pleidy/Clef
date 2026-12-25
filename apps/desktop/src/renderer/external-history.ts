@@ -24,7 +24,7 @@ export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: 
     if (result.kind === 'error' && result.code === 'empty-native-session') throw Error('empty')
     if (result.kind === 'error' && result.code === 'ambiguous-native-session') throw Error('ambiguous')
     if (result.kind !== 'detail' || result.session.nativeId !== master.id) throw Error('unverified')
-    return [result.session]
+    return [{...result.session, revision:result.revision}]
   })
   if (hits.length !== 1) throw Error(hits.length ? 'ambiguous' : 'missing')
   const [session] = hits
@@ -33,9 +33,9 @@ export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: 
   return session
 }
 
-export async function sendExternal(master: Pick<Master, 'id' | 'source'>, expected: NativeHistorySession, prompt: string, query: Query, mode?: 'queue' | 'fork') {
+export async function sendExternal(master: Pick<Master, 'id' | 'source'>, expected: NativeHistorySession & {revision?:string}, prompt: string, query: Query, mode?: 'queue' | 'fork') {
   const current = await findHistory(master, query)
-  if (current.driver === 'agy' || current.writer && !mode || current.updatedAt !== expected.updatedAt || current.driver !== expected.driver || current.cwd !== expected.cwd) throw Error('busy')
+  if (current.driver === 'agy' || current.writer && !mode || current.revision !== expected.revision || current.updatedAt !== expected.updatedAt || current.driver !== expected.driver || current.cwd !== expected.cwd) throw Error('busy')
   const runId = (mode ? '' : chatRun(master.id)) + crypto.randomUUID()
   const response = await query({ kind: 'takeover', driver: current.driver, nativeId: master.id, runId, prompt, mode })
   if (response.kind === 'error') throw Error(response.code)

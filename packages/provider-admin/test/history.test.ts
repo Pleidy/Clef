@@ -6,7 +6,7 @@ import { ProviderAdminResult } from '@clef/contracts'
 import { expect, it } from 'vitest'
 import { recordedTurns } from '../src/turns.ts'
 import { withContent } from '../src/history.ts'
-import { photoSource, nativeHistory, subagentHistory } from '../src/index.ts'
+import { claudeMasters, photoSource, nativeHistory, subagentHistory } from '../src/index.ts'
 
 const owner = () => ({ writer: null })
 const stamp = (n: number) => new Date(n * 1000).toISOString()
@@ -38,13 +38,63 @@ it('reads local and current desktop IDs across clear boundaries without followin
   write(file, info)
   expect((await history.detail(local)).messages).toEqual([{ role: 'user', text: '2' }])
   write(file, { ...info, priorCliSessionIds: ids.slice(0, 2) })
-  for (const id of [local, ids[2]]) {
+  for (const id of [local, ...ids]) {
     const page = await history.detail(id, 1, 1)
     expect(page).toMatchObject({ session: { nativeId: id }, priorIds: ids.slice(0,2), clearedAt: [1, 2], messages: [{ text: '1' }], next: 2 })
     expect((await history.detail(id)).messages.map(m => m.text)).toEqual(['0', '1', '2'])
   }
+  expect(await claudeMasters(root,new Set([ids[0],ids[2],local]))).toEqual(new Map([[ids[2],ids[0]],[local,ids[0]]]))
+  for (const id of [ids[0],ids[2]]) write(join(root,'projects/one',id,'subagents','agent-child-'+id+'.meta.json'),{finished:true})
+  const tree = await subagentHistory()('claude',[root],ids[0])
+  expect(tree.agents.map(a=>[a.parentId,a.nativeId])).toEqual([[ids[0],'child-'+ids[0]],[ids[0],'child-'+ids[2]]])
   write(join(desktop, 'two', local + '.json'), info)
   for (const id of [local, ids[2]]) await expect(history.detail(id)).rejects.toThrow('ambiguous-native-session')
+})
+
+it.each([true, false])('joins a rotated Claude transcript on refresh (rewind: %s)', async rewind => {
+  using dir = mkdtempDisposableSync('/tmp/clef-chain-')
+  const root = join(dir.path, '.claude')
+  const local = 'local_' + randomUUID(), old = randomUUID(), current = randomUUID()
+  const file = (id:string) => join(root, 'projects/p', id + '.jsonl')
+  const info = join(dir.path, 'Library/Application Support/Claude/claude-code-sessions', local + '.json')
+  const row = <T extends {role:string}>(uuid:string, message:T) => ({ type:message.role, uuid, message, cwd:dir.path })
+  const shared = [row('q',user('change')), row('edit',message('assistant',[tool('write','Write',{file_path:'x',content:'a'})])),
+    row('result',message('user',[{type:'tool_result',tool_use_id:'write'}]))]
+  write(file(old),row('start',user('first')), ...shared, ...(rewind ? [row('drop',user('discarded'))] : []))
+  write(info,{sessionId:local,cliSessionId:old})
+  const history = nativeHistory(root,'claude',owner)
+  const initial = await history.detail(old)
+  write(file(current),...shared,row('done',{...answer('latest'),usage:{output_tokens:7},stop_reason:'end_turn'}))
+  write(info,{sessionId:local,cliSessionId:current,priorCliSessionIds:[old],
+    rewindEdges:rewind ? [{parent:old,child:current,forkPoint:'result'}] : []})
+  const page = await history.detail(old,0,100,false,initial.revision)
+  expect(page.revision).toBeTruthy()
+  expect(page.revision).not.toBe(initial.revision)
+  expect(page.messages.map(m=>m.text)).toEqual(['first','change','','latest'])
+  expect(page.clearedAt).toBeUndefined()
+  expect(page).toMatchObject({tokens:7,live:{active:false},files:[{path:'x',additions:1}]})
+  expect(recordedTurns(page.messages,page.clearedAt,false,'claude')).toHaveLength(2)
+  for (const id of [current,local]) {
+    const same = await history.detail(id)
+    expect(same.messages).toEqual(page.messages)
+    expect(same.session.loadSession).not.toBe(false)
+  }
+  expect((await history.list()).sessions.map(s=>s.nativeId)).toEqual([current])
+  appendFileSync(file(current),JSON.stringify(row('next',user('next'))) + '\n')
+  const delta = await history.detail(old,0,100,false,page.revision)
+  expect(delta).toMatchObject({replaceFrom:4,messages:[{text:'next'}],live:{active:true}})
+})
+
+it('prefers the current Claude ID over a prior match and rejects two prior matches', async () => {
+  using dir = mkdtempDisposableSync('/tmp/clef-match-')
+  const root = join(dir.path,'.claude'), old = randomUUID()
+  const history = nativeHistory(root,'claude',owner)
+  write(join(root,'projects/p',old+'.jsonl'),{type:'user',cwd:dir.path,message:user('original')})
+  for (const id of ['a','b']) write(join(dir.path,'Library/Application Support/Claude/claude-code-sessions/local_'+id+'.json'),
+    {sessionId:'local_'+id,cliSessionId:randomUUID(),priorCliSessionIds:[old]})
+  await expect(history.detail(old)).rejects.toThrow('ambiguous-native-session')
+  write(join(dir.path,'Library/Application Support/Claude/claude-code-sessions/local_c.json'),{sessionId:'local_c',cliSessionId:old})
+  expect((await history.detail(old)).messages[0].text).toBe('original')
 })
 
 it('keeps the Claude logical chain and pairs reverse results with tool, plan, thinking and turn times', async () => {

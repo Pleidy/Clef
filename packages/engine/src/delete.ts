@@ -17,9 +17,10 @@ export function continuation(run: string) {
   if (match) try { return decodeURIComponent(match[1]) } catch { return }
 }
 
-export function parentOf(session: SessionData, run: string, parents?: Map<string,string>) {
+export function parentOf(session: SessionData, run: string, parents?: Map<string,string>, aliases?: Map<string,string>) {
   const master = readLabel(session.name).master_session_id
-  return continuation(run) ?? session.parentSessionId ?? (master && (parents?.get(master) ?? master))
+  const parent = continuation(run) ?? session.parentSessionId ?? (master && (parents?.get(master) ?? master))
+  return parent && (aliases?.get(parent) ?? parent)
 }
 
 export function nativeParents(state: State) {
@@ -31,7 +32,7 @@ export function nativeParents(state: State) {
   return parents
 }
 
-export function targets(state: State, id: string, external = false) {
+export function targets(state: State, id: string, external = false, aliases?: Map<string,string>) {
   const ids = new Set<string>()
   const parents = nativeParents(state)
   if (external ? Object.hasOwn(state.sessions,id) || parents.has(id) : !Object.hasOwn(state.sessions,id)) return ids
@@ -43,7 +44,7 @@ export function targets(state: State, id: string, external = false) {
     for (const a of Object.values(state.attempts)) {
       const s = state.sessions[a.sessionId]
       if (a.archived && ids.has(state.attempts[state.tasks[a.taskId].currentAttemptId].sessionId)) ids.add(a.sessionId)
-      if (belongs(parentOf(s,state.tasks[a.taskId].runId,parents)) || belongs(s.parentSessionId) ||
+      if (belongs(parentOf(s,state.tasks[a.taskId].runId,parents,aliases)) || belongs(s.parentSessionId) ||
           belongs(readLabel(s.name).master_session_id)) ids.add(a.sessionId)
     }
   } while (before !== ids.size)

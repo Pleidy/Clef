@@ -8,7 +8,7 @@ import { readConfig } from './auth.ts'
 import { userText } from './content.ts'
 import { claudeMessage, claudeTimeline, dialogue, dialogueCache, toolImageSource } from './dialogue.ts'
 import { rolloutPath, rolloutFile, lines as archiveLines } from './codex.ts'
-import { entries, historyPage, withContent, readRecords, transcript } from './history.ts'
+import { desktopSessions, segments, entries, historyPage, withContent, readRecords, transcript } from './history.ts'
 import { AdminError } from './network.ts'
 
 type Detail = Extract<AdminResult, { kind: 'detail' }>
@@ -96,33 +96,36 @@ function codexNodes(roots: string[], id: string) {
   return nodes
 }
 
-async function claudeNodes(root: string, id: string, load: (file: string, nativeId: string) => Promise<Summary | undefined>) {
+async function claudeNodes(root: string, rootId: string, load: (file: string, nativeId: string) => Promise<Summary | undefined>) {
   const nodes = new Map<string, Node>()
+  const {ids} = await segments(desktopSessions(root),rootId)
   const projects = (await entries(join(root, 'projects'))).filter(d => d.isDirectory())
-    .map(d => join(d.parentPath, d.name, id)).filter(path => existsSync(join(path, 'subagents')))
-  if (projects.length > 1) throw new AdminError('ambiguous-native-session')
-  if (!projects.length) return nodes
-  const dir = join(projects[0], 'subagents')
   const owners = new Map<string, string>()
-  const agents = new Set<string>()
-  for (const entry of await entries(dir)) {
-    const match = /^agent-(?!acompact)(.+)\.(?:jsonl|meta\.json)$/.exec(entry.name)
-    if (match) agents.add(match[1])
-  }
   const meta = new Map<string, Line>()
-  for (const nativeId of agents) {
-    const prefix = join(dir, 'agent-' + nativeId)
-    const info = await readConfig(prefix + '.meta.json')
-    const file = prefix + '.jsonl'
-    const log = await load(file, nativeId)
-    if (log?.warmup) continue
-    meta.set(nativeId, info)
-    for (const tool of log?.spawns ?? []) owners.set(tool, nativeId)
-    nodes.set(nativeId, { nativeId, file, status: info.finished ? 'completed' : undefined, name: info.description || info.agentType || nativeId, role: info.agentType, model: info.model })
+  for (const id of ids) {
+    const dirs = projects.map(d=>join(d.parentPath,d.name,id,'subagents')).filter(path=>existsSync(path))
+    if (dirs.length > 1) throw new AdminError('ambiguous-native-session')
+    if (!dirs.length) continue
+    const dir = dirs[0]
+    const agents = new Set<string>()
+    for (const entry of await entries(dir)) {
+      const match = /^agent-(?!acompact)(.+)\.(?:jsonl|meta\.json)$/.exec(entry.name)
+      if (match) agents.add(match[1])
+    }
+    for (const nativeId of agents) {
+      const prefix = join(dir, 'agent-' + nativeId)
+      const info = await readConfig(prefix + '.meta.json')
+      const file = prefix + '.jsonl'
+      const log = await load(file, nativeId)
+      if (log?.warmup) continue
+      meta.set(nativeId, info)
+      for (const tool of log?.spawns ?? []) owners.set(tool, nativeId)
+      nodes.set(nativeId, { nativeId, file, status: info.finished ? 'completed' : undefined, name: info.description || info.agentType || nativeId, role: info.agentType, model: info.model })
+    }
   }
   for (const [key, node] of nodes) {
     const info = meta.get(key)!
-    node.parentId = info.parentAgentId ?? owners.get(info.toolUseId) ?? id
+    node.parentId = info.parentAgentId ?? owners.get(info.toolUseId) ?? rootId
   }
   return nodes
 }

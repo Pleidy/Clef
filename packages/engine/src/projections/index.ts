@@ -45,7 +45,7 @@ export function recentAgentLog(logs: Iterable<string | undefined>, now: number, 
   return false
 }
 
-export function projections(store: Store, directory: string, read: () => State, clock: Clock = systemClock) {
+export function projections(store: Store, directory: string, read: () => State, clock: Clock = systemClock, aliases = new Map<string,string>()) {
   let overview = new ProjectionStream()
   const overviewWatchers = new Set<()=>void>()
   const sessions = new Map<string, ProjectionStream>()
@@ -155,7 +155,7 @@ export function projections(store: Store, directory: string, read: () => State, 
       parents = nativeParents(state)
       parentSource = state.sessions
     }
-    const masterSessionId = continuation(run) ? undefined : parentOf(state.sessions[sessionId],run,parents) || undefined
+    const masterSessionId = continuation(run) ? undefined : parentOf(state.sessions[sessionId],run,parents,aliases) || undefined
     const current = state.sessions[sessionId].attemptId === attemptId
     const key = JSON.stringify([run, sessionId])
     if (!firstRun.has(sessionId)) firstRun.set(sessionId, run)

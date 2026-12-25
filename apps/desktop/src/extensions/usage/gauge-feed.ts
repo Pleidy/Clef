@@ -220,6 +220,9 @@ export class GaugeFeed {
         void dialogue(entry.native,this.query,data.history,()=>entry.detail===data).then(history=>{
           if (entry.detail!==data) return
           data.history=history
+          const master=history.priorIds?.find(id=>this.masterTitles.has(id) || this.chats?.[id] ||
+            [...this.rows.values()].some(row=>row.masterSessionId===id))
+          if (master && entry.native) entry.native.nativeId=master
           const messages=history.messages
           const user=messages.findLastIndex(m=>m.role==='user' && !m.steer && (m.human || !parseSystemNotification(m.text)))
           const start=history.clearedAt?.at(-1) ?? 0

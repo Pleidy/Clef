@@ -1,4 +1,6 @@
 import { checkLabel, checkReason } from '@clef/product'
+import { claudeMasters, nativeRoot } from '@clef/provider-admin'
+import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -140,7 +142,19 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
   let snapshotBytes = 0
   let epoch = Number((await store.projection('meta/viewEpoch'))?.state ?? 0)
   const view = views(store, services, epoch)
-  const desktop = projections(store, directory, () => state, services.clock)
+  const aliases = new Map<string,string>()
+  const desktop = projections(store, directory, () => state, services.clock, aliases)
+  async function groupMasters(snapshot:State) {
+    const ids = new Set<string>()
+    for (const session of Object.values(snapshot.sessions)) {
+      const {master_session_id:id,master_source:source} = readLabel(session.name)
+      if (id && !session.parentSessionId && !snapshot.sessions[id] &&
+          (!source || ['Claude Code','MCP','CLI'].includes(source))) ids.add(id)
+    }
+    const grouped = await claudeMasters(nativeRoot('claude',process.env.HOME ?? homedir()),ids)
+    aliases.clear()
+    for (const [id,master] of grouped) aliases.set(id,master)
+  }
   const now = services.clock?.now.bind(services.clock) ?? Date.now
   const recovery = await store.recovery()
   // Hydrate each entity once. Command retries still use the durable receipt table.
@@ -174,6 +188,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     deliveryBySeq.set(seq, row)
   }
   await clean(directory,store,state,prefs)
+  await groupMasters(state)
   desktop.restore(state, recovery.nativeAgents as NativeAgent[])
   const jobs = new Set<Promise<unknown>>()
   const listeners = new Set<() => void>()
@@ -375,7 +390,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       return {type:'receipt',operationId,recordedAt,digest:hash,result:{status:'rejected',reason:'session-deleting'}}
     }
     if (body.kind === 'deleteSession') {
-      const ids = targets(state,body.sessionId,body.external)
+      const ids = targets(state,body.sessionId,body.external,aliases)
       if (!ids.size) result = {status:'rejected',reason:'unknown-session'}
       else if (!deletion(state,ids,directory,body.sessionId)) result = {status:'rejected',reason:'has-dependents'}
       else {
@@ -467,6 +482,8 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
         return { type: 'receipt', operationId, recordedAt, digest: hash, result: { ...result, ref } }
       }
       if (next) admin.journal(next, native)
+      if (next?.events.some(e=>e.type==='sessionChanged' && !state.sessions[e.session.sessionId] && readLabel(e.session.name).master_session_id))
+        await groupMasters(next.state)
       if (plan.commit) commit = { ...plan.commit, content: body }
       if (next) commit.deliveries = deliveries(next)
       if (plan.projections) commit.projections = [...commit.projections ?? [], ...plan.projections]
@@ -533,7 +550,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
   }
 
   return {
-    store, prefs, settingsListeners, projectRemoved, deliveryBySeq, sequences, serial, command, lookup, listeners, unread, item, desktop, admin, files, track,
+    store, prefs, aliases, settingsListeners, projectRemoved, deliveryBySeq, sequences, serial, command, lookup, listeners, unread, item, desktop, admin, files, track,
     async attachmentRefs(turnId: string) {
       const ref = await store.projection('attachments/' + turnId)
       return Array.isArray(ref?.state) ? ref.state.filter((v): v is string => typeof v === 'string') : []
