@@ -83,7 +83,7 @@ Later releases can be applied via the in-app updater (keep `Clef.app.sig` alongs
 
 ### 1. Configure Providers & Start a Task
 
-1. Open **Settings → Providers & models** to verify installed provider CLIs, sign-in status, and model profiles.
+1. Open **Settings → Providers** to verify installed provider CLIs, sign-in status, and model profiles.
 2. Select a project directory (or temporary workspace) and start a chat. Enable isolated Git worktrees when you want to review and approve changes before merging.
 3. Dispatch subtasks, respond to blocking approvals or inline quick-reply prompts, and inspect diffs and check results before confirming a merge. External Antigravity master sessions are read-only in Clef.
 

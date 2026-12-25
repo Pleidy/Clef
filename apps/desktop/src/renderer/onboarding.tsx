@@ -75,7 +75,10 @@ export function useProviders(active: boolean) {
       }
     } catch { fail(true) }
   }
-  useEffect(() => { if (active) void detect() }, [active])
+  useEffect(() => {
+    if (active) void detect()
+    else setList(undefined)
+  }, [active])
   function inspected(info: ProviderInspection) { record(info.driver, info) }
   return { list, setList, health, error, detect, inspected }
 }

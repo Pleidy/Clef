@@ -6,7 +6,7 @@ import { useExtensions } from './extension-state'
 import { ShellPage, useProviders } from './onboarding'
 import type { Route, SessionRow, SettingsPage } from '../ports'
 import {
-  ArrowUpRight, Folder, Wrench, ChevronDown, ChevronRight,
+  ArrowUpRight, Boxes, Folder, Wrench, ChevronDown, ChevronRight,
   Layers, Settings as Gear, Search, X, Sparkles, SquareTerminal,
 } from '@clef/desktop-ui'
 import type { Master } from './model'
@@ -19,12 +19,13 @@ import './preferences.css'
 import { SettingsRows } from './setting-row'
 import { canLeaveProfile } from './profile-guard'
 
-const Providers = lazy(() => import('./providers'))
+const ModelSettingsPage = lazy(() => import('./providers'))
 const Integrations = lazy(() => import('./integrations'))
 function directory() {
   return [
     [t('设置','Settings'), [
-      ['providers', SquareTerminal, t('执行端与模型','Providers & models')],
+      ['providers', SquareTerminal, t('执行端','Providers')],
+      ['models', Boxes, t('模型服务','Model services')],
       ['projects', Folder, t('项目','Projects')],
       ['integrations', Layers, t('集成','Integrations')],
       ['general', Gear, t('通用','General')],
@@ -57,12 +58,11 @@ export function SettingsLocation({ route, open }: { route: Route; open(route: Ro
 }
 
 const destinations: Partial<Record<SettingsPage, SettingsPage>> = {
-  models:'providers', history:'providers', triggers:'integrations',
+  history:'providers', triggers:'integrations',
   power:'general', appearance:'general', updates:'maintenance', storage:'maintenance', diagnostics:'maintenance',
 }
 function sections() {
   return [
-    ['providers','models',t('模型服务','Model services'),'接口 API 地址 密钥 模型目录'],
     ['providers','history',t('原生历史','Native history'),'接管 导入 takeover'],
     ['projects','folders',t('项目通知','Project notifications'),'项目目录 默认项目 目录 添加项目 重命名 静音 mute folder rename default MCP'],
     ['projects','conflict',t('写入冲突','Write conflicts'),'工作区 并行 排队 workspace queue parallel'],
@@ -108,7 +108,7 @@ export default function Settings({ close, service, online, route, open, language
   useEffect(()=>{
     if(filter)void window.clef.projects().then(list)
   },[!!filter])
-  const providers=useProviders(route.panel!=='welcome'&&route.panel!=='terminal'&&(page==='providers'||page==='integrations'||!!filter))
+  const providers=useProviders(route.panel!=='welcome'&&route.panel!=='terminal'&&page!=='models'&&(page==='providers'||page==='integrations'||!!filter))
   const first = route.panel === 'welcome'
   const legacy = route.panel === 'updates' ? 'updates' : route.settingsPage
   const target = route.settingsTarget ?? (legacy && destinations[legacy] ? legacy : undefined)
@@ -124,17 +124,19 @@ export default function Settings({ close, service, online, route, open, language
   const groups = directory()
   const pages = groups.flatMap(([,items])=>[...items])
   const title = pages.find(([id])=>id===page)?.[2]
-  const missing=providers.list?.providers.some(p=>providers.health[p.driver]?.installed===false)
+  const inspections=Object.values(providers.health)
+  const missing=inspections.some(info=>info?.installed===false)
   const interrupted = online && service ? interruptedSessions(records,service.attention) : []
   const results = [
-    ...pages.map(([id,,name])=>({id,name,words:extensions.find(e=>e.manifest.id===id)?.manifest.keywords??'',key:''})),
+    ...pages.map(([id,,name])=>({id,name,words:id==='models'?'接口 API 地址 密钥 模型目录 API URL API key base URL catalog':
+      id==='providers'?'本机执行端 自定义执行端 新增执行端 local custom new provider':extensions.find(e=>e.manifest.id===id)?.manifest.keywords??'',key:''})),
     ...folders.map(({projectId,name})=>({id:'projects' as const,key:'project-'+encodeURIComponent(projectId),name,words:projectId})),
     ...interrupted.map(({row,field})=>({id:'maintenance' as const,key:'interrupted/'+field,
       name:row.title,words:'中断 核对 会话 review interrupted session'})),
     ...sections().filter(([,key])=>key!=='uninstalled'||missing).map(([id,key,name,words])=>({id,name,words,key})),
     ...['Codex','Claude','Antigravity','OpenCode','pi','dsh','Gemini'].flatMap(name=>{
       const id = name==='Antigravity'?'agy':name.toLowerCase()
-      if (!providers.list?.providers.some(p=>p.driver===id&&providers.health[p.driver]?.installed)) return []
+      if (!inspections.some(info=>info?.driver===id&&info.installed)) return []
       return [['network',t('网络','network'),'代理 出口 地区 IP proxy exit'],['auth',t('认证','sign-in'),'密钥 登录 OAuth key'],
         ['profiles',t('配置','profiles'),'快捷配置 默认模型 别名 权限 思考强度 行为约束 快速模式 effort model permissions instructions']]
         .map(([field,label,words])=>({id:'providers' as SettingsPage,name:name+' '+label,words,key:id+'/'+field}))
@@ -172,8 +174,8 @@ export default function Settings({ close, service, online, route, open, language
           {first ? <ShellPage route={route} configure={configure}/> : <>
             {entry ? <ExtensionPage entry={entry} entries={extensions} states={states} open={open} visible={visible}/> :
               <SettingsRows route={route} target={target}>
-                {page!=='projects'&&<div className="pref-title"><h1>{title}</h1></div>}
-                {page==='providers'&&<Providers providers={providers} visible={visible} open={open}/>}
+                {page!=='projects'&&page!=='models'&&<div className="pref-title"><h1>{title}</h1></div>}
+                {(page==='providers'||page==='models')&&<ModelSettingsPage providers={page==='providers'?providers:undefined} visible={visible} open={open}/>}
                 {page==='projects'&&<Projects/>}
                 {page==='integrations'&&<Integrations health={providers.health}/>}
                 {page==='general'&&<General visible={visible} languageChanged={languageChanged}/>}

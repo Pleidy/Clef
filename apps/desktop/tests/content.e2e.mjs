@@ -539,7 +539,7 @@ try {
     await button('设置').click()
     const tabs=page.locator('.prefs-sidebar nav button')
     await tabs.first().waitFor()
-    const pageCount=5+Object.keys(await page.evaluate(()=>window.clef.extensions())).length
+    const pageCount=6+Object.keys(await page.evaluate(()=>window.clef.extensions())).length
     assert.equal(await tabs.count(),pageCount)
     const pages=new Set()
     for(const tab of await tabs.all()){

@@ -184,11 +184,11 @@ export function startupHint(reason: string, t: (zh: string, en: string) => strin
     case 'exit-lost':
       return t('运行期间无法确认出口，Claude 已停止。已完成的内容已保留，修好代理后可继续。', 'The exit could no longer be verified. Claude stopped. Completed work is preserved. Fix the proxy to continue.')
     case 'exit-required':
-      return t('消息未发出。请在设置 > 执行端与模型 > Claude Code > 登录与网络中指定允许的地区或 IP。', 'Message not sent. Set an allowed region or IP in Settings > Providers & models > Claude Code > Sign-in & network.')
+      return t('消息未发出。请在设置 > 执行端 > Claude Code > 登录与网络中指定允许的地区或 IP。', 'Message not sent. Set an allowed region or IP in Settings > Providers > Claude Code > Sign-in & network.')
     case 'exit-blocked':
-      return t('当前出口不符合限制，消息未发出。请检查设置 > 执行端与模型 > Claude Code > 登录与网络。', 'The current exit is blocked. Message not sent. Check Settings > Providers & models > Claude Code > Sign-in & network.')
+      return t('当前出口不符合限制，消息未发出。请检查设置 > 执行端 > Claude Code > 登录与网络。', 'The current exit is blocked. Message not sent. Check Settings > Providers > Claude Code > Sign-in & network.')
     case 'exit-unavailable':
-      return t('无法确认当前出口，消息未发出。请检查设置 > 执行端与模型 > Claude Code > 登录与网络。', 'Could not verify the current exit. Message not sent. Check Settings > Providers & models > Claude Code > Sign-in & network.')
+      return t('无法确认当前出口，消息未发出。请检查设置 > 执行端 > Claude Code > 登录与网络。', 'Could not verify the current exit. Message not sent. Check Settings > Providers > Claude Code > Sign-in & network.')
     case 'provider-unavailable': case 'unsupported-provider':
       return t('执行端无法启动，请在设置中检查安装和登录状态后重试。', 'Could not start the provider. Check installation and sign-in in Settings, then retry.')
     case 'authentication_failed':

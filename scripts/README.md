@@ -11,7 +11,7 @@
 
 ## 执行端真实对话验收
 
-在 macOS 仓库根目录运行 `node scripts/verify-providers.mjs --service my-relay --model my-model`。两个参数均为必填。将 `my-relay` 换成 Clef「设置 → 执行端与模型 → 模型服务」的服务名称，将 `my-model` 换成该服务下的模型 ID。
+在 macOS 仓库根目录运行 `node scripts/verify-providers.mjs --service my-relay --model my-model`。两个参数均为必填。将 `my-relay` 换成 Clef「设置 → 模型服务」的服务名称，将 `my-model` 换成该服务下的模型 ID。
 
 脚本从本机设置和钥匙串读取指定服务的地址和凭据，通过独立的本地端口调用模型，会消耗模型额度。临时配置统一使用 `clef-verify`。脚本按 `Driver.options` 为每个执行端输出一行，核对版本、检测状态、模型来源、实际回复、`proof.txt` 的写入事件、检查点和文件内容。未覆盖时列出原因，有失败时退出码为 1。临时 HOME 和 CLEF_HOME 在退出时删除。
 

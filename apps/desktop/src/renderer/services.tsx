@@ -5,7 +5,7 @@ import type { Endpoint, ModelEdit, ModelSettings } from '../ports'
 import { exitHint, useTask } from './actions'
 import { names, type Save } from './models'
 import { t } from './language'
-import { Cell, Foot, Heading, SettingRow, useExpansion, useSettingTarget } from './setting-row'
+import { Cell, Foot, Heading, SettingRow, useExpansion } from './setting-row'
 import { canLeaveProfile } from './profile-guard'
 
 function presentPicker(node:HTMLDialogElement|null) {
@@ -26,12 +26,15 @@ function empty():Service {
 }
 export function Services({data,save}:{data:ModelSettings;save:Save}) {
   const {row,show}=useExpansion()
-  const target=useSettingTarget('models')
   const add=t('添加服务','Add service')
   const close=()=>show(undefined,true)
   return <>
-    <Heading title={t('模型服务','Model services')} add={add} onAdd={()=>show('new-service')}/>
-    <div className="setting-box" ref={target} data-setting="models">
+    <div className="pref-title"><h1>{t('模型服务','Model services')}</h1>
+      <button className="pref-link" onClick={()=>show('new-service')}><Plus size={14}/>{add}</button></div>
+    <div className="setting-box">
+      {!data.services.length&&row!=='new-service'&&<div className="setting-line"><small>
+        {t('添加模型服务，供自定义执行端使用。','Add a model service to use with your custom providers.')}
+      </small></div>}
       {row==='new-service'&&<SettingRow id={row} title={add} icon={<Globe size={16}/>}>
         <ServiceForm data={data} save={save} close={close}/>
       </SettingRow>}
