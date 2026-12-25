@@ -101,3 +101,57 @@ it('clears only declared data after disabling',async()=>{
   expect(await ctx.store.read()).not.toHaveProperty('shortcut')
   expect(ctx.keychain.delete).toHaveBeenCalledExactlyOnceWith({service:expect.stringMatching(/\.report$/),account:'example'})
 })
+
+it('exposes starting synchronously, publishes each result and queues changes behind startup',async()=>{
+  using dir=temp()
+  const ctx=context(dir.path),log:string[]=[]
+  const slow=entry('slow',log,[],true)
+  const gate=Promise.withResolvers<void>()
+  slow.start=async()=>{await gate.promise;return {async stop(){log.push('-slow')}}}
+  const host=extensionHost([entry('first',log,[],true),slow],ctx)
+  const init=host.initialize()
+  expect(host.states().slow.phase).toBe('starting')
+  const queued=host.manage('slow','disable')
+  await vi.waitFor(()=>expect(ctx.publish).toHaveBeenCalledOnce())
+  expect(host.states()).toMatchObject({first:{phase:'running'},slow:{phase:'starting'}})
+  gate.resolve()
+  await Promise.all([init,queued])
+  expect(log).toEqual(['+first','-slow'])
+  expect(ctx.publish).toHaveBeenCalledTimes(4)
+})
+it('quits without waiting for an unresolved start',async()=>{
+  using dir=temp()
+  const log:string[]=[]
+  const slow=entry('slow',log,[],true)
+  const entered=Promise.withResolvers<void>()
+  slow.start=()=>{entered.resolve();return new Promise(()=>{})}
+  const host=extensionHost([entry('ok',log,[],true),slow],context(dir.path))
+  void host.initialize()
+  await entered.promise
+  await host.stop()
+  expect(log).toEqual(['+ok','-ok'])
+})
+it('rebuilds unreadable extension state from initial settings',async()=>{
+  using dir=temp()
+  const path=join(dir.path,'extensions.json')
+  writeFileSync(path,'{')
+  await extensionHost([entry('active',[],[],true)],context(dir.path)).initialize()
+  expect(JSON.parse(readFileSync(path,'utf8')).enabled).toEqual({active:true})
+})
+it('uses initial only for ids missing from existing state',async()=>{
+  using dir=temp()
+  const path=join(dir.path,'extensions.json')
+  writeFileSync(path,JSON.stringify({version:4,enabled:{existing:false}}))
+  await extensionHost([entry('existing',[],[],true),entry('new',[],[],true)],context(dir.path)).initialize()
+  expect(JSON.parse(readFileSync(path,'utf8'))).toEqual({version:5,enabled:{existing:false,new:true}})
+})
+it('does not connect on restart when reporting setup was unfinished',async()=>{
+  using dir=temp()
+  writeFileSync(join(dir.path,'extensions.json'),JSON.stringify({version:2,enabled:{report:true,usage:true}}))
+  const report=Object.values<MainExtension>(registry).find(e=>e.manifest.id==='report')!
+  const start=vi.fn(()=>({async stop(){}}))
+  const host=extensionHost([{...report,start},entry('usage',[])],context(dir.path))
+  await host.initialize()
+  expect(start).not.toHaveBeenCalled()
+  expect(host.states().report.phase).toBe('disabled')
+})

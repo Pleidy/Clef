@@ -421,7 +421,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('activate', openWindow)
   app.on('window-all-closed', () => { /* The menu bar remains available. */ })
   startOverview()
-  app.whenReady().then(async () => {
+  app.whenReady().then(() => {
     protocol.handle('clef-preview', previewResponse)
     const assets = app.isPackaged ? process.resourcesPath : join(import.meta.dirname, '../../assets')
     if (!app.isPackaged) app.dock?.setIcon(join(import.meta.dirname, '../../src/renderer/clef.png'))
@@ -466,7 +466,7 @@ if (!app.requestSingleInstanceLock()) {
         notice.show()
       },
     })
-    await extensions.initialize()
+    void extensions.initialize()
     openWindow()
     tray.on('click', toggleTray)
     menus()

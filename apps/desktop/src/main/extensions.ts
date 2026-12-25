@@ -23,6 +23,7 @@ type Runtime = {
 export type MainExtension = {
   manifest:Manifest
   initial(settings:Settings,directory:string):boolean
+  canResume?(directory:string):boolean
   start?(context:Context):Runtime | Promise<Runtime>
   accounts?(directory:string,service:string):string[]
   ledger?:new (since:number)=>UsageLedger
@@ -34,6 +35,14 @@ type Host = Omit<Context,'open'|'publish'|'notify'> & {
   publish(channel:string,value:unknown):void
 }
 
+function failure(id:string,error:unknown) {
+  const message=error instanceof Error ? error.message : String(error)
+  const safe=message.split(/[\r\n]/,1)[0]
+    .replace(/(?:bearer|token|password|secret|key|密钥|令牌|地址).*/i,'…')
+    .replace(/\S*(?::\/\/|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\w-]+\.[a-z]{2,}\b|[\w-]{24,})\S*/gi,'…')
+  console.error(id,safe)
+}
+
 export function extensionHost(entries:MainExtension[], host:Host) {
   const {directory,store,keychain,publish} = host
   const file = join(directory,'extensions.json')
@@ -41,6 +50,7 @@ export function extensionHost(entries:MainExtension[], host:Host) {
   const registry = new Map(entries.map(e=>[e.manifest.id,e]))
   const running = new Map<string,Runtime>()
   const states:ExtensionStates = {}
+  let quitting=false
   let version = 0
   let enabled:Record<string,boolean> = {}
   function save() {
@@ -55,35 +65,60 @@ export function extensionHost(entries:MainExtension[], host:Host) {
     const {manifest,start} = registry.get(id)!
     try {
       if (manifest.requires.some(key=>states[key].phase!=='running')) throw Error('dependency')
-      if (start) running.set(id,await start({
-        ...host,
-        publish:value=>publish('extension/'+id,value),
-        open:()=>host.open(id),
-        notify:(title,body)=>host.notify(id,title,body),
-      }))
+      if (start) {
+        const runtime=await start({
+          ...host,
+          publish:value=>publish('extension/'+id,value),
+          open:()=>host.open(id),
+          notify:(title,body)=>host.notify(id,title,body),
+        })
+        if(quitting)return await runtime.stop(true)
+        running.set(id,runtime)
+      }
       states[id].phase='running'
-    } catch {
+    } catch (error) {
+      failure(id,error)
       states[id].phase='failed'
     }
   }
-  async function initialize() {
-    const settings = await store.read()
-    const fresh = !existsSync(file)
-    if (!fresh) ({version,enabled}=JSON.parse(readFileSync(file,'utf8')))
-    const order = new Set<string>()
-    for (const {manifest,initial,start} of entries) {
+  function initialize() {
+    const settingsFile=join(directory,'settings.json')
+    const settings:Settings=existsSync(settingsFile)?JSON.parse(readFileSync(settingsFile,'utf8')):
+      {providerKeys:{},preventSleep:false,idleSleep:false}
+    try {
+      const saved=JSON.parse(readFileSync(file,'utf8'))
+      if(saved.enabled) ({version,enabled}=saved)
+    } catch { /* Missing or unreadable state is derived below. */ }
+    const order=new Set<string>()
+    let changed=false
+    for(const {manifest,initial,start,canResume} of entries) {
       const {id}=manifest
       states[id]={phase:'disabled',managed:!!start,hasData:hasData(manifest,settings)}
-      if (fresh) enabled[id]=initial(settings,directory)
-      if (enabled[id]) for (const key of related(manifests,id,true)) order.add(key)
+      if(!Object.hasOwn(enabled,id)) {
+        enabled[id]=initial(settings,directory)
+        changed=true
+      } else if(enabled[id] && canResume && !canResume(directory)) {
+        enabled[id]=false
+        changed=true
+      }
+      if(enabled[id]) for(const key of related(manifests,id,true)) order.add(key)
     }
-    for (const id of order) {
+    for(const id of order) {
+      if(!enabled[id]) changed=true
       enabled[id]=true
       states[id].phase='starting'
     }
-    if (fresh) save()
-    for (const id of order) await start(id)
-    broadcast()
+    if(changed) {
+      try { save() } catch (error) { failure('extensions',error) }
+    }
+    pending=pending.then(async()=>{
+      for(const id of order) {
+        if(quitting)return
+        await start(id)
+        if(!quitting)broadcast()
+      }
+    })
+    return pending
   }
   async function clear(entry:MainExtension) {
     const {id,data}=entry.manifest
@@ -114,7 +149,10 @@ export function extensionHost(entries:MainExtension[], host:Host) {
     if (enable) {
       for (const key of order) enabled[key]=true
       save()
-      for (const key of order) await start(key)
+      for (const key of order) {
+        if(quitting)return
+        await start(key)
+      }
     } else {
       const settings=await store.read()
       for (const key of order) {
@@ -123,7 +161,8 @@ export function extensionHost(entries:MainExtension[], host:Host) {
           running.delete(key)
           enabled[key]=false
           states[key]={...states[key],phase:'disabled',hasData:hasData(registry.get(key)!.manifest,settings)}
-        } catch {
+        } catch (error) {
+          failure(key,error)
           states[key].phase='stopFailed'
           for (const pending of order) if (states[pending].phase==='stopping') states[pending].phase='running'
           break
@@ -138,7 +177,7 @@ export function extensionHost(entries:MainExtension[], host:Host) {
     initialize,
     states:()=>states,
     manage(id:string,action:'enable'|'disable'|'clear') {
-      const operation=pending.then(()=>manage(id,action))
+      const operation=pending.then(()=>quitting?undefined:manage(id,action))
       pending=operation.catch(()=>{})
       return operation
     },
@@ -148,9 +187,10 @@ export function extensionHost(entries:MainExtension[], host:Host) {
       for (const runtime of running.values()) void runtime.suspend?.(paused)
     },
     async stop() {
-      await pending
-      for (const runtime of [...running.values()].reverse()) {
-        try { await runtime.stop(true) } catch { /* Continue shutting down independent extensions. */ }
+      quitting=true
+      if(Object.values(states).some(s=>s.phase==='stopping'))await pending
+      for (const [id,runtime] of [...running].reverse()) {
+        try { await runtime.stop(true) } catch (error) { failure(id,error) }
       }
     },
   }

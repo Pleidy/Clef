@@ -565,6 +565,7 @@ function savedReport(directory:string):Saved | undefined {
 export default {
   manifest,
   initial:(_,directory)=>savedReport(directory)?.enabled===true,
+  canResume:directory=>savedReport(directory)?.enabled===true,
   accounts:directory=>savedReport(directory)?.profiles.map(p=>p.service.origin) ?? [],
   ledger:ReportLedger,
   start({directory,keychain,usage,publish}) {
