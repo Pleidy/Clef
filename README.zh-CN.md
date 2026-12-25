@@ -2,7 +2,7 @@
 
 **面向 Apple 芯片 Mac 的本地优先 AI Agent 编排器、iPhone 协同端与原生低延迟远程控制工具。**
 
-`v1.0.0` · `Build 10078` · `Wire v31` · [English](README.md)
+`v1.0.0` · `Build 10079` · `Wire v31` · [English](README.md)
 
 ---
 
@@ -51,7 +51,7 @@ Clef 将多执行端编程 Agent 统一托管在本地后台引擎（`clefd`）�
 | --- | --- |
 | `apps/desktop` | macOS Electron 桌面端壳、渲染层界面、设置页与远控桥接 |
 | `apps/mobile` | iPhone 客户端（Expo / React Native）及原生 `clef-remote` 模块 |
-| `packages/contracts` | 共享 Zod 契约、通信协议（`PROTOCOL_VERSION = 31`）与快照 |
+| `packages/contracts` | 共享 Zod 契约、手机和桌面协议（`PROTOCOL_VERSION = 31`）及 [CLI 和 MCP 本机兼容规则](packages/contracts/README.md) |
 | `packages/engine` | 本地后台引擎（`clefd`）、账本存储、状态投影、手机网关与文件工具 |
 | `packages/providers` | 多执行端协议适配器与流式解析器（Codex、Claude Code、Antigravity 等） |
 | `packages/mcp` | 内置 stdio MCP 服务与编排技能说明 |

@@ -2,7 +2,7 @@
 
 **Local-first AI agent orchestrator, iPhone companion, and native Mac remote control for Apple silicon.**
 
-`v1.0.0` · `Build 10078` · `Wire v31` · [简体中文](README.zh-CN.md)
+`v1.0.0` · `Build 10079` · `Wire v31` · [简体中文](README.zh-CN.md)
 
 ---
 
@@ -51,7 +51,7 @@ Clef runs multi-provider coding agents locally on your Mac behind a persistent b
 | --- | --- |
 | `apps/desktop` | macOS Electron desktop shell, renderer UI, settings, remote-control bridge |
 | `apps/mobile` | iPhone client (`Expo` / React Native) + native `clef-remote` Expo module |
-| `packages/contracts` | Shared Zod schemas, wire protocol (`PROTOCOL_VERSION = 31`), snapshots |
+| `packages/contracts` | Shared Zod schemas, phone and desktop protocol (`PROTOCOL_VERSION = 31`), [local CLI and MCP compatibility](packages/contracts/README.md) |
 | `packages/engine` | Background daemon (`clefd`), ledger, projections, mobile peer, file tools |
 | `packages/providers` | Provider adapters and stream parsers (Codex, Claude Code, Antigravity, etc.) |
 | `packages/mcp` | Bundled stdio MCP server and orchestration skill definitions |

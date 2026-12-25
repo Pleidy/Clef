@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { geminiEnvironment } from '@clef/product'
 import { z } from 'zod'
 import { LifecycleRequest, type ServiceStatus } from '@clef/contracts'
-import { listenUnix, localSocketPath, type WireSession } from '@clef/wire'
+import { listenUnix, legacySockets, localSocketPath, type WireSession } from '@clef/wire'
 import { controlPath, type TriggerUpdate } from './client.ts'
 import { resources } from './sign.ts'
 import { rollback, stageUpdate, takeSnapshot } from './transaction.ts'
@@ -106,7 +106,9 @@ export async function supervise(data: string, entry: string) {
     status = { ...status, ...change }
     for (const link of watchers) link.send(status)
   }
-  const control = await listenUnix(controlPath(data), {
+  const path = controlPath(data)
+  const control = await listenUnix(path, {
+    aliases: legacySockets(path),
     onSession(link) { void link.closed.then(() => watchers.delete(link)) },
     onMessage(message, link) {
       const trigger = triggerUpdate.safeParse(message).data

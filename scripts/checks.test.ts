@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +6,7 @@ import manifest from '../package.json' with { type: 'json' }
 import pin from '../packages/node-runtime/node-runtime-pin.json' with { type: 'json' }
 import { checkArtifacts } from './check-artifacts.ts'
 import { boundaryViolations } from './check-boundaries.ts'
-import { checkProtocol } from './check-protocol.ts'
+import { checkStrictReplies, checkVersions, type Schema } from './check-protocol.ts'
 import { checkVersion, generateVersion } from './product-version.ts'
 
 it('根清单和各平台归档使用相同的固定 Node 版本', () => {
@@ -57,24 +56,23 @@ it('按进程检查模块、动态导入、转导出和跨目录引用', () => {
   ])
 })
 
-it('协议首次加入可建立基线，后续修改必须提高版本号', () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-protocol-'))
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir.path, encoding: 'utf8' }).trim()
-  git('init', '-q')
-  const empty = git('write-tree')
-  const src = join(dir.path, 'packages/contracts/src')
-  mkdirSync(src, { recursive: true })
-  const version = join(src, 'version.ts')
-  writeFileSync(version, 'export const PROTOCOL_VERSION = 1')
-  git('add', '.')
-  checkProtocol(dir.path, empty)
+it('按消息快照独立检查桌面、手机和本机版本', () => {
+  const field = { type: 'string' }
+  const base = { version: 31, schemas: { Page: { properties: { text: field } } } }
+  const optional = { ...base, schemas: { Page: { properties: { text: field, extra: field } } } }
+  checkVersions(base, base, base, optional)
+  expect(() => checkVersions(base, optional, base, optional)).toThrow('PROTOCOL_VERSION')
+  const changes: Schema[] = [{ properties: { title: field } }, { properties: { text: { type: 'number' } } },
+    { properties: { text: { ...field, minLength: 1 } } }, { ...optional.schemas.Page, required: ['extra'] }]
+  for (const page of changes) {
+    const next = { version: 31, schemas: { Page: page } }
+    expect(() => checkVersions(base, base, base, next)).toThrow(/Page\.(text|extra).*LOCAL_VERSION/)
+    checkVersions(base, base, base, { ...next, version: 32 })
+  }
+})
 
-  const base = git('write-tree')
-  writeFileSync(join(src, 'message.ts'), 'export type Message = string')
-  git('add', '.')
-  expect(() => checkProtocol(dir.path, base)).toThrow('提升 PROTOCOL_VERSION')
-  writeFileSync(version, 'export const PROTOCOL_VERSION = 1 as const')
-  expect(() => checkProtocol(dir.path, base)).toThrow('必须高于 1')
-  writeFileSync(version, 'export const PROTOCOL_VERSION = 2 as const')
-  checkProtocol(dir.path, base)
+it('指出严格 v31 回包缺少的兼容清单项', () => {
+  const page = { properties: { type: { const: 'agent.page' }, sessions: { items: { properties: { extra: { type: 'string' } } } } } }
+  expect(() => checkStrictReplies({ version: 32, schemas: { AgentPage: page } }))
+    .toThrow(/agent.page.sessions.extra.*localFields.*since: 32/)
 })

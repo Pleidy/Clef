@@ -1,7 +1,8 @@
 import { SNAPSHOT_PAGE_SIZE, type ShellRequest, WireFrame, type Counts, type Receipt, type Subscription } from '@clef/contracts'
 import { digest } from '@clef/orchestrator'
 import type { ProviderKeys } from '@clef/providers'
-import { listenUnix, inboxStream, desktopSocketPath, localHost, localSocketPath, versions, type Listener, type WireSession } from '@clef/wire'
+import { listenUnix, inboxStream, desktopSocketPath, localHost, localSocketPath, legacySockets, localVersions, versions as desktopVersions, type Listener, type WireSession } from '@clef/wire'
+import { localReply } from './local-replies.ts'
 import { workflowService } from './workflows/index.ts'
 import { triggerService } from './triggers/index.ts'
 import { queuedMessages } from './commands/queries.ts'
@@ -16,6 +17,8 @@ import { desktopPeer as managementPeer, phoneServer } from './phone/index.ts'
 type Ledger = Awaited<ReturnType<typeof openLedger>>
 
 function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clock'], phones?: Awaited<ReturnType<typeof phoneServer>>) {
+  const versions = phones ? desktopVersions : localVersions
+  let version: number | undefined
   let by: ReturnType<typeof actor> | undefined
   let shell: ReturnType<typeof shellPeer> | undefined
   let closed = false
@@ -26,7 +29,7 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
     for (const cancel of subscriptions.values()) cancel()
   })
   function send(frame: WireFrame) {
-    if (!closed) session.send(frame)
+    if (!closed) session.send(localReply(frame.type, frame, version))
   }
 
   const desktop = desktopPeer(ledger.desktop, send, () => session.close())
@@ -110,9 +113,11 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
         return session.close()
       }
       if (phones ? frame.client !== 'desktop' : frame.client !== 'cli' && frame.client !== 'mcp') return session.close()
+      const selected = Math.min(frame.versions.max, versions.max)
+      if (!phones) version = selected
       by = actor(frame.client, session.phoneId)
       if (frame.client === 'desktop' && !session.phoneId) shell = shellPeer(ledger, session, phones)
-      return send({ type: 'welcome', host: localHost, versions, version: versions.max })
+      return send({ type: 'welcome', host: localHost, versions, version: selected })
     }
     if (frame.type === 'desktop.shell') return shell ? shell(frame) : session.close()
     if (desktop.receive(frame)) return
@@ -137,7 +142,7 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
       return
     }
     if (frame.type === 'agent.query') {
-      void ledger.query(frame).then(send, () => session.close())
+      void ledger.query(frame, version).then(send, () => session.close())
       return
     }
     if (frame.type === 'receipt.get') {
@@ -149,7 +154,7 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
       const monitor = ref === 'metrics/live' || ref === 'metrics/native'
       if (monitor && (by.source !== 'mac' || by.name !== 'desktop')) return session.close()
       const value = ref === 'metrics/live' ? JSON.stringify(ledger.admin.liveMeters()) :
-        ref === 'metrics/native' ? JSON.stringify(ledger.admin.nativeMeters()) : ledger.item(ref)
+        ref === 'metrics/native' ? JSON.stringify(ledger.admin.nativeMeters()) : ledger.item(ref, version)
       void Promise.resolve(value).then(item => {
         const bytes = Buffer.from(item ?? '')
         const end = offset + maxBytes
@@ -159,7 +164,7 @@ function peer(ledger: Ledger, session: WireSession, clock?: CommandServices['clo
       return
     }
     if (frame.type !== 'command') return session.close()
-    const receipt = await ledger.command(frame, by)
+    const receipt = await ledger.command(frame, by, undefined, false, version)
     send(receipt)
     if (closed || receipt.type !== 'receipt' || receipt.result.status !== 'accepted') return
     if (frame.body.kind === 'subscribe' || frame.body.kind === 'unsubscribe') receipts.set(frame.operationId, receipt)
@@ -224,7 +229,7 @@ export async function startEngine(directory: string, path = localSocketPath(dire
         void ledger.serial(() => peers.get(session)!(data)).catch(() => session.close())
       },
     }
-    socket = await listenUnix(path, listener)
+    socket = await listenUnix(path, { ...listener, aliases: legacySockets(path) })
     if (!paused) await startServices()
     const desktop = await listenUnix(desktopPath, {
       onSession(session) {

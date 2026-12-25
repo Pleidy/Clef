@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { OutputStore } from '@clef/output'
 import { openStore } from '@clef/store'
 import { releaseSeries, buildNumber } from '@clef/product'
-import { controlPath, watchService } from '@clef/updater/client'
+import { watchService } from '@clef/updater/client'
 import { runtimeVersion, supervise, type RuntimeStatus } from '@clef/updater'
 import { connectUnix, listenUnix, localSocketPath } from '@clef/wire'
 import { connectHost } from '../host.ts'
@@ -66,9 +66,9 @@ async function writer(data: string, version: string) {
 }
 
 export async function runService(data: string, entry: string) {
-  const [, , mode, snapshot, expected] = process.argv
+  const [, , mode, path, expected] = process.argv
   if (mode === '--drain-for-install') {
-    const link = await connectUnix(controlPath(data), {
+    const link = await connectUnix(path, {
       onMessage(value) {
         if (ServiceDrained.safeParse(value).success)
           process.stdout.write('drained\n')
@@ -97,7 +97,7 @@ export async function runService(data: string, entry: string) {
   }
   if (mode === '--trial') {
     if (await runtimeVersion(entry) !== expected) throw new Error('试运行版本不一致')
-    return trial(data, snapshot)
+    return trial(data, path)
   }
   if (mode === '--writer') return writer(data, await runtimeVersion(entry))
   await migrateLegacy(data)

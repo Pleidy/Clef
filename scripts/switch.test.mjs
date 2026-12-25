@@ -102,7 +102,7 @@ it.runIf(process.platform === 'darwin')('rehearses a failed switch, restart, onl
         }
         if (args[0] === 'bootstrap') return migrateLegacy(data, chainFile).then(() => {
           jobs.add(label)
-          put(join(data, label + '.sock'), '')
+          put(join(data, socketName), '')
         })
         if (args[0] === 'bootout') jobs.delete(args[1].split('/').at(-1))
       },
@@ -264,9 +264,9 @@ it('recovers late preview results once and leaves sessions edited after the swit
     .toEqual([{ id: 'local', summary: 'report' }, { id: 'final-running', summary: 'report' }])
 })
 
-it('uses the engine protocol for both the service and readiness socket', () => {
+it('keeps the versioned service label and fixed readiness socket', () => {
   expect(label).toBe(launchAgentLabel)
-  expect(label + '.sock').toBe(socketName)
+  expect(socketName).toBe('com.clef.clefd.sock')
 })
 
 it.runIf(process.platform === 'darwin')('replaces the v7 bundle and LaunchAgent before starting the current engine', async () => {
@@ -334,7 +334,7 @@ it.runIf(process.platform === 'darwin')('runs activation once and does not resta
     run(exe, args) {
       if (exe === '/bin/launchctl') {
         calls.push(args[0])
-        if (args[0] === 'kickstart') writeFileSync(join(data, label + '.sock'), '')
+        if (args[0] === 'kickstart') writeFileSync(join(data, socketName), '')
         return ''
       }
       if (exe === '/usr/bin/osascript' && args[3].includes('AppKit')) return calls.push('quit')

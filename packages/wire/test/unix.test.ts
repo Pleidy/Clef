@@ -126,3 +126,18 @@ it('treats permission and timeout errors as unknown and rechecks the address ide
   expect(readlinkSync(path)).toBe('successor')
   unlinkSync(path)
 })
+
+it('shares the listener across aliases without replacing foreign files or removing a successor', async () => {
+  const busy = path + '.busy', alias = path + '.old', replaced = path + '.next'
+  writeFileSync(busy, '')
+  symlinkSync('.clef-1111111111111111', alias)
+  const server = await listenUnix(path, { aliases: [busy, alias, replaced], onSession() {}, onMessage() {} })
+  expect(readlinkSync(alias)).toBe(readlinkSync(path))
+  expect(statSync(busy).isFile()).toBe(true)
+  unlinkSync(replaced)
+  symlinkSync('successor', replaced)
+  await server.close()
+  expect(readlinkSync(replaced)).toBe('successor')
+  unlinkSync(replaced)
+  unlinkSync(busy)
+})

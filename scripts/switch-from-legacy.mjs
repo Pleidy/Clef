@@ -91,7 +91,7 @@ export async function switchFromLegacy(paths, flags, system = mac) {
     const oldData = join(dirname(data), 'Clef Next')
     const marker = join(data, '.migrated-v4')
     system.verify(app)
-    if (!system.loaded(label) || !existsSync(join(data, label + '.sock')) ||
+    if (!system.loaded(label) || !existsSync(join(data, 'com.clef.clefd.sock')) ||
       (existsSync(oldData) && (!existsSync(marker) || readFileSync(marker, 'utf8') !== '4.1\n'))) throw Error('请先完成迁移并启动新版引擎')
     if (existsSync(next) && system.identity(next) !== previewId) throw Error('预览版标识不匹配')
     const labels = new Set([...readdirSync(agents).map(f => f.replace(/\.plist$/, '')),

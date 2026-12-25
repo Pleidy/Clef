@@ -1,13 +1,22 @@
 import { namespace, dataDirectory, dataVariable, engineSocket } from '@clef/product'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { PROTOCOL_VERSION } from '@clef/contracts'
+import { LOCAL_MIN_VERSION, LOCAL_VERSION, PROTOCOL_VERSION } from '@clef/contracts'
 
 export const localHost = namespace
 export const versions = { min: PROTOCOL_VERSION, max: PROTOCOL_VERSION }
 
+export const localVersions = { min: LOCAL_MIN_VERSION, max: LOCAL_VERSION }
+
+// v31 was the last release to put the wire version in these names.
+export function legacySockets(path: string) {
+  const names: string[] = []
+  for (let v = LOCAL_MIN_VERSION; v <= 31; v++) names.push(path.replace(/\.sock$/, `.v${v}.sock`))
+  return names
+}
+
 export function localSocketPath(directory = process.env[dataVariable] ?? dataDirectory(homedir())) {
-  return join(directory, engineSocket(PROTOCOL_VERSION))
+  return join(directory, engineSocket)
 }
 
 export function desktopSocketPath(directory = process.env[dataVariable] ?? dataDirectory(homedir())) {

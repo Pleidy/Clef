@@ -20,7 +20,7 @@ it('names product resources and derives bundle metadata from the root', () => {
   expect(bundleId).toBe('com.clef.app')
   expect(dataDirectory('/home')).toBe('/home/Library/Application Support/Clef')
   expect(launchAgentLabel).toBe(`com.clef.clefd.v${protocolVersion}`)
-  expect(socketName).toBe(`${launchAgentLabel}.sock`)
+  expect(socketName).toBe('com.clef.clefd.sock')
   for (const name of Object.values(keychainServices)) expect(name).toMatch(/^com\.clef\./)
   expect(isDeepLink('clef://settings')).toBe(true)
   expect(isDeepLink('other://settings')).toBe(false)

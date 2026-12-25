@@ -108,7 +108,9 @@ export async function waitForIdle(data, timeoutMs = 300_000) {
 async function drain(app, data) {
   // Pre-v17 supervisors cannot negotiate a drain. Stop their job before
   // taking a snapshot, then fail closed if a turn raced the first idle check.
-  if (!existsSync(join(data,'com.clef.update.v'+protocol+'.sock'))) {
+  const fixed = join(data, 'com.clef.update.sock')
+  const control = existsSync(fixed) ? fixed : join(data, 'com.clef.update.v'+protocol+'.sock')
+  if (!existsSync(control)) {
     const old=previous.filter(loaded)
     if (old.length!==1 || loaded(label)) throw Error('无法确定旧引擎，已暂停安装')
     await waitForIdle(data)
@@ -131,7 +133,7 @@ async function drain(app, data) {
     }
   }
   const res = resources(app)
-  const child = spawn(join(res,'node-runtime/bin/node'),[join(res,'clefd/index.js'),'--drain-for-install'],
+  const child = spawn(join(res,'node-runtime/bin/node'),[join(res,'clefd/index.js'),'--drain-for-install',control],
     {env:{...process.env,CLEF_DATA_DIR:data},stdio:['pipe','pipe','inherit']})
   try {
     await new Promise((resolve,reject) => {
@@ -243,7 +245,7 @@ async function switchApp(paths, system, freeze) {
     await system.run('/bin/launchctl', ['bootstrap', domain, file])
   }
   // The supervisor publishes the engine socket only after migration and writer startup.
-  const socket = join(data, label + '.sock')
+  const socket = join(data, 'com.clef.clefd.sock')
   for (let i = 0; !existsSync(socket) && i < 1200; i++) await wait(100)
   if (!existsSync(socket)) throw Error('引擎尚未就绪，请检查迁移与服务状态后重跑')
   system.verifyRuntime?.(app, data)

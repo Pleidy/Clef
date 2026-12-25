@@ -15,6 +15,7 @@ import {
 import type { ProviderKeys } from '@clef/providers'
 import { openStore, type Commit } from '@clef/store'
 import { localHost, readLabel, systemClock } from '@clef/wire'
+import { localReply } from './local-replies.ts'
 import { projections } from './projections/index.ts'
 import { scratch } from './projects/index.ts'
 import { afterProvider, turnVerification, projectionKey, replay, type TurnData, type SessionData } from './session-features/state.ts'
@@ -359,7 +360,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     return false
   }
 
-  async function command({ operationId, body }: Command, by = actor('cli'), native?: Takeover, internal=false): Promise<Receipt | ReceiptError> {
+  async function command({ operationId, body }: Command, by = actor('cli'), native?: Takeover, internal=false, version?: number): Promise<Receipt | ReceiptError> {
     const hash = digest(body)
     const prior = await lookup(operationId, by)
     if (prior) return hash === prior.digest ? prior : { type: 'receipt.error', operationId, code: 'conflict' }
@@ -451,7 +452,8 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       next = plan.next
       if (!next && !start && result.status === 'accepted' && result.ref && plan.projections?.length === 1 &&
         ['projectList', 'sessionInfo', 'mergePlan'].includes(body.kind)) {
-        const value = JSON.stringify(plan.projections[0].state)
+        const data = plan.projections[0].state
+        const value = JSON.stringify(body.kind === 'sessionInfo' ? localReply('SessionInfo', data, version) : data)
         const ref = 'feature/read-' + digest(value)
         if (!snapshots.has(ref)) {
           snapshots.set(ref, value)
@@ -499,7 +501,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     return wire
   }
 
-  function item(ref: string) {
+  function item(ref: string, version?: number) {
     if (ref.startsWith('execution/')) {
       const session = state.sessions[ref.slice('execution/'.length)]
       return JSON.stringify(session?.execution ?? null)
@@ -522,7 +524,10 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     if (ref.startsWith('feature/read-')) return snapshots.get(ref)
     if (ref.startsWith('feature/')) return features.read(ref)
     const row = state.deliveries.find(d => d.deliveryId === ref)
-    if (row?.kind === 'question') return JSON.stringify(decisionItem(state.decisions[decisionId(row.request)]))
+    if (row?.kind === 'question') {
+      const decision = decisionItem(state.decisions[decisionId(row.request)])
+      return JSON.stringify(localReply('Decision', decision, version))
+    }
     if (row?.kind === 'completion') return report(state.turns[row.turnId]) ?? row.outcome.summary
     return row ? delivery(row, 1).summary : changeItem(state, ref)
   }
@@ -535,10 +540,10 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     },
     canSteer: (turnId: string) => !!executor.native.steer(turnId),
     watchSession: executor.idle.watch, terminals: executor.terminals, desktopState: () => state,
-    async query(request: AgentQuery) {
+    async query(request: AgentQuery, version?: number) {
       // A query can await Git outside the writer queue. The original receipt stays immutable.
       if (request.query.kind === 'worktree') await applying.get(decisionId(request.query.decision))
-      return view.query(request, state, item)
+      return view.query(request, state, ref => item(ref, version))
     },
     pending: (inbox: Inbox) => pending(state, inbox.target),
     status: () => recoveryStatus(state),

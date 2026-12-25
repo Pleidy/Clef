@@ -67,6 +67,11 @@ export async function publish(path: string, target: string, check: () => Promise
   try {
     if (!unchanged(path)) throw busy
     renameSync(staged, path)
+    if (oldSocket) {
+      const socket = join(dirname(path), previous)
+      const current = lstatSync(socket, { throwIfNoEntry: false })
+      if (current?.dev === oldSocket.dev && current.ino === oldSocket.ino && current.birthtimeMs === oldSocket.birthtimeMs) unlinkSync(socket)
+    }
     return own
   } finally {
     if (own(staged)) unlinkSync(staged)
@@ -88,12 +93,12 @@ function attach(socket: Socket, options: Endpoint, onSession: (s: WireSession) =
   return link
 }
 
-export async function listenUnix(path: string, options: Listener, clock: Clock = systemClock) {
+export async function listenUnix(path: string, options: Listener & { aliases?: string[] }, clock: Clock = systemClock) {
   const target = '.clef-' + randomBytes(8).toString('hex')
   const privatePath = join(dirname(path), target)
   const sockets = new Set<Socket>()
-  let published: ((name: string) => boolean) | undefined
-  const owns = () => published?.(path) === true
+  const published = new Map<string, (name: string) => boolean>()
+  const owns = () => published.get(path)?.(path) === true
   const server = createServer(socket => {
     if (!owns()) return socket.destroy()
     sockets.add(socket)
@@ -113,7 +118,7 @@ export async function listenUnix(path: string, options: Listener, clock: Clock =
   await once(server, 'listening')
   const close = async () => {
     try {
-      if (owns()) unlinkSync(path)
+      for (const [name, own] of published) if (own(name)) unlinkSync(name)
     } finally {
       const stopped = once(server, 'close')
       server.close()
@@ -123,7 +128,14 @@ export async function listenUnix(path: string, options: Listener, clock: Clock =
   }
   try {
     chmodSync(privatePath, 0o600)
-    published = await publish(path, target, () => probe(path, clock))
+    published.set(path, await publish(path, target, () => probe(path, clock)))
+    for (const name of options.aliases ?? []) {
+      try {
+        published.set(name, await publish(name, target, () => probe(name, clock)))
+      } catch {
+        // A busy legacy name must not block the fixed address.
+      }
+    }
     if (!owns()) throw new Error('Lost Unix address')
     return { close }
   } catch (error) {

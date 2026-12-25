@@ -5,10 +5,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PassThrough } from "node:stream";
 import {
-  AgentQuery, Command, SessionInfo, WireFrame, type Counts, type Cursor, type Hello, type Receipt, type ReceiptLookup,
+  AgentQuery, Command, SessionInfo, localFrame, parseLocalReply, type WireFrame, type Counts, type Cursor, type Hello, type Receipt, type ReceiptLookup,
   type Subscription,
 } from "@clef/contracts";
-import { type TaskLabel, inboxStream, readLabel, taskLabel, connectUnix, localHost, localSocketPath, versions } from "@clef/wire";
+import { type TaskLabel, inboxStream, readLabel, taskLabel, connectUnix, localHost, localSocketPath, localVersions as versions } from "@clef/wire";
 import type { Args, Engine, EngineReply, WaitFrame } from "./ports.ts";
 
 function cursor(stream: string): Cursor {
@@ -98,7 +98,10 @@ export class LocalEngine implements Engine {
     signal.throwIfAborted();
     const incoming = new PassThrough({ objectMode: true });
     const link = await connectUnix(this.path, {
-      onMessage(value) { incoming.write(WireFrame.parse(value)); },
+      onMessage(value) {
+        const frame = localFrame(value);
+        if (frame) incoming.write(frame);
+      },
     });
     void link.closed.then(() => incoming.end());
     const subscription = request.type === "command" && request.body.kind === "subscribe" ? request.body : null;
@@ -117,9 +120,9 @@ export class LocalEngine implements Engine {
       link.send({ type: "hello", versions, client: this.client });
       for await (const frame of incoming as AsyncIterable<WireFrame>) {
         if (!ready) {
-          if (frame.type !== "welcome" || frame.version !== versions.max || frame.host !== localHost) {
-            throw new Error("Clef 主机或协议版本不匹配");
-          }
+          if (frame.type === "incompatible" || (frame.type === "welcome" &&
+              (frame.version < versions.min || frame.version > versions.max))) throw new Error("Clef 协议版本不匹配");
+          if (frame.type !== "welcome" || frame.host !== localHost) throw new Error("Clef 主机不匹配");
           ready = true;
           link.send(request);
           sent?.();
@@ -183,7 +186,7 @@ export class LocalEngine implements Engine {
           break;
         }
       }
-      const { turns, queue, attemptId, runId } = SessionInfo.parse(JSON.parse(Buffer.concat(parts).toString()));
+      const { turns, queue, attemptId, runId } = parseLocalReply(SessionInfo, JSON.parse(Buffer.concat(parts).toString()));
       if (tighten) {
         const request = body(name, args);
         if (request?.kind !== "continue" || (request.runId && request.runId !== runId) ||

@@ -1,10 +1,10 @@
 import { updateSocket } from '@clef/product'
 import { join } from 'node:path'
-import { PROTOCOL_VERSION, ServiceStatus } from '@clef/contracts'
+import { ServiceStatus } from '@clef/contracts'
 import { connectUnix, type Clock, type WireSession } from '@clef/wire'
 
 export const controlPath = (directory: string) =>
-  join(directory, updateSocket(PROTOCOL_VERSION))
+  join(directory, updateSocket)
 
 export function watchService(directory: string, listener: (status: ServiceStatus, connected: boolean) => void,
   schedule: Clock['schedule']) {
