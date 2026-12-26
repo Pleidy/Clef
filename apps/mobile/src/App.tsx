@@ -226,6 +226,8 @@ function Screens() {
   const home = !pairing && !selected && page === '首页' && !!client.current
   const projectName = selected && (client.local.catalog.projects.find(p=>p.id===selected.projectId)?.name ??
     (selected.temporary ? '临时工作区' : selected.repoName ?? (selected.external ? selected.provider : undefined)))
+  const workspace = [projectName, (!client.online || client.computers.length>1 || !projectName) && client.current?.name].filter(Boolean).join(' · ')
+  const branch = client.online && client.branch
   const safe=useSafeAreaInsets()
   const {width}=useWindowDimensions()
   const floating=!!selected && !pairing
@@ -262,8 +264,14 @@ function Screens() {
       <Pressable disabled={!selected} accessibilityRole="button" accessibilityHint="会话详情" onPress={()=>openTools({kind:'details',session:selected})}
         style={{width:title,alignItems:'center',minHeight:44,justifyContent:'center'}}>
         <Text numberOfLines={1} style={s.navTitle}>{(selected && (client.local.chats?.[selected.session]?.name || selected.title)) ?? (home ? '' : page === '等你决定' ? '待办' : page)}</Text>
-        {selected && <Text style={s.project} numberOfLines={1}>{[projectName,
-          (!client.online || client.computers.length>1 || !projectName) && client.current?.name].filter(Boolean).join(' · ')}</Text>}
+        {selected && <View style={[s.row,{maxWidth:'100%',gap:5}]}>
+          {!!workspace && <Text style={[s.project,branch ? {maxWidth:'45%'} : undefined]} numberOfLines={1}>{workspace}</Text>}
+          {!!branch && <>
+            {!!workspace && <Text style={s.project}>·</Text>}
+            <Icon name="arrow.triangle.branch" size={12} color={colors.soft}/>
+            <Text accessibilityLabel={'Git 分支 '+branch} style={[s.project,{flexShrink:1}]} numberOfLines={1} ellipsizeMode="middle">{branch}</Text>
+          </>}
+        </View>}
       </Pressable>
       {!home && <Glass radius={22} style={{flexDirection:'row',paddingHorizontal:grouped?2:0}}>
         {grouped && <DispatchButton tasks={tasks} open={() => setPanel(openList(selected.session, tasks))}/>}

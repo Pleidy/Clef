@@ -207,7 +207,7 @@ export const Process=memo(function Process(data:Props) {
           <SteerLabel/>
         </View>)}
       {!!part.text && <Response onMenu={menu} onLink={onLink} text={part.text} activity={activity}/>}
-      {part.truncated && <Button title="读取完整正文" quiet onPress={()=>client.read('body/'+i+'/'+turn.id)}/>}
+      {part.truncated && <Button title="读取完整正文" quiet onPress={()=>client.read(part.ref?.replace(/^segment\//,'body/') ?? 'body/'+i+'/'+turn.id)}/>}
       {indices && <Section data={data} index={i} indices={indices}/>}
     </View>
   })

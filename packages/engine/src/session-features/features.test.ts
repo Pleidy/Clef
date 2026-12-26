@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { LocalEngine } from '@clef/client-runtime/local'
+import { ProcessLog } from '@clef/product/process'
 import { connectUnix, versions } from '@clef/wire'
 import { ShellMessage, type QuickNotice, FeatureProgress, ProjectList, SessionInfo, type Command } from '@clef/contracts'
 import { ProcessRegistry } from '@clef/host/ownership'
@@ -250,12 +251,16 @@ it('pushes quick questions to desktop and clears them on queue, steer, send-now 
     await cleared()
     await ask()
     const steer = { kind: 'resume', sessionId, attemptId, mode: 'steer' } as const
+    using recorded = vi.spyOn(ProcessLog.prototype, 'steer')
     expect((await f.run({ ...steer, prompt: 'reject-steer' })).state).toBe('failed')
+    expect(recorded).not.toHaveBeenCalled()
     expect(quick).toHaveLength(2)
     expect((await f.run({ ...steer, prompt: 'A' })).state).toBe('completed')
     await cleared()
     await ask()
     expect((await f.run({ kind: 'queueSendNow', sessionId, messageId: queued.ref! })).state).toBe('completed')
+    const messages = (await f.info(sessionId)).turns[0].steers!
+    expect(recorded.mock.calls).toEqual(messages.map(m => [m.messageId]))
     await cleared()
     await ask()
     writeFileSync(join(dir.path, 'finish'), '')

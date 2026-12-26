@@ -75,9 +75,12 @@ export function nativeRuntime(directory: string, hostFor: () => ReturnType<typeo
         if (isCodex && frame.id && !frame.method && pending.has(frame.id)) {
           const reply = pending.get(frame.id)!
           pending.delete(frame.id)
-          if (frame.error || frame.result?.turnId !== current().turn) reply.reject(new Error('steer-rejected'))
-          else reply.resolve()
-          return true
+          if (frame.error || frame.result?.turnId !== current().turn) {
+            reply.reject(new Error('steer-rejected'))
+            return true
+          }
+          reply.resolve()
+          return { messageId: frame.id }
         }
         if (frame.type === 'assistant' && !frame.parent_tool_use_id && frame.uuid) messageId = frame.uuid
         if (frame.type === 'result') {

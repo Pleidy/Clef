@@ -3,7 +3,7 @@ import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WireFrame, type Command } from "@clef/contracts";
-import { listenUnix, localHost, versions } from "@clef/wire";
+import { listenUnix, localHost, localVersions as versions } from "@clef/wire";
 import { expect, it, vi } from "vitest";
 import { LocalEngine } from "@clef/client-runtime/local";
 import type { Engine } from "../src/ports.ts";

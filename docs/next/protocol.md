@@ -1,8 +1,10 @@
-# Clef Wire v32
+# Clef Wire v33
 
-Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/contracts/src/index.ts)。`WireFrame` 是完整帧的联合类型，[v32 快照](../../packages/contracts/test/snapshots/v32.json)列出全部公开 JSON Schema。下文规定跨帧行为。引擎负责事务、授权和顺序，客户端负责缓存和归并，传输层负责分帧、加密和压缩。
+Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/contracts/src/index.ts)。`WireFrame` 是完整帧的联合类型，[v33 快照](../../packages/contracts/test/snapshots/v33.json)列出全部公开 JSON Schema。下文规定跨帧行为。引擎负责事务、授权和顺序，客户端负责缓存和归并，传输层负责分帧、加密和压缩。
 
-手机与电脑协商到 v32 时，外部会话每轮最后的 `steps` 可带说明句 `intro` 和从零开始的当前步骤下标 `current`。Clef 会话的 `process/<turnId>` 内容可带 `checklist.steps`，每项含 `title` 和 `status`。v21–v31 不发送这些字段。
+手机与电脑协商到 v33 起，电脑通过 `phone.branch` 为当前订阅同步工作目录的 Git 分支。切换分支时更新，缺少 `branch` 表示当前没有可显示的分支。外部会话通过 `phone.external.branch` 返回。
+
+手机与电脑协商到 v32 及以上时，外部会话每轮最后的 `steps` 可带说明句 `intro` 和从零开始的当前步骤下标 `current`。Clef 会话的 `process/<turnId>` 内容可带 `checklist.steps`，每项含 `title` 和 `status`。v21–v31 不发送这些字段。
 
 ## 变更记录
 
@@ -25,7 +27,7 @@ Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/co
 - **v5** 增加手机项目隔离策略、设备名、远程验证、中继换址确认和按页输出，补齐会话活动、通知轮次、合并文件及用量覆盖数。保留 [v4 快照](../../packages/contracts/test/snapshots/v4.json)。
 - **v4** 增加会话总览和轮次投影、队列管理、项目与 Git 操作、搜索和文件、执行端管理与用量。Execution 可指定 `transport: "exec"` 单轮执行。增加本机桌面外壳、终端、手机管理和中继控制的独立消息，管理操作只在本机接收。桌面通过 `phone.manage` 的 `catalog` 发布项目及配置，手机接收的 `phone.catalog` 不含项目绝对路径。手机会话支持权限、上传、摘要、时间线与审阅结果。保留 [v3 快照](../../packages/contracts/test/snapshots/v3.json)。传输加密握手和测试向量仍使用 v1。
 - **v3** 增加执行端健康查询、批量派发、会话续接与命名、结束运行、处置等待、工作树预览与确认、分页查询和批次订阅。投递可携带会话、选项、风险与影响。新增轮次变更结构 TurnChanges 和本机更新控制消息。保留 [v2](../../packages/contracts/test/snapshots/v2.json) 和 [v1](../../packages/contracts/test/snapshots/v1.json) 快照。Unix 与加密 WebSocket 握手沿用 [Wire 传输层 v1](../../packages/wire/README.md)。
-- 本机 LaunchAgent 仍按桌面版本命名为 `com.clef.clefd.v32`。业务套接字为 `com.clef.clefd.sock`，更新控制套接字为 `com.clef.update.sock`。两者同时发布 v25 至 v31 的旧名，提高 `LOCAL_MIN_VERSION` 后停止发布更低版本的旧名。
+- 本机 LaunchAgent 仍按桌面版本命名为 `com.clef.clefd.v33`。业务套接字为 `com.clef.clefd.sock`，更新控制套接字为 `com.clef.update.sock`。两者同时发布 v25 至 v31 的旧名，提高 `LOCAL_MIN_VERSION` 后停止发布更低版本的旧名。
 - CLI、MCP 和状态行按本机版本区间 v25–v32 协商最高共同版本。v32 起能忽略未知字段和消息，旧版按字段清单过滤回包。v25 至 v31 的派发回执、收件箱审批键、会话列表、队列、计数和更新查询回包结构不变。v31 的完整审批详情新增 `stepId`，低版本读取前移除该字段再分页。批量任务和派发的 `includeUpstream` 属于请求字段。
 
 ## 1. 帧和协商

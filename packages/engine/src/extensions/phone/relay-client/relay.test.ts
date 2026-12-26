@@ -10,7 +10,7 @@ import { keychainServices, type KeyRef } from '@clef/keychain'
 import { openStore } from '@clef/store'
 import {
   connectUnix, connectWebSocket, decodeFrame, encodeFrame, listenWebSocket,
-  localHost, Pairing, PROTOCOL, VERSION, versions, type Check, type Json,
+  localHost, localVersions, Pairing, PROTOCOL, VERSION, versions, type Check, type Json,
 } from '@clef/wire'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RelayGrant, RelayStatus } from '../../../../../contracts/src/relay.ts'
@@ -108,7 +108,7 @@ async function localClient(path: string) {
   const messages = stream[Symbol.asyncIterator]()
   const link = await connectUnix(path, { onMessage(data) { stream.write(WireFrame.parse(data)) } })
   const frame = async () => (await messages.next()).value as WireFrame
-  link.send({ type: 'hello', client: 'cli', versions })
+  link.send({ type: 'hello', client: 'cli', versions: localVersions })
   expect((await frame()).type).toBe('welcome')
   return { send: link.send, frame, close: link.close }
 }

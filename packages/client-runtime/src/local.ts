@@ -8,7 +8,7 @@ import {
   AgentQuery, Command, SessionInfo, localFrame, parseLocalReply, type WireFrame, type Counts, type Cursor, type Hello, type Receipt, type ReceiptLookup,
   type Subscription,
 } from "@clef/contracts";
-import { type TaskLabel, inboxStream, readLabel, taskLabel, connectUnix, localHost, localSocketPath, localVersions as versions } from "@clef/wire";
+import { type TaskLabel, inboxStream, readLabel, taskLabel, connectUnix, localHost, localSocketPath, localVersions, versions as desktopVersions } from "@clef/wire";
 import type { Args, Engine, EngineReply, WaitFrame } from "./ports.ts";
 
 function cursor(stream: string): Cursor {
@@ -105,6 +105,7 @@ export class LocalEngine implements Engine {
     });
     void link.closed.then(() => incoming.end());
     const subscription = request.type === "command" && request.body.kind === "subscribe" ? request.body : null;
+    const versions = this.client === "desktop" ? desktopVersions : localVersions;
     let ready = false;
     const close = () => {
       if (subscription && ready && !incoming.writableEnded) {

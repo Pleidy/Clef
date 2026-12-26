@@ -6,7 +6,7 @@ import { SNAPSHOT_PAGE_SIZE, WireFrame, type Cursor, type NativeAgent, type Subs
 import { initialState, transition, type Action } from '@clef/orchestrator'
 import { OutputStore } from '@clef/output'
 import { cachePath, openStore } from '@clef/store'
-import { connectUnix, localHost, taskLabel, versions } from '@clef/wire'
+import { connectUnix, localHost, localVersions, taskLabel, versions } from '@clef/wire'
 import { expect, it } from 'vitest'
 import { deliverable } from '../commands/queries.ts'
 import { openLedger } from '../ledger.ts'
@@ -64,7 +64,7 @@ it('keeps subscription receipts on the connection and leaves SQLite unchanged', 
   const next = async () => (await stream.next()).value
   try {
     const impersonator = await connectUnix(engine.path, { onMessage() { throw Error('desktop accepted on CLI socket') } })
-    impersonator.send({ type: 'hello', versions, client: 'desktop' })
+    impersonator.send({ type: 'hello', versions: localVersions, client: 'desktop' })
     await impersonator.closed
     const unsigned = await connectUnix(engine.desktopPath, { onMessage() { throw Error('relay before hello') } })
     unsigned.send({ type:'relay.watch' })

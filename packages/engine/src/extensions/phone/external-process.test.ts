@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { initialState } from '@clef/orchestrator'
 import { providerAdmin } from '../../provider-admin/index.ts'
-import { PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type ExternalImage } from '@clef/contracts'
+import { PHONE_BRANCH_VERSION, PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type ExternalImage } from '@clef/contracts'
 import { dialogueCache, photoSource, subagentHistory } from '@clef/provider-admin'
 import { recordedProcess } from '@clef/product/process'
 import { externalReader } from './external.ts'
@@ -87,17 +87,23 @@ it('keeps Codex commandActions totals and imageView paths across v31 external pr
 })
 
 it('keeps checklist-only messages and sends one strict phone checklist per turn',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'external-branch-'))
+  mkdirSync(join(dir.path,'.git'))
+  writeFileSync(join(dir.path,'.git','HEAD'),'ref: refs/heads/fix/external\n')
   const steps=[{title:'scan',status:'in_progress'},{title:'review',status:'in_progress'}]
-  const detail={kind:'detail',session:{...session,driver:'claude'},next:null,
+  const detail={kind:'detail',session:{...session,cwd:dir.path,driver:'claude'},next:null,
     messages:[{role:'user',text:'begin'},...[1,2].map(()=>({role:'assistant',text:'',plan:{intro:'local only',current:0},meta:{steps}}))]}
   const admin={request:async({command}:{command:{driver:string}})=>({result:command.driver==='claude'?detail:{kind:'error',code:'unknown-native-session'}}),
     turnHistory:async()=>detail}
-  for(const protocol of [PHONE_MIN_VERSION,31,32]){
+  for(const protocol of [PHONE_MIN_VERSION,31,32,33]){
     const byTurn=protocol>=30
     const frames:PhoneFrame[]=[]
-    await externalReader({admin} as never,()=> 'Claude Code',()=>false,f=>frames.push(PhoneFrame.parse(f)),()=>protocol>=28,undefined,()=>byTurn,()=>protocol>=PHONE_CHECKLIST_VERSION)(
+    await externalReader({admin} as never,()=> 'Claude Code',()=>false,f=>frames.push(PhoneFrame.parse(f)),()=>protocol>=28,undefined,()=>byTurn,
+      ()=>protocol>=PHONE_CHECKLIST_VERSION,()=>protocol>=PHONE_BRANCH_VERSION)(
       {type:'phone.history',session:'root',request:'process/check'})
-    if (protocol===32) expect(frames.at(-1)).toMatchObject({turns:[{process:[{intro:'local only',current:0}]}]})
+    if (protocol>=33) expect(frames.at(-1)).toMatchObject({branch:'fix/external'})
+    else expect(frames.at(-1)).not.toHaveProperty('branch')
+    if (protocol>=32) expect(frames.at(-1)).toMatchObject({turns:[{process:[{intro:'local only',current:0}]}]})
     else expect(JSON.stringify(frames)).not.toMatch(/"intro"|"current"/)
     expect(frames.at(-1)).toMatchObject(byTurn ? {turns:[{operations:0,process:[{kind:'steps',steps}]}]} :
       {messages:[{text:'begin'},{text:'',meta:{steps}}]})

@@ -231,6 +231,25 @@ function ordinary(history:Timeline,id:string,user:string|undefined,status:Status
     const exchange = steers.find(m=>m.messageId===s.steerId)
     return process ? {...s,exchange,ref,steps:history.details.get(ref)} : {...s,exchange,steps:log.details(i)}
   })
+  // Older hosts can deliver confirmed steers without a matching process segment.
+  // Insert only in the display copy, after assigning the host's detail references.
+  if (process && steers.length) {
+    let next = 0
+    for (const exchange of steers) {
+      const steerId = exchange.messageId
+      const existing = turn.segments.findIndex(s=>s.steerId===steerId)
+      if (existing >= 0) {
+        next = existing + 1
+        continue
+      }
+      const anchor = exchange.afterMessageId
+      const index = anchor ? turn.segments.findLastIndex(s=>s.messageId===anchor) : -1
+      const at = Math.max(next, index + 1)
+      turn.segments.splice(at,0,{steerId,exchange,counts:[]})
+      if (at < turn.finalStart) turn.finalStart++
+      next = at + 1
+    }
+  }
   if (!process && history.processEnabled===false && turn.segments.length) {
     const first = turn.segments[0]
     if (activity?.omittedSteps) first.ref='steps/'+id

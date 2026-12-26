@@ -129,6 +129,23 @@ it('explains API failures and gives the computer-side action',()=>{
   expect(failureReason('billing_error')).toContain('额度')
 })
 
+it('shows confirmed steers missing from a live process without renumbering details or duplicating later echoes',()=>{
+  const h=history()
+  const a={messageId:'a',text:'正在检查',counts:[{category:'command',count:7,failed:1}]}
+  const b={messageId:'b',text:'可以试',counts:[]}
+  const frame={type:'phone.item' as const,subscriptionId:'n',ref:'process/t'}
+  h.processItem({...frame,text:JSON.stringify({segments:[a,b],finalStart:1,collapsible:false})})
+  h.item('steers/t',JSON.stringify(['s1','s2'].map(messageId=>({messageId,prompt:messageId,afterMessageId:'a'}))))
+  const turn=sessionTurns(h)[0]
+  expect(turn.segments).toMatchObject([{ref:'segment/0/t'},{exchange:{prompt:'s1'}},{exchange:{prompt:'s2'}},{ref:'segment/1/t'}])
+  expect(turn.result).toEqual(['可以试'])
+  h.processItem({...frame,text:JSON.stringify({from:1,segments:[{steerId:'s1',counts:[]},b],finalStart:2,collapsible:false})})
+  const live=streamingTurn(h,turn)
+  expect(live.segments.map(s=>s.steerId ?? s.messageId)).toEqual(['a','s1','s2','b'])
+  expect(live.finalStart).toBe(2)
+  expect(h.processes.get('t')?.segments).toHaveLength(3)
+})
+
 it('keeps message offsets and steers stable across live updates and the final archived answer',()=>{
   const h=history()
   h.queue=[{messageId:'q',prompt:'下一轮',steer:false}]

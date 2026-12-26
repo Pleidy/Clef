@@ -57,6 +57,7 @@ export class Client {
   updated?: number
   summary: PhoneSummary = { type: 'phone.summary', sessions: [], decisions: [], more: false }
   selected?: string
+  branch?: string
   lastSend = 0
   jump?: string
   private pendingOpen?: string
@@ -336,6 +337,8 @@ export class Client {
         this.historyRequests.delete(request)
         this.pendingTools.delete(request)
         if (value?.turns && extra) attachProcesses(value.turns, JSON.parse(extra))
+        if (value?.session === session && session === this.selected && !this.subscription && !offset && !process && !submit)
+          this.branch = value.branch
         resolve(value?.session === session ? value : undefined)
       })
       if (!this.link?.send({ type: 'phone.history', session, request, ...(this.turnHistory ? process ?? {turnOffset:offset} : {offset}), submit, ...(this.enhanced && {recent:true,revision}) })) this.historyRequests.get(request)?.()
@@ -685,6 +688,7 @@ export class Client {
     this.activityDirty = false
     this.downloads.cancel()
     this.selected = undefined
+    this.branch = undefined
     this.jump = this.pendingOpen = undefined
     this.subscription = undefined
     this.updated = undefined
@@ -1074,6 +1078,8 @@ export class Client {
           this.warmModels()
         }
         this.scheduleSave()
+      } else if (data.type === 'phone.branch' && data.subscriptionId === this.subscription) {
+        this.branch = data.branch
       } else if (data.type === 'phone.queue' && data.subscriptionId === this.subscription && this.timeline) {
         queue.push(...data.messages)
         if (data.more) return
@@ -1305,6 +1311,7 @@ export class Client {
       body: { kind: 'unsubscribe', subscriptionId: this.subscription } })
     this.confirmed.clear()
     this.selected = sessionId
+    this.branch = undefined
     this.alerts=this.alerts.filter(a=>a.session!==sessionId)
     this.cancelItems()
     this.reading = undefined

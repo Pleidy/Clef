@@ -1,6 +1,7 @@
 import { parseSystemNotification } from '@clef/contracts'
 import { missingHistory } from '@clef/provider-admin/turns'
 import { turnPage } from './turns.ts'
+import { checkoutBranch } from './repository.ts'
 import { clip } from '../../projections/operation.ts'
 import { randomUUID } from 'node:crypto'
 import type { NativeHistorySession, ExternalImage, PhoneExternal, PhoneFrame, ProviderAdminCommand } from '@clef/contracts'
@@ -18,7 +19,7 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 // the exact external master and history revision just displayed on this connection.
 export function externalReader(ledger: Ledger, allowed: (id: string) => string | undefined,
   control: () => boolean, send: (frame: PhoneExternal|Extract<PhoneFrame,{type:'phone.result'}>) => void, modern = () => false,
-  remember?: (session:string,cwd:string,images:ExternalImage[],driver:NativeHistorySession['driver'])=>void, rounds=()=>false, checklists=()=>false) {
+  remember?: (session:string,cwd:string,images:ExternalImage[],driver:NativeHistorySession['driver'])=>void, rounds=()=>false, checklists=()=>false, branches=()=>false) {
   const tickets = new Map<string, { id: string; expires: number; expected: Target }>()
   const query = async (command: ProviderAdminCommand, verify?: (target: Target) => boolean) =>
     (await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command }, verify)).result
@@ -77,6 +78,7 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
           result.unchanged = !!same
         }
         if (page.kind !== 'detail' || page.session.nativeId !== session || page.session.driver !== driver || !allowed(session)) throw Error()
+        if (branches() && !offset && !turnOffset && processTurn == null) result.branch = await checkoutBranch(current.cwd)
         if (modern()) {
           result.copyAt = page.copyAt
           if (!byTurn) rememberFiles(page.messages.flatMap(m=>m.meta?.images ?? []))

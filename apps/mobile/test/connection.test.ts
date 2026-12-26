@@ -624,19 +624,37 @@ it('falls back to one step group when a v31 computer rejects the process declara
   client.disconnect()
 })
 
+it('shows only the current subscription branch and clears it on detach or session change',async()=>{
+  const {client,events}=await connected()
+  client.view('s')
+  const subscriptionId=client.currentSubscription!
+  events.message({type:'phone.branch',subscriptionId,branch:'fix/插话'})
+  expect(client.branch).toBe('fix/插话')
+  events.message({type:'phone.branch',subscriptionId})
+  expect(client.branch).toBeUndefined()
+  events.message({type:'phone.branch',subscriptionId,branch:'main'})
+  client.view('other')
+  events.message({type:'phone.branch',subscriptionId,branch:'old'})
+  expect(client.branch).toBeUndefined()
+  client.disconnect()
+})
+
 it('correlates optional external process metadata with the requested history page',async()=>{
   const {client,events,send}=await connected()
+  events.message({...summary,sessions:[{...session,session:'external',external:true}]})
+  client.view('external')
   const history=client.history('external')
   const request=send.mock.lastCall![0].request
   expect(request).toMatch(/^process\//)
   const data=JSON.stringify({pictures:{0:{0:['a.png']}}})
   events.message({type:'phone.result',request,data:data.slice(0,8),more:true})
   events.message({type:'phone.result',request,data:data.slice(8),more:false})
-  events.message({type:'phone.external',request,session:'external',state:'busy',messages:[],next:null,
+  events.message({type:'phone.external',request,session:'external',state:'busy',branch:'feature/phone',messages:[],next:null,
     turns:[{number:0,status:'completed',answer:'结果',files:[],operations:1,fileCount:0,omittedOperations:0,
       omittedFiles:0,omittedProcess:0,processCount:1,
       process:[{kind:'tool',tool:{name:'Read',summary:'a.png',status:'done'}}]}]})
   const result=externalTurn((await history)!.turns![0])
+  expect(client.branch).toBe('feature/phone')
   expect(result.segments[0]).toMatchObject({images:['a.png'],counts:[{category:'read',count:1}]})
   client.disconnect()
 })

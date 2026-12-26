@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -155,6 +155,13 @@ it('budgets the encrypted first window, reads by reference and batches only live
     push({ ...block, mode: 'final', version: 101, text: '完成' })
     expect(frames.at(-1).blocks[0].mode).toBe('final')
   } finally { vi.useRealTimers() }
+  await receive({type:'command',operationId:'leave',body:{kind:'unsubscribe',subscriptionId}})
+  state.tasks.task.worktree.path = dir.path
+  mkdirSync(join(dir.path,'.git'))
+  writeFileSync(join(dir.path,'.git','HEAD'),'ref: refs/heads/fix/phone\n')
+  await receive({type:'command',operationId:'return',body:{kind:'subscribe',subscriptionId:'back',cursor:timeline.cursor}})
+  await vi.waitFor(()=>expect(frames).toContainEqual({type:'phone.branch',subscriptionId:'back',branch:'fix/phone'}))
+  await receive({type:'command',operationId:'close',body:{kind:'unsubscribe',subscriptionId:'back'}})
 })
 
 it('keeps Wire nonce order when control overtakes a bulk packet', () => {

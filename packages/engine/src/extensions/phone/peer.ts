@@ -8,7 +8,7 @@ import { sessionRows, queuedMessages } from '../../commands/queries.ts'
 import { temporary } from '../../projects/index.ts'
 import type { TurnData, SessionData } from '../../session-features/state.ts'
 import { preferences } from '../../preferences.ts'
-import { repositoryLookup } from './repository.ts'
+import { followBranch, repositoryLookup } from './repository.ts'
 import { externalReader } from './external.ts'
 import type { ListPatch } from '@clef/contracts'
 import { randomUUID } from 'node:crypto'
@@ -16,7 +16,7 @@ import { normalizeAgyExecution } from '@clef/product'
 import { nativeDriver, owner, route, settings } from '../../provider-env/settings.ts'
 import { Decision, WireFrame, type Cursor, type MessageBlock } from '@clef/contracts'
 import { encodeFrame, localHost, readLabel, versions, type Json, type WireSession } from '@clef/wire'
-import { PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
+import { PHONE_BRANCH_VERSION, PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
 import type { openLedger } from '../../ledger.ts'
 import { actor, decisionItem, isPending } from '../../decisions/wire.ts'
 import { relaySaved } from './relay-client/index.ts'
@@ -96,7 +96,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       const files = previous?.cwd===cwd ? previous.images : new Map<string,InlinePhoto|undefined>()
       for(const image of images) files.set(image.file,photoSource.get(image))
       roots.set(session,{cwd,driver,images:files})
-    },()=>version>=30,checklists)
+    },()=>version>=30,checklists,()=>version>=PHONE_BRANCH_VERSION)
   let scheduled:NodeJS.Timeout|undefined
   const repository = repositoryLookup(() => {
     if (scheduled || closed) return
@@ -713,8 +713,17 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       detail = undefined
       const sessionId = cursor.stream.slice(8)
       if (!ledger.desktopState().sessions[sessionId]) { previous = ''; return overview() }
+      const leave = ledger.watchSession(sessionId)
+      const stopBranch = version >= PHONE_BRANCH_VERSION && followBranch(() => {
+        const state = ledger.desktopState()
+        const session = state.sessions[sessionId]
+        const attempt = session && state.attempts[session.attemptId]
+        const task = attempt && state.tasks[attempt.taskId]
+        return task && checkout(task)
+      }, branch => send({ type:'phone.branch', subscriptionId:requestId, branch }))
       detail = { sessionId, scanned: new Set(), pending: Promise.resolve(),
-        activity: activity(directory, requestId, value => { if (detail?.requestId === requestId) send(value) }, true, true, version), leave: ledger.watchSession(sessionId), requestId, cursor, questions: new Map() }
+        leave() { if (stopBranch) stopBranch(); leave() },
+        activity: activity(directory, requestId, value => { if (detail?.requestId === requestId) send(value) }, true, true, version), requestId, cursor, questions: new Map() }
       return publish(detail, frame)
     }
     if (body.kind === 'unsubscribe') {

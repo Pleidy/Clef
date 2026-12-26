@@ -387,7 +387,12 @@ export function effects(directory: string, submit: Submit, read: () => State, wo
           const id = frame.method === 'thread/started' ? frame.params.thread.id : frame.params?.threadId
           if (id && (deliveryAttempted || resumeSessionId) && id !== thread) continue
         }
-        if (channel.observe(frame)) continue
+        const receipt = channel.observe(frame)
+        if (receipt) {
+          // The ledger commits after this ack. Codex may echo a different userMessage id.
+          if (receipt !== true && started && !signal.aborted) await live.command(effect, frame, [receipt])
+          continue
+        }
         await recordFiles(frame)
         if (started && !signal.aborted) await live.command(effect, frame, (read().turns[turnId] as TurnData).steers)
         admin.observe(turnId, frame)

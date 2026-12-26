@@ -37,6 +37,7 @@ export const PHONE_BINDINGS_VERSION = 12
 export const PHONE_ASSET_VERSION = 13
 export const PHONE_CHILD_ASSETS_VERSION = 14
 export const PHONE_TOOLS_VERSION = 16
+export const PHONE_BRANCH_VERSION = 33
 export const PHONE_CHECKLIST_VERSION = 32
 export const PHONE_INSIGHTS_VERSION = 24
 // The Mac exposes a small read-only projection of published data, never its cache file.
@@ -99,6 +100,7 @@ export const ListPatch = z.strictObject({
 export type ListPatch = z.infer<typeof ListPatch>
 const preferences = z.strictObject({ type: z.literal('phone.preferences'), value: ListPatch, ack: id.optional() })
 const external = z.strictObject({
+  branch: id.optional(),
   type: z.literal('phone.external'), session: id, request: id, driver: z.enum(['agy','codex','claude','gemini']).optional(), state: z.enum(['available','busy','readonly','running','error']),
   turns:z.array(ExternalTurn).optional(), copyAt: count.optional(), revision: id.optional(), unchanged: z.boolean().optional(), messages: z.array(z.strictObject({ role: z.enum(['user','assistant']), text: z.string(), steer:z.boolean().optional(), fileCount:count.optional(), outputs:z.record(z.string(),z.string()).optional(), meta: ExternalMessageMeta.optional() })),
   live: ExternalLive.optional(), fileCount:count.optional(), files: z.array(ExternalFileChange).optional(),
@@ -211,6 +213,7 @@ export type PhoneChild = z.infer<typeof nativeChild>
 
 export const PhoneFrame = z.discriminatedUnion('type', [
   catalog.extend({ type: z.literal('phone.catalog') }),
+  z.strictObject({ type: z.literal('phone.branch'), subscriptionId: id, branch: id.optional() }),
   z.strictObject({ type: z.literal('phone.queue'), subscriptionId: id, steer: z.boolean(), more: z.boolean(),
     messages: z.array(z.strictObject({ messageId: id, prompt: z.string(), steer: z.boolean() })) }),
   upload, nativeChild, preferences, external,

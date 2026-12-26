@@ -219,6 +219,11 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
           {can&&!peers.some(active)&&!pending.length&&<Option title="结案当前批次" onPress={()=>prompt('确认结案？','尚未结束的任务会阻止结案。',()=>action({kind:'finishRun',session:id,attempt:row.attempt}))}/>}
       </View>:<View style={{gap:6}}>
         <Text style={s.title}>{title}</Text>
+        {client.online && client.selected===id && !!client.branch && <View style={s.row}>
+          <Text style={s.caption}>Git 分支</Text>
+          <Text selectable style={[s.mono,{flex:1}]}>{client.branch}</Text>
+          <Copy text={client.branch} label="复制分支名"/>
+        </View>}
         <Text selectable style={s.muted}>{[routeName(client.local.catalog,routeId),row.execution?.model,row.execution?.effort].filter(Boolean).join(' · ')}</Text>
         {info&&<View style={[s.inset,{marginVertical:10}]}>
           <View style={s.row}>{[['输入',compactTokens(info.totals?.input)],['输出',compactTokens(info.totals?.output)],['用时',info.totals?.durationMs!=null?duration(Math.round(info.totals.durationMs/1000)):'—']].map(([label,value])=>
