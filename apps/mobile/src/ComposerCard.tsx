@@ -4,6 +4,8 @@ import type { Client } from './client'
 import { primaryAction, sendMode } from './conversation'
 import { active, type Session } from './tasks'
 import { ComposerStatus, type Quick } from './ComposerStatus'
+import { DictationBar } from './DictationBar'
+import { useDictation } from './useDictation'
 import { useEffects } from './Motion'
 import { colors, sizes } from './theme'
 import { Fade, Glass, Icon, s, Tap } from './ui'
@@ -20,6 +22,7 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
   disabled:boolean,send():void,steer?():void,hint?:string
 }) {
   const {height,fontScale} = useWindowDimensions()
+  const voice = useDictation(client, id, field)
   const [lines,setLines]=useState(1)
   useLayoutEffect(()=>{if(!field.value)setLines(1)},[field.value])
   const {motion}=useEffects()
@@ -48,16 +51,19 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
   }
   return <View style={{flexShrink:1}}>
     <ComposerStatus client={client} session={session} id={id} quick={quick} external={external} connection={connection}
-      stop={longPress ? <Tap accessibilityLabel="停止当前任务" style={s.tap} onPress={stop}>
+      stop={longPress || (stopPrimary && voice.state) ? <Tap accessibilityLabel="停止当前任务" style={s.tap} onPress={stop}>
         <Icon name="stop.fill" size={16}/>
       </Tap> : undefined}/>
     {attachments}
     <View ref={card} collapsable={false} style={docked && {zIndex:1}}>
     {docked && <Fade capsule/>}
-    <Glass style={s.capsule} radius={sizes.capsule/2}>
+    <Glass style={[s.capsule,voice.state && {flexDirection:'column',alignItems:'stretch'}]} radius={sizes.capsule/2}>
+      {voice.state ? <DictationBar {...voice}/> : <>
       {add}
       <Animated.View style={{flex:1,height:fieldHeight,overflow:'hidden'}}>
         <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.muted} {...field}
+          selection={voice.restore}
+          onSelectionChange={event=>voice.select(event.nativeEvent.selection)}
           onContentSizeChange={({nativeEvent:{contentSize}})=>{
             const next=Math.min(4,Math.max(1,Math.round(contentSize.height/line)))
             setLines(next)
@@ -65,7 +71,10 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
           scrollEnabled={lines===4}
           style={[s.field,!add && {left:8},{minHeight:line,maxHeight:line*4}]}/>
       </Animated.View>
-      {!stopping && !stopPrimary && !!caption && <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{color:colors.blue,maxWidth:'38%',marginBottom:12}]}>{caption}</Text>}
+      {!stopping && !stopPrimary && !!caption && <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{color:colors.blue,maxWidth:'28%',marginBottom:12}]}>{caption}</Text>}
+      {voice.enabled && <Tap accessibilityLabel="语音输入" style={s.navButton} onPress={voice.start}>
+        <Icon name="mic" size={21}/>
+      </Tap>}
       <Tap accessibilityLabel={label} style={s.tap} disabled={stopping || action==='disabled'}
         onPress={stopPrimary ? stop : immediate ? steer : send} onLongPress={longPress ? choose : undefined}
         accessibilityHint={longPress ? '长按选择发送方式' : undefined}
@@ -76,6 +85,7 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
             color={stopping?colors.muted:stopPrimary?colors.surface:disabled?colors.soft:colors.onPrimary}/>
         </View>
       </Tap>
+      </>}
     </Glass>
     </View>
     {docked ? <View style={s.modelBar}>{children}</View> : children}

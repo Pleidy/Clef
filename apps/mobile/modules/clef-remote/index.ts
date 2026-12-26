@@ -42,7 +42,16 @@ export type Activity = {
   locked?: boolean
   privacy?: boolean
 }
+export type ChatSpeech = {
+  id: string
+  phase: 'listening' | 'partial' | 'done' | 'interrupted' | 'microphone' | 'permission' | 'unavailable' | 'failed'
+  text?: string
+}
 interface Remote {
+  startChatDictation(id: string): Promise<boolean>
+  endChatDictation(id: string, commit: boolean): Promise<void>
+  addListener(name: 'chatSpeech', listener: (e: ChatSpeech) => void): { remove(): void }
+  addListener(name: 'chatLevel', listener: (e: { id: string; rms: number }) => void): { remove(): void }
   addListener(name: 'activity', listener: (e: Activity) => void): { remove(): void }
   transfer(
     action: 'read' | 'write' | 'files' | 'photos' | 'pause' | 'resume' | 'cancel' | 'share' | 'save',

@@ -3,9 +3,29 @@ import ExpoModulesCore
 import UIKit
 
 public final class ClefRemoteModule: Module {
+  private var chat: ChatDictation?
+  private var remoteOpen = false
+
   public func definition() -> ModuleDefinition {
     Name("ClefRemote")
-    Events("status", "video", "activity")
+    Events("status", "video", "activity", "chatSpeech", "chatLevel")
+    AsyncFunction("startChatDictation") { (id: String) in
+      guard !self.remoteOpen else { return false }
+      self.chat?.cancel()
+      let run = ChatDictation(id: id) { [weak self] event, fields in
+        self?.sendEvent(event, fields)
+      }
+      self.chat = run
+      run.start()
+      return true
+    }.runOnQueue(.main)
+    AsyncFunction("endChatDictation") { (id: String, commit: Bool) in
+      guard let run = self.chat, run.id == id else { return }
+      if commit { run.finish() } else { run.cancel() }
+    }.runOnQueue(.main)
+    OnAppEntersBackground {
+      DispatchQueue.main.async { [weak self] in self?.chat?.interrupt() }
+    }
     AsyncFunction("transfer") { (action: String, id: Int) in
       ClefRemoteSession.shared.files.perform(action, UInt32(clamping: id))
     }.runOnQueue(.main)
@@ -25,13 +45,18 @@ public final class ClefRemoteModule: Module {
     AsyncFunction("connect") {
       (host: String, device: String, secret: String, port: Int, addresses: [String], relay: String)
       in
+      self.chat?.interrupt()
+      self.remoteOpen = true
       let session = ClefRemoteSession.shared
       session.event = { [weak self] in self?.sendEvent("activity", $0) }
       session.video.notify = { [weak self] fields in self?.sendEvent("video", fields) }
       session.notify = { [weak self] value in self?.sendEvent("status", ["state": value]) }
       session.connect(host, device, secret, port, addresses, relay)
     }.runOnQueue(.main)
-    AsyncFunction("disconnect") { ClefRemoteSession.shared.disconnect() }.runOnQueue(.main)
+    AsyncFunction("disconnect") {
+      self.remoteOpen = false
+      ClefRemoteSession.shared.disconnect()
+    }.runOnQueue(.main)
     AsyncFunction("paste") {
       let session = ClefRemoteSession.shared
       guard session.control, !session.locked, let value = UIPasteboard.general.string,
@@ -48,7 +73,12 @@ public final class ClefRemoteModule: Module {
     AsyncFunction("mods") { (mods: Int) in
       ClefRemoteSession.shared.send(.mods(value: RemoteMods(rawValue: UInt8(clamping: mods))))
     }.runOnQueue(.main)
-    OnDestroy { DispatchQueue.main.async { ClefRemoteSession.shared.disconnect() } }
+    OnDestroy {
+      DispatchQueue.main.async {
+        self.chat?.cancel()
+        ClefRemoteSession.shared.disconnect()
+      }
+    }
     View(ClefRemoteView.self) {
       Prop("trackpad") { (view: ClefRemoteView, trackpad: Bool) in view.trackpad = trackpad }
       Prop("keyboard") { (view: ClefRemoteView, visible: Bool) in

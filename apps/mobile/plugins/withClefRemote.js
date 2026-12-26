@@ -18,7 +18,8 @@ module.exports = (config) =>
       const info = mod.modResults
       info.CADisableMinimumFrameDurationOnPhone = true
       info.NSBonjourServices = [...new Set([...(info.NSBonjourServices || []), '_clef-remote._tcp'])]
-      info.NSMicrophoneUsageDescription = '在你使用远程听写时采集语音并加密发送到已授权的电脑。'
+      info.NSMicrophoneUsageDescription = '聊天听写在 iPhone 上将语音转为文字。使用远程听写时，语音会加密发送到已授权的电脑。'
+      info.NSSpeechRecognitionUsageDescription = '在 iPhone 上将你的语音转为可编辑的聊天草稿。'
       return mod
     },
   )
