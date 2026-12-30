@@ -2,7 +2,6 @@ export type MetricSource = import('./metric-sources').SourceId
 export type MetricSettings = {
   enabled: boolean; cpu: boolean; memory: boolean; speed: boolean; weekly: boolean; running: boolean
   network: boolean; floating: boolean; animate: boolean; manual: boolean; all: boolean
-  gaugeDetail: boolean
   gaugeSize: number
   codexQuota: boolean; desktopQuota: boolean; agyQuota: boolean; pin: string
   sources: Record<MetricSource, boolean>; folders: Record<MetricSource, string[]>

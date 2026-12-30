@@ -1,8 +1,12 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { DesktopApi } from '../ports'
+import type { DesktopApi, SessionEvent } from '../ports'
 import type { DesktopRequest } from '../main/ipc'
 import type { TaskRequest } from '../main/task-ipc'
 import type { ShellCall } from '../main/shell'
+
+if (process.argv.includes('--clef-vibrancy')) {
+  document.addEventListener('readystatechange', () => { document.documentElement.dataset.vibrancy = 'true' }, { once: true })
+}
 
 async function invoke<T>(request: DesktopRequest | ShellCall | TaskRequest): Promise<T> {
   const reply = JSON.parse(await ipcRenderer.invoke('desktop', JSON.stringify(request)))
@@ -11,7 +15,7 @@ async function invoke<T>(request: DesktopRequest | ShellCall | TaskRequest): Pro
 }
 
 function listen<T>(channel: string, listener: (value: T) => void) {
-  const receive = (_event: IpcRendererEvent, json: string) => listener(JSON.parse(json))
+  const receive = (_event: IpcRendererEvent, value: T) => listener(value)
   ipcRenderer.on(channel, receive)
   return () => { ipcRenderer.removeListener(channel, receive) }
 }
@@ -40,6 +44,7 @@ const api: DesktopApi = {
   runClosed: runId => invoke({ method: 'runClosed', runId }),
   codexHistoryRoots: edit => invoke({ method: 'codexHistoryRoots', edit }),
   previewExternalImage: (nativeId, file, original) => invoke({ method: 'previewExternalImage', nativeId, file, original }),
+  onExternal:listener=>listen('externalFeed',listener),
   watchExternal(nativeId, changed) {
     const remove = listen<string>('externalChanged', id => {
       if (id === nativeId) changed()
@@ -48,6 +53,7 @@ const api: DesktopApi = {
     return () => { remove(); void invoke({ method: 'watchExternal', nativeId: null }) }
   },
   readLocalFile: ({ href, externalId }) => invoke({ method: 'readLocalFile', href, externalId }),
+  localFileExists: ({ href, externalId }) => invoke({ method: 'localFileExists', href, externalId }),
   revealLocalFile: ({ href, externalId }) => invoke({ method: 'revealLocalFile', href, externalId }),
   openLink: href => invoke({ method: 'openLink', href }),
   providerAdmin: command => invoke({ method: 'providerAdmin', command }),
@@ -64,10 +70,9 @@ const api: DesktopApi = {
   modelSettings: edit => invoke({ method: 'modelSettings', edit }),
   reconnect: () => invoke({ method: 'watchSessions' }),
   onSessions(listener) {
-    const receive = (_event: IpcRendererEvent, json: string) => listener(JSON.parse(json))
-    ipcRenderer.on('sessions', receive)
+    const stop = listen<SessionEvent[]>('sessions', events => events.forEach(event => listener(event)))
     void invoke({ method: 'watchSessions' })
-    return () => { ipcRenderer.removeListener('sessions', receive) }
+    return stop
   },
   sessionAction: action => invoke({ method: 'sessionAction', action }),
   showTree: turns => invoke({ method: 'showTree', turns }),
@@ -86,7 +91,7 @@ const api: DesktopApi = {
   quit: () => invoke({ method: 'quit' }),
   dictate: () => invoke({ method: 'dictate' }),
   pageError: (name, stack) => invoke({ method: 'pageError', name, stack }),
-  preferences: (policy, worktrees, masterCopies) => invoke({ method: 'preferences', policy, worktrees, masterCopies }),
+  preferences: (policy, worktrees, masterCopies, externalDiscovery) => invoke({ method: 'preferences', policy, worktrees, masterCopies, externalDiscovery }),
   storage: reclaim => invoke({ method: reclaim ? 'reclaim' : 'storage' }),
   awayActivity: () => invoke({ method: 'awayActivity' }),
   onReturn: listener => listen('returned', listener),
@@ -125,16 +130,11 @@ const api: DesktopApi = {
   terminal: (action, turnId) => invoke({ method: 'terminal', action, turnId }),
   onTerminal: listener => listen('terminal', listener),
   saveProviderKey: (provider, key) => invoke({ method: 'saveProviderKey', provider, key }),
-  onService(listener) {
-    const receive = (_event: IpcRendererEvent, json: string) => listener(JSON.parse(json))
-    ipcRenderer.on('service', receive)
-    return () => { ipcRenderer.removeListener('service', receive) }
-  },
+  onService: listener => listen('service', listener),
   onCounts(listener) {
-    const receive = (_event: IpcRendererEvent, json: string) => listener(JSON.parse(json))
-    ipcRenderer.on('counts', receive)
+    const stop = listen('counts', listener)
     void invoke({ method: 'subscribeCounts' })
-    return () => { ipcRenderer.removeListener('counts', receive) }
+    return stop
   }
 }
 contextBridge.exposeInMainWorld('clef', api)

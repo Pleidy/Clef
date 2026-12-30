@@ -1,11 +1,11 @@
 import { bookkeeping } from '@clef/product/process'
 import { claudeChecklist, planSteps } from './checklist.ts'
 import { setImmediate } from 'node:timers/promises'
-import { chunks, lines, rolloutSources, rolloutFile, rolloutId, type HistoryBase } from './codex.ts'
+import { chunks, lines, pageBytes, phoneCursor, previousTokens, windowStart, type RolloutPart, type RolloutChain, rolloutSources, rolloutFile, rolloutId, type HistoryBase } from './codex.ts'
 import { createHash } from 'node:crypto'
 import { constants, open, stat } from 'node:fs/promises'
-import { claudeUser, codexText, codexWrapper, completedItem, interrupted, replies, summary, textOf, userText } from './content.ts'
-import { missingHistory, mergeChange } from './turns.ts'
+import { claudeInput, claudeUser, codexText, codexWrapper, completedItem, interrupted, replies, summary, textOf, userText } from './content.ts'
+import { missingHistory, mergeChange, visibleMessage } from './turns.ts'
 import { parseSystemNotification, type AdminResult, type ExternalFileChange, type ExternalImage, type ExternalMessageMeta, type ExternalTool } from '@clef/contracts'
 
 type Detail = Extract<AdminResult, { kind: 'detail' }>
@@ -13,7 +13,7 @@ type RecordLine = Record<string, any>
 type Change = ExternalFileChange
 
 // Record byte ranges only. Large inline images must not stay in the dialogue cache.
-export type InlinePhoto = {size:number, read(offset:number,length:number):Promise<Buffer>}
+export type InlinePhoto = {range?:string,size:number, read(offset:number,length:number):Promise<Buffer>}
 export const phoneOutputs = new WeakMap<Detail['messages'][number],Record<string,string>>()
 export const photos = new WeakMap<Detail['messages'][number],ExternalImage[]>()
 export const photoSource = new WeakMap<ExternalImage,InlinePhoto>()
@@ -25,7 +25,7 @@ export const desktopCommentary = new WeakSet<Detail['messages'][number]>()
 
 const recentPhotos=new Map<string,Buffer>()
 function source(file:string,ino:number,position:number,size:number,id:string,codex:boolean):InlinePhoto {
-  return {size,async read(offset,length){
+  return {size,range:codex ? JSON.stringify([rolloutFile(file),ino,position,Math.ceil(size/3)*4]) : undefined,async read(offset,length){
     const path=codex ? rolloutFile(file)! : file
     const cached=codex && recentPhotos.get(id)
     if(cached)return cached.subarray(offset,offset+length)
@@ -72,9 +72,8 @@ export function toolImageSource(line:Buffer,file:string,ino:number,position:numb
   }
 }
 
-// Large Codex prompts can contain tens of MB of base64. Keep the data in the
-// original buffer, passing only its byte offset through the JSON decoder.
-function promptJson(line:Buffer,images:Map<string,Buffer>) {
+// Keep large Codex images in the original buffer. Only their byte offsets need JSON decoding.
+function imageJson(line:Buffer,images:Map<string,Buffer>) {
   const parts:string[]=[]
   let from=0,search=0
   for (;;) {
@@ -127,6 +126,25 @@ function question(row: RecordLine) {
   return !!claudeUser(row)
 }
 
+// A progress block can share a row with calls or the actual reply.
+function* claudeRows(rows:RecordLine[]):Generator<RecordLine> {
+  const update=(part:RecordLine)=>part.type==='thinking' && part.thinking?.trim()
+  for (const row of rows) {
+    const message=row.message
+    const parts=message?.content
+    if (row.type!=='assistant' || row.thinkingDisplay!=='updates' || !Array.isArray(parts) || !parts.some(update)) {
+      yield row
+      continue
+    }
+    for (const [i,part] of parts.entries()) {
+      const progress=update(part)
+      yield {...row,message:{...message,content:progress ? part.thinking : [part],
+        phase:progress ? 'commentary' : message.phase,
+        stop_reason:part.type==='text' && i===parts.length-1 ? message.stop_reason : null}}
+    }
+  }
+}
+
 function changes(name: string, input: RecordLine): Change[] {
   if (name === 'apply_patch') {
     const patch = String(input.patch ?? input.input)
@@ -150,11 +168,14 @@ export function dialogue(rows: RecordLine[], result: Detail) {
   appendDialogue(result)(rows)
 }
 
-export function appendDialogue(result:Detail) {
+type OutputRange={start:number,end:number}
+export function appendDialogue(result:Detail,full?:OutputRange) {
   type Message = Detail['messages'][number]
   type Operation = NonNullable<ReturnType<typeof completedItem>>
-  type Call = {tool:ExternalTool, at:number, files:Change[], meta:ExternalMessageMeta, index:number, slot:number, wrapper?:boolean, inner?:Operation[]}
+  type Call = {tool:ExternalTool, at:number, files:Change[], meta:ExternalMessageMeta, index:number, slot:number, wrapper?:boolean, inner?:Operation[],
+    delivery?:NonNullable<Message['deliveries']>[number]}
   const checklist = claudeChecklist()
+  const followUps = new Map<string,NonNullable<Message['followUp']>>()
   const calls = new Map<string,Call>()
   const processes = new Map<string,string>()
   const hidden = new Map<string,{tool:ExternalTool,at:number}>()
@@ -191,9 +212,15 @@ export function appendDialogue(result:Detail) {
     hidden.clear()
     if (last && (duration != null || start != null && at >= start)) (last.meta ??= {}).durationMs = duration ?? at - start!
   }
+  function expand(message:Message){
+    if(!full)return false
+    const index=result.messages.lastIndexOf(message)
+    const pos=index<0?result.messages.length:index
+    return pos>=full.start && pos<full.end
+  }
   function tail(message:Message,slot:number,value:string) {
     const outputs=phoneOutputs.get(message) ?? {}
-    outputs[slot]=value.length>2048 ? Buffer.from(value.slice(-2048)).toString() : value
+    outputs[slot]=value.length>2048 && !expand(message) ? Buffer.from(value.slice(-2048)).toString() : value
     phoneOutputs.set(message,outputs)
     if (value.length>2048) (message.outputLengths ??= {})[slot]=value.length
   }
@@ -222,6 +249,7 @@ export function appendDialogue(result:Detail) {
     changed = Math.min(changed, call.index)
     calls.delete(id)
     const message = result.messages[call.index]
+    if (!failed && call.delivery) (message.deliveries ??= []).push(call.delivery)
     if (call.inner?.length) {
       call.meta.tools = []
       for (const op of call.inner) addCompleted(op,message)
@@ -265,7 +293,7 @@ export function appendDialogue(result:Detail) {
     if (op.output) {
       if (op.failed) {
         if (op.output.length>2048) (message.outputLengths ??= {})[slot]=op.output.length
-        ;(message.outputs ??= {})[slot]=op.output.slice(-2048)
+        ;(message.outputs ??= {})[slot]=expand(message)?op.output:op.output.slice(-2048)
       } else tail(message,slot,op.output)
     }
     if (!op.failed) for (const file of op.files) {
@@ -279,9 +307,21 @@ export function appendDialogue(result:Detail) {
     changed=Math.min(changed,index)
     result.messages[index].text=items.map(q=>[q.title,q.answer || '未回答'].join(' · ')).join('\n')
   }
+  let unmatchedReply=false
+  function applyAnswers(answers:ReturnType<typeof replies>){
+    let matched=false
+    for(const answer of answers){
+      const group=[...questions.values()].findLast(g=>g.some(q=>q.title===answer.question))
+      if(!group)continue
+      group.find(q=>q.title===answer.question)!.answer=answer.answer
+      answered(group)
+      matched=true
+    }
+    return matched
+  }
   function append(rows: RecordLine[]) {
     changed = result.messages.length
-    for (const r of rows) {
+    for (const r of claude ? claudeRows(rows) : rows) {
       const at = Date.parse(r.timestamp)
       const p = r.payload
       const bashOutput=claude && r.type==='user' && textOf(r.message?.content)
@@ -307,6 +347,7 @@ export function appendDialogue(result:Detail) {
       if (r.type === 'event_msg') {
         if (p.type === 'token_count') result.tokens = p.info?.total_token_usage?.total_tokens ?? result.tokens
         if (p.type === 'task_started') {
+          unmatchedReply=false
           turnId=p.turn_id ?? ''
           current=last=steps=undefined
           start=at>=0?at:undefined
@@ -329,7 +370,10 @@ export function appendDialogue(result:Detail) {
               for (const call of known.values()) if (call.index>index) call.index--
             }
             candidates.delete(turnId)
-            if (match) current=match
+            if (match) {
+              current=match
+              if(unmatchedReply){delete current.at;Object.assign(current,time);unmatchedReply=false}
+            }
             else if (text || i.content?.some((part:RecordLine)=>/image/i.test(part.type))) {
               current={role:'user',text,human:true,...(steer && {steer:true}),...time}
               const pendingImage=pendingImages.get(turnId)
@@ -410,26 +454,21 @@ export function appendDialogue(result:Detail) {
           continue
         }
         const answers=replies(raw)
-        if (answers.length) {
-          let matched=false
-          for (const answer of answers) {
-            const group=[...questions.values()].findLast(g=>g.some(q=>q.title===answer.question))
-            if (!group) continue
-            group.find(q=>q.title===answer.question)!.answer=answer.answer
-            answered(group)
-            matched=true
-          }
-          if (matched) continue
-        }
+        if(answers.length && applyAnswers(answers))continue
+        if(!claude && answers.length && !result.messages.length)unmatchedReply=true
       }
       const parts: RecordLine[] = claude ? Array.isArray(item.content) ? item.content : [] : [item]
       const meta: ExternalMessageMeta = {}
       let plan:Message['plan']
+      let followUp:Message['followUp']
       const asks:NonNullable<Message['questions']>[]=[]
       for (const part of parts) {
         if (['tool_result', 'function_call_output', 'custom_tool_call_output'].includes(part.type)) {
           const output = part.output ?? part.content
           const id=part.tool_use_id ?? part.call_id
+          const request = followUps.get(id)
+          followUps.delete(id)
+          if (request && !part.is_error && part.status!=='failed') followUp=request
           const update=checklist.result(id,part.is_error,!!steps)
           if (update) {
             steps=meta.steps=update.steps
@@ -465,6 +504,14 @@ export function appendDialogue(result:Detail) {
           const id=part.call_id ?? part.id
           if (bookkeeping(name)) {
             checklist.call(id,name,input)
+            if (name==='mcp__ccd_turn__wrap_up' && typeof input.ask==='string' && input.ask.trim()) {
+              const options = Array.isArray(input.actions) ? input.actions.flatMap((a:RecordLine|string) => {
+                const label = typeof a==='string' ? a : a?.label
+                return typeof label==='string' && label.trim() ? [label.trim()] : []
+              }) : []
+              followUps.set(id,{title:input.ask.trim(),options,blocked:input.blocked===true,
+                recap:typeof input.recap==='string' ? input.recap : undefined})
+            }
             continue
           }
           if (name==='AskUserQuestion' || name==='request_user_input_async') {
@@ -485,7 +532,13 @@ export function appendDialogue(result:Detail) {
             continue
           }
           ;(meta.tools ??= []).push(tool)
-          const call={ tool, at, files, meta, wrapper, index: result.messages.length, slot: meta.tools!.length - 1 }
+          const call:Call={ tool, at, files, meta, wrapper, index: result.messages.length, slot: meta.tools!.length - 1 }
+          if (name==='SendUserFile' && Array.isArray(input.files)) {
+            const paths=input.files.filter((path:unknown):path is string=>typeof path==='string' && !!path.trim())
+            if (paths.length) call.delivery={slot:call.slot,files:paths,
+              caption:typeof input.caption==='string' ? input.caption : undefined,
+              display:typeof input.display==='string' ? input.display : undefined}
+          }
           calls.set(id,call)
           known.set(id,call)
           if (name === 'TodoWrite' || name === 'update_plan') {
@@ -493,7 +546,8 @@ export function appendDialogue(result:Detail) {
           }
         }
       }
-      const text = item.role==='user' ? claude ? claudeUser(r) : userText(raw) : claude ? raw : codexText(raw)
+      const input = item.role==='user' ? claude ? claudeInput(r) : userText(raw) : claude ? raw : codexText(raw)
+      const text = typeof input==='string' ? input : ''
       const images=Array.isArray(item.content) && item.content.some(imageData)
       if (!claude && item.role==='user' && authoritative.has(turnId)) {
         if (images) {
@@ -506,23 +560,26 @@ export function appendDialogue(result:Detail) {
         }
         continue
       }
-      if (item.role === 'user' && (text || (!raw && images))) {
+      if (item.role === 'user' && (input || (!raw && images))) {
         if (claude && active) finish(at)
         if (claude) { result.tokens = undefined; usage.clear() }
         if (claude || last || !active || start === undefined) start = at >= 0 ? at : undefined
         active = true
         last = steps = undefined
         current={ role:'user',text,...time,...(r.origin?.kind==='human' && {human:true}) }
-        if (claude && raw.startsWith('<bash-input>')) current.meta={tools:[{name:'Bash',summary:text.slice(2),status:'running'}]}
+        if (typeof input!=='string') {
+          current.meta={tools:[{name:'Bash',summary:input.command,status:'done'}]}
+          if (input.output) tail(current,0,input.output)
+        } else if (claude && raw.startsWith('<bash-input>')) current.meta={tools:[{name:'Bash',summary:text.slice(2),status:'running'}]}
         result.messages.push(current)
         if (!claude && turnId) {
           const list=candidates.get(turnId) ?? []
           list.push(current)
           candidates.set(turnId,list)
         }
-      } else if (text || meta.thinking || meta.tools || meta.steps) {
-        if (item.role === 'user' && !plan) continue
-        last = { role: 'assistant', text, ...time, ...(plan && {plan}), ...(item.phase==='commentary' && {commentary:true}), ...(Object.keys(meta).length && { meta }) }
+      } else if (text || meta.thinking || meta.tools || meta.steps || followUp) {
+        if (item.role === 'user' && !plan && !followUp) continue
+        last = { role: 'assistant', text, ...time, ...(plan && {plan}), ...(followUp && {followUp}), ...(item.phase==='commentary' && {commentary:true}), ...(Object.keys(meta).length && { meta }) }
         if (claude && text &&
             parts.findLastIndex(p=>p.type==='text') < parts.findIndex(p=>p.type==='tool_use'))
           desktopCommentary.add(last)
@@ -542,17 +599,19 @@ export function appendDialogue(result:Detail) {
       tools: [...calls.values()].map(c => c.tool), thinking: last?.meta?.thinking } : { active }
     return changed
   }
-  return Object.assign(append,{terminal:()=>terminal})
+  return Object.assign(append,{terminal:()=>terminal,pending:()=>calls.size,applyAnswers,unanswered:()=>[...questions.values()].some(group=>group.some(q=>!q.answer))})
 }
 
 export function dispatch(tool: Pick<ExternalTool,'name'|'summary'>) {
   return /(?:^|__)agent_(start|run|review|batch)$/.test(tool.name) || /\bclef\s+(?:agent[_ -])?(?:start|run|review|batch)\b/.test(tool.summary)
 }
 
-function startFile(session:Detail['session']) {
+function startFile(session:Detail['session'],full?:OutputRange) {
   const detail:Detail={kind:'detail',session,messages:[],next:null}
-  return {detail,append:appendDialogue(detail),ino:0,offset:0,size:0,modified:0,compressed:false,
+  return {detail,append:appendDialogue(detail,full),ino:0,offset:0,size:0,modified:0,compressed:false,
     first:undefined as number|undefined,last:undefined as number|undefined,
+    positions:new WeakMap<Detail['messages'][number],number>(),task:undefined as number|undefined,
+    start:0,undo:0,rolled:false,legacy:true,
     ordinal:0,firstOrdinal:0,missing:false,base:'',model:undefined as string|undefined,
     inherited:new Set<string>(),cleared:false,segmentStart:0,links:[] as RecordLine[],questions:new Set<string|null>(),rollback:[] as {message:Detail['messages'][number],tokens?:number}[],
     bytes:0,expires:undefined as NodeJS.Timeout|undefined}
@@ -576,7 +635,7 @@ function dialogueBytes(detail:Detail) {
 
 type ClaudePrefix = {path:string; forkPoint?:string}[]
 
-export function dialogueCache() {
+export function dialogueCache(full?:OutputRange) {
   const files=new Map<string,FileState>()
   const pending=new Map<string,Promise<Awaited<ReturnType<typeof read>>>>()
   // Keep the joined conversation once. A different fork reads its own prefix.
@@ -594,7 +653,7 @@ export function dialogueCache() {
     if (known.state==='running' && Date.now()-known.modified>600000) return
     if ((await stat(known.file).catch(()=>undefined))?.mtimeMs===known.modified) return known.state
   }
-  async function parse(state:FileState,path:string,file:string,ino:number,limit:number,agent:boolean,prior:ClaudePrefix) {
+  async function parse(state:FileState,path:string,file:string,ino:number,limit:number,agent:boolean,prior:ClaudePrefix,part?:RolloutPart,target?:number) {
     const claude=state.detail.session.driver==='claude'
     const seen=new Set([path])
     let paths:Map<string,string>|undefined
@@ -622,10 +681,10 @@ export function dialogueCache() {
           state.ordinal++
           continue
         }
-        const imagesInLine=!claude && size>1024*1024 && /"role":"user"|"type":"UserMessage"/.test(line.toString('latin1',0,1024))
+        const imagesInLine=!claude && size>64*1024 && /"role":"user"|"type":"(?:UserMessage|(?:custom_tool|function)_call_output)"/.test(line.toString('latin1',0,1024))
           ? new Map<string,Buffer>() : undefined
         let r
-        try {r=JSON.parse(imagesInLine ? promptJson(line,imagesInLine) : line.toString())}
+        try {r=JSON.parse(imagesInLine ? imageJson(line,imagesInLine) : line.toString())}
         catch {
           if(cut)state.missing=true
           if(line.at(-1)!==10)break
@@ -636,15 +695,24 @@ export function dialogueCache() {
         if(!claude && position===0 && r?.type==='session_meta'){
           const base:HistoryBase|undefined=r.payload.history_base
           if(!cut)state.firstOrdinal=Math.max(r.payload.subagent_history_start_ordinal ?? 0,agent ? base?.end_ordinal_exclusive ?? 0 : 0)
-          if(base && base.end_ordinal_exclusive>state.firstOrdinal)await prefix(base)
+          if(!part && base && base.end_ordinal_exclusive>state.firstOrdinal)await prefix(base)
           state.ordinal=base?.end_ordinal_exclusive ?? 0
           state.base+='/'+rolloutId(path)+'/'+(cut?end:'')
           state.offset=line.length
           state.ordinal++
           continue
         }
+        if(target!=null && part && part.base+position>target && r?.type==='response_item' && r.payload.role==='user' &&
+            state.legacy && !r.payload.turn_id && !r.payload.internal_chat_message_metadata_passthrough?.turn_id &&
+            state.rollback.length && userText(textOf(r.payload.content)))break
+        if(part && r?.type==='event_msg' && r.payload.type==='task_started'){
+          if(target!=null && part.base+position>target)break
+          state.legacy=false
+          state.task=part.base+position
+        }
         state.offset=position+line.length
-        if(state.ordinal++<state.firstOrdinal || !r || r.isSidechain && !agent)continue
+        const ordinal=state.ordinal++
+        if((part ? r?.ordinal ?? ordinal : ordinal)<state.firstOrdinal || !r || r.isSidechain && !agent)continue
         if(agent){
           const time=Date.parse(r.timestamp)
           if(time>=0){state.first??=time;state.last=time}
@@ -661,7 +729,7 @@ export function dialogueCache() {
           if (state.cleared && claudeMessage(r)) {
             (detail.clearedAt ??= []).push(detail.messages.length)
             detail.tokens = undefined
-            state.append = appendDialogue(detail)
+            state.append = appendDialogue(detail,full)
             state.cleared = false
           }
           const ask = question(r)
@@ -670,23 +738,25 @@ export function dialogueCache() {
           state.links.push(link)
           if (ask && questions.has(r.parentUuid)) {
             const kept = claudeTimeline(state.links)
-            const surviving = new Set(kept.map(l => l.messageIndex))
+            const surviving = new Set(kept.flatMap(l => l.messageIndices ?? []))
             detail.messages = detail.messages.filter((_, i) => i < state.segmentStart || surviving.has(i))
             let i = state.segmentStart
-            for (const row of kept) if (row.messageIndex !== undefined) row.messageIndex = i++
+            for (const row of kept) if (row.messageIndices) row.messageIndices = row.messageIndices.map(()=>i++)
             state.links = kept
-            state.append = appendDialogue(detail)
+            state.append = appendDialogue(detail,full)
             changed = 0
           }
           if (ask) questions.add(r.parentUuid)
         } else if (r.type === 'event_msg' && r.payload.type === 'thread_rolled_back') {
+          state.rolled=true
           let count=r.payload.num_turns
           while (count && rollback.length) {
             const {message,tokens}=rollback.pop()!
             const index=detail.messages.lastIndexOf(message)
             if (index>=0) { detail.messages.length=index; detail.tokens=tokens; count-- }
           }
-          state.append = appendDialogue(detail)
+          state.undo+=count
+          state.append = appendDialogue(detail,full)
           state.append([])
           changed = 0
           continue
@@ -694,6 +764,16 @@ export function dialogueCache() {
         const before = detail.messages.length
         if (claude && r.type==='user') r.recordImage=toolImageSource(line,file,ino,position)
         changed = Math.min(changed, state.append([r]))
+        if(part && r.userMessage && !state.positions.has(r.userMessage)){
+          state.positions.set(r.userMessage,state.task ?? part.base+position)
+          state.task=undefined
+        }
+        if(part && detail.messages.length>before){
+          for(let i=before;i<detail.messages.length;i++){
+            if(!state.positions.has(detail.messages[i]))state.positions.set(detail.messages[i],state.task ?? part.base+position)
+            state.task=undefined
+          }
+        }
         if (detail.messages.length > before || r.photoMessage || r.userMessage) {
           const message=r.photoMessage ?? r.userMessage ?? detail.messages[before]
           if (r.photoMessage && message.human) changed=Math.min(changed,detail.messages.indexOf(message))
@@ -723,7 +803,7 @@ export function dialogueCache() {
             }
             if(images.length)photos.set(message,images)
           }
-          if (claude) state.links.at(-1)!.messageIndex = before
+          if (claude) state.links.at(-1)!.messageIndices = Array.from({length:detail.messages.length-before},(_,i)=>before+i)
           else if (!r.photoMessage && !message.steer && message.role === 'user' && !parseSystemNotification(message.text)) rollback.push({message,tokens:detail.tokens})
         }
       }
@@ -757,33 +837,35 @@ export function dialogueCache() {
     const switched=state && state.compressed!==compressed
     if(!state || (!switched && (state.ino!==info.ino || info.size<state.size ||
       info.mtimeMs!==state.modified && (compressed || info.size===state.size))) || !compressed && info.size<state.offset)
-      state=startFile(session)
+      state=startFile(session,full)
     const previous=state.detail.revision
     let changed=state.detail.messages.length
     if(compressed ? !previous || switched : info.size>state.offset){
       changed=await parse(state,path,file,info.ino,compressed?Infinity:info.size,agent,prior)
-      if(codex)state.bytes=dialogueBytes(state.detail)
+      state.bytes=dialogueBytes(state.detail)
       if(!switched || !compressed || state.offset!==state.size)state.detail.revision=createHash('sha256').update([state.base,state.missing,info.ino,info.size,info.mtimeMs].join('/')).digest('hex')
     }
     Object.assign(state,{ino:info.ino,size:info.size,modified:info.mtimeMs,compressed})
     const detail=state.detail
     const end=detail.messages.at(-1)
-    const status=detail.live?.active ? (detail.live.tools?.length || session.writer || end?.meta?.thinking ? 'running' : undefined) :
+    const status=detail.live?.active ? (detail.live.tools?.length || session.writer || end?.meta?.thinking || session.driver==='claude' && end?.commentary ? 'running' : undefined) :
       end?.state==='completed' ? 'succeeded' : end?.state
     if (status) states.set(session.nativeId,{file,modified:info.mtimeMs,state:status})
     else states.delete(session.nativeId)
-    files.set(key,state)
-    state.expires=setTimeout(()=>drop(key),codex?600000:15000).unref()
-    retained+=state.bytes
-    // Allow 2x the estimated payload for the parser's maps and JS allocations.
-    // Keep the most recently opened thread even if it alone exceeds the budget.
-    while(files.size>1 && retained*2>240*1024*1024)drop(files.keys().next().value!)
+    retain(key,state)
     const terminal=state.append.terminal()
     if(state.missing){
       const notice:Detail['messages'][number]={role:'assistant',text:missingHistory,commentary:true}
       return {detail:{...detail,messages:[notice,...detail.messages]},previous,changed:changed+1,model:state.model,first:state.first,last:state.last,terminal}
     }
     return {detail,previous,changed,model:state.model,first:state.first,last:state.last,terminal}
+  }
+  function retain(key:string,state:FileState){
+    files.set(key,state)
+    if(!full)state.expires=setTimeout(()=>drop(key),600000).unref()
+    retained+=state.bytes
+    // Allow 2x the estimated payload for the parser's maps and JS allocations.
+    while(retained*2>240*1024*1024)drop(files.keys().next().value!)
   }
   function shared(path:string,session:Detail['session'],agent=false,prior:ClaudePrefix=[]) {
     const key=(agent?'agent/':'')+path+(prior.length ? JSON.stringify(prior) : '')
@@ -794,5 +876,133 @@ export function dialogueCache() {
     }
     return job
   }
-  return Object.assign(shared,{externalState})
+  // Positions address the concatenation of the decoded prefixes and the current file.
+  // Only the live suffix grows. Earlier pages and compressed segments are immutable.
+  const windows=new Map<string,Promise<Detail>>()
+  async function windowPage(chain:RolloutChain,session:Detail['session'],revision:string,offset:number,limit:number,prior?:string,target?:number):Promise<Detail> {
+    const {parts}=chain
+    const latest=parts.at(-1)!
+    let end=offset || latest.base+latest.end
+    const index=Math.max(0,parts.findLastIndex(p=>target!=null ? p.base<=target : p.base<end))
+    const part=parts[index]
+    const compressed=part.file.endsWith('.zst')
+    if(offset && limit===10 && !compressed)end=part.base+await phoneCursor(part.file,offset-part.base)
+    const live=!offset && target==null
+    const key=JSON.stringify(['tail',latest.path,chain.missing,parts.slice(0,-1).map(p=>[p.ino,p.modified,p.end]),part.path,compressed?'archive':offset,limit,target])
+    const job=windows.get(key)
+    if(job){
+      await job
+      return windowPage(chain,session,revision,offset,limit,prior,target)
+    }
+    async function load(){
+      let state=files.get(key)
+      if(state)drop(key)
+      const stop=compressed ? part.end : Math.min(part.end,end-part.base)
+      let previous=state?.detail.revision
+      let changed=state?.detail.messages.length ?? 0
+      if(state && previous!==revision){
+        if(live && state.ino===part.ino && state.size<stop){
+          changed=await parse(state,part.path,part.file,part.ino,stop,false,[],part)
+          if(state.rolled)state=undefined
+        }else state=undefined
+        if(!state)previous=undefined
+      }
+      if(!state){
+        let first=index
+        let before=stop
+        let count=limit
+        for(;;){
+          const source=parts[first]
+          const start=source.file.endsWith('.zst') ? 0 : target!=null ? target-source.base : await windowStart(source.file,before,count)
+          state=startFile(session,full)
+          state.start=source.base+start
+          for(let i=first;i<=index;i++){
+            const p=parts[i]
+            state.offset=i===first ? start : 0
+            await parse(state,p.path,p.file,p.ino,i===index ? stop : p.end,false,[],p,target)
+          }
+          if(target!=null || state.start===0 || !state.undo &&
+            (live && limit===1 || state.detail.messages.some(m=>visibleMessage(m) || photos.has(m))))break
+          count=Math.max(1,state.undo)
+          if(start)before=start
+          else {first--;before=parts[first].end}
+        }
+        if(live && limit>1 && state.detail.tokens==null){
+          for(let i=first;i>=0 && state.detail.tokens==null;i--){
+            const p=parts[i]
+            if(p.file.endsWith('.zst'))break
+            state.detail.tokens=await previousTokens(p.file,i===first ? state.start-p.base : p.end)
+          }
+        }
+        if((offset || target!=null) && !compressed && (state.append.pending() || state.append.unanswered())){
+          // A call may complete after the next task starts. Keep its output on the originating message.
+          follow: for(let i=index;i<parts.length;i++){
+            const p=parts[i]
+            for await(const {line} of lines(p.file,i===index ? state.offset : 0,p.end,false,true)){
+              if(!line)continue
+              const head=line.toString('latin1',0,512)
+              if(/"type"\s*:\s*"(task_complete|task_failed|turn_aborted)"/.test(head))break follow
+              if(/"role"\s*:\s*"user"/.test(head) && line.includes('<send_user_message_question_reply>')){
+                state.append.applyAnswers(replies(textOf(JSON.parse(line.toString()).payload.content)))
+                if(!state.append.pending())break follow
+              }
+              if(!/"type"\s*:\s*"(function_call_output|custom_tool_call_output)"/.test(head))continue
+              state.append([JSON.parse(line.toString())])
+              if(!state.append.pending() && !state.append.unanswered())break follow
+            }
+          }
+        }
+      }
+      const {detail,positions}=state
+      state.rolled=false
+      state.ino=part.ino
+      state.size=stop
+      if(previous!==revision)state.bytes=dialogueBytes(detail)
+      detail.revision=revision
+      if(!full)retain(key,state)
+      const rows:Detail['messages']=[]
+      const offsets:number[]=[],starts:number[]=[]
+      let change=Infinity
+      for(const [i,m] of detail.messages.entries()){
+        const pos=positions.get(m)!
+        if(pos>=end && !compressed)break
+        if(i===changed)change=rows.length
+        if(!visibleMessage(m) && !photos.has(m))continue
+        if(!rows.length || m.role==='user' && !m.steer && (m.human || !parseSystemNotification(m.text)))starts.push(rows.length)
+        rows.push(m)
+        offsets.push(pos)
+      }
+      if(compressed && offset){
+        let cut=starts.findIndex(i=>offsets[i]>=end)
+        if(cut<0)cut=starts.length
+        if(limit===10 && end<part.base+part.end && offsets[starts[cut]]!==end){
+          const prev=cut ? offsets[starts[cut-1]] : part.base
+          cut=Math.min(starts.length,Math.max(0,cut-1)+end-prev)
+          end=offsets[starts[cut]] ?? part.base+part.end
+        }
+        rows.length=offsets.length=starts[cut] ?? rows.length
+        starts.length=cut
+      }
+      let start=starts.at(-1) ?? 0
+      for(let i=starts.length-2;i>=0 && starts.length-i<=limit;i--){
+        if(end-offsets[starts[i]]>pageBytes)break
+        start=starts[i]
+      }
+      const delta=live && !!previous && previous===prior
+      if(delta && change<start)start=starts.findLast(i=>i<=change) ?? 0
+      const next=start ? offsets[start] : state.start || null
+      const page:Detail={...detail,session,next,messages:rows.slice(start),positions:offsets.slice(start)}
+      if(delta)page.replaceFrom=page.positions![0] ?? 0
+      if(offset || target!=null && state.offset<part.end)page.live={active:false}
+      if(!next && chain.missing){
+        page.messages.unshift({role:'assistant',text:missingHistory,commentary:true})
+        page.positions!.unshift(0)
+      }
+      return page
+    }
+    const result=load().finally(()=>windows.delete(key))
+    windows.set(key,result)
+    return result
+  }
+  return Object.assign(shared,{externalState,windowPage})
 }

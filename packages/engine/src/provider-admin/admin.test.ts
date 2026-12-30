@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,14 +21,24 @@ import classic from '../../../providers/test/fixtures/gemini-0.20.0.json' with {
 import current from '../../../providers/test/fixtures/gemini-0.74.0.json' with { type: 'json' }
 import { exitNetwork, mockExit } from '../../test/trace.ts'
 import { effects } from '../effects.ts'
-import { providerAdmin } from './index.ts'
+import { providerAdmin, sessionTemp } from './index.ts'
 import { credentialRef, launchAuth } from '@clef/provider-admin'
 import { startEngine } from '../server.ts'
+import { trialPrefix } from '../temp.ts'
 
 afterEach(() => vi.unstubAllEnvs())
 
+it('keeps session and trial directories under a short engine TMPDIR', () => {
+  vi.stubEnv('TMPDIR', '/tmp/engine')
+  expect(dirname(sessionTemp('session'))).toBe('/tmp/engine')
+  expect(trialPrefix()).toBe('/tmp/engine/clef-trial-')
+  vi.stubEnv('TMPDIR', '/var/folders/ab/engine/T/')
+  expect(dirname(sessionTemp('session'))).toBe('/private/tmp')
+  expect(trialPrefix()).toBe('/private/tmp/clef-trial-')
+})
+
 it('declares the active Codex native credential for host launch', async () => {
-  using home = mkdtempDisposableSync('/tmp/cf-native-env-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'cf-native-env-'))
   writeFileSync(join(home.path, 'config.toml'), 'model_provider = "test"\n[model_providers.test]\nenv_key = "CUSTOM_AUTH"\n')
   const auth = await launchAuth('codex', 'native_env', home.path, home.path, { CUSTOM_AUTH:'test-value', OTHER:'excluded' })
   expect(auth).toEqual({ secretEnvKey:'CUSTOM_AUTH', env:{ CODEX_HOME:home.path, CUSTOM_AUTH:'test-value' } })
@@ -72,7 +83,7 @@ function verify(registry: ProcessRegistry) {
 }
 
 it('uses desktop Wire to inspect, disable and verify a saved service by route ID, and registers discoverable MCP tools', async () => {
-  using home = mkdtempDisposableSync('/tmp/admin-wire-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'admin-wire-'))
   const directory = setup(home.path)
   const registry = new ProcessRegistry('integration')
   const key = randomBytes(24).toString('hex')
@@ -185,7 +196,7 @@ esac
 }, 20000)
 
 it.each(['local', 'archive', 'borrowed'])('claims a %s native thread once through the host and replays usage after restart', async kind => {
-  using home = mkdtempDisposableSync('/tmp/admin-history-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'cf-history-'))
   const directory = setup(home.path)
   const registry = new ProcessRegistry('native-takeover')
   const archive = kind === 'archive'
@@ -277,7 +288,7 @@ echo '${JSON.stringify(tape.open[0])}'
 }
 
 it('reports a bad interpreter before checking Gemini configuration', async () => {
-  using home = mkdtempDisposableSync('/tmp/admin-broken-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'admin-broken-'))
   const directory = setup(home.path)
   const file = join(home.path, 'gemini')
   writeFileSync(file, `#!${home.path}/missing-node\n`, { mode: 0o700 })
@@ -292,7 +303,7 @@ it('reports a bad interpreter before checking Gemini configuration', async () =>
 })
 
 it('keeps the recorded Gemini catalog and its source across restart without a conversation', async () => {
-  using home = mkdtempDisposableSync('/tmp/admin-models-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'admin-models-'))
   const directory = setup(home.path)
   vi.stubEnv('GEMINI_CLI_HOME', home.path)
   const file = join(home.path, 'gemini')
@@ -316,7 +327,7 @@ it('keeps the recorded Gemini catalog and its source across restart without a co
 })
 
 it('distinguishes Gemini configuration from verified ACP authorization and permits takeover without attributing unrelated ACP processes', async () => {
-  using home = mkdtempDisposableSync('/tmp/admin-gemini-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'admin-gemini-'))
   const directory = setup(home.path)
   vi.stubEnv('GEMINI_CLI_HOME', home.path)
   const file = join(home.path, 'gemini')
@@ -373,7 +384,7 @@ it('distinguishes Gemini configuration from verified ACP authorization and permi
 })
 
 it('checks the exit once per turn before launching or writing to a resident Claude stub', async () => {
-  using home = mkdtempDisposableSync('/tmp/cf-guard-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'cf-guard-'))
   const directory = setup(home.path)
   const { trace } = await mockExit()
   const binary = join(home.path, 'claude')
@@ -502,7 +513,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 })
 
 it('shares the runtime check across direct streams and aborts both when the Claude exit changes', async () => {
-  using home = mkdtempDisposableSync('/tmp/cf-direct-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'cf-direct-'))
   const directory = setup(home.path)
   const { trace } = await mockExit()
   const execution = { routeId: 'official', model: 'fixture' }
@@ -548,7 +559,7 @@ it('shares the runtime check across direct streams and aborts both when the Clau
 })
 
 it('explains an old Codex CLI rejecting compressed history on thread/resume',async()=>{
-  using home=mkdtempDisposableSync('/tmp/clef-codex-resume-')
+  using home=mkdtempDisposableSync(join(tmpdir(), 'cf-resume-'))
   const directory=setup(home.path)
   const mock=join(home.path,'codex')
   writeFileSync(mock,`#!${process.execPath}

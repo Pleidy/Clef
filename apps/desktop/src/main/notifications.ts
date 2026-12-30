@@ -1,4 +1,4 @@
-import { notedTurn, reminderId } from '@clef/contracts'
+import { blockingDecision, notedTurn, reminderId } from '@clef/contracts'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -6,15 +6,20 @@ import { app, Notification } from 'electron'
 import type { LocalEngine } from '@clef/client-runtime/local'
 import type { Answer, DesktopNotice, QuickNotice } from '@clef/contracts'
 import { localHost } from '@clef/wire'
-import { noticeRoute, quickKey, quickRoute, startupHint, type Route, type SettingsStore } from '../ports'
+import { noticeRoute, quickKey, quickRoute, requestText, startupHint, type Route, type SessionRow, type SettingsStore } from '../ports'
 import { collectNeeds } from '../needs'
 import { consumerId } from './link'
 
 export function notificationCenter(directory: string, store: SettingsStore, engine: LocalEngine,
   navigate: (route: Route) => void, publish: (items: DesktopNotice[], quickItems: QuickNotice[], needsYou: number) => void, t: (zh: string, en: string) => string,
-  subtitle: (delivery: DesktopNotice['delivery']) => string, viewing: (session: string) => boolean) {
+  subtitle: (delivery: DesktopNotice['delivery']) => string, viewing: (session: string) => boolean,
+  current?: (item: DesktopNotice) => SessionRow | undefined,
+  blocksQueue: (row: SessionRow) => boolean = () => false) {
   const file = join(directory, 'notification-cursor')
   const visible = new Map<string, Notification>()
+  // The inbox and the overview are delivered independently. Keep a failure until
+  // the overview has confirmed which turn actually stopped.
+  const unconfirmed = new Map<string,string>()
   const sending = new Set<string>()
   let items: DesktopNotice[] = []
   const seenQuick = new Set<string>()
@@ -26,6 +31,20 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
     : item.delivery.payload.kind !== 'failed' || !notedTurn(item.turnId, noted)
   let closed = false
   let tail = Promise.resolve()
+  // Retain every delivery for history. Only a live request or a terminal interruption
+  // of the current task warrants an OS notification.
+  function needsNotification(item: DesktopNotice) {
+    if (item.decision) return blockingDecision(item.decision, current?.(item)?.state)
+    const { payload } = item.delivery
+    if (payload.kind !== 'failed' && payload.kind !== 'escalation') return false
+    const row = current?.(item)
+    if (!row) return current ? undefined : true
+    if (row.reused || row.origin === 'provider' || row.turnId !== item.turnId || notedTurn(item.turnId, noted)) return false
+    if (items.some(other => other.turnId === item.turnId && other.decision && blockingDecision(other.decision, row.state))) return false
+    if (['running','starting','responding','waiting','queued'].includes(row.state)) return undefined
+    return (row.state === 'failed' || row.state === 'unknown') &&
+      (!row.parentSessionId || row.run.startsWith('clef-external/') || blocksQueue(row))
+  }
   const find = (id: string) => items.find(item => active(item) && item.delivery.resultId === id)
 
   async function answer(resultId: string, answer: Answer) {
@@ -49,14 +68,27 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
     display(items.filter(row => row.delivery.resultId !== resultId))
   }
 
-  function display(next: DesktopNotice[]) {
-    items = next
-    next = items.filter(active)
+  function refresh() {
+    if (closed) return
+    for (const [session, id] of unconfirmed) {
+      const item=find(id)
+      const needed=item && needsNotification(item)
+      if (item && needed===undefined) continue
+      unconfirmed.delete(session)
+      if (item && needed && !viewing(session)) show(item)
+    }
     for (const [id, notification] of visible) {
-      if (find(id)) continue
+      const item = find(id)
+      if (item && needsNotification(item)) continue
       notification.close()
       visible.delete(id)
     }
+  }
+
+  function display(next: DesktopNotice[]) {
+    items = next
+    next = items.filter(active)
+    refresh()
     const activeQuick = quickList()
     for (const id of seenQuick) if (!activeQuick.some(q => q.id === id)) seenQuick.delete(id)
     for (const [id, notification] of shownQuick) {
@@ -72,9 +104,7 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
   function show(item: DesktopNotice) {
     const { delivery, decision, title } = item
     const { resultId, payload } = delivery
-    const approval = decision?.prompt.kind === 'approval' && JSON.parse(decision.prompt.text) as {
-      tool: string; input: { command?: string }
-    }
+    const approval = decision?.prompt.kind === 'approval'
     const conflict = decision?.prompt.kind === 'approval' && decision.prompt.conflicts?.[0]
     const question = decision?.prompt.kind === 'question'
     const merge = decision?.prompt.kind === 'worktree' && decision.prompt.preview
@@ -82,7 +112,7 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
       payload.kind === 'failed' ? t('执行失败', 'Failed') : payload.kind === 'completed' ? t('已完成', 'Done') : t('需要关注', 'Needs attention')
     const notification = new Notification({
       id: resultId, groupId: heading, title: heading + ' · ' + title, subtitle: subtitle(delivery),
-      body: conflict ? conflict.path + t(' 存在写入冲突，请在 Clef 内处理。', ' has a write conflict. Open Clef to review.') : merge ? merge.branch + ' → ' + merge.targetBranch : approval ? approval.input.command || approval.tool :
+      body: conflict ? conflict.path + t(' 存在写入冲突，请在 Clef 内处理。', ' has a write conflict. Open Clef to review.') : merge ? merge.branch + ' → ' + merge.targetBranch : approval ? requestText(decision) :
         payload.kind === 'failed' ? startupHint(delivery.summary, t) ?? delivery.summary : decision?.prompt.text ?? delivery.summary,
       hasReply: question, replyPlaceholder: t('输入回答', 'Enter a reply'),
       actions: approval && !conflict ? [{ type: 'button', text: t('拒绝', 'Deny') }, { type: 'button', text: t('允许一次', 'Allow once') }] : [],
@@ -103,7 +133,7 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
 
   return {
     setNoted(keys: string[]) { noted = keys; display(items) },
-    answer, markRead, list: () => items.filter(active),
+    answer, markRead, refresh, list: () => items.filter(active),
     quickList,
     receive(next: DesktopNotice[], quickReplies: QuickNotice[] = []) {
       quickItems = quickReplies
@@ -130,7 +160,12 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
           const { resultId, seq, sessionId } = item.delivery
           if (seq <= watermark || closed) continue
           end = Math.max(end, seq)
-          if (find(resultId) && !(sessionId && viewing(sessionId)) && !muted.includes(item.project) && Notification.isSupported()) show(item)
+          const live = find(resultId)
+          if (sessionId) unconfirmed.delete(sessionId)
+          if (!live || (sessionId && viewing(sessionId)) || muted.includes(live.project) || !Notification.isSupported()) continue
+          const needed = needsNotification(live)
+          if (needed) show(live)
+          else if (sessionId && needed===undefined) unconfirmed.set(sessionId,resultId)
         }
         if (end > watermark) await writeFile(file, String(end), { mode: 0o600 })
       }).catch(() => console.warn('无法更新系统通知'))
@@ -139,6 +174,7 @@ export function notificationCenter(directory: string, store: SettingsStore, engi
       closed = true
       for (const notification of visible.values()) notification.close()
       visible.clear()
+      unconfirmed.clear()
       for (const notification of shownQuick.values()) notification.close()
       shownQuick.clear()
       app.dock?.setBadge('')

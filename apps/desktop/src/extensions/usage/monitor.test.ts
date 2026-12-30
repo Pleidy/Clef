@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { defaults, mergeSettings } from './source-defaults'
 import { statusWindows } from './local-quotas'
@@ -6,7 +6,7 @@ import { pinnedQuota, quotaKey, sourceIds } from './metric-sources'
 import { TranscriptWatch } from './metric-watch'
 import { runningCount, meterPhase } from './metric-sources'
 import { externalAgents, titleFor, trayFields } from './meter'
-import { appendFileSync, mkdirSync, readFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, utimesSync, mkdirSync, readFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { desktopWindows, LocalIndex, localDay, quota } from './metrics-index'
@@ -359,4 +359,38 @@ it('indexes a read-only SQLite snapshot, an updated snapshot and a Gemini sessio
   const d=f.index.summary(now,true).daily[localDay(now)]
   expect(d.ZCode).toMatchObject({input:18,output:12,cache:6})
   expect(d['Gemini CLI']).toMatchObject({count:1,input:55,output:21,cache:33})
+})
+
+it('stops sweeping an empty index and rotates cold files at idle until an append wakes it',()=>{
+  using f=fixture()
+  const changed=vi.fn()
+  const watch=new TranscriptWatch(changed)
+  const sweep=vi.spyOn(watch,'sweep')
+  vi.useFakeTimers()
+  try{
+    watch.start()
+    expect(watch.empty).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+    for(let i=0;i<64;i++){
+      const file=f.path+i
+      writeFileSync(file,meta)
+      utimesSync(file,1000+i,1000+i)
+      watch.add(file,false)
+    }
+    watch.start()
+    vi.advanceTimersByTime(60000)
+    expect(sweep).toHaveBeenCalledTimes(20)
+    expect(sweep).toHaveBeenLastCalledWith(64)
+    appendFileSync(f.path+'0',usage(1))
+    vi.advanceTimersByTime(14999)
+    expect(sweep).toHaveBeenCalledTimes(20)
+    vi.advanceTimersByTime(1)
+    expect(sweep).toHaveBeenLastCalledWith(16)
+    vi.advanceTimersByTime(45000)
+    expect(changed).toHaveBeenCalledWith(f.path+'0',false)
+    vi.advanceTimersByTime(3000)
+    expect(sweep).toHaveBeenLastCalledWith(64)
+    watch.clear()
+    expect(vi.getTimerCount()).toBe(0)
+  }finally{watch.clear();vi.useRealTimers()}
 })

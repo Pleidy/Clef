@@ -1,6 +1,6 @@
-import { attentionFor, reminderId } from '@clef/contracts'
+import { phoneNeeds } from './attention'
 import type { PhoneSummary, SearchHit } from '@clef/contracts'
-import { routeName, type Local, type Session } from './tasks'
+import { active, routeName, type Local, type Session } from './tasks'
 
 export const modes = ['project', 'repo', 'environment', 'status', 'time', 'none'] as const
 export const sorts = ['manual', 'updated', 'created', 'title'] as const
@@ -39,7 +39,6 @@ export const stateLabel=(state?:string)=>!state?'':({
 export function activityLabel({row,waiting,running}:ListChat){
   if(row.external)return stateLabel(row.state)
   if(row.state==='failed')return '执行失败'
-  if(row.checksFailed)return '检查失败'
   if(waiting)return row.mergeState?'等待审阅':'需要你确认'
   if(!running)return stateLabel(row.state)
   if(!row.activity)return row.state==='queued' || row.state==='starting'?stateLabel(row.state):'处理中'
@@ -95,7 +94,7 @@ export function moveChat(order: string[], group: string[], id: string, target: s
 }
 
 export function sessionList(local: Local, summary: PhoneSummary, search: string, archived: boolean, now: Date,
-  filter: Filter = '全部') {
+  filter: Filter = '全部', readOnly=false) {
   const folded=new Set(local.folded)
   const { folders = {}, chats = {}, catalog } = local
   const view = archived ? defaultView : local.listView ?? defaultView
@@ -107,9 +106,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
   const name = (id: string) => folders[id]?.name || names.get(id) || '无文件夹'
   const known = new Set(ids)
   const query = search.trim().toLowerCase()
-  const decisions = new Set(summary.decisions
-    .filter(d => !d.decision || !local.noted?.includes(reminderId(d.decision)))
-    .map(d => d.sessionId))
+  const needs = phoneNeeds(summary,local.noted,readOnly)
   const all = new Map<string, ListChat>()
   let hidden = 0
   for (const row of summary.sessions) {
@@ -118,11 +115,10 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
       if (prefs?.archived) hidden++
     }
     const project = prefs?.folder && known.has(prefs.folder) ? prefs.folder : row.projectId || 'other'
-    const { phase } = attentionFor(row, local.noted)
-    const waiting = phase === 'waiting' || phase === 'failed' || decisions.has(row.session)
+    const waiting = needs.sessions.has(row.session)
     all.set(row.session, {
       row, project: known.has(project) ? project : 'other', title: row.external && prefs?.name || row.title,
-      at: Math.max(row.updatedAt ?? 0, row.endedAt ?? row.startedAt ?? 0, prefs?.activityAt ?? 0), waiting, running: !waiting && phase === 'running',
+      at: Math.max(row.updatedAt ?? 0, row.endedAt ?? row.startedAt ?? 0, prefs?.activityAt ?? 0), waiting, running: !waiting && active(row) && row.state!=='waiting',
     })
   }
   const counts = new Map<string, number>()
@@ -158,7 +154,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
   roots.reverse()
   const rank = new Map(view.order.map((id, i) => [id, i]))
   const manual = roots.slice().sort((a, b) => (rank.get(a.row.session) ?? -1) - (rank.get(b.row.session) ?? -1))
-  const order = manual.map(item => item.row.session)
+  const order = manual.filter(item=>!item.row.discovered).map(item => item.row.session)
   const sort = effectiveSort(view)
   const rows = sort === 'manual' ? manual : roots
   if (sort === 'created' && rows.some(item => item.row.createdAt))
@@ -185,6 +181,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
     const { row, project, title } = item
     if (query && !linked.has(row.session) && ![name(project), title, routeName(catalog, row.execution?.routeId ?? row.provider), row.execution?.model]
       .some(value => value?.toLowerCase().includes(query))) continue
+    if(row.discovered){add('external','外部会话').rows.push(item);continue}
     if (!archived && chats[row.session]?.pinned) {
       pins.rows.push(item)
       continue
@@ -202,6 +199,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
       add(mode + '/' + group, group).rows.push(item)
     }
   }
+  sections.get('external')?.rows.sort((a,b)=>b.at-a.at)
   const groups = [...sections.values()].filter(g => g.rows.length ||
     (g.project && g.project !== 'other' && filter==='全部' && !query && !archived && !counts.get(g.project)))
   const hint = mode === 'repo' && rows.some(item => !item.row.repositoryKnown) ? '缺少仓库信息的会话暂按原项目显示。'

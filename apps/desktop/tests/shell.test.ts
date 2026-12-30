@@ -1,4 +1,5 @@
 import { mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, it, vi } from 'vitest'
@@ -42,7 +43,7 @@ function actions(directory: string) {
 }
 
 it('reveals regular local files without executing them or following symlinks', async () => {
-  using dir = mkdtempDisposableSync('/tmp/sh-links-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'sh-links-'))
   const { dispatch } = actions(dir.path)
   const files = ['a.command', 'b.sh', 'c.ts'].map(name => join(dir.path, name))
   for (const file of files) writeFileSync(file, '', { mode: 0o755 })
@@ -54,7 +55,7 @@ it('reveals regular local files without executing them or following symlinks', a
 })
 
 it('returns the active data directory and development and packaged integration paths', async () => {
-  using dir = mkdtempDisposableSync('/tmp/sh-paths-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'sh-paths-'))
   const { dispatch } = actions(dir.path)
   const request = shellRequest.parse({ method: 'integrationPaths' })
   const dist = join(import.meta.dirname, '../../../packages/engine/dist')
@@ -83,15 +84,29 @@ it('only notifies the watched external session without forwarding the ID', async
   const stop = api.watchExternal('A', changed)
   const [channel, receive] = electron.ipcRenderer.on.mock.calls[0]
   expect(channel).toBe('externalChanged')
-  receive({}, JSON.stringify('B'))
+  receive({}, 'B')
   expect(changed).not.toHaveBeenCalled()
-  receive({}, JSON.stringify('A'))
+  receive({}, 'A')
   expect(changed.mock.calls).toEqual([[]])
   stop()
 })
 
+it('dispatches structured session batches in order', async () => {
+  vi.resetModules()
+  await import('../src/preload/index')
+  const api: DesktopApi = electron.contextBridge.exposeInMainWorld.mock.calls[0][1]
+  const listener = vi.fn()
+  const stop = api.onSessions(listener)
+  const [channel, receive] = electron.ipcRenderer.on.mock.calls.at(-1)!
+  expect(channel).toBe('sessions')
+  const events = [{kind:'online'}, {kind:'projection', session:null, reset:true, items:[]}, {kind:'offline'}]
+  receive({}, events)
+  expect(listener.mock.calls).toEqual(events.map(event => [event]))
+  stop()
+})
+
 it('registers MCP once in the selected project and keeps the existing entries', async () => {
-  using dir = mkdtempDisposableSync('/tmp/sh-mcp-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'sh-mcp-'))
   const file = join(dir.path, '.mcp.json')
   const existing = { command: 'example' }
   writeFileSync(file, JSON.stringify({ mcpServers: { existing } }))
@@ -105,7 +120,7 @@ it('registers MCP once in the selected project and keeps the existing entries', 
 })
 
 it('selects a renamed default project without adding it again', async () => {
-  using dir = mkdtempDisposableSync('/tmp/sh-project-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'sh-project-'))
   const store = fileSettings(dir.path)
   const projects = [{ projectId: dir.path, name: 'Renamed' }]
   const request = vi.fn(async () => ({ result: { status: 'accepted', ref: 'list' } }))

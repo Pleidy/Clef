@@ -1,3 +1,4 @@
+import { claudeUpdatePrefix } from "@clef/product/process";
 import { Blocks, type JsonObject, type ParserContext, type ProviderEvent, type Question,
   type Turn } from "../events.ts";
 
@@ -37,7 +38,7 @@ const retryReasons: Record<string, string> = {
   cloud_credential_error: "云服务凭据无效", unknown: "未知错误",
 };
 
-type Frame = { session_id?: string; parent_tool_use_id?: string | null } & (
+type Frame = { thinking_display?: string; session_id?: string; parent_tool_use_id?: string | null } & (
   | { type: "system"; subtype: string; attempt?: number; max_retries?: number; retry_delay_ms?: number;
       error_status?: number | null; error?: string; no_response?: boolean; usage_limit?: { resets_at: number } }
   | { type: "stream_event"; api_message_id?: string; event: StreamEvent }
@@ -59,7 +60,13 @@ export function createClaudeParser(context: ParserContext) {
   const subagents = new Set<string>();
   const nextIndex = new Map<string, number>();
 
-  function stream(turn: Turn, event: StreamEvent, apiMessageId?: string): ProviderEvent[] {
+  // Claude can reuse the message ID for the update and the following answer.
+  function thought(turn: Turn, id: string, block: string, text: string, display: string | undefined, type: "message.delta" | "message.final") {
+    const update = display === "updates" && (type === "message.delta" ? text : text.trim());
+    return blocks.emit(turn, update ? claudeUpdatePrefix + id : id, block, update ? "commentary" : "thinking", text, type);
+  }
+
+  function stream(turn: Turn, { event, api_message_id, thinking_display }: Extract<Frame, { type: "stream_event" }>): ProviderEvent[] {
     if (event.type === "message_start") {
       messageId = event.message.id;
       lastTextBlock = "0";
@@ -68,14 +75,14 @@ export function createClaudeParser(context: ParserContext) {
       lastTextBlock = String(event.index);
     }
     if (event.type !== "content_block_delta") return [];
-    const id = apiMessageId ?? messageId;
+    const id = api_message_id ?? messageId;
     const { delta, index } = event;
     if (delta.type === "text_delta") {
       lastTextBlock = String(index);
       return blocks.emit(turn, id, lastTextBlock, "text", delta.text, "message.delta");
     }
     if (delta.type === "thinking_delta") {
-      return blocks.emit(turn, id, String(index), "thinking", delta.thinking, "message.delta");
+      return thought(turn, id, String(index), delta.thinking, thinking_display, "message.delta");
     }
     return [];
   }
@@ -146,7 +153,7 @@ export function createClaudeParser(context: ParserContext) {
         return [{ ...key, kind: "approval", tool: tool_name, input, ...(typeof file === "string" && { writePaths: [file] }) }];
       }
       case "stream_event":
-        return stream(turn, frame.event, frame.api_message_id);
+        return stream(turn, frame);
       case "assistant": {
         if (frame.error || frame.isApiErrorMessage) {
           const text = frame.message.content.flatMap(b => b.type === "text" ? [b.text] : []).join("\n");
@@ -162,7 +169,7 @@ export function createClaudeParser(context: ParserContext) {
         for (const [i, block] of content.entries()) {
           const blockId = String(offset + i);
           if (block.type === "thinking") {
-            events.push(...blocks.emit(turn, id, blockId, "thinking", block.thinking, "message.final"));
+            events.push(...thought(turn, id, blockId, block.thinking, frame.thinking_display, "message.final"));
           } else if (block.type === "text") {
             lastTextBlock = blockId;
             events.push(...blocks.emit(turn, id, blockId, "text", block.text, "message.final"));

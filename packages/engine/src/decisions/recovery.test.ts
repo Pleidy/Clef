@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempDisposableSync, readFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Decision, type DecisionKey } from '@clef/contracts'
 import { decodeFrames, encodeFrame, startHost, type HostMessage } from '@clef/host'
@@ -70,6 +71,7 @@ async function seed(root: string, host: string, mode: string, worktree?: Worktre
       await send('capturing', { type: 'sent', effectId: checkpoint })
       await send('captured', { type: 'confirmed', effectId: checkpoint })
       await send('ready', { type: 'mergeReady', ...ref, preview: snapshot })
+      if (mode === 'pending') return
       const merge = await send('merge', { type: 'decide', key: { ...key, requestId: 'worktree/turn' },
         by: { source: 'mac', name: 'cli' }, response: { kind: 'merge', preview: snapshot } })
       await send('applying', { type: 'sent', effectId: merge })
@@ -150,7 +152,7 @@ async function handoff(root: string, path: string, mode: string) {
 }
 
 it.each(['unclaimed', 'sent', 'written', 'exit'])('recovers a live host and reconciles %s without relaunching', async mode => {
-  using dir = mkdtempDisposableSync('/tmp/clef-recover-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-recover-'))
   const root = dir.path
   const host = await startHost(root)
   const registry = new ProcessRegistry('decision-' + mode)
@@ -212,11 +214,10 @@ it.each(['unclaimed', 'sent', 'written', 'exit'])('recovers a live host and reco
   }
 }, 10000)
 
-it.each(['merged', 'review'])('checks Git before settling a claimed merge as %s', async mode => {
-  using dir = mkdtempDisposableSync('/tmp/cf-git-')
-  const data = join(dir.path, 'data')
-  const project = join(dir.path, 'project')
-  const path = join(dir.path, 'tree')
+async function mergeFixture(root: string, mode: string) {
+  const data = join(root, 'data')
+  const project = join(root, 'project')
+  const path = join(root, 'tree')
   mkdirSync(project)
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@localhost',
     ...args], { cwd: project, encoding: 'utf8' }).trim()
@@ -226,6 +227,44 @@ it.each(['merged', 'review'])('checks Git before settling a claimed merge as %s'
   git('-C', path, 'commit', '--allow-empty', '-qm', 'source')
   git('commit', '--allow-empty', '-qm', 'target')
   await seed(data, '', mode, { project, path, branch: 'source' })
+  return { data, git }
+}
+
+it('retires a pending request after an external merge while the engine stays open', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-live-'))
+  const { data, git } = await mergeFixture(dir.path, 'pending')
+  let tick: (() => void) | undefined
+  const ledger = await openLedger(data, undefined, { clock: {
+    now: Date.now,
+    schedule(ms, action) {
+      if (ms === 30000) {
+        tick = action
+        return () => { tick = undefined }
+      }
+      const timer = setTimeout(action, ms)
+      return () => clearTimeout(timer)
+    },
+  } })
+  try {
+    await vi.waitFor(() => expect(tick).toBeDefined())
+    expect(ledger.counts().needsYou).toBe(1)
+    git('merge', '--no-edit', 'source')
+    const head = git('rev-parse', 'HEAD')
+    tick!()
+    await vi.waitFor(() => expect(ledger.counts().needsYou).toBe(0))
+    expect(git('rev-parse', 'HEAD')).toBe(head)
+    expect(Object.values(ledger.desktopState().decisions)[0]).toMatchObject({ status: 'void', reason: 'merged-externally' })
+    const decision = { ...key, requestId: 'worktree/turn' }
+    expect(await ledger.query({ type: 'agent.query', requestId: 'check', query: { kind: 'worktree', decision } }))
+      .toMatchObject({ state: 'merged' })
+  } finally {
+    await ledger.close()
+  }
+})
+
+it.each(['merged', 'review'])('checks Git before settling a claimed merge as %s', async mode => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-git-'))
+  const { data, git } = await mergeFixture(dir.path, mode)
   if (mode === 'merged') git('merge', '--no-edit', 'source')
   const head = git('rev-parse', 'HEAD')
   const ledger = await openLedger(data)
@@ -242,7 +281,7 @@ it.each(['merged', 'review'])('checks Git before settling a claimed merge as %s'
 })
 
 it.each(['running', 'stop', 'gap', 'agy', 'pi'])('reconciles %s on the original host before allowing new work', async mode => {
-  using dir = mkdtempDisposableSync('/tmp/cf-own-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-own-'))
   const root = dir.path
   const data = join(root, 'data')
   const directory = join(data, 'cn-test')

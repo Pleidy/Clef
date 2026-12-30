@@ -20,7 +20,8 @@ export function receipt(db: DatabaseSync, id: OperationId): Receipt | null {
 
 function apply(db: DatabaseSync, command: Commit, hash: string, now: number): Receipt {
   const { operationId, target, decision } = command
-  const original = receipt(db, operationId)
+  const ephemeral = command.ephemeral === true && !decision && !command.wire && !command.outbox && !command.purge
+  const original = !ephemeral && receipt(db, operationId)
   if (original) {
     if (original.target !== target || original.digest !== hash) throw new Error('OperationId conflict')
     return original
@@ -44,7 +45,7 @@ function apply(db: DatabaseSync, command: Commit, hash: string, now: number): Re
     }
   }
 
-  db.prepare('INSERT INTO receipts VALUES (?, ?, ?, ?)').run(operationId, target, hash, JSON.stringify(result))
+  if (!ephemeral) db.prepare('INSERT INTO receipts VALUES (?, ?, ?, ?)').run(operationId, target, hash, JSON.stringify(result))
   if (!accepted) return result
 
   if (command.purge) result.removedOperations = purge(db, command.purge,operationId)

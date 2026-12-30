@@ -1,8 +1,9 @@
 import { attentionFor } from '@clef/contracts'
 import { ArrowUpRight, GitMerge, Smartphone, Tag, Terminal, type DotState } from '@clef/desktop-ui'
-import type { Route, SessionRow } from '../ports'
-import { type Master, type Overview, type TreeRun, status } from './model'
-import { childrenOf, continuation, chatRun } from './child-model'
+import type { Flags } from './workspace'
+import type { ExternalFeed, Route, SessionRow } from '../ports'
+import { type Master, type Overview, type TreeRun, rowKey, status } from './model'
+import { childrenOf, external, continuation, chatRun } from './child-model'
 import { t } from './language'
 
 export function dot(row: SessionRow): DotState {
@@ -50,9 +51,10 @@ export function descendants(tree: ReturnType<Overview['tree']>, id: string) {
   return [...rows.values()]
 }
 
+const running = (r: SessionRow) => !r.reused && ['running', 'queued'].includes(status(r.state))
+
 export function navigationRoots(tree: ReturnType<Overview['tree']>, noted: readonly string[] = [], activeExternalIds?: ReadonlySet<string>) {
   const items: Root[] = []
-  const running = (r: SessionRow) => !r.reused && ['running', 'queued'].includes(status(r.state))
   const waiting = (r: SessionRow) => !r.reused && r.state === 'waiting' && attentionFor(r, noted).phase === 'waiting'
   const borrowed = Map.groupBy(tree.standalone.filter(continuation), r => r.run.slice(0, r.run.lastIndexOf('/') + 1))
   for (const master of tree.masters.values()) {
@@ -75,4 +77,42 @@ export function navigationRoots(tree: ReturnType<Overview['tree']>, noted: reado
   for (const row of tree.standalone) if (row.origin === 'main' && !row.parentSessionId && !continuation(row)) items.push({ id:row.session, creation: tree.creation.get(row.session) ?? 0, waiting: waiting(row), title:row.title, row, route:sessionRoute(row),
     stalled: row.stalled ? row : undefined, running: running(row), at:row.updatedAt ?? row.startedAt ?? 0 })
   return items.sort((a,b) => b.at-a.at)
+}
+
+export type LiveSession = {
+  id: string; key: string; title: string; route: Route; waiting: number
+  row?: SessionRow; master?: Master; driver?: string
+}
+
+export function liveSessions(tree: ReturnType<Overview['tree']>, rows: SessionRow[], flags: Record<string, Flags>,
+  feed: ExternalFeed['rows'], active: ReadonlySet<string>) {
+  const groups = new Map<string | undefined, LiveSession[]>()
+  function group(id?: string) {
+    if (!groups.has(id)) groups.set(id, [])
+    return groups.get(id)!
+  }
+  const roots = navigationRoots(tree, [], active)
+  const masters = new Map(roots.filter(r => r.master && !flags[r.id]?.archived).map(r => [r.id, r]))
+  for (const row of rows) {
+    if (row.reused || masters.has(row.session) || continuation(row) && masters.has(row.masterSessionId!)) continue
+    if (!running(row) && row.state !== 'waiting') continue
+    group(row.masterSessionId).push({ id:row.session, key:rowKey(row), title:row.title, route:sessionRoute(row), row, waiting:0 })
+  }
+  for (const { id, master, route } of masters.values()) {
+    const row = master!.row
+    if (row) {
+      if (row.state !== 'waiting' && (!running(row) || row.activity === 'waitingForAgents' && descendants(tree, id).some(running))) continue
+    } else if (!external(master) || !active.has(id)) continue
+    const title = flags[id]?.name || feed.find(r=>r.session===id)?.title || master!.title
+    const waiting = row ? descendants(tree, id).filter(running).length : 0
+    group(id).unshift({ id, key:row ? rowKey(row) : id, title, route, row, master:{...master!, title}, waiting })
+  }
+  for (const {session:id, title, driver} of feed) {
+    if (!title || !active.has(id) || tree.masters.has(id) || flags[id]?.archived) continue
+    const name = flags[id]?.name || title
+    group(id).push({ id, key:id, title:name, driver, waiting:0, master:{ id, title:name, runs:[] },
+      route:{ panel:'master', masterSessionId:id, externalTitle:name } })
+  }
+  return [...groups.values()].flatMap(group => group.map((item, index) => ({ item, index })))
+    .sort((a, b) => a.index - b.index).map(({ item }) => item)
 }

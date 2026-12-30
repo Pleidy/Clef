@@ -1,7 +1,7 @@
 import { metricSources, gaugeDiameter, meterPhase, phaseLabel, pinnedQuota, pinnedWindow, quotaName, quotaPercent, runningCount, trafficRates } from './metric-sources'
 import type { MetricSnapshot } from './types'
 import type { UsageReport } from '@clef/contracts'
-import type { GaugeFeed } from './gauge-feed'
+import type { CardBody, GaugeFeed } from './gauge-feed'
 import { localDay } from './meter'
 
 const compact = new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 1}).format
@@ -88,15 +88,11 @@ export function panelUsage(s:MetricSnapshot, report:UsageReport|undefined, now:n
   return {providers,total:compact(total),days:days.some(d=>d.value)?days:[]}
 }
 
-export function panelQuotas(s:MetricSnapshot, active:boolean) {
-  const pin=active ? pinnedQuota(s.quotas,s.settings.pin) : undefined
-  let selected=pin && !pin.stale && pin.usedPercent!=null ? quotaName(pin) : undefined
+export function panelQuotas(s:MetricSnapshot) {
   const rows=new Map<string,{name:string; windows:{period:string; left:number; reset:number|null}[]}>()
   for (const q of s.quotas) {
     if (q.stale || q.usedPercent==null) continue
     const name=quotaName(q)
-    if (active) selected ??= name
-    if (selected && name!==selected) continue
     if (!rows.has(name)) rows.set(name,{name,windows:[]})
     rows.get(name)!.windows.push({period:q.window,left:quotaPercent(q.usedPercent,'remaining'),reset:q.resetsAt})
   }
@@ -105,50 +101,39 @@ export function panelQuotas(s:MetricSnapshot, active:boolean) {
   return quotas
 }
 
-type Blocks = {quotas:number; expanded:boolean; lines:number; results:number; requests:number; providers:number; week:boolean}
-export function panelHeight(available:number,count:number,columns:number,b:Blocks) {
-  const heading=columns>1?86:122
-  const requests=Math.min(2,b.requests)*124+(b.requests>2?32:0)
-  const quota=!count && b.quotas ? 51+46*b.quotas : 0
-  const recent=b.lines && (!count || b.expanded) ? 39+43*b.lines+21*b.results : 0
-  const footer=count && (b.quotas || b.lines) ? 40 : 0
-  let distribution=!count && b.providers ? 71+Math.ceil(b.providers/3)*20 : 0
-  const fixed=heading+requests+quota+recent+footer
-  // At 240px the card still has 117px for its scrollable body.
-  const sessions=columns ? Math.max(240,Math.min(columns===1?516:476,available-fixed)) : count*72
-  const base=fixed+sessions
-  const chart=distribution?123:136
-  const week=!count && b.week && base+distribution+chart<=available
-  if (base+distribution>available) distribution=0
-  return {height:Math.min(available,base+distribution+(week?chart:0)),week,distribution:!!distribution,sessions}
-}
-
-export function panelLayout(area:Rect, dial:Rect, count:number, detail:boolean, page:number, blocks:Blocks) {
+export type PanelMode = 'live'|'info'
+type Blocks = {quotas:number; lines:number; results:number; requests:number; providers:number; week:boolean}
+export function panelLayout(area:Rect, dial:Rect, count:number, mode:PanelMode, b:Blocks) {
   const right = dial.x + dial.width / 2 >= area.x + area.width / 2
   const above = dial.y + dial.height / 2 >= area.y + area.height / 2
   const edge = right ? dial.x + dial.width - 12 : dial.x + 12
-  const room = right ? edge - area.x : area.x + area.width - edge
-  const widths = [420,444,782,1102,1310]
-  let columns = detail ? Math.min(4,count) : 0
-  while (columns > 1 && widths[columns] > room) columns--
-  const width = Math.min(room, !detail && count ? 500 : widths[columns])
+  const columns = mode==='live' ? Math.min(4,count) : 0
+  const width = Math.min(area.width,mode==='info'?500:[420,420,744,1036,1216][columns])
+  const x = Math.max(area.x,Math.min(right ? edge-width : edge,area.x+area.width-width))
   const top = above ? dial.y + 4 : dial.y + dial.height - 4
   const available = above ? top - area.y : area.y + area.height - top
-  const {height,...sections}=panelHeight(available,count,columns,blocks)
-  const start = columns ? Math.min(page, Math.ceil(count / columns)-1) * columns : 0
-  return {
-    bounds:{ x:right ? edge-width : edge, y:above ? top-height : top, width, height },
-    ...sections, columns, start, end:columns ? Math.min(count,start+columns) : count, count,
-  }
+  const info=122+Math.min(2,b.requests)*124+(b.requests>2?32:0)+(b.quotas?51+46*b.quotas:0)
+    +(b.lines?39+43*b.lines+21*b.results:0)+(b.providers?71+Math.ceil(b.providers/3)*20:0)+(b.week?123:0)
+  const live=count ? Math.max(458,Math.min(506,Math.round(area.height*.55)))+14+(count>columns?10:0) : 100
+  const height=Math.min(available,52+(mode==='live'?live:info))
+  return {bounds:{x,y:above ? top-height : top,width,height},mode,columns,count}
 }
 export type Card = {
+  rev:number; bodyRev:number; detail:boolean; reuseBody?:boolean
   key:number; open:boolean; title:string; source:string; model:string; rate:string; elapsed:string
   phase:'generating'|'tool'|'waiting'|'completed'|'failed'|'stopped'
-  status:string; progress:string; note:string
-  user:string; earlier:string; answer:string
-  steps:{approved?:boolean; title:string; status:string; command:boolean}[]
+  status:string; progress:string; body?:CardBody; placeholder?:string
 }
+
+export function cardUpdates(cards:Card[], sent:Map<number,number>) {
+  const updates=cards.map(card=>card.body && sent.get(card.key)===card.bodyRev ?
+    {...card,body:undefined,reuseBody:true} : card)
+  sent.clear()
+  for (const card of cards) if (card.body) sent.set(card.key,card.bodyRev)
+  return updates
+}
+
 export type PanelModel = Omit<ReturnType<typeof panelLayout>,'bounds'> & ReturnType<GaugeFeed['sections']> & {
   stats:GaugeModel; cards:Card[]; quotas:ReturnType<typeof panelQuotas>; usage?:ReturnType<typeof panelUsage>
-  pinned:boolean; expanded:boolean
+  pinned:boolean
 }

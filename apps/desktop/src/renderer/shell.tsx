@@ -33,7 +33,7 @@ export type Selection = {
   master?: Master; run?: TreeRun; navigate(route: Route): void
 }
 
-export function Shell({ activeExternalIds, children, route, current, master, run, title, navigate, back, forward, collapsed, collapse,
+export function Shell({ externalRows, activeExternalIds, children, route, current, master, run, title, navigate, back, forward, collapsed, collapse,
   right, toggleRight, files, browsing, terminal, create, manage, remove, model, projects, tree, visible, notices, needs, showArchived, setShowArchived, flags, change, sync }: Selection & ListActions & {
   children: ReactNode; route: Route; current?: SessionRow; title: string; back?: () => void; forward?: () => void
   collapsed: boolean; collapse(): void; right: boolean; toggleRight?: () => void; files?: () => void; browsing: boolean; terminal: boolean
@@ -66,7 +66,7 @@ export function Shell({ activeExternalIds, children, route, current, master, run
         <button aria-current={overview} onClick={() => navigate({ panel: 'home' })}><LayoutGrid/>{t('总览', 'Overview')}</button>
       </nav>
       {route.panel === 'welcome' ? <Suspense><WelcomeTree visible={visible}/></Suspense> :
-        <SessionTree hold={hover || keyboard} {...{ activeExternalIds, projects, tree, current, route, visible, notices, navigate, manage, remove, flags, change, showArchived, setShowArchived }}/>}
+        <SessionTree hold={hover || keyboard} {...{ externalRows, activeExternalIds, projects, tree, current, route, visible, notices, navigate, manage, remove, flags, change, showArchived, setShowArchived }}/>}
       {sync && <button className="side-row failed" onClick={sync}>{t('重试同步项目', 'Retry project sync')}</button>}
       <footer>
         <StatusDot state={model.online === false ? 'waiting' : model.online ? 'completed' : 'stopped'}/>
@@ -120,7 +120,6 @@ export function Shell({ activeExternalIds, children, route, current, master, run
       <div id="chat-origin"/>
       <span className="stretch"/>
       <div id="chat-actions"/>
-      <div id="live-pages"/>
       <nav className="home-segment top-tabs" aria-label={t('视图', 'Views')}>
         <button aria-pressed={route.panel === 'home' && !route.away} onClick={() => navigate({ panel: 'home' })}>{t('工作台', 'Workbench')}</button>
         <button aria-pressed={route.panel === 'live'} onClick={() => navigate({ panel: 'live' })}>{t('实时会话', 'Live sessions')}</button>

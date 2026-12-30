@@ -9,6 +9,9 @@
 * { box-sizing: border-box }
 body,h1,h2,h3,p,hr,pre { margin: 0 }
 body { overflow: hidden }
+html[data-vibrancy="true"], html[data-vibrancy="true"] body { background: transparent }
+html[data-vibrancy="true"] :where(.shell-page, .settings-wrap, .page-error, dialog) { background-color: var(--clef-surface) }
+html[data-vibrancy="true"] #root > .page-error { min-height: 100dvh }
 h1 { font-size: var(--clef-font-display); font-weight: 650; letter-spacing: -.6px }
 h2 { font-size: var(--clef-font-heading); font-weight: 600 }
 h3 { font-size: var(--clef-font-body); font-weight: 600 }
@@ -65,3 +68,25 @@ svg, .dot { flex: none }
 .undo { position: fixed; z-index: 5; bottom: 24px; left: 50%; transform: translateX(-50%); box-shadow: 0 4px 24px var(--clef-shadow); background: var(--clef-surface); padding: 12px 18px; border: 1px solid var(--clef-line); border-radius: 12px; display: flex; gap: 16px }
 .undo button { display: flex; align-items: center; color: var(--clef-accent) }
 .page-error { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 60vh }
+
+.clef-modal {
+  width: min(384px, 90vw); padding: 22px; border: 1px solid var(--clef-line); border-radius: 16px;
+  background: var(--clef-surface); color: var(--clef-ink); box-shadow: var(--clef-shadow-overlay); overflow-wrap: anywhere;
+}
+.clef-modal::backdrop { background: var(--clef-scrim) }
+.clef-modal h2 { font-size: 16px; line-height: 23px }
+.clef-modal p { margin-top: 8px; color: var(--clef-soft); font-size: 13px; line-height: 20px }
+.clef-modal footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
+.clef-modal .cf-button { min-width: 76px }
+.clef-modal .cf-button[data-tone=danger] { background: var(--clef-red); color: var(--clef-surface) }
+
+@keyframes clef-enter { from { opacity: 0; scale: .98 } }
+@keyframes clef-fade { from { opacity: 0 } }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.clef-modal, .modal, .extension-confirm, .chat-confirm)[open], #siblings:popover-open {
+    animation: clef-enter 160ms ease-out;
+  }
+  :is(.clef-modal, .modal, .extension-confirm, .chat-confirm)[open]::backdrop, #siblings:popover-open::backdrop {
+    animation: clef-fade 150ms ease-out;
+  }
+}

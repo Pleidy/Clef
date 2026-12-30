@@ -1,27 +1,11 @@
 import { expect, it } from 'vitest'
 import { liveCapacity, liveGrid, liveText } from '../src/renderer/home/live-layout'
 
-it('fills the page with one to eight sessions, giving the leading panes the spare cells', () => {
-  const { columns, capacity } = liveCapacity(1185, 814)
-  expect(capacity).toBe(8)
-  expect(Array.from({ length: capacity }, (_, i) => liveGrid(i + 1, columns))).toEqual([
-    ...[1, 2, 3, 4].map(n => ({ columns: n, rows: 1, tall: 0, span: 1 })),
-    { columns: 4, rows: 2, tall: 1, span: 2 },
-    { columns: 4, rows: 2, tall: 2, span: 1 },
-    { columns: 4, rows: 2, tall: 1, span: 1 },
-    { columns: 4, rows: 2, tall: 0, span: 1 }
-  ])
-})
-
-it('repacks narrow, short and partial pages without leaving holes or exceeding eight panes', () => {
-  for (const width of [440, 560, 840, 1120, 1900]) for (const height of [524, 814]) {
-    const { columns, capacity } = liveCapacity(width, height)
-    expect(width / columns).toBeGreaterThanOrEqual(280)
-    expect(capacity).toBeLessThanOrEqual(8)
-    for (let count = 1; count <= capacity; count++) {
-      const grid = liveGrid(count, columns)
-      expect(height / grid.rows).toBeGreaterThanOrEqual(300)
-      expect(grid.tall * 2 * grid.span + count - grid.tall).toBe(grid.columns * grid.rows)
+it('shares one row equally and scrolls beyond the fourth column regardless of height', () => {
+  for (const height of [524, 814]) {
+    for (const [width, columns] of [[440,1],[560,2],[840,3],[1120,4],[1900,4]]) {
+      expect(liveCapacity(width,height)).toEqual({columns,capacity:columns})
+      for (let n=1;n<=6;n++) expect(liveGrid(n,columns)).toEqual({columns:Math.min(n,columns),rows:1,tall:0,span:1})
     }
   }
 })

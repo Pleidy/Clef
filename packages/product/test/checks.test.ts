@@ -183,3 +183,26 @@ it.each([
   expect(result.evidence[0]?.result).toBe(expected)
   expect(result.checks).toBe(expected === 'passed' ? 'passed' : 'not-run')
 })
+
+it('only trusts diagnostic tails which preserve the command exit code', () => {
+  const preserved = 'pnpm test > tests.log 2>&1; code=$?; tail -10 tests.log | cut -c1-180; exit $code'
+  expect(verification([edit, ok(preserved)]).checks).toBe('passed')
+  expect(verification([edit, fail(preserved)]).failure?.kind).toBe('test')
+  expect(verification([edit, ok(preserved.replace('$code', '$other'))]).reason).toBe('unknown')
+  expect(verification([edit, ok(preserved.replace('exit', 'code=0; exit'))]).reason).toBe('unknown')
+  expect(verification([edit, fail('pnpm test && ./deploy.sh')]).failure?.kind).toBe('chain')
+})
+
+const packaging = 'set -e; pnpm check:artifacts > artifacts.log 2>&1; bash scripts/package.sh > package.log 2>&1; tail package.log'
+const retry = `set -e; echo checksum | shasum -a 256 -c -; bash -c 'source "$1"' "$PWD/scripts/package.sh" "$m/package-local.sh" > "$m/local.log" 2>&1 || { tail -10 "$m/local.log" | cut -c1-170; exit 1; }; tail -7 "$m/local.log"`
+it('does not blame the artifact check for a failed chain after packaging succeeds', () => {
+  const result = verification([edit, fail(packaging), ok(retry)])
+  expect(result).toMatchObject({ checks: 'not-run', reason: 'unknown', evidence: [
+    { command: 'pnpm check:artifacts && bash scripts/package.sh', result: 'failed' },
+    { command: 'bash scripts/package.sh', result: 'passed' },
+  ] })
+  expect(verification([edit, fail(packaging), ok('xcodebuild build')]).checks).toBe('failed')
+  expect(verification([edit, fail(packaging), ok(retry), ok('pnpm check:artifacts')]).checks).toBe('passed')
+  expect(verification([edit, fail('pnpm test'), ok(retry)]).checks).toBe('failed')
+  expect(verification([edit, fail(packaging), ok('bash scripts/package.sh || true')]).checks).toBe('failed')
+})

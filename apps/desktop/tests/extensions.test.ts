@@ -90,7 +90,7 @@ it('imports legacy flags only on first launch',async()=>{
   write('settings',{})
   await extensionHost(entries,ctx).initialize()
   expect(JSON.parse(readFileSync(join(dir.path,'extensions.json'),'utf8')).enabled)
-    .toEqual({modeldial:true,report:true,phone:true,remote:true,usage:true})
+    .toEqual({modeldial:true,report:true,phone:true,remote:true,usage:true,connector:false})
 })
 it('clears only declared data after disabling',async()=>{
   using dir=temp()
@@ -191,7 +191,7 @@ it('bounds shutdown during an unfinished disable',async()=>{
 })
 
 it('records offline intent, allows independent changes, times out and reconciles when the engine returns',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/sh-offline-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'sh-offline-'))
   const base=entry('base',[])
   base.engine=true
   base.manifest.data.files=['devices.json']
@@ -219,7 +219,7 @@ it('records offline intent, allows independent changes, times out and reconciles
 },15000)
 
 it('uses the last intent when re-enabled during engine shutdown',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/sh-version-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'sh-version-'))
   const base=entry('base',[],[],true)
   base.engine=true
   const host=extensionHost([base],context(dir.path))

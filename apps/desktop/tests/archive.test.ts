@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { dataVariable } from '@clef/product'
 import { expect, it, vi } from 'vitest'
 import { nativeImage } from 'electron'
-import type { TurnActivity } from '../src/ports'
+import { replyImageLinks, type TurnActivity } from '../src/ports'
 import { dialogueCache, desktopContent } from '@clef/provider-admin'
 import { recordedTurns, toolImages } from '@clef/provider-admin/turns'
 import { previewExternalImage, registerToolImage } from '../src/main/attachment-preview'
@@ -20,7 +21,7 @@ vi.mock('electron', () => ({ nativeImage: { createFromBuffer: vi.fn(() => ({
 })) } }))
 
 it('opens a Claude history image by tool slot without putting its bytes or location into the page', async()=>{
-  using home=mkdtempDisposableSync('/tmp/clef-pictures-')
+  using home=mkdtempDisposableSync(join(tmpdir(), 'clef-pictures-'))
   const file=join(home.path,'sample.jsonl')
   const data=Buffer.from('89504e470d0a1a0a','hex').toString('base64')
   const session={nativeId:'record',driver:'claude',title:'',cwd:home.path,writer:null,updatedAt:1,origin:'tui'} as const
@@ -45,7 +46,7 @@ it('opens a Claude history image by tool slot without putting its bytes or locat
 })
 
 it('keeps Claude timestamps, file reads, inline images and completed background jobs tied to tool IDs', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-steps-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-steps-'))
   vi.stubEnv(dataVariable, home.path)
   try {
     const start = '2026-01-01T00:00:00.000Z', end = '2026-01-01T00:00:02.200Z'
@@ -101,7 +102,7 @@ it('keeps Claude timestamps, file reads, inline images and completed background 
 })
 
 it('indexes 200 viewed images without decoding and seeks straight to the requested multi-block image', async()=>{
-  using home=mkdtempDisposableSync('/tmp/clef-many-images-')
+  using home=mkdtempDisposableSync(join(tmpdir(), 'clef-many-images-'))
   vi.stubEnv(dataVariable,home.path)
   try {
     vi.mocked(nativeImage.createFromBuffer).mockClear()
@@ -141,7 +142,7 @@ it('indexes 200 viewed images without decoding and seeks straight to the request
 })
 
 it('indexes one completed archive once for simultaneous readers and reads zero bytes on reopen', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-index-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-index-'))
   vi.stubEnv(dataVariable, home.path)
   try {
     mkdirSync(join(home.path, 'outputs'))
@@ -179,7 +180,7 @@ it('indexes one completed archive once for simultaneous readers and reads zero b
 })
 
 it('watches a live Pi turn before the first block exists', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-live-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-live-'))
   vi.stubEnv(dataVariable, home.path)
   const publish = vi.fn()
   const close = activity(home.path, 'pi', true, publish)
@@ -201,13 +202,14 @@ it('watches a live Pi turn before the first block exists', async () => {
 })
 
 it('collects changed workspace images once across Codex, Claude and checkpoint paths', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-images-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-images-'))
   vi.stubEnv(dataVariable, home.path)
   try {
     const root = join(home.path, 'app')
     mkdirSync(root)
     mkdirSync(join(home.path, 'outputs'))
-    for (const file of ['view.png', 'edit.jpg', 'claude.webp']) writeFileSync(join(root, file), file)
+    for (const file of ['view.png', 'claude.webp']) writeFileSync(join(root, file), file)
+    writeFileSync(join(root, 'edit.jpg'), Buffer.from('ffd8ff', 'hex'))
     writeFileSync(join(home.path, 'outside.gif'), 'private')
     symlinkSync(join(home.path, 'outside.gif'), join(root, 'link.gif'))
     const frames = [
@@ -225,13 +227,13 @@ it('collects changed workspace images once across Codex, Claude and checkpoint p
     const value = await new Promise<TurnActivity>(resolve => activity(root, 'images', false, resolve, [join(root, 'view.png')]))
     expect(value.images.filter(i => !i.stepId).map(image => image.localPath).sort()).toEqual(['claude.webp', 'edit.jpg', 'view.png'])
     const result=value.images.find(i=>!i.stepId && i.localPath==='edit.jpg')!
-    expect(await activityImage(root,'images',result.artifactId,false)).toBe('thumbnail-420')
+    expect(await activityImage(root,'images',result.artifactId,false)).toBe('thumbnail-840')
     expect(value.images.filter(i => i.stepId)).toMatchObject([{ stepId: 'a', localPath: 'view.png' }])
   } finally { vi.unstubAllEnvs() }
 })
 
 it('resolves checkout paths and live paths against a nested worktree workspace', () => {
-  using home = mkdtempDisposableSync('/tmp/clef-checkout-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-checkout-'))
   const workspace = join(home.path, 'app')
   mkdirSync(workspace)
   expect(checkoutRoot(workspace)).toBe(workspace)
@@ -253,7 +255,7 @@ it('resolves checkout paths and live paths against a nested worktree workspace',
 })
 
 it('reopens agy archives with a single tool per index and no invented subagent completions', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-archive-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-archive-'))
   vi.stubEnv(dataVariable, home.path)
   try {
     mkdirSync(join(home.path, 'outputs'))
@@ -286,7 +288,7 @@ it('reopens agy archives with a single tool per index and no invented subagent c
 })
 
 it.each(['git commit -m change', 'git push'])('keeps the full multiline title and command for a late %s', async action => {
-  using home = mkdtempDisposableSync('/tmp/clef-command-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-command-'))
   vi.stubEnv(dataVariable, home.path)
   try {
     mkdirSync(join(home.path, 'outputs'))
@@ -307,7 +309,7 @@ it.each(['git commit -m change', 'git push'])('keeps the full multiline title an
 })
 
 it('previews a Claude user image through the registered desktop range', async()=>{
-  using home=mkdtempDisposableSync('/tmp/clef-image-')
+  using home=mkdtempDisposableSync(join(tmpdir(), 'clef-image-'))
   const file=join(home.path,'sample.jsonl')
   const data=Buffer.from('89504e470d0a1a0a','hex').toString('base64')
   const session={nativeId:'record',driver:'claude',title:'',cwd:home.path,writer:null,updatedAt:1,origin:'desktop'} as const
@@ -328,7 +330,7 @@ it.each([
   ['Claude',{type:'assistant',message:{content:[{type:'tool_use',name:'TodoWrite',input:{todos:[{content:'scan',status:'in_progress'}]}}]}}],
   ['Codex',{method:'turn/plan/updated',params:{plan:[{step:'scan',status:'inProgress'}]}}]
 ] as const)('keeps structured %s checklist steps separate from operations',async(id,frame)=>{
-  using home=mkdtempDisposableSync('/tmp/clef-checklist-')
+  using home=mkdtempDisposableSync(join(tmpdir(), 'clef-checklist-'))
   vi.stubEnv(dataVariable,home.path)
   try {
     mkdirSync(join(home.path,'outputs'))
@@ -342,4 +344,54 @@ it.each([
     expect(value.steps).toEqual([])
     expect(value.plan?.steps).toEqual([{title:'scan',status:'in_progress'}])
   } finally { vi.unstubAllEnvs() }
+})
+
+it('loads answer images outside the diff by turn ID and rejects paths outside the workspace', async () => {
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-reply-images-'))
+  vi.stubEnv(dataVariable, home.path)
+  try {
+    const root = join(home.path, 'work')
+    const folder = join(root, 'docs', 'design')
+    mkdirSync(folder, { recursive:true })
+    writeFileSync(join(root, '.gitignore'), 'docs/design/*\n')
+    const png = Buffer.from('89504e470d0a1a0a','hex')
+    const first = join(folder, 'one.png')
+    for (const name of ['one.png','图 二.png','three.png','.hidden.png']) writeFileSync(join(folder, name), png)
+    writeFileSync(join(home.path,'outside.png'),png)
+    symlinkSync(join(home.path,'outside.png'), join(folder,'link.png'))
+    const text = [
+      '![one](' + first + ')', '![two](<docs/design/图 二.png>)', '![three](file://' + folder + '/three.png)',
+      '![dup](docs/design/one.png)', '![link](docs/design/link.png)', '![remote](https://example.org/a.png)',
+      '![hidden](docs/design/.hidden.png)', '![escape](../outside.png)', '![bad](%xx.png)', '[other](./missing.pdf)',
+      '~~~md', '![code](docs/design/sample.png)', '~~~',
+    ].join('\n')
+    const linked = [...replyImageLinks(text).values()]
+    expect(linked).toHaveLength(7)
+    expect(replyImageLinks('![encoded](docs/design/%E5%9B%BE%20%E4%BA%8C.png)').values().next().value).toBe('docs/design/图 二.png')
+    const value = await new Promise<TurnActivity>(done => activity(root,'design',false,done,linked))
+    expect(value.images.map(image => image.localPath)).toEqual(['docs/design/one.png','docs/design/图 二.png','docs/design/three.png'])
+    const id = value.images[0].artifactId
+    expect(await activityImage(root,'design',id,true)).toBe('data:image/png;base64,' + png.toString('base64'))
+    await expect(activityImage(root,'separate',id,true)).rejects.toThrow('image-not-in-turn')
+    writeFileSync(first,'different file')
+    await expect(activityImage(root,'design',id,true)).rejects.toThrow('image-changed')
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('rejects backslashes and C0 controls in project links but keeps spaces, Chinese and DEL',()=>{
+  const lookup=fileResolver('/project','/project',[])
+  for (const ref of ['docs/a\\b.md','docs/a%00b.md','docs/a%1fb.md'])
+    expect(lookup(ref,true)).toBeUndefined()
+  expect(lookup('docs/中文 文件.md',true)).toBe('file:///project/docs/'+encodeURIComponent('中文 文件.md'))
+  expect(lookup('docs/a%7Fb.md',true)).toBe('file:///project/docs/a%7Fb.md')
+})
+
+it('resolves explicit chat links within the project even without an edit record',()=>{
+  const lookup=fileResolver('/project','/project',[])
+  expect(lookup('docs/方案.md',true)).toBe('file:///project/docs/'+encodeURIComponent('方案.md'))
+  expect(lookup('design/17-Mac%20首次设置.png',true)).toBe('file:///project/design/17-Mac%20'+encodeURIComponent('首次设置')+'.png')
+  expect(lookup('./file.ts#L21',true)).toBe('file:///project/file.ts#L21')
+  expect(lookup('docs/方案.md')).toBeUndefined()
+  for (const ref of ['//host/file','%2e%2e/a.md','/project-other/a.md','%00','javascript:bad','file://host/a','data:text/plain,test','#section'])
+    expect(lookup(ref,true)).toBeUndefined()
 })

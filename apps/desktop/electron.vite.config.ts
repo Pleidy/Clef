@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { defineConfig } from 'electron-vite'
 import root from '../../package.json' with { type: 'json' }
@@ -19,6 +20,7 @@ export default defineConfig({
       // Electron Builder ships these production dependencies. Use their prebuilt
       // browser ESM directly when the terminal opens, without a second bundled copy.
       rolldownOptions: {
+        input: { index:resolve('src/renderer/index.html'), ...(usage && { gauge:resolve('src/renderer/gauge.html') }) },
         external: ['@xterm/xterm', '@xterm/addon-webgl'],
         output: {
           paths: {

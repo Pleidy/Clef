@@ -13,7 +13,7 @@ import { app, BrowserWindow, Menu, Notification, nativeImage, powerMonitor, powe
 import { type Counts, type Engine, type Route, type SessionRow, type SessionEvent } from '../ports'
 import { dataDirectory, dataVariable, productName } from '../resources'
 import { Sessions } from './sessions'
-import { previewExternalImage } from './attachment-preview'
+import { brainFor, previewExternalImage } from './attachment-preview'
 import { localFiles, previewResponse } from './local-file'
 import { workflowClient } from './workflows'
 import { triggerClient } from './triggers'
@@ -82,14 +82,22 @@ const center = notificationCenter(directory, store, local, navigate, (items, qui
   const title = [...summaries.values()].find(row => row.session === master)?.title ?? master
   const number = [...runs.get(master) ?? []].indexOf(delivery.runId) + 1
   return title + ' › ' + (number ? 'Run ' + String(number).padStart(2, '0') : delivery.runId)
-}, session => !!window?.isFocused() && !window.isMinimized() && !!sessions?.showing(session))
+}, session => !!window?.isFocused() && !window.isMinimized() && !!sessions?.showing(session),
+  ({delivery}) => summaries.get(JSON.stringify([delivery.runId,delivery.sessionId])),
+  ({run,taskId}) => !!taskId && [...summaries.values()].some(peer=>!peer.reused && peer.run===run && peer.state==='queued' && peer.dependsOn?.includes(taskId)))
+let externalFeed:Extract<import('@clef/contracts').ShellMessage,{type:'desktop.external'}>|undefined
 const link = shellLink(directory, center.receive, event => publish('terminal', event), value=>{
   desktop.chats = value.chats
   extensions?.activity()?.changed()
   center.setNoted(value.noted ?? [])
   publish('preferences',value)
 },()=>{publish('settingsChanged',true);extensions.settingsChanged()},event=>extensions.message(event),
-  ()=>extensions.offline(),()=>extensions.connected())
+  ()=>extensions.offline(),()=>extensions.connected(),event=>{
+    externalFeed=event
+    for(const row of event.rows)if(row.title)desktop.masterTitles.set(row.session,row.title)
+    extensions.activity()?.changed()
+    publish('externalFeed',event)
+  })
 const actions = shellActions(directory, store, local, link, center, navigate, path => service.update(path), t, keychain)
 
 
@@ -101,7 +109,7 @@ let popup: BrowserWindow | undefined
 let extensions:ReturnType<typeof extensionHost>
 const desktop:Context['desktop']={
   catalogChanged:actions.catalogChanged,mainDirectory:import.meta.dirname,home:process.env.HOME??app.getPath('home'),link,summaries,
-  notices:[],masterTitles:new Map(),chats:undefined,
+  notices:[],masterTitles:new Map(),chats:undefined,openLink:href=>actions.dispatch({method:'openLink',href}),
   popup:()=>!!popup,sessions:()=>sessions,navigate,running:()=>counts.running,locked:()=>locked,alarm:()=>extensions.alarm(),
   watch(ids){
     if (ids && !sessions) {
@@ -143,10 +151,31 @@ function returned() {
 }
 const ready = new Set<BrowserWindow>()
 
+const batches = new WeakMap<BrowserWindow, { events: SessionEvent[]; timer?: NodeJS.Timeout }>()
+
+function pushSession(win: BrowserWindow, event: SessionEvent) {
+  let batch = batches.get(win)
+  if (!batch) {
+    batch = { events: [] }
+    batches.set(win, batch)
+  }
+  batch.events.push(event)
+  if (event.kind === 'online' || event.kind === 'offline' || event.kind === 'projection' && event.reset) {
+    clearTimeout(batch.timer)
+    flushSessions(win)
+  } else batch.timer ??= setTimeout(flushSessions, 16, win)
+}
+
+function flushSessions(win: BrowserWindow) {
+  const batch = batches.get(win)!
+  batches.delete(win)
+  send(win, 'sessions', batch.events)
+}
+
 function send(win: BrowserWindow, channel: string, data: unknown) {
   if (!ready.has(win)) return
   const frame = win.webContents.mainFrame
-  if (!frame.isDestroyed() && frame.url === page) frame.send(channel, JSON.stringify(data))
+  if (!frame.isDestroyed() && frame.url === page) frame.send(channel, data)
 }
 
 function publish(channel: string, data: unknown, target?:'popup'|'window') {
@@ -225,7 +254,9 @@ function startOverview() {
   initial = []
   sessions = new Sessions(local, event => {
     if (event.kind === 'projection' && !event.session && !event.agentTurn) {
-      if (event.reset) { summaries.clear(); runs.clear(); desktop.masterTitles.clear() }
+      if (event.reset) { summaries.clear(); runs.clear(); desktop.masterTitles.clear()
+        for(const row of externalFeed?.rows??[])if(row.title)desktop.masterTitles.set(row.session,row.title)
+      }
       if(event.items.some(({item})=>item.kind==='sessionSummary'&&['completed','failed','stopped'].includes(item.value.state)))extensions.activity()?.invalidate()
       for (const { item } of event.items) {
         if (item.kind === 'sessionSummary') summaries.set(JSON.stringify([item.value.run, item.value.session]), item.value)
@@ -236,22 +267,26 @@ function startOverview() {
           runs.get(masterSessionId)!.add(run)
         }
       }
+      center.refresh()
     }
     if (event.kind==='projection' || event.kind==='block') extensions?.activity()?.changed()
     if (initial) initial.push(event)
-    else if (window) send(window, 'sessions', event)
+    else if (window) pushSession(window, event)
   })
   void sessions.connect()
   return sessions
 }
 
 function createWindow(menu: boolean) {
+  const vibrancy = !menu && process.platform === 'darwin'
   const win = new BrowserWindow({
     title: productName,
     ...(menu ? { width: 344, height: popupHeight(), frame: false, alwaysOnTop: true, resizable: false, skipTaskbar: true }
       : { width: 1440, height: 900, trafficLightPosition: { x: 17, y: 21 }, minWidth: 860, minHeight: 580, titleBarStyle: 'hiddenInset' }),
     show: false,
+    ...(vibrancy && { vibrancy: 'sidebar', visualEffectState: 'followWindow', backgroundColor: '#00000000' }),
     webPreferences: {
+      ...(vibrancy && { additionalArguments: ['--clef-vibrancy'] }),
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false, v8CacheOptions: 'bypassHeatCheck',
     },
@@ -269,7 +304,7 @@ function createWindow(menu: boolean) {
   contents.on('did-start-navigation', event => { if (event.isMainFrame) { unwatch(); ready.delete(win) } })
   contents.on('render-process-gone', unwatch)
   contents.once('destroyed', unwatch)
-  const view = menu ? new Sessions(local, event => send(win, 'sessions', event)) : sessions ?? startOverview()
+  const view = menu ? new Sessions(local, event => pushSession(win, event)) : sessions ?? startOverview()
   const brainRoot = join(process.env.HOME ?? app.getPath('home'), '.gemini', 'antigravity', 'brain')
   contents.ipc.handle('desktop', desktopHandler(contents, page, {
     extensions,
@@ -290,7 +325,7 @@ function createWindow(menu: boolean) {
     watchExternal(nativeId) {
       unwatch()
       if (!nativeId) return
-      const logs = join(brainRoot, nativeId, '.system_generated', 'logs')
+      const logs = join(brainFor(brainRoot,nativeId), nativeId, '.system_generated', 'logs')
       try {
         watcher = watch(logs, (_, file) => {
           if (file && !/^transcript(?:_full)?\.jsonl$/.test(file)) return
@@ -312,8 +347,9 @@ function createWindow(menu: boolean) {
       }
       if (call.method === 'ready') {
         ready.add(win)
+        if(externalFeed&&!menu)send(win,'externalFeed',externalFeed)
         if (!menu && initial) {
-          for (const event of initial) send(win, 'sessions', event)
+          send(win, 'sessions', initial)
           initial = undefined
         } else if (!menu) view.rendererReady()
         // React has committed the shell. Show it without waiting for compositor feedback.
@@ -342,6 +378,7 @@ function createWindow(menu: boolean) {
     win.on('restore', returned)
   }
   win.on('closed', () => {
+    clearTimeout(batches.get(win)?.timer)
     ready.delete(win)
     if (menu) { view.close(); popup = undefined }
     else {
@@ -391,12 +428,13 @@ if (!app.requestSingleInstanceLock()) {
       const item=extensions.activity()?.tray()
       const alert=extensions.alarm()
       const tooltip=(extensions.menu()?.tooltip??'')+(item?.tooltip??'')+(alert?' · '+alert:'')
-      if(lastTitle===tooltip)return
+      const key=tooltip+'\n'+(item?.key??'')
+      if(lastTitle===key)return
       const icon=item?.title&&item.image()
       tray.setImage(icon||trayIcon)
       tray.setTitle(icon?'':item?.title??'',{fontType:'monospacedDigit'})
       tray.setToolTip(productName+tooltip)
-      lastTitle=tooltip
+      lastTitle=key
     }
     const open=(id:string)=>navigate({panel:'settings',settingsPage:id as keyof typeof registry})
     let menuSize=0

@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nativeHistory } from '@clef/provider-admin'
 import { gunzipSync, zstdCompressSync } from 'node:zlib'
@@ -12,7 +13,7 @@ import { copyPath, masterCopies } from './copies.ts'
 import { providerAdmin } from './index.ts'
 
 it('records only display history at finish and at most once per minute while viewing, keeps disabled copies until master deletion', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-copy-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-copy-'))
   vi.stubEnv('HOME', home.path)
   vi.stubEnv('CLAUDE_CONFIG_DIR', join(home.path, '.claude'))
   const directory = join(home.path, 'data')
@@ -29,7 +30,7 @@ it('records only display history at finish and at most once per minute while vie
     const file = join(project, 'master.jsonl')
     const write = (text: string) => {
       rmSync(file, { force: true })
-      writeFileSync(file, JSON.stringify({ type: 'assistant', sessionId: 'master', cwd: home.path,
+      writeFileSync(file, JSON.stringify({ type: 'assistant', sessionId: 'master', cwd: home.path, timestamp: new Date(42000).toISOString(),
       raw: 'private-record', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'plan' }, { type: 'text', text }] } }))
     }
     const read = async () => (await admin.request({ type: 'provider.admin', requestId: 'r',
@@ -76,11 +77,11 @@ it('records only display history at finish and at most once per minute while vie
     write('latest')
     expect(await read()).toMatchObject({ messages: [{ text: 'latest' }] })
     rmSync(file)
-    expect(await read()).toMatchObject({ copyAt: 1000, session: { loadSession: false },
+    expect(await read()).toMatchObject({ copyAt: 1000, session: { loadSession: false, updatedAt:42000 },
       messages: [{ text: 'opened', meta: { thinking: 'plan' } }] })
     const purge = deletion(state, targets(state, 'master', true), directory, 'master')!
     await store.commit({ operationId: 'remove', target: 'deleteSession', content: {}, events: [], purge }, 'control')
-    await clean(directory, store, initialState(), preferences({}, directory))
+    await clean(directory, store, initialState(), preferences({}, directory), () => {})
     expect(existsSync(path)).toBe(false)
     write('off')
     await read()
@@ -94,7 +95,7 @@ it('records only display history at finish and at most once per minute while vie
 })
 
 it('serves another history request while sharing a large compressed read and saves a joined Codex master copy',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/clef-master-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'clef-master-'))
   const folder=join(dir.path,'sessions')
   mkdirSync(folder)
   mkdirSync(join(dir.path,'master-copies'))
@@ -124,4 +125,25 @@ it('serves another history request while sharing a large compressed read and sav
   await copies.drain()
   rmSync(file)
   expect(await open()).toMatchObject({messages:[{text:'start'},{text:'end'}],session:{loadSession:false},copyAt:expect.any(Number)})
+})
+
+it('opens only the Codex suffix and captures the complete master separately',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'clef-suffix-'))
+  const folder=join(dir.path,'sessions')
+  mkdirSync(folder)
+  mkdirSync(join(dir.path,'master-copies'))
+  const {state}=transition(initialState(),{type:'dispatch',operationId:'start',taskId:'t',runId:'r',attemptId:'a',
+    sessionId:'child',turnId:'turn',input:'go',workspaceId:dir.path,execution:{routeId:'codex'},
+    name:taskLabel({title:'Child',master_session_id:'master',master_source:'Codex'})!},1)
+  const history=nativeHistory(dir.path,'codex',()=>({writer:null}))
+  const copies=masterCopies(dir.path,()=>state,()=>true,()=>history)
+  const line=(type:string,payload:object)=>JSON.stringify({type,payload})+'\n'
+  writeFileSync(join(folder,'master.jsonl'),line('session_meta',{id:'master',source:'cli',cwd:dir.path})+
+    Array.from({length:16},(_,i)=>line('event_msg',{type:'task_started'})+line('response_item',{role:'user',content:String(i)})).join(''))
+  const page=await copies.detail('codex','master',0,4,'tail')
+  expect(page.messages).toHaveLength(4)
+  const path=copyPath(dir.path,'master')
+  expect(existsSync(path)).toBe(false)
+  await copies.drain()
+  expect(JSON.parse(gunzipSync(readFileSync(path)).toString()).messages).toHaveLength(16)
 })

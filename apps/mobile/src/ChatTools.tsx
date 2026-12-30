@@ -15,11 +15,13 @@ import { active, routeName, type Session } from './tasks'
 import { Copy } from './MessageTools'
 import { duration } from './reading'
 import { compactTokens } from './dispatch'
-import { Sheet, Option, MenuItem, MenuBreak, type Anchor } from './Sheet'
+import { Sheet, Option } from './Sheet'
+import { ActionRow, MessageActions } from './ChatMenus'
+import type { MessageAnchor } from './layout'
 import { s, Button, muted } from './ui'
 import { randomId } from './crypto'
 
-export type ToolsPage = {kind:'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:Anchor,hasFiles?:boolean}
+export type ToolsPage = {kind:'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean}
 type Job={routeId:string,profile?:string,prompt:string,after:number[]}
 const message = (e:unknown)=>e instanceof Error ? e.message : '操作未完成'
 const show = (n?:number)=>n==null?'—':n.toLocaleString()
@@ -68,7 +70,8 @@ function Assign({client,session,send,initial}:{client:Client,session:Session,sen
   </View>
 }
 
-export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
+export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bars}:{
+  bars:MessageAnchor['bars']
   client:Client,page:ToolsPage,close():void,go:(id:string,turn?:string)=>void,notify(text:string):void,onInsert():void,childrenList?:()=>void
 }){
   const row=client.summary.sessions.find(s=>s.session===page.session?.session)??page.session
@@ -149,7 +152,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
     catch{report('复制失败，请选择文字后重试')}
   }
   return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文字'||section==='对话记录'}
-    anchor={menu?page.anchor:undefined} back={section||diff||preview||merge||convert?back:undefined}>
+    anchor={menu && page.anchor ? {...page.anchor,bars} : undefined} back={section||diff||preview||merge||convert?back:undefined}>
     {!!error&&<Text style={[s.muted,{padding:12}]}>{error}</Text>}
     {busy&&<Text style={s.muted}>正在处理…</Text>}
     <View pointerEvents={busy?'none':'auto'}>
@@ -178,28 +181,21 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList}:{
         {undo&&focus&&<Option next icon="arrow.uturn.backward" title="撤销文件改动" detail="保留对话" onPress={()=>action({kind:'undo',session:id,turn:focus})}/>}
         {rewind&&focus&&<Option next icon="clock.arrow.circlepath" title="回退到这条消息之前" onPress={()=>action({kind:'rewind',session:id,turn:focus})}/>}
         <Text style={s.muted}>{undo||rewind?'先预览受影响的文件和消息，确认后才会执行。':'会话状态已变化，请返回后重新查看。'}</Text>
-      </>:focus?<>
-        {!!text&&<>
-          <MenuItem title="复制" icon="doc.on.doc" onPress={()=>copy(text)}/>
-          <MenuItem title="选择文字" icon="text.cursor" onPress={()=>visit('选择文字')}/>
-          {client.device?.access==='control'&&!row.closed&&!row.external&&!row.continuation&&
-            !client.summary.decisions.some(d=>d.sessionId===id&&d.decision.prompt.kind==='worktree')&&
-            <MenuItem icon="pencil" title="放入输入框" onPress={()=>{
-              const d=client.local.drafts[id]||{text:''}
-              client.draft(id,{...d,text:[d.text,text].filter(Boolean).join('\n')})
-              dismiss(()=>{close();onInsert()})
-            }}/>}
-        </>}
-        <MenuItem title="定位到这轮" icon="scope" onPress={()=>go(id,focus)}/>
+      </>:focus?<MessageActions copy={text ? ()=>copy(text) : undefined} select={()=>visit('选择文字')}
+        insert={text && client.device?.access==='control' && !row.closed && !row.external && !row.continuation &&
+          !client.summary.decisions.some(d=>d.sessionId===id&&d.decision.prompt.kind==='worktree') ? ()=>{
+            const d=client.local.drafts[id]||{text:''}
+            client.draft(id,{...d,text:[d.text,text].filter(Boolean).join('\n')})
+            dismiss(()=>{close();onInsert()})
+          } : undefined}>
+        <ActionRow title="定位到这轮" icon="scope" press={()=>go(id,focus)}/>
         {connected&&!info&&!error&&<Text style={[s.caption,{padding:14}]}>正在读取可用操作…</Text>}
-        {(!!availableDiff||editable&&native||retry||undo||rewind)&&<MenuBreak/>}
         {t?.restored&&<Text style={[s.caption,{padding:14}]}>本轮文件改动已撤销</Text>}
-        {!!availableDiff&&<MenuItem icon="doc.text" title="查看文件差异" onPress={()=>action({kind:'diff',session:id,turn:focus})}/>}
-        {editable&&native&&<MenuItem icon="arrow.triangle.branch" title="从这里新建会话" onPress={()=>prompt('从这里新建会话？','保留原会话，将截至这条回复的对话复制到新会话。',()=>action({kind:'fork',session:id,turn:focus}))}/>}
-        {retry&&<MenuItem icon="arrow.clockwise" title="重试失败任务" onPress={()=>prompt('重试失败任务？','将重新执行上次失败的任务。',()=>action({kind:'retry',session:id,attempt:row.attempt}))}/>}
-        {(undo||rewind)&&<MenuItem icon="arrow.uturn.backward" title={undo?'撤销与回退':'回退会话'} onPress={()=>visit('撤销与回退')}/>}
-        {!text&&!availableDiff&&!retry&&!undo&&!rewind&&!(editable&&native)&&(!connected||info)&&<Text style={[s.muted,{padding:14}]}>暂无可用操作</Text>}
-      </>:section==='导出会话'?<>
+        {!!availableDiff&&<ActionRow icon="doc.text" title="查看文件差异" press={()=>action({kind:'diff',session:id,turn:focus})}/>}
+        {editable&&native&&<ActionRow icon="arrow.triangle.branch" title="从这里新建会话" press={()=>prompt('从这里新建会话？','保留原会话，将截至这条回复的对话复制到新会话。',()=>action({kind:'fork',session:id,turn:focus}))}/>}
+        {retry&&<ActionRow icon="arrow.clockwise" title="重试失败任务" press={()=>prompt('重试失败任务？','将重新执行上次失败的任务。',()=>action({kind:'retry',session:id,attempt:row.attempt}))}/>}
+        {(undo||rewind)&&<ActionRow danger icon="arrow.uturn.backward" title={undo?'撤销与回退':'回退会话'} press={()=>visit('撤销与回退')}/>}
+      </MessageActions>:section==='导出会话'?<>
         <Text style={s.muted}>包含对话和工具记录，不含附件。</Text>
         {can&&(['markdown','json'] as const).map(format=><Option key={format} icon="square.and.arrow.up" title={format==='json'?'导出 JSON':'导出 Markdown'} onPress={()=>action({kind:'export',format,session:id})}/>)}
       </>:section==='对话记录'?<>

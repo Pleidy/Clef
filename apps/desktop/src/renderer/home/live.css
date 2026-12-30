@@ -1,25 +1,21 @@
 .shell-page > .home-board { padding:0; overflow:hidden; background:var(--home-paper) }
 .home-board .home-calm + .pane-strip { flex:0 }
-.pane-pages.home-line { font:11px var(--mono); gap:3px; white-space:nowrap; color:var(--clef-soft); -webkit-app-region:no-drag }
-.pane-pages button { width:23px; height:26px; display:grid; place-items:center }
-.pane-pages button:enabled:hover { color:var(--clef-accent) }
 .pane-strip {
-  flex:1; display:flex; min-height:0; overflow:auto hidden; scroll-snap-type:x mandatory;
+  flex:1; display:flex; min-height:0; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x proximity;
   overscroll-behavior-x:contain; scrollbar-width:none
 }
-.pane-page {
-  flex:0 0 100%; display:grid; min-width:0; scroll-snap-align:start;
-  gap:1px; background:var(--clef-line)
-}
-.pane-slot { container:slot / size; background:var(--home-paper) }
+.pane-slot { flex:0 0 calc(100% / var(--columns)); min-width:0; scroll-snap-align:start; container:slot / size; background:var(--home-paper) }
+.pane-slot + .pane-slot { border-left:1px solid var(--clef-line) }
+.pane-position { width:92px; height:3px; margin:6px auto; border-radius:4px; background:var(--clef-line) }
+.pane-position i { display:block; height:100%; border-radius:inherit; background:var(--clef-soft) }
 .pane-slot .pane {
   height:100%; overflow:hidden; --clef-surface:var(--home-paper);
   --pane-leading:calc(var(--pane-text) + 4px); --pane-pad:clamp(9px,4cqw,14px);
   --pane-height:56px; --pane-title:13px; --pane-gap:6px
 }
-.pane-page[data-count="1"] .pane { --pane-leading:24px; --pane-pad:20px; --pane-height:86px; --pane-title:19px; --pane-gap:18px }
-.pane-page[data-count="2"] .pane { --pane-leading:21px; --pane-pad:22px; --pane-height:74px; --pane-title:16px; --pane-gap:14px }
-.pane-page[data-count="3"] .pane { --pane-leading:18px; --pane-height:64px; --pane-title:15px; --pane-gap:10px }
+.pane-strip[data-count="1"] .pane { --pane-leading:24px; --pane-pad:20px; --pane-height:86px; --pane-title:19px; --pane-gap:18px }
+.pane-strip[data-count="2"] .pane { --pane-leading:21px; --pane-pad:22px; --pane-height:74px; --pane-title:16px; --pane-gap:14px }
+.pane-strip[data-count="3"] .pane { --pane-leading:18px; --pane-height:64px; --pane-title:15px; --pane-gap:10px }
 .pane-heading {
   display:grid; grid-template-columns:minmax(0,1fr); align-content:center; flex:none;
   gap:calc(var(--pane-gap) / 3); min-height:var(--pane-height);
@@ -30,15 +26,11 @@
   font-size:max(10px, var(--pane-text) - 1px); min-height:calc(28px + 1.2 * var(--pane-gap));
   gap:clamp(4px,1.5cqw,15px); color:var(--clef-soft); border-bottom:1px solid var(--clef-line)
 }
-.pane-page[data-count="4"] .pane-progress { font-size:var(--pane-text) }
+.pane-strip[data-count="4"] .pane-progress { font-size:var(--pane-text) }
 .pane-progress :is(time,span) { font-size:inherit }
 .pane-progress > span { white-space:nowrap }
 .pane-progress > span:nth-child(n+3) { border-left:1px solid var(--clef-line); padding-left:clamp(4px,1.5cqw,15px) }
-.pane-focus { flex:1; min-width:0 }
-span.pane-focus,.pane-focus summary { display:flex; align-items:center; min-width:0; gap:8px }
-.pane-focus summary { list-style:none; cursor:pointer }
-.pane-focus[open] summary svg:last-child { transform:rotate(90deg) }
-.pane-focus .rich-text { max-height:25cqh; overflow:auto; overflow-wrap:anywhere }
+.pane-focus { flex:1; display:flex; align-items:center; min-width:0; gap:8px }
 .pane-focus b { color:var(--clef-ink); font-weight:550 }
 .pane-focus svg { flex:none }
 @container slot (max-width:350px) {
@@ -65,13 +57,11 @@ span.pane-focus,.pane-focus summary { display:flex; align-items:center; min-widt
 
 .pane-slot .pane .live { max-width:calc(812px + 2 * var(--pane-pad)); padding:0 var(--pane-pad) 8px }
 .pane .live .timeline { padding:0 0 4px; min-height:20px; scrollbar-width:none }
-.pane .pane-focus .du-md,
 .pane .live .timeline :is(.turn-input,.du-md,.turn-activity,.step,.rich-text,.summary-line,
   .dispatch-list :is(b,button,strong),.du-step-title,.du-step-title .du-fill) {
   font-size:var(--pane-text); line-height:var(--pane-leading)
 }
 .pane .timeline .turn-input {
-  --bubble:light-dark(#f2f2f7,#262733); color:var(--clef-ink);
   padding:calc(3px + .7 * var(--pane-gap)) var(--pane-gap); margin:var(--pane-gap) 0 var(--pane-gap) auto; max-width:93%;
   border-radius:var(--pane-gap) var(--pane-gap) 4px var(--pane-gap)
 }
@@ -84,12 +74,10 @@ span.pane-focus,.pane-focus summary { display:flex; align-items:center; min-widt
 .pane .rich-actions button[aria-expanded=true] svg { transform:rotate(180deg) }
 .pane .timeline .clear-line { font-size:var(--pane-text); padding:4px 0 }
 .pane .timeline .turn-response { padding-bottom:0 }
+.pane .timeline .checklist { margin-top:12px }
 .pane .timeline .turn-activity { gap:6px; padding:0 3px; margin-top:var(--pane-gap); color:var(--clef-accent); overflow-wrap:anywhere }
 .pane .timeline .step { padding:2px 0 }
 .pane .timeline .step .rich-text { padding:2px 0 }
-.pane .timeline .du-md > *, .pane .timeline .du-md p { margin-block:0 3px }
-.pane .timeline .du-md li + li { margin-top:0 }
-.pane .timeline .du-md :is(h1,h2,h3,h4,h5,h6) { margin-block:6px 3px; font-size:1.1em }
 .pane .timeline .du-md :is(table,code,pre) { font-size:inherit; line-height:inherit }
 .pane .timeline .du-md :is(td,th) { padding:2px 5px }
 .pane .timeline .du-md :is(ul,ol) { padding-left:15px }

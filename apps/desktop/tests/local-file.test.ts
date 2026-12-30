@@ -1,32 +1,170 @@
-import { linkSync, mkdirSync, mkdtempDisposableSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, linkSync, mkdirSync, mkdtempDisposableSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, it, vi } from 'vitest'
-import type { NativeHistorySession } from '@clef/contracts'
+import type { AdminResult, NativeHistorySession } from '@clef/contracts'
 import type { SessionRow } from '../src/ports'
-import { localFiles, previewResponse } from '../src/main/local-file'
+import { localFiles, previewResponse, registerDeliveries, unauthorized } from '../src/main/local-file'
+import { management } from '../src/main/management'
+import { desktopHandler } from '../src/main/ipc'
 import { imageHref, viewKind } from '../src/renderer/file-viewer'
 
 function fixture(drivers: NativeHistorySession['driver'][] = []) {
-  const tmp = mkdtempDisposableSync('/tmp/clef-files-')
+  const tmp = mkdtempDisposableSync(join(tmpdir(), 'clef-files-'))
   const root = realpathSync(tmp.path)
   const project = join(root, 'project')
   const reveal = vi.fn()
   const summaries = new Map([['s', { projectId: project } as SessionRow]])
-  const files = localFiles(join(root, 'data'), join(root, 'brain'), summaries, async command => {
+  const query = vi.fn<Parameters<typeof localFiles>[3]>(async command => {
     if (command.kind !== 'detail' || !drivers.includes(command.driver)) return { kind: 'error', code: 'unknown-native-session' }
     const session: NativeHistorySession = { driver: command.driver, nativeId: command.nativeId, title: '', cwd: join(root, 'external'),
       origin: 'unknown', writer: null, updatedAt: 0 }
     return { kind: 'detail', session, messages: [], next: null }
-  }, reveal)
+  })
+  const files = localFiles(join(root, 'data'), join(root, 'brain'), summaries, query, reveal)
   function write(path: string, value: string | Buffer = 'content') {
     const file = join(root, path)
     mkdirSync(join(file, '..'), { recursive: true })
     writeFileSync(file, value)
     return pathToFileURL(file).href
   }
-  return { [Symbol.dispose]: () => tmp.remove(), files, project, root, write, reveal }
+  return { [Symbol.dispose]: () => tmp.remove(), files, project, root, write, reveal, query }
 }
+
+function delivery(nativeId: string, cwd: string, files: string[]): Extract<AdminResult, { kind: 'detail' }> {
+  return { kind: 'detail', session: { driver: 'claude', nativeId, cwd, title: '', origin: 'desktop', writer: null, updatedAt: 1 },
+    messages: [{ role: 'assistant', text: '', meta: { tools: [{ name: 'SendUserFile', status: 'done', summary: JSON.stringify(files) }] },
+      deliveries: [{ slot: 0, files }] }], next: null }
+}
+
+it('indexes a group once from engine dialogue and retains earlier sends across updates and archived pages', async () => {
+  using f = fixture(['claude'])
+  const externalId = 'pictures'
+  const png = Buffer.from('89504e470d0a1a0a', 'hex')
+  const urls = ['a','b','c'].map(name => f.write('draft/' + name + '.png', png))
+  chmodSync(fileURLToPath(urls[0]), 0o755)
+  const page = delivery(externalId, f.project, ['../draft/a.png', ...urls.slice(1).map(url => fileURLToPath(url))])
+  const link = { query: vi.fn().mockResolvedValue(page) }
+  const api = management(null!, null!, link as unknown as Parameters<typeof management>[2], null!)
+  const read = () => api.dispatch({ method: 'providerAdmin', command: { kind: 'detail', driver: 'claude', nativeId: externalId, dialogue: true } })
+  await read()
+  const image = (href: string) => expect(f.files.open({ href, externalId })).resolves.toMatchObject({ kind: 'image', src: 'data:image/png;base64,' + png.toString('base64') })
+  await Promise.all(urls.map(image))
+  await f.files.open({ href: urls[0], externalId }, true)
+  expect(f.reveal).toHaveBeenCalledWith(fileURLToPath(urls[0]))
+  expect(link.query).toHaveBeenCalledOnce()
+  expect(f.query).not.toHaveBeenCalled()
+  const next = f.write('draft/new.png', png)
+  link.query.mockResolvedValueOnce({ ...delivery(externalId, f.project, [fileURLToPath(next)]), replaceFrom: 1 })
+  await read()
+  await image(next)
+  await image(urls[0])
+  delete page.messages[0].deliveries
+  page.copyAt = 2
+  await read()
+  await image(urls[1])
+  await expect(f.files.open({ href: next, externalId })).rejects.toThrow(unauthorized)
+})
+
+it('distinguishes removed deliveries from private paths and rejects forged, failed and cross-session grants', async () => {
+  using f = fixture(['claude'])
+  const externalId = 'attachments'
+  const sent = f.write('draft/sent.txt')
+  const neighbor = f.write('draft/neighbor.txt')
+  const failed = f.write('draft/failed.txt')
+  const page = delivery(externalId, f.project, [fileURLToPath(sent)])
+  const [failure] = delivery(externalId, f.project, [fileURLToPath(failed)]).messages
+  failure.meta!.tools![0].status = 'failed'
+  page.messages.push(failure)
+  registerDeliveries(page)
+  const owner = { mainFrame: { url: 'file:///test/index.html' } }
+  const handle = desktopHandler(owner, owner.mainFrame.url, { files: f.files, sessions: null!, engine: null!, store: null!, keychain: null!, subscribeCounts: vi.fn() })
+  const read = async (href: string, extra = {}) => JSON.parse(await handle({ sender: owner, senderFrame: owner.mainFrame },
+    JSON.stringify({ method: 'readLocalFile', href, externalId, ...extra })))
+  expect(await read(neighbor, { deliveries: [{ files: [fileURLToPath(neighbor)] }] })).toHaveProperty('error')
+  expect(await read(sent, { externalId: 'other' })).toEqual({ error: unauthorized })
+  expect(await read(failed)).toEqual({ error: unauthorized })
+  expect(await read(neighbor)).toEqual({ error: unauthorized })
+  unlinkSync(fileURLToPath(neighbor))
+  unlinkSync(fileURLToPath(sent))
+  expect(await read(neighbor)).toEqual({ error: unauthorized })
+  expect(await read(sent)).toEqual({ value: { kind: 'missing' } })
+})
+
+it('retains deliveries from both pages after scrolling up in a Claude transcript', async () => {
+  using f = fixture(['claude'])
+  const externalId = 'pages'
+  const files = ['first', 'last'].map(name => f.write('draft/' + name + '.txt'))
+  const page = (index: number) => delivery(externalId, f.project, [fileURLToPath(files[index])])
+  registerDeliveries({ ...page(1), next: 1 }, 0, true)
+  registerDeliveries({ ...page(0), next: null }, 1, true)
+  for (const href of files) await expect(f.files.open({ href, externalId })).resolves.toMatchObject({ kind: 'text' })
+})
+
+it('allows an ignored delivery but rejects .git and symbolic links and confines HTML to the delivered file', async () => {
+  using f = fixture()
+  const externalId = 'report'
+  f.write('project/.gitignore', '*.txt')
+  const ignored = f.write('project/ignored.txt')
+  const git = f.write('project/.git/config')
+  const html = f.write('draft/page.html', '<p>Report</p>')
+  f.write('draft/shared.css')
+  const link = join(f.root, 'draft/link')
+  symlinkSync(fileURLToPath(ignored), link)
+  registerDeliveries(delivery(externalId, f.project, ['ignored.txt', '.git/config', fileURLToPath(html), link]))
+  const open = (href: string) => f.files.open({ href, externalId })
+  expect(await open(ignored)).toMatchObject({ kind: 'text' })
+  await expect(open(git)).rejects.toThrow(unauthorized)
+  await expect(open(pathToFileURL(link).href)).rejects.toThrow()
+  const preview = await open(html)
+  if (preview?.kind !== 'html') throw Error('missing preview')
+  expect(await (await previewResponse(new Request(preview.previewUrl))).text()).toBe(preview.text)
+  expect((await previewResponse(new Request(new URL('shared.css', preview.previewUrl)))).status).toBe(403)
+  unlinkSync(fileURLToPath(ignored))
+  expect(await open(ignored)).toEqual({ kind: 'missing' })
+})
+
+it('opens a delivery directly under the system /tmp link', async () => {
+  using f = fixture()
+  const path = join('/tmp', crypto.randomUUID() + '.txt')
+  writeFileSync(path, 'example', { flag: 'wx' })
+  try {
+    registerDeliveries(delivery('temporary', f.project, [path]))
+    expect(await f.files.open({ href: pathToFileURL(path).href, externalId: 'temporary' })).toMatchObject({ kind: 'text', text: 'example' })
+  } finally { unlinkSync(path) }
+})
+
+it('keeps project preview resources for a sent HTML file even through a linked project root', async () => {
+  using f = fixture()
+  const externalId = 'site'
+  f.write('checkout/site/index.html', '<link rel="stylesheet" href="style.css">')
+  f.write('checkout/site/style.css', 'body {}')
+  symlinkSync(join(f.root, 'checkout'), f.project)
+  registerDeliveries(delivery(externalId, f.project, ['site/index.html']))
+  const href = pathToFileURL(join(f.project, 'site/index.html')).href
+  const preview = await f.files.open({ href, externalId })
+  if (preview?.kind !== 'html') throw Error('missing preview')
+  const resource = await previewResponse(new Request(new URL('style.css', preview.previewUrl)))
+  expect(await resource.text()).toBe('body {}')
+})
+
+it('checks delivered HTML without reading its contents or displacing a preview token', async () => {
+  using f = fixture()
+  const externalId = 'check'
+  const href = f.write('draft/report.html', '<p>Report</p>')
+  registerDeliveries(delivery(externalId, f.project, [fileURLToPath(href)]))
+  const preview = await f.files.open({ href, externalId })
+  if (preview?.kind !== 'html') throw Error('missing preview')
+  await using handle = await open(fileURLToPath(href))
+  using read = vi.spyOn(Object.getPrototypeOf(handle), 'readFile')
+  for (let i = 0; i < 32; i++) expect(await f.files.exists({ href, externalId })).toBe(true)
+  expect(read).not.toHaveBeenCalled()
+  expect((await previewResponse(new Request(preview.previewUrl))).status).toBe(200)
+  unlinkSync(fileURLToPath(href))
+  expect(await f.files.exists({ href, externalId })).toBe(false)
+})
 
 it('uses engine roots and applies project restrictions to reads and reveals', async () => {
   using f = fixture()

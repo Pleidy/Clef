@@ -1,5 +1,7 @@
-import { ipcRenderer } from 'electron'
-import type { Card, GaugeModel, PanelModel } from './gauge-model'
+import type { LocalFileRequest } from '../../ports'
+import { contextBridge, ipcRenderer } from 'electron'
+import { critical } from './metric-sources'
+import type { Card, GaugeModel, PanelModel, PanelMode } from './gauge-model'
 
 const el = (id: string) => document.getElementById(id)!
 function text(node: Element, value: string) {
@@ -7,6 +9,7 @@ function text(node: Element, value: string) {
 }
 
 function meter(key: string, percent: number | null) {
+  if (key!=='left') el(key).parentElement!.classList.toggle('critical',critical(percent))
   text(el(key), percent === null ? '—' : percent + '%')
 }
 
@@ -66,61 +69,8 @@ function clone(id:string) {
   return (el(id) as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
 }
 
-function renderCard(row:HTMLElement, a:Card, detail:boolean) {
-  const find=(selector:string)=>row.querySelector<HTMLElement>(selector)!
-  const body=find('.body')
-  row.dataset.phase=a.phase
-  row.dataset.key=String(a.key)
-  if (a.open) {
-    row.setAttribute('role','button')
-    row.tabIndex=0
-    row.onclick=()=>ipcRenderer.send('openSession',a.key)
-    row.onkeydown=e=>{
-      if (detail && (e.key==='ArrowDown' || e.key==='ArrowUp')) {
-        e.preventDefault()
-        body.scrollTop+=e.key==='ArrowDown'?48:-48
-      }
-      if (e.key==='Enter'||e.key===' ') { e.preventDefault(); row.click() }
-    }
-  } else {
-    row.removeAttribute('role')
-    row.removeAttribute('tabindex')
-    row.onclick=row.onkeydown=null
-  }
-  const meta=detail ? a.source : [a.source,a.model].filter(Boolean).join('   ·   ')
-  for (const [selector,value] of [['.title',a.title],['.meta span',meta],['.short',a.progress],['footer span',a.model]]) {
-    const node=find(selector)
-    text(node,value)
-    node.title=value
-  }
-  text(find('.phase span'),a.status)
-  if (!detail) return
-  text(find('.user span'),a.user)
-  text(find('.earlier'),a.earlier)
-  text(find('.answer'),a.answer)
-  const steps=find('.steps')
-  while (steps.childElementCount>a.steps.length) steps.lastElementChild!.remove()
-  for (const [i,s] of a.steps.entries()) {
-    if (!steps.children[i]) steps.append(clone('step'))
-    const step=steps.children[i]
-    text(step.querySelector('span')!,s.title)
-    step.setAttribute('title',s.title)
-    const mark=step.querySelector('b')!
-    text(mark,s.approved ? document.documentElement.lang==='en'?'Approved':'已批准' : s.status==='failed'?'×':s.status==='running'?'…':s.status==='stopped'?'–':'✓')
-    mark.classList.toggle('error',s.status==='failed')
-    const path=step.querySelector('path')!
-    const icon=s.command ?
-      'M3 5h18v14H3z M6 9l3 3-3 3m5 0h5':'M5 2h9l5 5v15H5z M14 2v6h5 M8 12h8m-8 4h8'
-    if (path.getAttribute('d')!==icon) path.setAttribute('d',icon)
-  }
-  const heading=['waiting','completed','failed','stopped'].includes(a.phase)?a.status:a.progress
-  text(find('.note b'),heading)
-  text(find('.note div'),a.note===heading?'':a.note)
-  if (!body.hasAttribute('data-paused')) body.scrollTop=body.scrollHeight
-}
-
 function renderSections(view:PanelModel) {
-  const {stats:{en},requests,more,quotas,finished,count,usage,expanded}=view
+  const {stats:{en},requests,more,quotas,finished,usage}=view
   const t=(zh:string,english:string)=>en?english:zh
   const labels= en ? ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] : ['周日','周一','周二','周三','周四','周五','周六']
   const period=(id:string)=>id==='weekly'?t('每周','Weekly'):id==='5h'?t('5 小时','5h'):id==='pool'?t('共享','Pool'):id
@@ -142,9 +92,7 @@ function renderSections(view:PanelModel) {
   el('more').hidden=!more
   text(el('more'),t('还有 '+more+' 条',more+' more'))
   const table=el('quotas')
-  const after=requests.length && !count ? el('finished') : el('more')
-  if (table.previousElementSibling!==after) after.after(table)
-  table.hidden=!!count || !quotas.length
+  table.hidden=!quotas.length
   const windows=[...new Set(quotas.flatMap(q=>q.windows.map(w=>w.period)))].sort()
   if (!table.hidden) {
     table.style.setProperty('--cols',String(windows.length+1))
@@ -182,16 +130,8 @@ function renderSections(view:PanelModel) {
       table.append(line)
     }
   }
-  el('bottom').hidden=!count || !quotas.length && !finished.length
-  const q=quotas[0]
-  const balance=count && q?q.name+t(' 剩余',' left')+q.windows.map(w=>'　'+period(w.period)+' '+w.left+'%').join(''):''
-  text(el('balance'),el('balance').title=balance)
-  const fold=el('fold')
-  fold.hidden=!finished.length
-  fold.setAttribute('aria-expanded',String(expanded))
-  text(fold,t('最近完成 ','Recent ')+finished.length+(expanded?'　⌃':'　⌄'))
   const recent=el('finished')
-  recent.hidden=!finished.length || !!count && !expanded
+  recent.hidden=!finished.length
   text(recent.querySelector('h3')!,t('最近完成','Recent sessions'))
   while (recent.childElementCount>finished.length+1) recent.lastElementChild!.remove()
   for (const [i,r] of finished.entries()) {
@@ -208,9 +148,9 @@ function renderSections(view:PanelModel) {
     text(result,r.result)
   }
   const dist=el('usage')
-  dist.hidden=!view.distribution
-  if (view.distribution && usage) {
-    text(dist.querySelector('h3')!,t('今日用量','Usage today'))
+  dist.hidden=!usage?.providers.length
+  if (usage?.providers.length) {
+    text(dist.querySelector('h3')!,t('今日用量分布','Usage breakdown'))
     text(dist.querySelector('small')!,t('输入 + 输出　','Input + output　')+usage.total+' tokens')
     const segments=dist.querySelector('.segments')!
     const legends=el('legends')
@@ -235,8 +175,8 @@ function renderSections(view:PanelModel) {
     }
   }
   const week=el('week')
-  week.hidden=!view.week
-  if (view.week && usage) {
+  week.hidden=!usage?.days.length
+  if (usage?.days.length) {
     text(week.querySelector('h3')!,t('近 7 天','Last 7 days'))
     const max=Math.max(...usage.days.map(d=>d.value))
     const unit=max>=1e6?1e6:max>=1000?1000:1
@@ -254,62 +194,66 @@ function renderSections(view:PanelModel) {
   }
 }
 
-function bindPanel() {
+function bindPanel(render:(cards:Card[],en:boolean)=>void) {
   const panel=el('details')
   const list=el('sessions')
-  const content=el('content')
   const pin=el('pin')
+  const swap=el('switch')
   pin.onclick=()=>ipcRenderer.send('pin')
-  el('fold').onclick=()=>ipcRenderer.send('finished')
-  const prev=el('prev') as HTMLButtonElement, next=el('next') as HTMLButtonElement
-  prev.onclick=()=>ipcRenderer.send('page',false)
-  next.onclick=()=>ipcRenderer.send('page',true)
-  el('brief').onclick=()=>ipcRenderer.send('mode',false)
-  el('detail').onclick=()=>ipcRenderer.send('mode',true)
+  swap.onclick=()=>ipcRenderer.send('mode')
+  el('collapse').onclick=()=>ipcRenderer.send('collapse')
   panel.onmouseleave=()=>ipcRenderer.send('leave')
-  let first=0,end=0
-  function briefRows() {
-    const height=list.firstElementChild?.clientHeight
-    if (!height || panel.classList.contains('detailed')) return
-    const top=content.scrollTop-list.offsetTop
-    const from=Math.max(0,Math.floor(top/height))
-    const to=Math.max(0,Math.ceil((top+content.clientHeight)/height))
-    if (from===first && to===end) return
+  let columns=0,count=0,first=0,end=0
+  function visible() {
+    if (!columns || !list.clientWidth) return
+    const step=(list.clientWidth+12)/columns
+    const from=Math.floor((list.scrollLeft+12.5)/step)
+    const to=Math.min(count,Math.ceil((list.scrollLeft+list.clientWidth-.5)/step))
+    el('thumb').style.transform='translateX('+100*list.scrollLeft/(list.clientWidth+12)+'%)'
+    if (first===from && end===to) return
     first=from
     end=to
-    ipcRenderer.send('briefRows',first,end)
+    ipcRenderer.send('visible',from,to)
   }
-  content.onscroll=briefRows
-  new ResizeObserver(briefRows).observe(content)
-  const resize = new ResizeObserver(entries => {
-    for (const {target} of entries) if (!target.hasAttribute('data-paused')) target.scrollTop=target.scrollHeight
-  })
-  const rendered=new WeakMap<Element,string>()
-  let trend='',sections=''
+  list.onscroll=visible
+  new ResizeObserver(visible).observe(list)
+  let trend='',sections='',cards=''
   ipcRenderer.on('panel',(_,view:PanelModel)=>{
-    const {stats:s,columns,count,start,end}=view
+    const {stats:s,mode}=view
     const t=(zh:string,en:string)=>s.en?en:zh
+    const live=mode==='live'
     document.documentElement.lang=t('zh-CN','en')
     panel.hidden=false
     pin.setAttribute('aria-label',pin.title=view.pinned?t('取消固定','Unpin panel'):t('固定面板','Pin panel'))
     pin.setAttribute('aria-pressed',String(view.pinned))
-    const reveal=view.expanded && el('fold').getAttribute('aria-expanded')!=='true'
-    const signature=JSON.stringify([s.en,count,view.requests,view.more,view.quotas,view.finished,view.expanded,view.usage,view.distribution,view.week])
+    el('collapse').setAttribute('aria-label',el('collapse').title=t('收起','Collapse'))
+    text(swap,live?t('用量与状态','Usage'):t('实时会话','Live sessions'))
+    text(el('heading'),live?t('实时会话','Live sessions'):t('用量与系统状态','Usage & system'))
+    el('content').hidden=live
+    el('live').hidden=!live
+    columns=view.columns
+    count=view.count
+    const revisions=JSON.stringify([s.en,...view.cards.map(c=>[c.key,c.rev,c.bodyRev])])
+    if (cards!==revisions) {
+      cards=revisions
+      render(view.cards,s.en)
+    }
+    if (live) {
+      text(el('total'),String(count))
+      text(el('pending'),view.more?t('待处理 ','Pending ')+view.more:'')
+      el('empty').hidden=!!count
+      text(el('empty'),t('暂无实时会话','No live sessions'))
+      list.style.setProperty('--columns',String(columns))
+      el('position').hidden=count<=columns
+      if (count>columns) el('thumb').style.width=100*columns/count+'%'
+      requestAnimationFrame(visible)
+      return
+    }
+    first=end=0
+    text(el('total'),'')
+    text(el('pending'),'')
+    const signature=JSON.stringify([s.en,view.requests,view.more,view.quotas,view.finished,view.usage])
     if (sections!==signature) {sections=signature;renderSections(view)}
-    list.style.height=view.sessions+'px'
-    panel.classList.toggle('detailed',!!columns)
-    panel.classList.toggle('wide',columns>1)
-    el('modes').hidden=!count
-    el('brief').setAttribute('aria-pressed',String(!columns))
-    el('detail').setAttribute('aria-pressed',String(!!columns))
-    text(el('brief'),t('简要','Brief'))
-    text(el('detail'),t('详细','Detail'))
-    el('pages').hidden=!columns || count<=columns
-    text(el('range'),(start+1)+'–'+end+' / '+count)
-    prev.disabled=!start
-    next.disabled=end===count
-    prev.setAttribute('aria-label',t('上一页','Previous page'))
-    next.setAttribute('aria-label',t('下一页','Next page'))
     text(el('detailRAM'),t('内存','RAM'))
     meter('detailCPU',s.cpu)
     meter('detailMemory',s.memory)
@@ -320,50 +264,28 @@ function bindPanel() {
     }
     if (trend!==s.trend.join()) { trend=s.trend.join(); sparkline(s.trend) }
     text(el('recent'),t('近 40 秒','Last 40 s'))
-    text(el('today'),t('今日','Today'))
-    text(el('source'),s.remaining!==null && s.source?t('额度 · ','Quota · ')+s.source:'')
-    el('source').title=s.source
+    text(el('today'),t('今日用量','Usage today'))
+    text(el('tokens'),(view.usage?.total ?? '0')+' tokens')
     text(el('inputLabel'),t('输入','Input'))
     text(el('outputLabel'),t('输出','Output'))
     text(el('peakLabel'),t('峰值 / 秒','Peak / s'))
     text(el('input'),s.input)
     text(el('output'),s.output)
     text(el('peak'),s.peak)
-    const keys=new Set(view.cards.map(a=>String(a.key)))
-    for (const node of list.querySelectorAll('article')) if (!keys.has(node.dataset.key!)) {
-      resize.unobserve(node.querySelector('.body')!)
-      node.remove()
-    }
-    for (const [i,a] of view.cards.entries()) {
-      const existing=list.querySelector<HTMLElement>('[data-key="'+a.key+'"]')
-      const row=existing ?? clone('session')
-      if (row!==list.children[i]) list.insertBefore(row,list.children[i] ?? null)
-      const {rate,elapsed,...content}=a
-      text(row.querySelector(columns?'footer strong':'.meta span:nth-child(2)')!,rate)
-      text(row.querySelector(columns?'footer span:last-child':'.meta span:last-child')!,elapsed)
-      const key=columns+JSON.stringify(content)
-      if (rendered.get(row)===key) continue
-      renderCard(row,a,!!columns)
-      if (!existing) {
-        const body=row.querySelector<HTMLElement>('.body')!
-        let previous=body.scrollTop
-        body.onscroll=()=>{
-          if (body.scrollHeight-body.clientHeight-body.scrollTop<4) body.removeAttribute('data-paused')
-          else if (body.scrollTop<previous) body.setAttribute('data-paused','')
-          previous=body.scrollTop
-        }
-        resize.observe(body)
-      }
-      rendered.set(row,key)
-    }
-    if (reveal) el('finished').scrollIntoView({block:'nearest'})
-    if (!columns) briefRows()
   })
 }
 
 // Native draggable regions swallow clicks. Capture the pointer instead, with
 // a little tolerance for hand movement and a separate keyboard click path.
-function bindDial(dial: HTMLElement, toggle: () => void) {
+function bindDial(dial: HTMLElement, toggle: (mode:PanelMode) => void) {
+  function zone(y:number) {
+    const rect=dial.getBoundingClientRect()
+    return y<rect.top+rect.height/2?'live':'info'
+  }
+  dial.onpointerleave=()=>{delete dial.dataset.hover}
+  dial.onkeydown=e=>{
+    if(e.key==='ArrowDown'||e.key==='ArrowUp') toggle(e.key==='ArrowUp'?'live':'info')
+  }
   let start: PointerEvent | undefined
   let moved = false
   dial.onpointerdown = e => {
@@ -373,6 +295,7 @@ function bindDial(dial: HTMLElement, toggle: () => void) {
     dial.setPointerCapture(e.pointerId)
   }
   dial.onpointermove = e => {
+    dial.dataset.hover=zone(e.clientY)
     if (!start || start.pointerId !== e.pointerId) return
     if (!moved) {
       if (Math.hypot(e.screenX - start.screenX, e.screenY - start.screenY) < 4) return
@@ -385,7 +308,22 @@ function bindDial(dial: HTMLElement, toggle: () => void) {
     start = undefined
     dial.classList.remove('moving')
   }
-  dial.onclick = e => { if (!moved || e.detail === 0) toggle() }
+  dial.onclick = e => { if (!moved || e.detail === 0) toggle(e.detail===0?'live':zone(e.clientY)) }
+}
+
+if (location.hash==='#panel') {
+  contextBridge.exposeInMainWorld('gauge',{
+    bind:bindPanel,open:(key:number,child?:string)=>ipcRenderer.send('openSession',key,child),
+  })
+  contextBridge.exposeInMainWorld('clef',{
+    openLink:(href:string)=>ipcRenderer.invoke('openLink',href),
+    previewExternalImage:(id:string,file:string,original:boolean)=>ipcRenderer.invoke('externalImage',id,file,original),
+    activityImage:(turn:string,id:string,original:boolean)=>ipcRenderer.invoke('activityImage',turn,id,original),
+    previewAttachment:(ref:string,original:boolean,_digest:undefined,session:string,turn:string)=>ipcRenderer.invoke('attachment',session,turn,ref,original),
+    readLocalFile:({href,externalId}:LocalFileRequest)=>ipcRenderer.invoke('image',href,externalId),
+    localFileExists:({href,externalId}:LocalFileRequest)=>ipcRenderer.invoke('exists',href,externalId),
+    revealLocalFile:({href}:LocalFileRequest)=>ipcRenderer.invoke('openLink',href),
+  })
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -397,10 +335,10 @@ window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('keydown',e=>{
     if (e.key==='Escape') ipcRenderer.send('collapse')
   })
-  if (location.hash==='#panel') return bindPanel()
+  if (location.hash==='#panel') return
   const card = document.querySelector('main')!
   const scale = makeScale()
-  const toggle = () => ipcRenderer.send('toggleGauge')
+  const toggle = (mode:PanelMode) => ipcRenderer.send('toggleGauge',mode)
   const dial = el('dial')
   bindDial(dial, toggle)
   el('close').onclick = () => ipcRenderer.send('hideGauge')
@@ -418,7 +356,7 @@ window.addEventListener('DOMContentLoaded', () => {
     card.style.setProperty('--scale', String(s.scale))
     el('close').title = t('关闭悬浮窗', 'Close gauge')
     el('close').setAttribute('aria-label', el('close').title)
-    dial.setAttribute('aria-label', s.expanded ? t('收起详情','Hide details') : t('展开详情','Show details'))
+    dial.setAttribute('aria-label', t('上半区或上箭头查看实时会话，下半区或下箭头查看用量','Top or Up for live sessions, bottom or Down for usage'))
     dial.setAttribute('aria-expanded', String(s.expanded))
     text(el('status'), s.dialStatus)
     el('status').title = s.status

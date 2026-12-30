@@ -5,7 +5,7 @@ import { type Master } from './model'
 export const phases = ['running', 'waiting', 'completed', 'failed'] as const
 export function childPhase(row: SessionRow | NativeAgent): typeof phases[number] {
   if (['failed','stopped','unknown'].includes(row.state)) return 'failed'
-  if (row.state === 'waiting' || 'pending' in row && row.pending) return 'waiting'
+  if (row.state === 'waiting' || 'pending' in row && row.pending && row.merge !== 'ready') return 'waiting'
   return row.state === 'completed' ? 'completed' : 'running'
 }
 

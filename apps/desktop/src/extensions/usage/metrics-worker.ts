@@ -28,8 +28,7 @@ const transcripts=new TranscriptWatch((path,discover)=>{
   if(discover||!files.has(path))reload=true
   else updates.add(path)
   schedule()
-})
-setInterval(()=>transcripts.sweep(),3000).unref()
+},()=>!!work)
 
 const cooldownFile=join(directory,'local-status.json')
 const failures=new Set<MetricSource>()
@@ -84,6 +83,7 @@ function schedule() {
     else step()
   },350)
 }
+const excluded=/(^|\/)(node_modules|\.git|worktrees|venv|cache|bin|artifacts|plugins)(\/|$)/
 function observe(root:string,cache?:string) {
   try {
     const w=watch(root,{recursive:!cache},(event,name)=>{
@@ -91,11 +91,13 @@ function observe(root:string,cache?:string) {
         if(name!==cache)return
         cacheDirty=dirty=true
       } else {
+        if(name&&excluded.test(name))return
         if(name&&!/\.(jsonl|json|db|sqlite3?)(-wal)?$/.test(name))return
         const path=name?join(root,name.replace(/-wal$/,'')):''
         if(!files.has(path)||event==='rename')reload=true
         else updates.add(path)
       }
+      transcripts.wake()
       schedule()
     })
     w.on('error',()=>{w.close();errors++})
@@ -119,7 +121,7 @@ function accept(source:MetricSource,path:string){
 }
 // Never recurse through an agent's entire installation or working copies.
 function descend(id:MetricSource,path:string){
-  if(/(^|\/)(node_modules|\.git|worktrees|venv|cache|bin|artifacts|plugins)(\/|$)/.test(path))return false
+  if(excluded.test(path))return false
   switch(id){
     case 'agy':return /^[^/]+(\/\.system_generated(\/logs)?)?$/.test(path)
     case 'hermes':return /^profiles(\/[^/]+)?$/.test(path)

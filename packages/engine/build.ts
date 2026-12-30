@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -12,7 +13,9 @@ const worker = fileURLToPath(import.meta.resolve('@clef/store/worker'))
 const mcp = fileURLToPath(import.meta.resolve('@clef/mcp/main'))
 const cli = fileURLToPath(import.meta.resolve('@clef/cli/main'))
 await build({
-  entryPoints: { index: 'src/index.ts', 'clef-host': host, worker, cli, mcp, search: 'src/search/worker.ts', status: 'src/provider-admin/status.ts' },
+  entryPoints: { index: 'src/index.ts', 'clef-host': host, worker, cli, mcp, search: 'src/search/worker.ts', status: 'src/provider-admin/status.ts',
+    ...existsSync('src/extensions/connector/index.ts') ? { 'connector-http': fileURLToPath(import.meta.resolve('@clef/mcp/http')) } : {},
+  },
   define: { __ORCHESTRATION_SKILL__: JSON.stringify(await readFile('../mcp/SKILL.md', 'utf8')) },
   outdir: 'dist', bundle: true, platform: 'node', format: 'esm', target: 'node24',
   // jsonc-parser's UMD entry delegates relative requires to the caller.

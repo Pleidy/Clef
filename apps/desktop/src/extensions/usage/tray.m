@@ -23,10 +23,10 @@ static napi_value memory(napi_env env, napi_callback_info info) {
 }
 
 // Reserve the same slot as values change. Only enabled columns take space.
-static void text(NSString *s, CGFloat x, CGFloat width, BOOL caption) {
+static void text(NSString *s, CGFloat x, CGFloat width, BOOL caption, NSColor *color) {
   NSDictionary *attrs = @{
     NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:caption ? 7.5 : 9.5 weight:NSFontWeightSemibold],
-    NSForegroundColorAttributeName: [NSColor colorWithWhite:0 alpha:caption ? 0.74 : 1]
+    NSForegroundColorAttributeName: [color colorWithAlphaComponent:caption ? 0.74 : 1]
   };
   NSMutableAttributedString *line = [[NSMutableAttributedString alloc] initWithString:s attributes:attrs];
   // Keep the rate unit on the number's baseline and its slash inside the 18 pt icon.
@@ -54,17 +54,19 @@ static void text(NSString *s, CGFloat x, CGFloat width, BOOL caption) {
   [NSGraphicsContext restoreGraphicsState];
 }
 
-static CGFloat column(NSString *label, NSString *value, CGFloat width, CGFloat x, BOOL draw) {
+static CGFloat column(NSString *label, NSString *value, CGFloat width, CGFloat x, BOOL draw, NSColor *color) {
   if (!value.length) return x;
   x+=3;
   if (draw) {
-    text(label,x,width,YES);
-    text(value,x,width,NO);
+    text(label,x,width,YES,color);
+    text(value,x,width,NO,color);
   }
   return x+width;
 }
 
 static CGFloat layout(NSString * __strong *values, BOOL draw) {
+  BOOL cpu=[values[11] isEqualToString:@"1"], mem=[values[12] isEqualToString:@"1"];
+  NSColor *ink=(cpu || mem) && [values[10] isEqualToString:@"1"] ? NSColor.whiteColor : NSColor.blackColor;
   CGFloat x=14;
   if (draw) {
     NSBezierPath *mark = [NSBezierPath bezierPath];
@@ -78,31 +80,31 @@ static CGFloat layout(NSString * __strong *values, BOOL draw) {
     }
     [mark moveToPoint:NSMakePoint(8,9)];
     [mark lineToPoint:NSMakePoint(12,9)];
-    [NSColor.blackColor setStroke];
+    [ink setStroke];
     [mark stroke];
     if (values[9].length) {
-      [NSColor.blackColor setFill];
+      [ink setFill];
       [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(0,0,4,4)] fill];
     }
   }
-  x=column(@"tok/s",values[0],20,x,draw);
-  x=column(@"CPU",values[1],22,x,draw);
-  x=column(values[6],values[2],22,x,draw);
-  x=column(values[3],values[4],24,x,draw);
-  x=column(@"▶",values[5],16,x,draw);
-  x=column(@"↓",values[7],40,x,draw);
-  x=column(@"↑",values[8],40,x,draw);
+  x=column(@"tok/s",values[0],20,x,draw,ink);
+  x=column(@"CPU",values[1],22,x,draw,cpu ? NSColor.systemRedColor : ink);
+  x=column(values[6],values[2],22,x,draw,mem ? NSColor.systemRedColor : ink);
+  x=column(values[3],values[4],24,x,draw,ink);
+  x=column(@"▶",values[5],16,x,draw,ink);
+  x=column(@"↓",values[7],40,x,draw,ink);
+  x=column(@"↑",values[8],40,x,draw,ink);
   return x+1;
 }
 
 // Draw only when displayed values change. The template's alpha works on both light and dark menu bars.
 static napi_value draw(napi_env env, napi_callback_info info) {
   @autoreleasepool {
-    size_t n=10;
-    napi_value args[10], result;
+    size_t n=13;
+    napi_value args[13], result;
     napi_get_cb_info(env,info,&n,args,NULL,NULL);
-    if (n!=10 || !NSThread.isMainThread) return NULL;
-    NSString *values[10];
+    if (n!=13 || !NSThread.isMainThread) return NULL;
+    NSString *values[13];
     for (size_t i=0;i<n;i++) {
       char value[64]={0};
       if (napi_get_value_string_utf8(env,args[i],value,sizeof(value),NULL)!=napi_ok) return NULL;

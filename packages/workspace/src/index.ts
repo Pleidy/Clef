@@ -2,11 +2,12 @@ import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, mkdtempDisposable, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
-import { branch, existingCommit, git, keyFile, pathsOf, rev } from './git.ts'
+import { dirname, join, relative, resolve } from 'node:path'
+import { branch, existingCommit, git, keyFile, pathsOf, rev, stageShadow } from './git.ts'
 import type { MergePreview, TurnChanges, WorktreeDecision } from '@clef/contracts'
 
 export * from './restore.ts'
+export * from './maintenance.ts'
 export * from './publish.ts'
 
 const author = ['-c', 'user.name=Clef', '-c', 'user.email=clef@localhost']
@@ -61,13 +62,21 @@ export async function openWorktree({ project, path, branch: name }: Worktree) {
 async function snapshot(cwd: string, ref: string, shadow?: string) {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'clef-index-'))
   const index = join(dir.path, 'index')
-  const parent = await existingCommit(cwd, 'HEAD', shadow)
-  if (parent) await git(cwd, ['read-tree', parent], index, shadow)
-  await git(cwd, ['add', '-A'], index, shadow)
+  const parent = shadow ? undefined : await existingCommit(cwd, 'HEAD')
+  let oversized: string[] = []
+  if (shadow) {
+    const paths = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'], index, shadow)
+    oversized = await stageShadow(cwd, paths.split('\0').filter(Boolean), (args, input) => git(cwd, args, index, shadow, input))
+  } else {
+    if (parent) await git(cwd, ['read-tree', parent], index)
+    await git(cwd, ['add', '-A'], index)
+  }
   const tree = (await git(cwd, ['write-tree'], index, shadow)).trim()
-  const commit = (await git(cwd, [...author, 'commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', ref], undefined, shadow)).trim()
+  // A retried capture may find its ref already written before confirmation.
+  const message = oversized.length && ref.startsWith('refs/clef/checkpoints/') ? ref + '\n\n' + JSON.stringify(oversized) : ref
+  const commit = (await git(cwd, [...author, 'commit-tree', tree, ...(parent ? ['-p', parent] : [])], undefined, shadow, message + '\n')).trim()
   await git(cwd, ['update-ref', ref, commit], undefined, shadow)
-  return commit
+  return { commit, oversized }
 }
 
 export async function repository(cwd: string) {
@@ -89,7 +98,14 @@ async function repositoryKey(cwd: string) {
 }
 
 export async function withRepository<T>(cwd: string, run: () => Promise<T>) {
-  const key = await repositoryKey(cwd)
+  return exclusive(await repositoryKey(cwd), run)
+}
+
+export function withShadow<T>(shadow: string, run: () => Promise<T>) {
+  return exclusive(resolve(shadow), run)
+}
+
+async function exclusive<T>(key: string, run: () => Promise<T>) {
   const before = writers.get(key)
   const done = Promise.withResolvers<void>()
   writers.set(key, done.promise)
@@ -109,29 +125,42 @@ export async function waitForRepository(cwd: string) {
 }
 
 // Non-Git workspaces keep their object store outside the user's directory.
-export async function shadowRepository(cwd: string, directory: string) {
-  if (await repository(cwd)) return
-  const path = join(directory, 'checkpoints', createHash('sha256').update(cwd).digest('hex'))
-  await mkdir(path, { recursive: true })
-  try {
-    await git(cwd, ['init', '--bare', '--quiet', path])
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-    throw error
+async function shadowRepository(cwd: string, directory: string, path: string) {
+  for (const dir of [dirname(path), path]) {
+    await mkdir(dir, { recursive: true })
+    if (!(await lstat(dir)).isDirectory()) throw new Error('unsafe-shadow-path')
   }
+  await git(cwd, ['init', '--bare', '--quiet', path])
   const data = relative(cwd, directory)
-  const excluded = ['.git', '.clef', 'node_modules', '.venv', '__pycache__']
-  if (data && !data.startsWith('..')) excluded.push('/' + data + '/')
+  const excluded = ['.git', '.clef', 'node_modules', '.venv', 'venv', '__pycache__', '.build', 'DerivedData',
+    'target', 'dist', 'build', 'out', '.next', '.nuxt', '.turbo', '.cache', '.parcel-cache', '.gradle',
+    'Pods', 'Carthage', '*.dSYM', '*.xcarchive', '*.app', '*.dmg', '*.pkg', '*.ipa', '*.zip', '*.tar.gz',
+    '*.sqlite-wal', '*.sqlite-shm', '.DS_Store']
+  if (data && data !== '..' && !data.startsWith('../')) excluded.push('/' + data + '/')
   await writeFile(join(path, 'info/exclude'), excluded.join('\n') + '\n')
-  return path
 }
 
-export async function beginTurn(cwd: string, turnId: string, shadow?: string) {
-  if (shadow || await repository(cwd)) return snapshot(cwd, 'refs/clef/bases/' + turnId, shadow)
+type Base = { base: string; shadow?: string; baseOversized?: string[] }
+export function beginTurn(cwd: string, turnId: string, directory: string): Promise<Base>
+export function beginTurn(cwd: string, turnId: string): Promise<string | undefined>
+export async function beginTurn(cwd: string, turnId: string, directory?: string) {
+  const ref = 'refs/clef/bases/' + turnId
+  if (await repository(cwd)) {
+    const { commit } = await snapshot(cwd, ref)
+    return directory ? { base: commit } : commit
+  }
+  if (!directory) return
+  const shadow = resolve(directory, 'checkpoints', createHash('sha256').update(cwd).digest('hex'))
+  return withShadow(shadow, async () => {
+    await shadowRepository(cwd, directory, shadow)
+    const { commit: base, oversized } = await snapshot(cwd, ref, shadow)
+    return { shadow, base, baseOversized: oversized }
+  })
 }
 
 export function hasSnapshot(cwd: string, base: string, shadow?: string) {
-  return git(cwd, ['cat-file', '-e', base], undefined, shadow).then(() => true, () => false)
+  const check = () => git(cwd, ['cat-file', '-e', base], undefined, shadow).then(() => true, () => false)
+  return shadow ? withShadow(shadow, check) : check()
 }
 
 function fileStats(raw: string): TurnChanges['files'] {
@@ -163,7 +192,14 @@ async function worktreeStatus(cwd: string) {
   return { dirty: tracked || added.length > 0, added, skipped }
 }
 
-export async function checkpoint(cwd: string, { concurrent, ...turn }: Pick<TurnChanges, 'attemptId' | 'turnId' | 'base'> & { concurrent?: boolean },
+type Capture = Pick<TurnChanges, 'attemptId' | 'turnId' | 'base'> & { concurrent?: boolean; baseOversized?: string[] }
+
+export function checkpoint(cwd: string, turn: Capture, worktree?: Worktree, shadow?: string) {
+  const save = () => capture(cwd, turn, worktree, shadow)
+  return shadow ? withShadow(shadow, save) : save()
+}
+
+async function capture(cwd: string, { concurrent, baseOversized, ...turn }: Capture,
   worktree?: Worktree, shadow?: string): Promise<TurnChanges & { skipped?: string[] }> {
   const ref = 'refs/clef/checkpoints/' + turn.turnId
   let commit = await existingCommit(cwd, ref, shadow)
@@ -179,22 +215,30 @@ export async function checkpoint(cwd: string, { concurrent, ...turn }: Pick<Turn
     commit = await rev(cwd, 'HEAD')
     await git(cwd, ['update-ref', ref, commit], undefined, shadow)
   }
-  if (!commit) commit = await snapshot(cwd, ref, shadow)
+  let endOversized: string[] = []
+  if (!commit) {
+    const saved = await snapshot(cwd, ref, shadow)
+    commit = saved.commit
+    endOversized = saved.oversized
+  } else if (shadow) {
+    const body = (await git(cwd, ['show', '-s', '--format=%b', commit], undefined, shadow)).trim()
+    if (body) endOversized = JSON.parse(body)
+  }
   // Git can pair a deletion in one session with an addition in another as a rename.
   const renames = concurrent ? ['--no-renames'] : []
   const files = fileStats(await git(cwd, ['diff', '--numstat', '-z', ...renames, turn.base, commit], undefined, shadow))
   const skipped = status?.skipped
-  const changes = { ...turn, commit, files, diffRef: 'diff/' + turn.turnId }
-  if (!skipped?.length) return changes
-  // A prior local snapshot can contain files that were never added to the branch.
-  return { ...changes, skipped, files: files.filter(f => !skipped.includes(f.path) && !(f.from && skipped.includes(f.from))) }
+  const excluded = new Set([...baseOversized ?? [], ...endOversized, ...skipped ?? []])
+  const changes = { ...turn, commit, files: files.filter(f => !excluded.has(f.path) && !(f.from && excluded.has(f.from))), diffRef: 'diff/' + turn.turnId }
+  return skipped?.length ? { ...changes, skipped } : changes
 }
 
 export async function turnDiff(cwd: string, { base, commit, files }: TurnChanges, shadow?: string) {
   if (!files.length) return ''
   const root = shadow ? cwd : await rev(cwd, '--show-toplevel')
   const renames = files.some(f => f.from) ? [] : ['--no-renames']
-  return git(root, ['diff', '--no-ext-diff', '--no-color', ...renames, base, commit, '--', ...pathsOf(files)], undefined, shadow)
+  const diff = () => git(root, ['diff', '--no-ext-diff', '--no-color', ...renames, base, commit, '--', ...pathsOf(files)], undefined, shadow)
+  return shadow ? withShadow(shadow, diff) : diff()
 }
 
 export async function preview({ path, project }: Worktree, artifactId: string): Promise<MergePreview> {
@@ -233,17 +277,7 @@ export async function mergeReview({ project }: Worktree, { targetHead, head }: M
   return { conflicts }
 }
 
-// An external merge resolves the prompt, but is never permission to remove a checkout.
-export async function containsPreview(tree: Worktree, prior: MergePreview, current: MergePreview) {
-  if (current.artifactId !== prior.artifactId || current.branch !== tree.branch || prior.branch !== tree.branch ||
-      current.targetBranch !== prior.targetBranch || current.head !== prior.head || prior.targetHead === prior.head ||
-      current.targetHead === prior.targetHead) return false
-  const ancestor = (head: string) => git(tree.project, ['merge-base', '--is-ancestor', head, current.targetHead])
-    .then(() => true, () => false)
-  return await ancestor(prior.head) && await ancestor(prior.targetHead) &&
-    await branch(tree.project) === prior.targetBranch && await rev(tree.project, 'HEAD') === current.targetHead &&
-    await branch(tree.path) === tree.branch && await rev(tree.path, 'HEAD') === prior.head
-}
+export { containsPreview } from './integrated.ts'
 
 // Discard archives the result only. Removing a worktree is a separate, explicit operation.
 export async function applyDecision(worktree: Worktree, artifactId: string, choice: WorktreeDecision) {

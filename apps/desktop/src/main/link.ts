@@ -10,7 +10,7 @@ export const consumerId = bundleId + '.notifications'
 export function shellLink(directory: string, notices: (items: DesktopNotice[], quickReplies: QuickNotice[]) => void,
   output: (event: TerminalEvent) => void, preferences?: (value:import('@clef/contracts').ListPatch)=>void,
   settings?:()=>void, extra?:(event:ShellMessage)=>void,
-  disconnected?:()=>void, connected?:()=>void) {
+  disconnected?:()=>void, connected?:()=>void, external?:(event:Extract<ShellMessage,{type:'desktop.external'}>)=>void) {
   let stopped=false, backoff=400
   let retry: NodeJS.Timeout | undefined
   function offline() {
@@ -62,6 +62,7 @@ export function shellLink(directory: string, notices: (items: DesktopNotice[], q
             requests.get(message.requestId)?.resolve(message)
             requests.delete(message.requestId)
             return
+          case 'desktop.external':return external?.(message)
           case 'desktop.preferences': return preferences?.(message.value)
           case 'desktop.settings': return settings?.()
           case 'desktop.notices': return notices(message.items, message.quickReplies ?? [])

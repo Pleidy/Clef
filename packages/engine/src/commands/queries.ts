@@ -1,4 +1,5 @@
-import type { SessionData } from '../session-features/state.ts'
+import { displayedChecks, displayedVerification } from '../session-features/checks.ts'
+import type { SessionData, TurnData } from '../session-features/state.ts'
 import { buildNumber } from '@clef/product'
 import { relative, resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -148,7 +149,7 @@ export function views(store: Store, services: CommandServices, epoch = 0) {
       const { turnId } = turn
       push({ id: turnId, kind: 'state', state: status(turn) })
       if (turn.outcome && turn.checkpoint !== 'committed') {
-        push({ id: 'check/' + turnId, kind: 'check', state: turn.outcome.checks })
+        push({ id: 'check/' + turnId, kind: 'check', state: displayedChecks(state.turns[turnId] ?? turn) ?? turn.outcome.checks })
       }
       if (turn.outcome && !outcomes.has(turnId)) {
         outcomes.add(turnId)
@@ -190,6 +191,7 @@ export function views(store: Store, services: CommandServices, epoch = 0) {
     if (query.kind === 'worktree') {
       const decision = state.decisions[decisionId(query.decision)]
       if (decision?.request.kind !== 'worktree') return { state: 'rejected', summary: 'unknown-request' }
+      if (decision.status === 'void' && decision.reason === 'merged-externally') return { state: 'merged' }
       if (decision.status === 'void') return { state: 'rejected', summary: decision.reason }
       return { state: decision.status === 'delivered' ? state.turns[decision.turnId].merge : 'pending' }
     }
@@ -222,9 +224,15 @@ export function views(store: Store, services: CommandServices, epoch = 0) {
       .filter(a => stream.startsWith('session/') ? a.sessionId === id : state.tasks[a.taskId].runId === id)
       .map(a => a.attemptId)
     const ids = new Set(attemptIds)
-    const hidden = new Set(Object.values(state.turns).filter((t: import('../session-features/state.ts').TurnData) =>
-      t.hidden && ids.has(t.attemptId)).map(t=>t.turnId))
-    const generation = 1 + epoch + hidden.size
+    const hidden = new Set<string>()
+    let revised = false
+    for (const turn of Object.values(state.turns) as TurnData[]) {
+      if (!ids.has(turn.attemptId)) continue
+      if (turn.hidden) hidden.add(turn.turnId)
+      if (turn.verification && displayedVerification(turn.verification) !== turn.verification) revised = true
+    }
+    // A phone can reconnect with a cursor past a corrected historical check.
+    const generation = 1 + epoch + hidden.size + Number(revised)
     const cached = streams.get(stream)
     const index = cached?.generation === generation ? cached : create(generation)
     streams.set(stream, index)

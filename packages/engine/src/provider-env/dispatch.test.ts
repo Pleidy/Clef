@@ -3,13 +3,14 @@ import { once } from 'node:events'
 import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ProcessRegistry } from '@clef/host/ownership'
 import { expect, it, vi } from 'vitest'
 import { openLedger } from '../ledger.ts'
 
 it('rejects unsupported permissions before creating a session', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-permission-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-permission-'))
   const ledger = await openLedger(dir.path)
   try {
     for (const routeId of ['codex', 'dsh', 'pi', 'agy', 'gemini']) {
@@ -23,7 +24,7 @@ it('rejects unsupported permissions before creating a session', async () => {
 })
 
 it('dispatches a named proxy over ACP, a single exec with EOF and a direct conversation with history', async () => {
-  using dir = mkdtempDisposableSync('/tmp/c4-route-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'c4-route-'))
   const file = (name: string) => join(dir.path, name)
   const key = randomBytes(24).toString('hex')
   const seen: string[][] = []
@@ -96,7 +97,7 @@ if (process.argv[2] === 'run') {
 })
 
 it('dispatches profiles sharing a model ID to their own local service with its own key', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-scope-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-scope-'))
   const seen: string[] = []
   const keys = new Map(['a','b'].map(id => [id,randomBytes(16).toString('hex')]))
   await using api = createServer(async (req,res) => {

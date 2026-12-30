@@ -10,7 +10,8 @@ import { Attachments } from './Activity'
 import { counts, FileChanges } from './FileChanges'
 import { Response } from './Markdown'
 import { Failure, Entry, Prompt, ReplyFooter, SteerLabel, type MessageMenu } from './MessageTools'
-import { ChecklistRows } from './Checklist'
+import { Running } from './Running'
+import { ChecklistCard, ChecklistRows } from './Checklist'
 import { useRound, useReadingModal, useDisclosure } from './Reader'
 import { Exchange, Step } from './Steps'
 import { useDismissal } from './Motion'
@@ -27,9 +28,14 @@ type Props={
   onLink?(id:string,turn?:string):void
   earlier?(indices:number[],display:(steps:ProcessStep[])=>boolean):Promise<number>
   agent?(id:string):void
+  running?:boolean
+  startedAt?:number
   reply?:boolean
   tasks?:ReactNode
   decisions?:ReactNode
+  deliveries?:ReactNode
+  historyNotes?:string[]
+  historical?:boolean
   tail?:ReactNode
   bubbles?:Map<string,string>
   headings?:Map<string,string>
@@ -69,27 +75,32 @@ function Thumb({picture,open,extra,index,expanded}:{picture:Picture,open():void,
   </Pressable>
 }
 
-function Summary({items,expanded,toggle,images=[],total=0,open,selected}:{
+function Summary({items,expanded,toggle,images=[],total=0,open,selected,running}:{
+  running?:ReactNode
   items:{category:string,text:string}[],expanded:boolean,toggle():void,images?:Picture[],total?:number,open?(i:number):void,selected?:number
 }) {
   const {width,fontScale}=useWindowDimensions()
   const [measured,measure]=useState<number>()
-  const line=compactLine(items,total,measured ?? width-sizes.margin*2,fontScale)
+  const available=measured ?? width-sizes.margin*2
+  const line=compactLine(items,total,available,fontScale)
+  const visible=running ? Math.min(total,available>=380?3:2) : line.visible
   return <View style={[s.row,{gap:0,marginVertical:fontScale>1?3:-6}]} onLayout={e=>measure(e.nativeEvent.layout.width)}>
     <Pressable style={[s.row,{flex:1,minHeight:44,gap:4}]} accessibilityRole="button"
-      accessibilityLabel={items.map(i=>i.text).join('，')} accessibilityState={{expanded}} onPress={toggle}>
+      accessibilityLabel={running ? undefined : items.map(i=>i.text).join('，')} accessibilityState={{expanded}} onPress={toggle}>
+      {running ?? <>
       <Text numberOfLines={line.lines} adjustsFontSizeToFit={fontScale<=1} style={[s.summary,{flexShrink:1}]}>{line.text}{line.lines===2 && (expanded?' ⌄':' ›')}</Text>
       {line.lines===1 && <Icon name={expanded?'chevron.down':'chevron.right'} size={12} color={colors.muted}/>}
+      </>}
     </Pressable>
-    {images.slice(0,line.visible).map((p,i)=><Thumb picture={p} key={i} index={i} expanded={selected===i}
-      extra={i===line.visible-1?line.extra:0} open={()=>open!(i)}/>)}
+    {images.slice(0,visible).map((p,i)=><Thumb picture={p} key={i} index={i} expanded={selected===i}
+      extra={i===visible-1?total-visible:0} open={()=>open!(i)}/>)}
   </View>
 }
 
-function Section({data,index,indices}:{data:Props,index:number,indices:number[]}) {
+function Section({data,index,indices,running}:{data:Props,index:number,indices:number[],running?:ReactNode}) {
   const {client,session,turn,activity,earlier,agent}=data
   const segment=turn.segments[index]
-  const items=formatCounts(segment.counts)
+  const items=formatCounts(segment.counts,false,false)
   const {modal,dismiss}=useDismissal()
   const [opened,set]=useState(false)
   const [selected,select]=useState<number>()
@@ -139,11 +150,12 @@ function Section({data,index,indices}:{data:Props,index:number,indices:number[]}
   const pictures=useMemo(()=>needsMore && steps ? steps.flatMap(step=>step.images ?? [])
     .map(ref=>processPicture(client,session,turn.id,ref,activity)) : preview,[needsMore,steps,preview])
   return <>
-    <Summary items={items} expanded={opened} toggle={()=>set(true)} total={segment.imageCount} images={preview}
+    <Summary running={running} items={items} expanded={opened} toggle={()=>set(true)} total={segment.imageCount} images={preview}
       selected={selected} open={select}/>
     {needsMore && !steps && !failed && <Text style={s.caption}>正在读取图片…</Text>}
     {(opened || needsMore && failed) && <Sheet multiline
-      title={formatCounts(segment.counts.map(c=>({...c,failed:0}))).map(i=>i.text).join('，')} modal={modal} close={()=>{set(false);select(undefined)}}>
+      title={formatCounts(segment.counts).map(i=>i.text).join('，') || turn.running!} modal={modal} close={()=>{set(false);select(undefined)}}>
+      {!turn.fileCount && <HistoryNotes notes={data.historyNotes}/>}
       {failed ? <Button quiet title="读取失败，点按重试" onPress={()=>retry(n=>n+1)}/> :
         missing ? <Text style={s.caption}>更早的 {missing} 步未显示</Text> :
         (earlier ? missing==null : !steps) && <Text style={[s.caption,!steps && {minHeight:44}]}>
@@ -157,7 +169,21 @@ function Section({data,index,indices}:{data:Props,index:number,indices:number[]}
   </>
 }
 
-function Files({client,session,turn}:Props) {
+function HistoryNotes({notes}:{notes?:string[]}) {
+  return notes?.map((line,i)=><Text key={i} selectable style={[s.caption,{paddingVertical:5}]}>{line}</Text>)
+}
+
+function HistoryDetails({notes}:{notes:string[]}) {
+  const [open,toggle]=useDisclosure()
+  return <>
+    <Pressable style={s.tap} accessibilityRole="button" accessibilityState={{expanded:open}} onPress={toggle}>
+      <Text style={s.caption}>{open?'收起执行记录':'查看执行记录'}</Text>
+    </Pressable>
+    {open && <HistoryNotes notes={notes}/>}
+  </>
+}
+
+function Files({client,session,turn,historyNotes}:Props) {
   const [open,set]=useState(false)
   useReadingModal(open)
   const title='已修改 '+turn.fileCount+' 个文件'
@@ -170,6 +196,7 @@ function Files({client,session,turn}:Props) {
       <Icon name="chevron.right" size={12} color={colors.muted}/>
     </Pressable>
     {open && <Sheet multiline title="文件改动" close={()=>set(false)}>
+      <HistoryNotes notes={historyNotes}/>
       <FileChanges files={turn.files} total={turn.fileCount} client={client} session={session} turn={turn.id}/>
     </Sheet>}
   </>
@@ -193,7 +220,32 @@ export const Process=memo(function Process(data:Props) {
   const plan=!live && turn.checklist
   const fold=turn.collapsible || !!plan && turn.status==='completed' && !turn.error && turn.finalStart===0 && !!turn.result.length
   const round=useRound(turn.id,live,fold)
+  const [selected,select]=useState<number>()
+  useReadingModal(selected!=null)
+  const refs=turn.segments.slice(0,turn.finalStart).flatMap(segment=>{
+    const loaded=segment.steps?.flatMap(step=>step.images ?? [])
+    return loaded?.length ? loaded : segment.images ?? []
+  })
+  const pictures=useMemo(()=>refs.map(ref=>processPicture(client,session,turn.id,ref,activity)),
+    [client,session,turn.id,activity,JSON.stringify(refs)])
   const groups=detailGroups(turn.segments)
+  const end=turn.finalStart
+  const last=turn.segments.length-1
+  const active=data.running && turn.status!=='waiting'
+  if(active && turn.running && end===last+1 && last>=0 && !groups.has(last))groups.set(last,[last])
+  const merged=active && groups.has(last)
+  const status=active ? <Running startedAt={turn.startedAt ?? data.startedAt}
+    label={turn.running || '思考中'}>
+    {merged && <Icon name="chevron.right" size={12} color={colors.muted}/>}
+  </Running> : undefined
+  const checklist=live && !!turn.checklist?.steps.length && <ChecklistCard plan={turn.checklist}/>
+  const text=turn.result.join('\n\n')
+  const files=<>
+    {turn.fileCount>0 && <Files {...data}/>}
+    <Attachments client={client} activity={activity} body={text}/>
+  </>
+  const records=!turn.fileCount && !groups.size ? [...data.historyNotes ?? []] : []
+  if(turn.status==='failed' && data.historical && turn.error)records.push(turn.error)
   const body=turn.segments.map((part,i)=>{
     const exchange=part.exchange
     const indices=groups.get(i)
@@ -207,29 +259,32 @@ export const Process=memo(function Process(data:Props) {
           <SteerLabel/>
         </View>)}
       {!!part.text && <Response onMenu={menu} onLink={onLink} text={part.text} activity={activity}/>}
-      {part.truncated && <Button title="读取完整正文" quiet onPress={()=>client.read(part.ref?.replace(/^segment\//,'body/') ?? 'body/'+i+'/'+turn.id)}/>}
-      {indices && <Section data={data} index={i} indices={indices}/>}
+      {merged && i===last && <>{data.decisions}{files}{checklist}</>}
+      {indices && <Section data={data} index={i} indices={indices} running={merged && i===last ? status : undefined}/>}
     </View>
   })
-  const text=turn.result.join('\n\n')
-  const end=turn.finalStart
   return <View style={{gap:6,marginTop:round.heading?4:6}}>
-    {round.heading && <Summary items={heading(turn)} expanded={round.expanded} toggle={round.toggle}/>}
+    {round.heading && <Summary items={heading(turn)} expanded={round.expanded} toggle={round.toggle}
+      total={round.expanded?0:pictures.length} images={round.expanded?[]:pictures} open={select} selected={selected}/>}
+    {selected!=null && pictures[selected] && <Gallery pictures={pictures} start={selected} close={()=>select(undefined)}/>}
     {round.expanded && body.slice(0,end)}
-    {round.expanded && data.decisions}
+    {round.expanded && !merged && data.decisions}
     {plan && fold && round.expanded && <ChecklistRows plan={plan} still/>}
     <View collapsable={false} ref={round.result} style={{gap:12}}>
+      {data.deliveries}
       {body.slice(end)}
       {plan && !fold && <>
         <Summary items={[{category:'plan',text:'任务清单 · 已完成 '+plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]}
           expanded={open} toggle={toggle}/>
         {open && <ChecklistRows plan={plan} still/>}
       </>}
-      {turn.fileCount>0 && <Files {...data}/>}
-      <Attachments client={client} activity={activity} body={text}/>
+      {!merged && files}
       {turn.status==='stopped' && <View style={[s.row,{marginTop:-6}]}><View style={{flex:1}}><Entry name="stop.fill" label="已停止"/></View>{data.tail}</View>}
-      {turn.status==='failed' && <Failure text={turn.error} onMenu={menu} reason={failureReason(turn.error)}>{data.tail}</Failure>}
-      {data.reply && !live && (text && turn.status==='completed' ? <ReplyFooter text={text} onMenu={menu}>{data.tasks}</ReplyFooter> : data.tasks)}
+      {records.length>0 && <HistoryDetails notes={records}/>}
+      {turn.status==='failed' && !data.historical && <Failure text={turn.error} onMenu={menu} reason={failureReason(turn.error)}>{data.tail}</Failure>}
+      {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} onMenu={menu}/>}
+      {data.tasks}
+      {!merged && <>{checklist}{status}</>}
     </View>
   </View>
 })

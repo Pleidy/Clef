@@ -191,15 +191,16 @@ test('startup recovers only disposable, unreferenced files and keeps watermarks,
     await store.registerCache(file, file.id === 'owned' ? ['task', 'run'] : [])
   }
   await store.reference('owned', 'task', false)
-  for (const name of ['outputs', 'attachments', 'diagnostics', 'worktrees']) {
+  for (const name of ['outputs', 'attachments', 'diagnostics', 'worktrees', 'checkpoints']) {
     writeFileSync(join(directory, name, 'user-data'), 'keep')
   }
   const usage = await store.usage()
   expect(usage.database).toBeGreaterThan(0)
   expect(usage.wal).toBeGreaterThan(0)
   expect(usage).toMatchObject({
-    outputs: 16, indexes: 3, attachments: 4, diagnostics: 4, worktrees: 4, reclaimable: 9,
+    outputs: 16, indexes: 3, attachments: 4, diagnostics: 4, worktrees: 4, checkpoints: 4, reclaimable: 9,
   })
+  expect((await store.usage({ includeCheckpoints: false })).checkpoints).toBe(0)
   await store.close()
   store = await openStore(directory, clock)
   expect(await store.usage()).toMatchObject({ outputs: 10, indexes: 0, reclaimable: 0 })
@@ -303,4 +304,62 @@ test('trigger approval is conditional on both revision and pending status', asyn
     store.updateTrigger({ ...approved, status: 'rejected' }, 'pending_approval'),
   ])).toEqual([true, false])
   expect(await store.trigger(event.id)).toEqual(approved)
+})
+
+test('ephemeral output persists without a receipt and retries of external commands stay idempotent', async () => {
+  const output = { ...command('output', 'projection'), ephemeral: true }
+  const first = await store.commit(output, 'control')
+  expect(await store.receipt(output.operationId)).toBeNull()
+  expect((await store.commit(output, 'control')).lastSeq).toBe(first.lastSeq! + 1)
+  const external = command('dispatch')
+  const receipt = await store.commit(external, 'control')
+  expect(await store.commit(external, 'control')).toEqual(receipt)
+  expect(await store.events({ sessionId: 'one' })).toHaveLength(1)
+})
+
+test('prunes only internal receipts in batches and keeps outbox references and deletion rejections', async () => {
+  const db = new DatabaseSync(join(directory, 'clef.sqlite'), { readOnly: true })
+  try {
+    expect(db.prepare("SELECT name FROM pragma_index_info('outbox_operation')").all()).toEqual([{ name: 'operation_id' }])
+  } finally { db.close() }
+  for (const prefix of ['projection', 'agent']) await store.commit(command('old', prefix), 'control')
+  const linked = await store.commit({ ...command('linked', 'agent'), ephemeral: true,
+    outbox: [{ id: 'effect', payload: null }] }, 'control')
+  const external = await store.commit(command('external', 'two'), 'control')
+  const deleted = await store.commit({ ...command('dispatch'), ephemeral: true,
+    wire: { type: 'receipt', digest: 'hash', operationId: 'dispatch', recordedAt: 1,
+      result: { status: 'accepted', sessionId: 'one' } } }, 'control')
+  const purge = await store.commit({ ...command('remove', 'two'), ephemeral: true, purge: {
+    sessions: ['one'], attempts: [], turns: [], tasks: [], runs: [], decisions: [], effects: [],
+    deliveries: [], batches: {}, cleanup: 'cleanup/delete-one', files: {},
+  } }, 'control')
+  expect(await store.pruneInternalReceipts(1)).toEqual({ deleted: 1, more: true })
+  expect(await store.pruneInternalReceipts(1)).toEqual({ deleted: 1, more: false })
+  for (const prefix of ['projection', 'agent']) expect(await store.receipt(prefix + '/old')).toBeNull()
+  for (const item of [external, linked]) expect(await store.receipt(item.operationId)).toEqual(item)
+  expect(await store.receipt(purge.operationId)).toMatchObject({ accepted: true })
+  expect(await store.receipt(deleted.operationId)).toMatchObject({
+    accepted: false, wire: { result: { status: 'rejected', reason: 'session-deleted' } },
+  })
+})
+
+test('reclaim vacuums free pages and truncates WAL alongside the open read-only connection', async () => {
+  const saved = await store.commit(command('keep'), 'control')
+  const writes = Array.from({ length: 80 }, (_, i) => store.commit({
+    operationId: 'projection/' + i, target: 'x'.repeat(4096), events: [], content: null,
+  }))
+  vi.advanceTimersByTime(16)
+  await Promise.all(writes)
+  await store.checkpoint()
+  const before = await store.usage()
+  expect(before.reclaimable).toBeGreaterThan(0)
+  await store.pruneInternalReceipts(79)
+  const free = await store.usage()
+  expect(free.reclaimable).toBeGreaterThan(4096 * 79)
+  const after = await store.reclaim()
+  expect(after.database).toBeLessThan(before.database)
+  expect(after).toMatchObject({ wal: 0, reclaimable: 0 })
+  expect(await store.pruneInternalReceipts()).toEqual({ deleted: 0, more: false })
+  expect(await store.receipt(saved.operationId)).toEqual(saved)
+  expect(await store.events({ sessionId: 'one' })).toHaveLength(1)
 })

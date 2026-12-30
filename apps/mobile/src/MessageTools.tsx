@@ -1,12 +1,13 @@
-import { type ReactNode, useEffect, useState, useRef, useCallback } from 'react'
+import { type ReactNode, useContext, useEffect, useState, useRef, useCallback } from 'react'
 import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
-import { Sheet, anchorAt, MenuItem, type Anchor } from './Sheet'
+import { Sheet, anchorAt } from './Sheet'
+import { MessageActions } from './ChatMenus'
 import { colors, sizes } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 import { promptText } from './reading'
-import { fileSections } from './layout'
-import { useDisclosure } from './Reader'
+import { fileSections, type BubbleFrame, type MessageAnchor } from './layout'
+import { ReadingBars, useDisclosure, useReadingModal } from './Reader'
 
 export function useCopy() {
   const [notice, set] = useState('')
@@ -31,26 +32,30 @@ export function Copy({ text, label }: { text: string, label: string }) {
   </Pressable>
 }
 
-export type MessageMenu = (text:string,event?:GestureResponderEvent)=>void
+export type MessageMenu = (text:string,event?:GestureResponderEvent,bubble?:BubbleFrame)=>void
+
+function TextMenu({text,anchor,close,copy}:{text:string,anchor:MessageAnchor,close():void,copy():void}) {
+  const [select,show]=useState(false)
+  const bars=useContext(ReadingBars)
+  useReadingModal(true)
+  return <Sheet title="消息选项" anchor={select?undefined:{...anchor,bars}} full={select} close={close}>
+    {select ? <Text selectable style={s.text}>{text}</Text> :
+      <MessageActions copy={()=>{close();copy()}} select={()=>show(true)}/>}
+  </Sheet>
+}
 
 export function useMessageMenu(text:string,onMenu?:MessageMenu) {
-  const [anchor,open]=useState<Anchor>()
-  const [select,show]=useState(false)
+  const [anchor,open]=useState<MessageAnchor>()
   const {copy,notice}=useCopy()
   const current=useRef({text,onMenu})
   current.current={text,onMenu}
-  const menu=useCallback((e?:GestureResponderEvent)=>{
+  const menu=useCallback((e?:GestureResponderEvent,bubble?:BubbleFrame)=>{
     const {text,onMenu}=current.current
-    if(onMenu)onMenu(text,e)
-    else open(e?anchorAt(e):{x:24,y:120})
+    if(onMenu)onMenu(text,e,bubble)
+    else open({message:e?anchorAt(e):{x:24,y:120},bubble})
   },[])
   const panel=<>
-    {anchor && <Sheet title="消息选项" anchor={select?undefined:anchor} full={select} close={()=>{open(undefined);show(false)}}>
-      {select ? <Text selectable style={s.text}>{text}</Text> : <>
-        <MenuItem icon="doc.on.doc" title="复制" onPress={()=>{open(undefined);void copy(text)}}/>
-        <MenuItem icon="text.cursor" title="选择文字" onPress={()=>show(true)}/>
-      </>}
-    </Sheet>}
+    {anchor && <TextMenu text={text} anchor={anchor} close={()=>open(undefined)} copy={()=>copy(text)}/>}
     {!!notice && <Text style={s.caption} accessibilityLiveRegion="polite">{notice}</Text>}
   </>
   return {menu,panel}
@@ -117,8 +122,15 @@ export function Prompt({ text, onMenu }: { text: string, onMenu?:MessageMenu }) 
 function Bubble({text,menu}:{text:string,menu:ReturnType<typeof useMessageMenu>['menu']}) {
   const [open, toggle] = useDisclosure()
   const [long, setLong] = useState(false)
-  return <View style={s.prompt}>
-    <Text {...messageActions(menu)} style={s.promptText} numberOfLines={long && !open ? 5 : undefined}
+  const bubble=useRef<React.ComponentRef<typeof View>>(null)
+  function showMenu(e?:GestureResponderEvent) {
+    const frame=bubble.current?.getBoundingClientRect()
+    if (!frame?.width || !frame.height) return menu(e)
+    const {x,y,width,height}=frame
+    menu(e,{x,y,width,height})
+  }
+  return <View ref={bubble} collapsable={false} style={s.prompt}>
+    <Text {...messageActions(showMenu)} style={s.promptText} numberOfLines={long && !open ? 5 : undefined}
       onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 5) setLong(true) }}>{promptText(text)}</Text>
     {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4 }]} onPress={toggle}>
       <Text style={[s.caption, { color: colors.promptInk }]}>{open ? '收起' : '展开全文'}</Text>

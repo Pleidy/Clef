@@ -67,6 +67,7 @@ function sections() {
     ['projects','folders',t('项目通知','Project notifications'),'项目目录 默认项目 目录 添加项目 重命名 静音 mute folder rename default MCP'],
     ['projects','conflict',t('写入冲突','Write conflicts'),'工作区 并行 排队 workspace queue parallel'],
     ['projects','worktree',t('工作树根目录','Worktree directory'),'工作区 文件夹 workspace folder'],
+    ['integrations','updates',t('客户端集成更新','Client integration updates'),'派发技能 MCP 配置 一键更新 检查更新 撤销 update skills'],
     ['integrations','assistant',t('Gemini 桌面端','Gemini desktop'),'外部主控助手 MCP 复制启动命令 接入 setup'],
     ['integrations','triggers',t('事件监听','Triggers'),'本机文件投递监听 审批 允许的执行端 工作目录 通知 安全边界 approval inbox policy'],
     ['integrations','uninstalled',t('未安装的执行端','Missing providers'),'接入 MCP install'],
@@ -79,6 +80,7 @@ function sections() {
     ['general','sleep',t('休眠执行端','Sleep idle providers'),'空闲 手机 连接 睡眠 phone idle'],
     ['maintenance','updates',t('检查更新','Check for updates'),'Clef 版本 version'],
     ['maintenance','package',t('安装本地更新包','Install local update'),'选择更新包 package'],
+    ['maintenance','externalDiscovery',t('发现外部会话','Discover external chats'),'Codex Claude Antigravity 外部会话 历史 discovery'],
     ['maintenance','storage',t('存储','Storage'),'清理 缓存 回收 统计 cache reclaim'],
     ['maintenance','copies',t('主会话副本','Conversation copies'),'保存外部 master'],
     ['maintenance','diagnostics',t('本机引擎','Local engine'),'诊断 导出 核对 日志 连接 logs export diagnostics'],
@@ -187,9 +189,13 @@ export default function Settings({ close, service, online, route, open, language
     </div>
   </main>
   if (first || !close) return content
-  const dismiss = () => { if (canLeaveProfile()) close() }
+  const dismiss = async () => { if (await canLeaveProfile()) close() }
   return <dialog ref={present} className="prefs-dialog" aria-label={t('设置','Settings')}
-    onCancel={e => { e.preventDefault(); dismiss() }}
+    onCancel={e => {
+      if (e.target !== e.currentTarget) return
+      e.preventDefault()
+      void dismiss()
+    }}
     onClick={e => { if (e.target === e.currentTarget) {
       const rect = e.currentTarget.getBoundingClientRect()
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) dismiss()

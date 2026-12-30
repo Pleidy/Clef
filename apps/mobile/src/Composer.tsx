@@ -10,12 +10,14 @@ import { DraftFiles, Outgoing } from './Outgoing'
 import { ModelSheet } from './ModelSheet'
 import { ProjectPicker, projectLabels, temporary } from './ProjectPicker'
 import { currentModel, effortLevels } from './models'
-import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './Sheet'
+import { Option, Sheet, MenuItem } from './Sheet'
+import { AttachmentMenu } from './ChatMenus'
+import { QuotaButton, useQuota } from './Quota'
 import { ComposerCard } from './ComposerCard'
 import { numberedOption, replyContext } from './conversation'
 import { composerExecution, permissionLabel, type ApprovalMode } from './permissions'
 import { colors, sizes } from './theme'
-import { modelWidth } from './layout'
+import { composerInset, modelWidth } from './layout'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, Icon, s, Tap } from './ui'
 
@@ -63,7 +65,13 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const draft = useSyncExternalStore(client.subscribeDraft,()=>client.local.drafts[key]) ?? { text: '' }
   const input = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [focused, focus] = useState(false)
-  const [anchor, setAnchor] = useState<Anchor>()
+  const [fromAdd,setFromAdd]=useState(false)
+  const [barHeight,measureBar]=useState(sizes.capsule+sizes.model)
+  function showAttachments(){
+    Keyboard.dismiss()
+    setFromAdd(true)
+    setMenu('添加内容')
+  }
   const lastFocus = useRef(focusRequest)
   useEffect(() => {
     if (lastFocus.current === focusRequest) return
@@ -91,22 +99,31 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
     const id = client.send({ ...draft, project: project || undefined, execution }, session, undefined, mode)
     if (quick && id) setAnswer({key:quick.key,id})
   }
+  const [importing,setImporting]=useState(false)
   async function attach(source: Parameters<typeof pick>[0]) {
-    const host = client.current
+    const host = client.local
+    const target = client.attachmentTarget(key)
+    setImporting(true)
     try {
       const added = await pick(source)
       if (!added.length) return
-      if (client.current?.deviceId !== host?.deviceId) {
+      if (client.local !== host) {
         for (const item of added) if ('file' in item) storage.remove(item)
         return
       }
-      const current = client.local.drafts[key] ?? draft
+      const id=target()
+      const current = client.local.drafts[id] ?? (id===key ? draft : {text:''})
       const {photos, errors} = selectFiles(current.photos ?? [], added, storage.remove)
-      client.draft(key, { ...current, project, execution, photos })
+      client.draft(id, { ...(id===key ? {project,execution} : {}), ...current, photos })
       if (errors.length) Alert.alert('已跳过以下附件', errors.join('\n'))
     } catch (error) { client.issue(error instanceof Error && error.message.includes('相机') ? error.message : '附件读取失败，请重新选择。') }
+    finally { setImporting(false) }
   }
   function close() { setMenu('') }
+  const adding=menu==='添加内容'
+  const pickAfterDismiss=(source:Parameters<typeof pick>[0])=>()=>dismiss(()=>{close();void attach(source)})
+  const referenceFile=()=>toggle('引用文件')
+  const referenceSession=()=>{setSearch('');toggle('引用会话')}
   const choose = (preset: Execution, permission?: ApprovalMode) => {
     if (session && (!session.execution || session.execution.routeId !== preset.routeId || session.execution.serviceId!==preset.serviceId)) {
       destination(preset)
@@ -136,7 +153,12 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const { width:screenWidth } = useWindowDimensions()
   const safe=useSafeAreaInsets()
   const available=screenWidth-safe.left-safe.right-2*sizes.margin
+  const quota=useQuota(client,execution && {...execution,model:execution.model ?? current?.defaultModel})
+  const modelSpace=available-(quota?sizes.tap:0)
   const [suffix,measure]=useState(0)
+  // The launch draft clears before the first upload finishes. The session row
+  // may also arrive after the receipt, while the confirmed input is already available.
+  const launching = !session && (!!client.selected || client.local.messages.some(m=>m.key===key))
   const suggestions = !focused && !draft.text && !photos.length
   const provider = routeName(client.local.catalog, execution?.routeId ?? session?.provider ?? '执行端')
   const strength = levels.length === 1 ? levels[0] : effort
@@ -150,9 +172,13 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const option = numberedOption(draft.text,quick?.group)
   const queued = !!session && active(session)
   const steer = client.online && queued && client.timeline?.steer && !draft.override
-  const disabled = block || !session && !execution?.permissionMode || !draft.text.trim() && !photos.length
+  const disabled = importing || block || !session && !execution?.permissionMode || !draft.text.trim() && !photos.length
   return <>
-    {!session && <>
+    {launching && <ScrollView key={key} style={{flex:1}} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+      contentContainerStyle={{paddingHorizontal:sizes.margin,paddingTop:25,paddingBottom:12,gap:12}}>
+      <Outgoing client={client} id={key}/>
+    </ScrollView>}
+    {!session && !launching && <>
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
         contentContainerStyle={{ flexGrow: 1, alignItems:'center', justifyContent:'center', paddingVertical:12 }}>
         <Image source={require('../icon.png')} style={s.hero}/>
@@ -162,7 +188,6 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           <Text numberOfLines={1} style={[s.muted,{flexShrink:1}]}>{project===temporary?'临时工作区':(project && labels.get(project)) ?? selected?.name ?? project ?? '选择项目'}</Text>
           <Icon name="chevron.down" color={colors.muted} size={10}/>
         </Pressable>
-        <Outgoing client={client} id={key}/>
       </ScrollView>
       {suggestions && !block && <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
         style={{flexGrow:0, minHeight:48,marginBottom:14}} keyboardShouldPersistTaps="handled">
@@ -174,54 +199,53 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           </Pressable>)}
       </ScrollView>}
     </>}
-    <View style={!session ? {paddingHorizontal:sizes.margin,marginBottom:safe.bottom?-4:8,flexShrink:1} : {flexShrink:1}}>
-    <ComposerCard client={client} id={key} session={session} input={input} disabled={disabled} connection={connection}
+    <View style={!session ? {paddingHorizontal:sizes.margin,marginBottom:composerInset(safe.bottom)-safe.bottom,flexShrink:1} : {flexShrink:1}}>
+    <ComposerCard client={client} id={key} session={session} input={input} measureBar={measureBar} importing={importing} disabled={disabled} connection={connection}
       quick={quick} send={()=>sending('queue')} steer={steer ? ()=>sending('steer') : undefined}
-      hint={option ? '回答：'+option : undefined}
+      hint={importing ? '正在导入附件…' : option ? '回答：'+option : undefined}
       attachments={!!photos.length && <DraftFiles client={client} photos={photos} available={available} remove={readOnly ? undefined : p=>{
         change({photos:photos.filter(f=>f!==p)}); storage.remove(p)
       }}/>}
-      add={<Tap accessibilityLabel="添加内容" style={s.navButton} disabled={block} onPress={e=>{
-        setAnchor(anchorAt(e)); Keyboard.dismiss();toggle('添加内容')
-      }}><Icon name="plus" size={21}/></Tap>}
+      add={<Tap accessibilityLabel={adding?'收起添加菜单':'添加内容'} accessibilityState={{expanded:adding}}
+        style={s.navButton} disabled={block || importing} onPress={adding?close:showAttachments}>
+        <Icon name={adding?'xmark':'plus'} size={adding?18:21}/></Tap>}
       field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':'给 Clef 发送消息…',
         editable:!readOnly,value:draft.text,onFocus:()=>focus(true),onBlur:()=>focus(false),onChangeText:text=>{
-          if(client.enhanced && text===draft.text+'@'){setAnchor(undefined);setSearch('');toggle('引用内容');return}
+          if(client.enhanced && text===draft.text+'@'){setFromAdd(false);setSearch('');toggle('引用内容');return}
           change({text})
         }}}>
-      <Tap accessibilityLabel={['选择模型',provider,model,strength,permission,execution?.fast && '快速模式'].filter(Boolean).join('，')}
-        disabled={block} onPress={showModels} style={s.model}>
-        <Text numberOfLines={1} style={[s.modelName,{maxWidth:modelWidth(available,suffix)}]}>{model}</Text>
-        <View style={[s.row,{gap:4,paddingLeft:6,maxWidth:available-sizes.modelInset}]} onLayout={e=>measure(e.nativeEvent.layout.width)}>
-          {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
-          {strength && <Text style={s.caption}>· {strength}</Text>}
-          <Text style={s.caption}>·</Text>
-          {execution?.permissionMode==='full-access' && <Icon name="checkmark.shield" size={14} color={colors.muted}/>}
-          <Text style={[s.caption,{flexShrink:1}]}>{permission}</Text>
-          {!block && <Icon name="chevron.down" size={10} color={colors.soft}/>}
-        </View>
-      </Tap>
+      <View style={[s.row,{gap:0,justifyContent:'space-between'}]}>
+        <Tap accessibilityLabel={['选择模型',provider,model,strength,permission,execution?.fast && '快速模式'].filter(Boolean).join('，')}
+          disabled={block} onPress={showModels} style={[s.model,session ? {flexShrink:1,flexWrap:'wrap',alignContent:'center'} : {maxWidth:modelSpace}]}>
+          <Text numberOfLines={session?undefined:1} style={[s.modelName,!session && {maxWidth:modelWidth(modelSpace,suffix)}]}>{model}</Text>
+          <View style={[s.row,{gap:4,paddingLeft:6},session ? {maxWidth:'100%',flexWrap:'wrap'} : {maxWidth:modelSpace-sizes.modelInset}]}
+            onLayout={session?undefined:e=>measure(e.nativeEvent.layout.width)}>
+            {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
+            {strength && <Text style={s.caption}>· {strength}</Text>}
+            <Text style={s.caption}>·</Text>
+            {execution?.permissionMode==='full-access' && <Icon name="checkmark.shield" size={14} color={colors.muted}/>}
+            <Text style={[s.caption,{flexShrink:1}]}>{permission}</Text>
+            {!block && <Icon name="chevron.down" size={10} color={colors.soft}/>}
+          </View>
+        </Tap>
+        {quota && <QuotaButton key={quota.key} name={capability?.serviceName || provider} rows={quota.rows}/>}
+      </View>
     </ComposerCard>
     </View>
     {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}/> :
-      !!menu && <Sheet modal={modal} title={menu} close={close} scrollable={menu !== '选择项目'} anchor={menu==='添加内容'?anchor:undefined}
-        back={menu==='引用文件'||menu==='引用会话'?()=>setMenu(anchor?'添加内容':'引用内容'):undefined}>
-      {(menu==='添加内容'||menu==='引用内容')&&<>
-        {menu==='添加内容'&&<>
-          <MenuItem icon="camera" title="拍照" onPress={()=>dismiss(()=>{close();void attach('camera')})}/>
-          {preview().hasImage() && <MenuItem icon="doc.on.clipboard" title="粘贴图片" onPress={()=>dismiss(()=>{close();void attach('paste')})}/>}
-          <MenuItem icon="photo" title="选择照片" onPress={()=>dismiss(()=>{close();void attach('library')})}/>
-          {client.enhanced&&<MenuItem icon="paperclip" title="上传文件" onPress={()=>dismiss(()=>{close();void attach('files')})}/>}
-        </>}
-        {client.enhanced&&<>
-          {menu==='添加内容' && <MenuBreak/>}
-          {(source||selected)&&<MenuItem icon="doc.text" title="引用文件" onPress={()=>toggle('引用文件')}/>}
-          <MenuItem icon="bubble.left.and.bubble.right" title="引用会话" onPress={()=>{setSearch('');toggle('引用会话')}}/>
-          {menu==='引用内容'&&<MenuItem icon="at" title="输入 @" onPress={()=>{change({text:draft.text+'@'});close()}}/>}
-          {menu==='添加内容'&&session&&client.canDecide&&!session.closed&&<><MenuBreak/>
-            <MenuItem icon="arrow.triangle.branch" title="派发子会话" onPress={()=>dismiss(()=>{close();tools({kind:'delegate',session,text:draft.text})})}/>
-          </>}
-        </>}
+      !!menu && <Sheet modal={modal} title={menu} close={close} scrollable={menu !== '选择项目'} anchor={adding?{barHeight}:undefined}
+        back={menu==='引用文件'||menu==='引用会话' ? (fromAdd ? showAttachments : ()=>setMenu('引用内容')) : undefined}>
+      {adding && <AttachmentMenu camera={pickAfterDismiss('camera')} library={pickAfterDismiss('library')}
+        files={client.enhanced ? pickAfterDismiss('files') : undefined}
+        paste={preview().hasImage() ? pickAfterDismiss('paste') : undefined}
+        fileReference={client.enhanced && (source||selected) ? referenceFile : undefined}
+        sessionReference={client.enhanced ? referenceSession : undefined}
+        delegate={client.enhanced && session && client.canDecide && !session.closed ?
+          ()=>dismiss(()=>{close();tools({kind:'delegate',session,text:draft.text})}) : undefined}/>}
+      {menu==='引用内容' && client.enhanced && <>
+        {(source||selected)&&<MenuItem icon="doc.text" title="引用文件" onPress={referenceFile}/>}
+        <MenuItem icon="bubble.left.and.bubble.right" title="引用会话" onPress={referenceSession}/>
+        <MenuItem icon="at" title="输入 @" onPress={()=>{change({text:draft.text+'@'});close()}}/>
       </>}
       {menu==='引用文件'&&<Lookup client={client} session={source} project={selected?.id} files choose={h=>append('@'+h.path+(h.line?':'+h.line:''))}/>}
       {menu==='引用会话'&&<>

@@ -32,6 +32,8 @@ export function desktopWindows(data:unknown, now:number) {
 }
 
 type Checkpoint = {
+  agyTimed?:boolean
+  pendingAgy?:{key:string;file:string;at:number;out:number;inp:number;cache:number;reason:number;model:unknown;provider:unknown}
   request?:number; modern?:boolean; timed?:boolean; metadata?:boolean; firstOrdinal?:number; created?:number
   sid:string; last?:number; total?:number; entry?:string; model?:string; effort?:string; skip?:boolean; activity?:Activity; tracked?:boolean }
 type Cursor = { pos:number; ino:string; modified:number; state:string }
@@ -156,10 +158,10 @@ export class LocalIndex {
   read(file:string, source:MetricSource): {more:boolean; changed:boolean} {
     const fid=hash(file)
     const stored=this.db.prepare('SELECT * FROM cursor WHERE file=?').get(fid) as Cursor|undefined
-    // Rebuild files with legacy Codex or Claude timing once, in bounded chunks.
+    // Rebuild files with legacy provider timing once, in bounded chunks.
     const claude=source==='claude'||source==='desktop'
     const old=stored&&((source==='codex'&&JSON.parse(stored.state).modern===undefined)||
-      (claude&&JSON.parse(stored.state).timed===undefined))?undefined:stored
+      (claude&&JSON.parse(stored.state).timed===undefined)||(source==='agy'&&!JSON.parse(stored.state).agyTimed))?undefined:stored
     const stat=statSync(file)
     let ino=String(stat.dev)+'/'+stat.ino
     if(/\.(sqlite3?|db)$/.test(file)){
@@ -197,7 +199,7 @@ export class LocalIndex {
       if(activitySource(source))state.tracked=true
       if(source==='codex')state.modern??=false
       if(claude)state.timed=true
-      if(source==='agy')state.sid=hash(basename(resolve(file,'../../..')))
+      if(source==='agy'){state.agyTimed=true;state.sid=hash(basename(resolve(file,'../../..')))}
       const n=readSync(fd,this.buf,0,chunkSize,pos)
       this.db.exec('BEGIN')
       try {
@@ -213,7 +215,7 @@ export class LocalIndex {
             break
           }
           const line=data.subarray(from,end)
-          if(!state.skip && (markers.some(m=>line.includes(m))||lifecycle(line,source))) {
+          if(!state.skip && (state.pendingAgy||markers.some(m=>line.includes(m))||lifecycle(line,source))) {
             let record
             try {record=JSON.parse(line.toString())} catch { /* incomplete or unrelated provider line */ }
             if(record && typeof record==='object') this.record(record,fid,source,state)
@@ -257,6 +259,20 @@ export class LocalIndex {
     const previous=state.activity
     if(activitySource(source))this.track(r,source,state)
     if(!Number.isFinite(at)||at<1||at>Date.now()+60000)return
+    const pending=state.pendingAgy
+    if(pending){
+      state.pendingAgy=undefined
+      const ms=at-pending.at
+      if(ms>=1000 && ms<=15*60000){
+        const {key,file,inp,out,cache,reason,model,provider}=pending
+        this.dirty.add(localDay(pending.at))
+        this.dirty.add(localDay(at))
+        this.db.prepare('UPDATE samples SET at=?,day=?,ms=? WHERE file=? AND id=?').run(at,localDay(at),ms,file,key)
+        if(this.ledger && this.selected.get(file,source))this.ledger.record({
+          key,at,source,input:inp,output:out,cachedInput:cache,cacheWriteInput:0,reasoning:reason,ms,model,provider,partial:false,
+        },Date.now())
+      }
+    }
     if(source==='codex'){
       const kind=p?.type
       const input=r.type==='event_msg'&&['task_started','turn_started','user_message'].includes(kind)||
@@ -320,14 +336,16 @@ export class LocalIndex {
     if(modern&&this.recorded.get(file,key))return
     // Legacy records without a start can only approximate short gaps between reports.
     const gap=state.last&&source!=='hermes'&&source!=='opencode'?at-state.last:0
-    let ms=num(r.duration)||(state.request!=null||modern?duration(state.request,at):
+    const model=r.message?.model??p?.model??r.model??r.model_id??r.usage?.model??state.model
+    const provider=r.provider??p?.provider??r.message?.provider??r.usage?.provider
+    if(source==='agy'&&r.type==='PLANNER_RESPONSE')state.pendingAgy={key,file,at,out:output,inp:input,cache,reason:reasoning,model,provider}
+    let ms=source==='agy'?0:num(r.duration)||(state.request!=null||modern?duration(state.request,at):
       gap>=500&&gap<=120000?gap:0)
     if(this.ledger&&this.selected.get(file,source)){
       if(!this.ledger.has(key)&&at>=this.ledger.since&&this.beforeWindow.get(key,this.ledger.since))this.ledger.exclude(key)
-      this.ledger.record({key,at,source,input,output,cachedInput:cache,cacheWriteInput,reasoning,ms,start:state.request,
+      this.ledger.record({key,at,source,input,output,cachedInput:cache,cacheWriteInput,reasoning,ms,start:source==='agy'?undefined:state.request,
         partial:(source==='claude'||source==='desktop')&&r.message?.stop_reason===null,
-        model:r.message?.model??p?.model??r.model??r.model_id??r.usage?.model??state.model,
-        provider:r.provider??p?.provider??r.message?.provider??r.usage?.provider},Date.now())
+        model,provider},Date.now())
     }
     state.last=at
     state.request=undefined
@@ -352,6 +370,7 @@ export class LocalIndex {
     }
     for(const [file,{sid,activity:a}] of this.phases){
       if(a.at<=now-600000||!this.selected.get(file,a.source))continue
+      if(a.phase==='silent'){agents.delete(sid);continue}
       const old=agents.get(sid)
       if(old?.phase&&old.at>a.at)continue
       agents.set(sid,{source:a.source,at:Math.max(old?.at??0,a.at),phase:a.phase,model:this.models.get(sid)?.model})
@@ -430,7 +449,7 @@ export class LocalIndex {
     stats.finished=[]
     for(const [sid,{activity:a,request}] of latest){
       const trace=speeds.get(sid)
-      if(a.phase==='done'||expires(a)<=now){
+      if(a.phase==='done'||a.phase==='silent'||expires(a)<=now){
         if(a.result && a.at>now-8000)stats.finished.push({sid,state:a.result})
         recent.delete(sid)
         continue

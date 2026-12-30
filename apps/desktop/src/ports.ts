@@ -1,6 +1,6 @@
-import { bookkeeping, type Checklist } from '@clef/provider-admin/turns'
-export { planSteps, type Checklist } from '@clef/provider-admin/turns'
-import { isHiddenUserEnvelope, type NativeHistorySession } from '@clef/contracts'
+import { visibleMessage, bookkeeping, type Checklist } from '@clef/provider-admin/turns'
+export { archivedFiles, planSteps, type Checklist } from '@clef/provider-admin/turns'
+import type { NativeHistorySession } from '@clef/contracts'
 import type { TriggerConfig } from '@clef/engine/src/triggers/schema.ts'
 import type { WorkflowPreset } from '@clef/engine/src/workflows/schema.ts'
 export type { WorkflowPreset, WorkflowStep, WorkflowSummary } from '@clef/engine/src/workflows/schema.ts'
@@ -34,6 +34,7 @@ export interface Settings {
   providers?: Partial<Record<Driver, { enabled?: boolean; authMode?: string; network?: ProviderNetwork; modelProfiles?: Model[] }>>
   modelServices?: import('./main/model-config').ModelService[]
   customProviders?: (Endpoint & { modelProfiles?: Model[] })[]
+  externalDiscovery?: boolean
   masterCopies?: boolean
   codexHistoryRoots?: string[]
   providerPaths?: Partial<Record<Driver, string>>
@@ -60,38 +61,78 @@ export type SettingsPage = 'projects' | 'maintenance' | 'providers' | 'models' |
   | 'appearance' | 'general' | 'integrations' | keyof typeof import('./extensions/main')
 export type WorkerDraft = {routeId:string;model:string;effort:string}
 export { displayModel } from '@clef/desktop-ui/blocks'
-import { commandTool, describe as describeProcess, type ProcessAction } from '@clef/product/process'
+import { operationLabel, recordedAction, type ProcessAction } from '@clef/product/process'
 export type { ProcessAction }
-export { commandTool }
+export { commandTool, checklistRange, isOperation } from '@clef/product/process'
 export {
-  operation, recordedAction, dispatchIds, finalStart, summarize, isImpact, fitSummary, description,
+  claudeUpdatePrefix, operation, recordedAction, dispatchIds, finalStart, summarize, isImpact, fitSummary, description,
   elapsed as processElapsed, operationLabel as runningLabel, processHeading
 } from '@clef/product/process'
 
-export function operationLabel(action: ProcessAction, t: (zh:string,en:string)=>string) {
-  const { label, examples } = describeProcess([action], t)
-  return [label, examples].filter(Boolean).join(' ')
-}
-export { checkLabel, handoffStatus, checkReason } from '@clef/product/checks'
+export { checkLabel, handoffStatus, checkReason, checkFailure } from '@clef/product/checks'
 type Query = (command: ProviderAdminCommand) => Promise<AdminResult>
 type History = Extract<AdminResult, { kind: 'detail' }>
+export type ExternalFeed=Extract<import('@clef/contracts').ShellMessage,{type:'desktop.external'}>
 export type Dialogue = History['messages']
 
-export async function dialogue({ nativeId, driver }: NativeHistorySession, query: Query, prior?: Pick<History, 'revision' | 'messages'>, active = () => true): Promise<Pick<History, 'messages' | 'live' | 'files' | 'clearedAt' | 'priorIds' | 'copyAt' | 'revision' | 'tokens'>> {
+// Delta offsets count native rows, including rows suppressed in the UI.
+const nativeOffsets=new WeakMap<Dialogue,number[]>()
+function nativeOffset(messages:Dialogue,index:number){return nativeOffsets.get(messages)?.[index] ?? index}
+type DialoguePage=Pick<History, 'messages' | 'positions' | 'live' | 'files' | 'clearedAt' | 'priorIds' | 'copyAt' | 'revision' | 'tokens'> & {base?:number}
+export async function dialogue({ nativeId, driver }: NativeHistorySession, query: Query, prior?: DialoguePage, active = () => true,
+  tail:boolean | number=false, original=false): Promise<DialoguePage> {
+  if(tail!==false) {
+    const offset=typeof tail==='number'?tail:0
+    const page=await query({kind:'detail',driver,nativeId,dialogue:!original,fromEnd:true,offset,limit:offset?12:4,revision:prior?.revision})
+    if(page.kind!=='detail'||page.session.nativeId!==nativeId||page.session.driver!==driver)throw Error('unverified')
+    const start=page.next ?? 0
+    if(offset && prior) {
+      if(page.revision!==prior.revision)throw Error('history-changed')
+      return {...prior,base:start,messages:page.messages.concat(prior.messages),
+        positions:page.positions?.concat(prior.positions ?? [])}
+    }
+    if(page.positions){
+      const keep=prior?.positions && page.replaceFrom!=null
+        ? prior.positions.findLastIndex(pos=>pos<page.replaceFrom!)+1 : 0
+      return {messages:keep ? prior!.messages.slice(0,keep).concat(page.messages) : page.messages,
+        positions:keep ? prior!.positions!.slice(0,keep).concat(page.positions) : page.positions,
+        base:keep ? prior!.base : start,files:page.files,tokens:page.tokens,live:page.live,revision:page.revision}
+    }
+    const keep=prior && (page.replaceFrom!=null || page.revision && page.revision===prior.revision) && start>=(prior.base ?? 0) && start<=(prior.base ?? 0)+prior.messages.length
+    const base=keep ? prior.base ?? 0 : start
+    const rows=page.messages.filter(visibleMessage)
+    const messages=keep ? prior.messages.slice(0,start-base).concat(rows) : rows
+    return {messages,base,files:page.files ?? prior?.files,tokens:page.tokens,live:page.live,clearedAt:page.clearedAt,
+      priorIds:page.priorIds,copyAt:page.copyAt,revision:page.revision}
+  }
   let messages: Dialogue = []
+  let positions:number[]=[]
   let offset = 0
+  let revision:string|undefined
+  let first:History|undefined
   for (;;) {
     if (!active()) throw Error('cancelled')
     const result = await query({ kind: 'detail', driver, nativeId, dialogue:true, offset, limit: 4096, ...(!offset && prior?.revision && { revision: prior.revision }) })
     if (result.kind !== 'detail' || result.session.nativeId !== nativeId || result.session.driver !== driver) throw Error('unverified')
-    if (!offset && prior && result.replaceFrom != null) messages = prior.messages.slice(0, result.replaceFrom)
-    for (const message of result.messages) {
-      if (message.role === 'tool' || (!message.text.trim() && !message.meta?.tools?.length && !message.meta?.steps && !message.meta?.thinking && !(message.role === 'user' && message.meta?.images?.length))) continue
-      // Codex records environment and instruction envelopes as user messages.
-      if (!message.human && message.role === 'user' && isHiddenUserEnvelope(message.text)) continue
+    if(offset && result.revision!==revision)throw Error('history-changed')
+    first ??= result
+    revision=result.revision
+    if (!offset && prior && result.replaceFrom != null) {
+      const start=result.replaceFrom
+      const keep=prior.messages.findIndex((_,i)=>nativeOffset(prior.messages,i)>=start)
+      messages=prior.messages.slice(0,keep<0?prior.messages.length:keep)
+      positions=messages.map((_,i)=>nativeOffset(prior.messages,i))
+    }
+    for (const [i,message] of result.messages.entries()) {
+      if (!visibleMessage(message)) continue
+      positions.push((result.replaceFrom ?? offset)+i)
       messages.push(message)
     }
-    if (result.next === null) return { messages, tokens: result.tokens, live: result.live, files: result.files, clearedAt: result.clearedAt, priorIds: result.priorIds, copyAt: result.copyAt, revision: result.revision }
+    if (result.next === null) {
+      nativeOffsets.set(messages,positions)
+      const clearedAt=first.clearedAt?.map(n=>positions.findIndex(at=>at>=n)).filter(i=>i>=0)
+      return { messages, tokens: first.tokens, live: result.live, files: first.files, clearedAt, priorIds: first.priorIds, copyAt: result.copyAt, revision }
+    }
     if (result.next <= offset) throw Error('invalid-cursor')
     offset = result.next
   }
@@ -158,10 +199,9 @@ export function plainText(raw:string) {
 }
 
 function toolLabel(raw: string, t: (zh: string, en: string) => string) {
-  const match = /^(commandExecution|fileChange|mcpToolCall|dynamicToolCall|collabAgentToolCall|webSearch|read_file|write_file|run_command|manage_task|search_web)(?: · exit (-?\d+))?$/.exec(raw)
+  const match = /^(commandExecution|fileChange|mcpToolCall|dynamicToolCall|collabAgentToolCall|webSearch|read_file|write_file|run_command|manage_task|search_web)$/.exec(raw)
   if (match) {
-    const [,kind, code] = match
-    if (code) return t('命令失败，退出码 ', 'Command failed, exit code ') + code
+    const [,kind] = match
     if (kind === 'commandExecution' || kind === 'run_command') return t('运行命令','Run command')
     if (kind === 'fileChange' || kind === 'write_file') return t('修改文件','Edit files')
     if (kind === 'read_file') return t('读取文件','Read file')
@@ -172,6 +212,8 @@ function toolLabel(raw: string, t: (zh: string, en: string) => string) {
 }
 
 export function describeAction(raw: string, t: (zh: string, en: string) => string) {
+  if (/^(?:\S+ · exit -?\d+|退出码 -?\d+|(?:Duration: [\d.]+s\r?\n)?Command exited with code \d+\.)$/.test(raw.trim()))
+    return t('执行失败', 'Execution failed')
   return toolLabel(raw, t) ?? startupHint(raw, t)?.split('\n')[0] ?? (/^[a-z]+(?:[-_][a-z]+)+$/.test(raw) ? t('执行失败，请查看详情。','Execution failed. Review the details.') : raw)
 }
 
@@ -223,6 +265,7 @@ export function startupHint(reason: string, t: (zh: string, en: string) => strin
 }
 
 export type Preferences = {
+  externalDiscovery?: boolean
   masterCopies?: boolean
   project?: string; shortcut: string; login: boolean; muted: string[]
   worktreeRoot?: string
@@ -230,7 +273,7 @@ export type Preferences = {
 }
 
 export type LocalFileRequest = { href: string; externalId?: string }
-export type LocalFile = { name: string; path: string; size: number } & (
+export type LocalFile = { kind: 'missing' } | { name: string; path: string; size: number } & (
   | { kind: 'image'; src: string }
   | { kind: 'html'; text: string; previewUrl: string }
   | { kind: 'markdown'; text: string; dir: string }
@@ -246,9 +289,11 @@ export interface DesktopApi extends SessionApi {
   onExtension<T>(id:string,listener:(value:T)=>void):()=>void
   popup(command:{action:'resize';height:number}|{action:'settings'}):Promise<void>
   readLocalFile(request: LocalFileRequest): Promise<LocalFile>
+  localFileExists(request: LocalFileRequest): Promise<boolean>
   revealLocalFile(request: LocalFileRequest): Promise<void>
   codexHistoryRoots(edit?: 'add' | { remove: string }): Promise<string[]>
   previewExternalImage(nativeId: string, file: string, original: boolean): Promise<string>
+  onExternal(listener:(frame:ExternalFeed)=>void):()=>void
   watchExternal(nativeId: string, changed: () => void): () => void
   openLink(href: string): Promise<void>
   providerAdmin(command: ProviderAdminCommand): Promise<AdminResult>
@@ -268,7 +313,7 @@ export interface DesktopApi extends SessionApi {
   quit(): Promise<void>
   dictate(): Promise<void>
   pageError(name: string, stack: string): Promise<void>
-  preferences(policy?: Preferences['workspaceConflictPolicy'], worktrees?: 'choose' | 'default', masterCopies?: boolean): Promise<Preferences>
+  preferences(policy?: Preferences['workspaceConflictPolicy'], worktrees?: 'choose' | 'default', masterCopies?: boolean, externalDiscovery?:boolean): Promise<Preferences>
   storage(reclaim?: boolean): Promise<StorageUsage>
   awayActivity(): Promise<{ from: number; to: number; items: DesktopActivity[] } | undefined>
   onReturn(listener: () => void): () => void
@@ -336,6 +381,29 @@ export type DispatchContext = { operationId?: string; masterSessionId?: string; 
 export type TaskAction = Extract<Command['body'], { kind: 'batch' | 'dispatch' | 'resume' | 'quotaQueue' | 'queueEdit' | 'queueRemove' |
   'queueSendNow' | 'isolate' | 'retryCheckpoint' | 'stop' | 'finishRun' | 'continue' | 'retry' | 'skipDependency' | 'sessionCommand' | 'compact' | 'attachment.save' }>
 export type SessionAction = Extract<Command['body'], { kind: 'fork' | 'rewind' | 'undo' | 'convertProject' | 'cleanupWorktree' }>
+// Only inline images explicitly linked in assistant text are candidates. Both
+// sides use the same decoded paths, but only the main process registers files.
+export function replyImageLinks(text: string) {
+  const paths = new Map<string, string>()
+  if (!text.includes('![')) return paths
+  let fence = ''
+  for (const line of text.split('\n')) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (marker && (!fence || marker.startsWith(fence))) fence = fence ? '' : marker
+    if (marker || fence) continue
+    for (const match of line.matchAll(/(?<!\\)!\[[^\]\n]*\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+["'][^"']*["'])?\s*\)/g)) {
+      const href = match[1] ?? match[2]
+      if (/^(?:\/\/|[a-z][\w+.-]*:)/i.test(href) && !/^file:\/\/\//i.test(href)) continue
+      try {
+        const path = decodeURIComponent(href.replace(/^file:\/\//i, '').split(/[?#]/)[0])
+        if (/\.(?:png|jpe?g|webp|gif)$/i.test(path) && !/[\0\\]/.test(path)) paths.set(href, path)
+      } catch { /* Malformed escapes stay as text. */ }
+      if (paths.size === 64) return paths
+    }
+  }
+  return paths
+}
+
 export interface TurnActivity {
   progress?: string
   verification?: import('@clef/product').Verification
@@ -358,37 +426,33 @@ export function firstSentence(text: string) {
   return text.trim().split(/(?<=[。！？!?])|(?<=\.)\s|\n/, 1)[0]
 }
 
-export function checklistRange(length:number, current:number) {
-  if (length<=8) return [0,length]
-  const start=Math.max(0,Math.min(current-2,length-5))
-  return [start,start+5]
-}
-
 export function currentStep(plan:Checklist) {
   return plan.current ?? plan.steps.findLastIndex(s=>s.status==='in_progress')
+}
+
+export function checklistProgress(plan: Checklist) {
+  const index=currentStep(plan)
+  if (index>=0) return (index+1)+'/'+plan.steps.length+' · '+plainText(plan.steps[index].title)
 }
 
 export function currentProgress(activity: TurnActivity | undefined, progress: string | undefined, action: string | undefined, en: boolean,
   live?: History['live'], current?:number) {
   const t = (zh:string, english:string) => en ? english : zh
   const plan = activity?.plan ?? (live?.steps && {steps:live.steps,current})
-  if (plan) {
-    const index=currentStep(plan)
-    if (index>=0) return (index+1)+'/'+plan.steps.length+' · '+plainText(plan.steps[index].title)
-  }
-  if (live?.focus) return plainText(live.focus)
-  const step = activity?.steps.findLast(s => s.kind === 'tool' && s.status === 'running')
-  if (step && step.title !== step.command && step.title !== 'commandExecution') return plainText(stepTitle(step,t))
+  const currentPlan = plan && checklistProgress(plan)
+  if (currentPlan) return currentPlan
+  const step = activity?.steps.findLast(s => s.status === 'running' && s.kind !== 'plan' && s.category !== 'internal')
+  if (step) return operationLabel({ ...step, name:step.tool ?? stepTitle(step,t), paths:step.paths ?? step.changes?.map(f=>f.path),
+    category:step.kind !== 'tool' ? step.kind : step.changes?.length ? 'edit' : step.category },t)
   const tool = live?.tools?.findLast(s => s.status === 'running' && !bookkeeping(s.name))
-  if (tool && !commandTool.test(tool.name)) return plainText(operationLabel({ ...tool, value:tool.summary },t))
-  const command = step?.command || tool?.summary
+  if (tool) return operationLabel(recordedAction(tool),t)
+  if (live?.focus) return plainText(live.focus)
   const writing = t('正在输出回答','Writing a reply')
   if (progress?.trim()) {
     if (progress.length > 300 || /^[ \t]*(?:#{1,6}\s|\|.*\||:?-{3,}\s*\|)/m.test(progress)) return writing
     const sentence = firstSentence(plainText(progress))
     return sentence.length < 8 ? writing : sentence
   }
-  if (command) return command
   if (action === 'commandExecution' || action === 'run_command') return t('正在运行命令','Running a command')
   if (action === 'fileChange' || action === 'write_file') return t('正在修改文件','Editing files')
   if (action === 'reasoning') return t('正在思考','Thinking')

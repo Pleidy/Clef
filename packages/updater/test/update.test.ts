@@ -1,7 +1,8 @@
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, unlinkSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempDisposableSync, mkdtempSync, readFileSync, rmSync, unlinkSync, watch, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { createInterface } from 'node:readline'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { LocalEngine } from '@clef/client-runtime/local'
@@ -14,6 +15,13 @@ import { verifyPackage } from '../src/sign.ts'
 import { rollback } from '../src/transaction.ts'
 import { launch, provider, signingIdentity } from './fixtures.ts'
 
+function testDirectory(prefix: string) {
+  const cwd = mkdtempSync(join(tmpdir(), prefix))
+  // Register before ownership so the registry stops processes first.
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  return cwd
+}
+
 function ownership(name: string) {
   const registry = new ProcessRegistry(name)
   onTestFinished(async () => {
@@ -25,8 +33,7 @@ function ownership(name: string) {
 }
 
 it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unresponsive candidate, restores the snapshot and upgrades', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-update-')
-  const cwd = dir.path
+  const cwd = testDirectory('cf-up-')
   const data = join(cwd, 'data')
   const registry = ownership('isolated-local-update')
   const build = signingIdentity(cwd)
@@ -40,7 +47,8 @@ it.runIf(process.platform === 'darwin')('drains a structured turn, kills an unre
   const receipt = () => engine.request({ type: 'receipt.get', operationId: 'active' })
   let service
   try {
-    service = await launch(cwd, app, registry)
+    // Nesting the trial under cwd would exceed the macOS socket path limit after realpath.
+    service = await launch(cwd, app, registry, tmpdir())
     expect(await service.wait('ready')).toMatchObject({ version: '1.0.0', tasks: 0 })
     const info = Promise.withResolvers<unknown>()
     const desktop = await connectUnix(desktopSocketPath(data), { onMessage(frame) {
@@ -123,8 +131,7 @@ async function startTurn(cwd: string, engine: LocalEngine, registry: ProcessRegi
 }
 
 it.runIf(process.platform === 'darwin')('reports a lost host and reconciles unfinished turns without replay on restart', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-restart-')
-  const cwd = dir.path
+  const cwd = testDirectory('cf-restart-')
   const data = join(cwd, 'data')
   const registry = ownership('isolated-recovery')
   const app = await signingIdentity(cwd)('Local', '1.0.0')
@@ -158,11 +165,11 @@ it.runIf(process.platform === 'darwin')('reports a lost host and reconciles unfi
 }, 15000)
 
 it.runIf(process.platform === 'darwin')('rejects a failed trial before promotion', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-trial-')
-  const build = signingIdentity(dir.path)
+  const cwd = testDirectory('cf-try-')
+  const build = signingIdentity(cwd)
   const app = await build('Installed', '1.0.0')
   const candidate = await build('Candidate', '1.0.1', 'trial')
-  const service = await launch(dir.path, app, ownership('failed-trial'))
+  const service = await launch(cwd, app, ownership('failed-trial'))
   try {
     await service.wait('ready')
     service.update(candidate)
@@ -182,7 +189,7 @@ it('does not activate when commit fails', async () => {
 })
 
 it.each([false, true])('recovers a crash with committed=%s and removes staging files', async committed => {
-  using dir = mkdtempDisposableSync('/tmp/clef-crash-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-crash-'))
   const data = dir.path
   const stage = '.com.clef.app-Ab12Cd'
   const directory = join(data, stage)

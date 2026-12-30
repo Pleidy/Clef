@@ -7,7 +7,8 @@ description: 用 Clef 派发、等待、续接和收尾。
 外部主会话调用 agent_start、agent_run、agent_review、agent_batch 时应传入 master_session_id、master_title、master_cwd。用 session_id 续接已有会话时保持原归属不变。
 Claude、Codex、Antigravity、OpenCode、pi、dsh 外部主会话每次启动、批量派发或续接子会话后，简明列出每个子会话的 session_id 和 title，附 [桌面端打开](clef://session/<session_id>)，用实际会话 ID 替换 <session_id>。agent_batch 回执的 started 仅含 attempt ID。用 run_id 调用 agent_list_sessions，按 attempt 匹配 session 和 title 后生成链接。
 收到「使用工作流 <名称>」时调用 agent_workflow(action="get", name="<名称>")，按 steps 顺序在同一 run_id 下推进。
-actor: "cli" 按 provider 派发，按需将 modelProfile、model、effort 传为 model_profile、model、effort，analysis/review 设 read_only=true，write 省略 permission_mode 沿用设置页默认。actor: "master" 由主会话直接执行审查或总结。
+新派发、批量任务和审查默认沿用目标执行端的模型配置，省略 read_only 和 permission_mode。仅在用户明确指定权限或工作流步骤明确要求只读时传入对应权限。分析、审查、只出方案、等待确认描述任务范围，应将这些限制写进 prompt，不得据此改权限。续接保持原权限。若明确指定的权限不受支持，告知用户，禁止自行扩大权限或轮流试用其他权限。
+工作流中 actor 为 cli 时按 provider 派发，按需将 modelProfile、model、effort 传为 model_profile、model、effort。mode 表示任务范围。仅当步骤 readOnly 为 true 时设置 read_only=true。actor 为 master 时由主会话直接执行审查或总结。
 排队后使用回执的 turn 和 cursor 续等。长结果用 itemCursor 指向的正文请求继续读，读完将 ackCursor 传给 wait 确认。已撤回的轮次会返回 withdrawn。
 ```sh
 clef wait --turn-id "$turn" --json
@@ -49,7 +50,7 @@ clef check-update
 
 ```text
 目标与完成条件    …
-范围与约束        …
+范围与约束        … 临时文件只放 $TMPDIR，要保留的成果放到指定位置。
 已有证据          文档章节、基线、录制或上次尝试的引用
 验证              …
 回交              一句结论、变更路径或分支、验证结果、遗留和产物引用。子会话末行写“状态：已完成/未验证/等外部/等决定/失败 · 原因”。

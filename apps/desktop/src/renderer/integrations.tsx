@@ -6,6 +6,7 @@ import { names } from './models'
 import { Cell, Foot, Heading, SettingRow, useExpansion } from './setting-row'
 import type { useProviders } from './onboarding'
 import Triggers from './triggers'
+import { IntegrationUpdates } from './integration-updates'
 import { t } from './language'
 import './settings-pages.css'
 
@@ -37,6 +38,7 @@ export default function Integrations({health}:{health:ReturnType<typeof useProvi
     void run(async()=>setPreview({...await admin({kind:'preview',driver,enabled:!mcp},'preview'),driver,enabled:!mcp}))
   },[row,selected?.driver])
   return <>
+    <IntegrationUpdates targets={targets} busy={busy} run={run} refresh={refresh}/>
     <Heading title={t('外部主控助手','External assistant')}/>
     <div className="setting-box"><SettingRow id="assistant" icon={<Sparkles size={17}/>} title={t('Gemini 桌面端','Gemini desktop')} hint={t('本地 MCP','Local MCP')}>
       <Gemini/>

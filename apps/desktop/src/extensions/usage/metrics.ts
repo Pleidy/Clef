@@ -11,12 +11,12 @@ import { defaults, mergeSettings } from './source-defaults'
 import { duration, windowSpeed, speedChart, windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import { systemMemory } from './tray-metrics'
 import type { Sample } from './usage-source'
-import { metricSources, sourceIds, quotaKey, runningCount } from './metric-sources'
+import { critical, metricSources, sourceIds, quotaKey, runningCount } from './metric-sources'
 import { agyQuota } from '@clef/usage'
 import type { UsageReport } from '@clef/contracts'
 import type { MetricCommand, MetricFlag, MetricSnapshot, MetricSource, NativeStats, MeterQuota } from './types'
 import type { shellLink } from '../../main/link'
-import { externalAgents, freshWindows, localDay, manualRead, totals, trafficSample } from './meter'
+import { externalAgents, freshWindows, localDay, quotaExpired, manualRead, totals, trafficSample } from './meter'
 
 const exec=promisify(execFile)
 const empty=():NativeStats=>({daily:{},files:{},current:[],quotas:[],busy:false,errors:0})
@@ -29,9 +29,22 @@ function ticks(){
   }
   return {idle,sum}
 }
-export function monitor(mainDirectory:string,directory:string,home:string,link:ReturnType<typeof shellLink>,summaries:Map<string,SessionRow>,
+export function monitor(mainDirectory:string,directory:string,home:string,link:ReturnType<typeof shellLink>,summaries:Map<string,SessionRow>,popup:()=>boolean,
     changed:(snapshot:MetricSnapshot,details:boolean)=>void) {
   const file=join(directory,'local-metrics.json')
+  // Publish only the windows enabled on this Mac. The phone never needs the usage index.
+  const quotaFile=join(directory,'quota-windows.json')
+  let published:string|undefined
+  function publishQuotas(rows:MeterQuota[]){
+    const data=JSON.stringify(rows.filter(q=>!q.stale && q.usedPercent!=null)
+      .map(({routeId,family,window,usedPercent,resetsAt,updatedAt})=>({routeId,family,window,usedPercent,resetsAt,updatedAt})))
+    if(data===published)return
+    try{
+      writeFileSync(quotaFile+'.tmp',data,{mode:0o600})
+      renameSync(quotaFile+'.tmp',quotaFile)
+      published=data
+    }catch{ /* Retry with the next metrics update. */ }
+  }
   const settings=defaults(home)
   let manual:MeterQuota[]=[], report:UsageReport|undefined
   const s:MetricSnapshot={settings,rate:0,peak:0,cpu:null,memory:null,trend:[],traffic:[],networkError:false,networkReady:false,agents:[],
@@ -50,7 +63,7 @@ export function monitor(mainDirectory:string,directory:string,home:string,link:R
   }
   let suspended=false,stopped=false,version=0
   let worker:Worker|undefined, spans:[string,number,number][]=[]
-  let day=localDay(Date.now()), last=ticks(), lastTick=0
+  let day=localDay(Date.now()), lastTick=0
   let pending:NodeJS.Timeout|undefined, loading=false, lastLoad=0
   let network:ReturnType<typeof trafficSample>|undefined
   let sampleTimer:NodeJS.Timeout|undefined
@@ -123,6 +136,7 @@ export function monitor(mainDirectory:string,directory:string,home:string,link:R
       if(q.routeId==='claude')return settings.sources.claude
       return true
     }),now)
+    if(detail)publishQuotas(s.quotas)
     const traces=new Map(speeds)
     const bound=new Set<string>()
     s.agents=[...live.values()].map(r=>{
@@ -264,14 +278,30 @@ export function monitor(mainDirectory:string,directory:string,home:string,link:R
       update()
     }catch{live.clear()}finally{fetching=false}
   }
+  let tick:NodeJS.Timeout|undefined, last:ReturnType<typeof ticks>|undefined
+  function syncSystem(){
+    const needed=settings.floating||settings.enabled&&(settings.cpu||settings.memory||popup())
+    if(tick&&needed===!!last)return
+    clearInterval(tick)
+    last=needed?ticks():undefined
+    s.memory=needed?systemMemory():null
+    s.cpu=null
+    tick=setInterval(system,needed?5000:30000)
+  }
   function system(){
     if(suspended||stopped)return
-    const current=ticks()
-    if(current.sum>last.sum)s.cpu=Math.max(0,Math.round(100*(1-(current.idle-last.idle)/(current.sum-last.sum))))
-    last=current
-    s.memory=systemMemory()
-    const before=s.quotas.filter(q=>!q.stale).length
-    update(before!==freshWindows(s.quotas,Date.now()).filter(q=>!q.stale).length)
+    const {cpu,memory}=s
+    syncSystem()
+    if(last){
+      const current=ticks()
+      if(current.sum>last.sum)s.cpu=Math.max(0,Math.round(100*(1-(current.idle-last.idle)/(current.sum-last.sum))))
+      last=current
+      s.memory=systemMemory()
+    }
+    const now=Date.now()
+    const expired=s.quotas.some(q=>!q.stale&&quotaExpired(q,now))
+    if(cpu===s.cpu&&memory===s.memory&&!expired&&day===localDay(now)&&!s.agents.length&&!live.size&&!s.data.current.length)return
+    update(expired,critical(cpu)!==critical(s.cpu)||critical(memory)!==critical(s.memory))
   }
   // Use a baseline immediately, then one short interval for the first rate.
   // Thereafter this is a single local sample every five seconds, independent of UI refreshes.
@@ -310,7 +340,8 @@ export function monitor(mainDirectory:string,directory:string,home:string,link:R
     update(false,true)
   }
   async function command(cmd:MetricCommand){
-    if(cmd.action==='gaugeSize'){
+    if(cmd.action==='read')syncSystem()
+    else if(cmd.action==='gaugeSize'){
       // While dragging, resize only the floating window. Commit on release.
       settings.gaugeSize=cmd.size
       if(!cmd.preview){
@@ -335,6 +366,7 @@ export function monitor(mainDirectory:string,directory:string,home:string,link:R
         }else{
           settings[cmd.key as MetricFlag]=cmd.value
           sources=['all','codexQuota','desktopQuota','agyQuota'].includes(cmd.key)
+          syncSystem()
           if(cmd.key==='network'||cmd.key==='enabled')restartTraffic()
           if(cmd.key==='manual'&&cmd.value)s.message=''
         }
@@ -369,9 +401,8 @@ export function monitor(mainDirectory:string,directory:string,home:string,link:R
     }
     return s
   }
-  s.memory=systemMemory()
+  syncSystem()
   restartTraffic()
-  const tick=setInterval(system,5000)
   let fast:NodeJS.Timeout|undefined
   start()
   invalidate()
@@ -394,6 +425,7 @@ export function monitor(mainDirectory:string,directory:string,home:string,link:R
       else{start();invalidate()}
     },
     async stop(){
+      publishQuotas([])
       stopped=true
       clearTimeout(speedTick)
       clearInterval(tick)

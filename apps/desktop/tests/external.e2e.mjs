@@ -3,13 +3,15 @@
 import assert from 'node:assert/strict'
 import { occlude } from './occlude.mjs'
 import { execFileSync } from 'node:child_process'
-import { existsSync, closeSync, mkdirSync, mkdtempDisposableSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, closeSync, mkdirSync, mkdtempDisposableSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { supervise } from '@clef/updater'
 import { taskLabel } from '@clef/wire'
+import { chart } from '../../../packages/desktop-ui/preview/fixtures.ts'
 
 using dir = mkdtempDisposableSync('/tmp/clef-external-')
 const home = dir.path
@@ -34,8 +36,8 @@ Object.assign(process.env, env)
 for (const folder of [project, data, dirname(record), dirname(lock)]) mkdirSync(folder, {recursive:true})
 for (const args of [['init','-q'], ['-c','user.name=Test','-c','user.email=test@localhost','commit','--allow-empty','-qm','fixture']])
   execFileSync('git',args,{cwd:project})
-writeFileSync(join(project, 'review.md'), '![diagram](diagram.svg)\n\n[Preview](file://' + project + '/index.html)\n\n[Code](file://' + project + '/app.js#L12)')
-writeFileSync(join(project, 'diagram.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>')
+writeFileSync(join(project, 'review.md'), '![diagram](diagram.svg)\n\n[Preview](file://' + project + '/index.html)\n\n[Code](file://' + project + '/app.js#L12)\n\n[Chart](file://' + project + '/diagram.svg)')
+writeFileSync(join(project, 'diagram.svg'), decodeURIComponent(chart('#60baff',0).split(',')[1]).replace('viewBox','width="360" height="198" viewBox'))
 writeFileSync(join(project, 'index.html'), '<body><script src="app.js"></script></body>')
 writeFileSync(join(project, 'app.js'), '\n'.repeat(11) + 'document.body.textContent = typeof window.clef')
 writeFileSync(record, [
@@ -117,9 +119,32 @@ try {
   const button = name => page.getByRole('button',{name,exact:true})
   const enabled = () => page.locator('.external-entry textarea:enabled').waitFor()
   const capture = name => process.env.CLEF_TEST_SHOTS && page.screenshot({path:join(process.env.CLEF_TEST_SHOTS,name+'.png')})
-  await origin.locator('button').first().click()
+  const work=page.locator('.work-active')
+  await work.getByText('保持运行',{exact:true}).waitFor()
+  // Idle external masters stay in the sidebar until a native turn starts.
+  const taskEvent = type => appendFileSync(record, JSON.stringify({type:'event_msg',payload:{type}})+'\n')
+  taskEvent('task_started')
+  await work.getByText('清理旧版文件',{exact:true}).waitFor()
+  assert.equal(await work.locator('.work-run').count(),2)
+  assert.match(await page.locator('.stage-status').innerText(),/2 个任务进行中/)
+  await work.getByRole('button',{name:'实时会话'}).first().click()
+  const parent=page.locator('.pane.external-chat')
+  await parent.getByText('正在检查旧版目录。',{exact:false}).waitFor()
+  assert.equal(await parent.locator('textarea,.right-panel,.stop-task').count(),0)
+  await parent.locator('.pane-focus').getByText('思考中').waitFor()
+  assert.equal(await parent.locator('.external-status,.running-line').count(),0)
+  assert.equal(await parent.locator('.pane-model').innerText(),'Codex')
+  assert.equal(await page.locator('.pane-heading b').first().innerText(),'清理旧版文件')
+  const paragraphGap = root => root.locator('.du-md > p + p').evaluate(p =>
+    p.getBoundingClientRect().top - p.previousElementSibling.getBoundingClientRect().bottom)
+  const paneGap = await paragraphGap(parent)
+  await parent.getByRole('button',{name:'打开会话'}).click()
+  taskEvent('task_complete')
   const reply = page.locator('.external-chat .turn-response')
   await reply.getByText('正在检查旧版目录。').waitFor()
+  assert.equal(paneGap, await paragraphGap(reply))
+  await page.locator('.external-chat .timeline .running-line',{hasText:'等待子会话'}).waitFor()
+  assert.equal(await page.locator('.external-status').count(),0)
   await reply.locator('.round-summary[aria-expanded=false]').click()
   await reply.getByText('先核对工作区。').waitFor()
   await reply.locator('.segment-summary[aria-expanded=false]', {hasText:'已运行 1 个命令'}).click()
@@ -170,6 +195,34 @@ try {
   await page.locator('.viewer-markdown .du-file', { hasText:'Code' }).click()
   await page.locator('.file-viewer [data-active=true] i', { hasText:'12' }).waitFor()
   assert.equal(await page.locator('.viewer-tabs span').count(), 3)
+  await page.locator('.viewer-tabs').getByText('review.md').click()
+  await page.locator('.viewer-markdown .du-file', { hasText:'Chart' }).click()
+  const photo = page.locator('.viewer-image img')
+  const zoom = page.locator('.viewer-tools select')
+  await photo.evaluate(img => img.decode())
+  const cdp = await page.context().newCDPSession(page)
+  const metrics = { ...page.viewportSize(), mobile:false, deviceScaleFactor:await page.evaluate(() => devicePixelRatio) }
+  await cdp.send('Emulation.setDeviceMetricsOverride', { ...metrics, deviceScaleFactor:0 })
+  const fit = await photo.boundingBox()
+  const width = await photo.evaluate(img => img.parentElement.clientWidth - 36)
+  await cdp.send('Input.synthesizePinchGesture', {
+    x:fit.x+fit.width/2, y:fit.y+fit.height/2, scaleFactor:1.5, gestureSourceType:'mouse'
+  })
+  const percent = Math.round(width / 360 * 150)
+  assert.equal(await zoom.locator(':checked').innerText(),percent+'%')
+  assert.equal(fit.width,width)
+  assert.ok(Math.abs((await photo.boundingBox()).width/width-1.5)<.075)
+  assert.ok(![50,75,100,125,150,200,250,300].includes(percent))
+  const left = await photo.evaluate(img => img.parentElement.scrollLeft)
+  assert.ok(left > 0)
+  await page.emulateMedia({ colorScheme:'light' })
+  await capture('pinch-file')
+  await page.locator('.viewer-tabs').getByText('review.md').click()
+  await page.locator('.viewer-tabs').getByText('diagram.svg').click()
+  await photo.evaluate(img => img.decode())
+  assert.equal(await zoom.locator(':checked').innerText(),percent+'%')
+  assert.equal(await photo.evaluate(img => img.parentElement.scrollLeft),left)
+  await cdp.send('Emulation.setDeviceMetricsOverride', metrics)
   await page.locator('.viewer-tabs button[title="返回右栏"]').click()
   await completed.press('Enter')
   await completedChild.waitFor()
@@ -184,7 +237,7 @@ try {
   await page.locator('.turn-input').getByText('确认目录').waitFor()
   assert.equal(await origin.getAttribute('aria-current'),'true')
   await page.locator('.crumbs button',{hasText:'清理旧版文件'}).click()
-  await page.locator('.external-status',{hasText:'外部客户端'}).waitFor()
+  await page.locator('.external-entry',{hasText:'外部客户端'}).waitFor()
   closeSync(fd); fd = undefined
   await button('重新检查').click()
   await enabled()
@@ -262,6 +315,40 @@ try {
   await photos.nth(1).click()
   assert.equal(await page.locator('.image-viewer img').evaluate(async img => { await img.decode(); return img.naturalWidth }), 400)
   await page.keyboard.press('Escape')
+  const forkId='12345678-1234-1234-1234-123456789abd'
+  const cliRoot=join(home,'.gemini','antigravity-cli')
+  const folder=join(cliRoot,'brain',forkId,'.system_generated','logs')
+  mkdirSync(folder,{recursive:true})
+  const db=new DatabaseSync(join(cliRoot,'conversation_summaries.db'))
+  db.exec('CREATE TABLE conversation_summaries(conversation_id,title,workspace_uris,parent_conversation_id,raw_summary)')
+  db.prepare('INSERT INTO conversation_summaries VALUES(?,?,?,?,?)').run(forkId,'分叉贴图','[]','',
+    Buffer.concat([Buffer.from([194,1,36]),Buffer.from(nativeId)]))
+  db.close()
+  writeFileSync(join(folder,'transcript_full.jsonl'),Array.from({length:16},(_,i)=>[
+    {type:'USER_INPUT',source:'USER_EXPLICIT',content:'对照第 '+(i+1)+' 组图片'},
+    {type:'PLANNER_RESPONSE',source:'MODEL',content:'核对结果。\n\n'.repeat(9)},
+  ]).flat().map(row=>JSON.stringify(row)+'\n').join(''))
+  await origin.locator('button:first-child',{hasText:'分叉贴图'}).first().waitFor()
+  const timeline=page.locator('.external-chat .timeline')
+  await timeline.getByText('对照第 16 组图片').waitFor()
+  const anchor=timeline.getByText('对照第 14 组图片')
+  await timeline.evaluate(el=>el.scrollTop=180)
+  await anchor.waitFor()
+  const y=await anchor.evaluate(el=>el.getBoundingClientRect().y)
+  await timeline.evaluate(el=>el.scrollTop=150)
+  await timeline.locator('[data-index="13"]').waitFor()
+  assert.ok(Math.abs(await anchor.evaluate(el=>el.getBoundingClientRect().y)-y-30)<2)
+  await page.locator('.fork-origin').click()
+  await photos.nth(1).waitFor()
+  assert.deepEqual(await inputs.allTextContents(), ['检查贴图', ''])
+  writeFileSync(join(logs,'transcript.jsonl'),Array.from({length:16},(_,i)=>
+    JSON.stringify({type:'USER_INPUT',source:'USER_EXPLICIT',content:'短消息 '+(i+1)})+'\n').join(''))
+  await timeline.getByText('短消息 16',{exact:true}).waitFor()
+  await page.waitForFunction(()=>{
+    const el=document.querySelector('.external-chat .timeline')
+    return el.scrollHeight>el.clientHeight && el.scrollHeight-el.clientHeight-el.scrollTop<2 &&
+      el.querySelector('[data-index="15"]')
+  })
   assert.deepEqual(errors,[])
   console.log('External and native sessions, cross-run grouping, contention, confirmation and release passed')
 } catch (error) {

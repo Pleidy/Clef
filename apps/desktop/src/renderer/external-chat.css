@@ -1,16 +1,17 @@
-.external-origin, .external-status, .external-entry { color:var(--clef-soft); font-size:12px }
+.external-origin, .external-entry { color:var(--clef-soft); font-size:12px }
 .external-origin { display:flex; align-items:center; gap:4px; padding:1px 7px; border-radius:6px; white-space:nowrap; background:var(--clef-panel) }
 .external-empty { padding:22px 0; color:var(--clef-muted); font-size:13px }
 .external-chat .turn-input .attachment-strip:only-child { padding-bottom:0 }
 .external-chat .turn-response { padding-block:4px 14px; overflow-wrap:anywhere }
-.external-status { padding:7px 5px; color:var(--clef-muted); line-height:18px }
-.external-status button { display:flex; align-items:center; gap:5px; color:var(--clef-accent) }
 .external-entry { border:1px solid var(--clef-dim); border-radius:16px; padding:8px 10px 7px; margin:4px 0 12px }
 .external-entry[data-blocked=true] { color:var(--clef-muted); background:var(--clef-rail); border-color:var(--clef-line) }
 .external-entry textarea { display:block; width:100%; field-sizing:content; min-height:24px; max-height:220px; padding:1px 4px; resize:none; outline:none; border:0; background:transparent; font-size:13.5px; line-height:22px; color:var(--clef-ink) }
 .external-entry .flex { margin-top:5px; gap:4px }
-.external-entry button { display:grid; place-items:center; width:28px; height:28px; background:var(--clef-accent); color:white; border-radius:50% }
-.external-entry button:disabled { background:var(--clef-line); color:var(--clef-soft) }
+.external-entry .stretch:has(+ .clip) { flex:none; max-width:25%; margin-right:auto }
+.external-entry button { display:flex; align-items:center; gap:4px; margin-left:8px; color:var(--clef-accent); white-space:nowrap; flex:none }
+.external-entry .external-send { display:grid; place-items:center; width:28px; height:28px; background:var(--clef-accent); color:white; border-radius:50% }
+.external-entry button:disabled { color:var(--clef-soft) }
+.external-entry .external-send:disabled { background:var(--clef-line); color:var(--clef-soft) }
 .external-confirm { width:min(400px,90vw); border:1px solid var(--clef-line); padding:22px; border-radius:16px; color:var(--clef-ink); background:var(--clef-surface); box-shadow:var(--clef-shadow-overlay) }
 .external-confirm::backdrop { background:#15182740 }
 .external-confirm p { margin:12px 0 20px; font-size:14px; line-height:1.7; color:var(--clef-soft) }
@@ -39,3 +40,5 @@
 .ext-overview .child-line .child-title { font-weight:500; margin-bottom:3px }
 .ext-details { grid-column:1 / -1; display:flex; flex-direction:column; gap:4px; margin-top:8px; font-size:12px }
 .ext-overview .ext-details .m-summary { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; color:var(--clef-soft); font-size:13px; line-height:20px }
+.fork-origin { align-self:flex-start; font-size:12px; color:var(--clef-muted); padding:4px 0 }
+.fork-origin:hover { text-decoration:underline }

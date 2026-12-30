@@ -3,6 +3,7 @@ import { File, FileMode, Paths } from 'expo-file-system'
 import { requireNativeModule } from 'expo'
 import type { Client } from './client'
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync, UIImagePickerPreferredAssetRepresentationMode } from 'expo-image-picker'
+import { Alert } from 'react-native'
 import { randomId } from './crypto'
 import { empty, type Local, type Photo } from './tasks'
 
@@ -48,18 +49,34 @@ export const storage = {
   },
 }
 export const preview = () => requireNativeModule('ClefPreview')
+function compressVideo(name:string) {
+  return new Promise<boolean>(resolve=>Alert.alert('视频超过 32 MB', name+'\n可压缩副本后发送，原视频保持不变。',[
+    {text:'跳过',style:'cancel',onPress:()=>resolve(false)},
+    {text:'压缩副本',onPress:()=>resolve(true)},
+  ]))
+}
+
 export async function pick(source: 'camera' | 'library' | 'files' | 'paste'): Promise<(Photo | {name:string, error:string})[]> {
   if (source === 'files') return preview().pickFiles()
   if (source === 'paste') return [await preview().pasteImage()]
   if (source === 'camera' && !(await requestCameraPermissionsAsync()).granted) throw Error('请在系统设置中允许使用相机。')
   const selection = source === 'camera' ? await launchCameraAsync({ mediaTypes: ['images'], quality: 1 }) :
-    await launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 1,
+    await launchImageLibraryAsync({ mediaTypes: ['images','videos'], allowsMultipleSelection: true, selectionLimit: 12, quality: 1,
       preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Current })
   const items = []
   for (const a of selection.assets ?? []) {
-    const name = a.fileName ?? ('照片.' + a.uri.split('.').at(-1))
-    try { items.push(await preview().importPhoto(a.uri, name)) }
-    catch { items.push({ name, error: '无法读取' }) }
+    const video = a.type === 'video' || a.mimeType?.startsWith('video/')
+    const name = a.fileName || ((video ? '视频.' : '照片.') + a.uri.split('.').at(-1))
+    try {
+      if (!video) items.push(await preview().importPhoto(a.uri, name))
+      else {
+        const compress = new File(a.uri).size > 32 * 1024 * 1024
+        if (compress && !await compressVideo(name)) continue
+        const item: Photo = await preview().importVideo(a.uri, name, compress)
+        items.push(compress && item.size > 32 * 1024 * 1024 ?
+          {name,error:'压缩后仍超过 32 MB，请先剪短视频'} : item)
+      }
+    } catch { items.push({ name, error: video ? '视频导入失败，请尝试剪短或从文件中选择' : '无法读取' }) }
   }
   return items
 }

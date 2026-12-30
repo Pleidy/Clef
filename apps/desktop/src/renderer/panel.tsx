@@ -4,9 +4,9 @@ import { PanelResizer } from './layout'
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { FileCode, FolderOpen, GitBranch, Tabs, X } from '@clef/desktop-ui'
 import type { DesktopNotice, TurnChanges } from '@clef/contracts'
-import type { SessionRow, TaskInfo } from '../ports'
+import type { SessionRow } from '../ports'
 import type { Selection } from './shell'
-import { checkLabel, turnStatus, mergeLabel, type View } from './model'
+import { checkLabel, mergeLabel, type View } from './model'
 import { MergeTag } from './tree'
 import { Stats, TurnDiff } from './turn-cards'
 import { t } from './language'
@@ -16,8 +16,8 @@ import './management.css'
 
 const Files = lazy(() => import('./files').then(m => ({ default: m.Files })))
 
-export function SessionPanel({ detail, viewer: shared, checkoutRoot, row, view, liveFiles, selection, preview, fileCount, children, source, file, browse, agents = [], agentId, close, focusChildren, tabChanged }: {
-  detail?: TaskInfo; agents?: AgentRow[]; agentId?: string; close?(): void; focusChildren?: number; tabChanged?(tab: string): void
+export function SessionPanel({ viewer: shared, checkoutRoot, row, view, liveFiles, selection, preview, fileCount, children, source, file, browse, agents = [], agentId, close, focusChildren, tabChanged }: {
+  agents?: AgentRow[]; agentId?: string; close?(): void; focusChildren?: number; tabChanged?(tab: string): void
   viewer?: Viewer; checkoutRoot?: string; file?: FileLocation; browse?(file?: FileLocation): void; synced?: number
   row: SessionRow; view: View; liveFiles?: TurnChanges['files']; selection: Selection; preview?: boolean; fileCount?: number; children: ReactNode; source?: ReactNode; notices: DesktopNotice[]
 }) {
@@ -60,7 +60,7 @@ export function SessionPanel({ detail, viewer: shared, checkoutRoot, row, view, 
     </Suspense>}
     {page === 'run' && <div className="panel-body">
       {row.checks && <div className="panel-row"><small>{t('检查', 'Checks')}</small>
-        <span className={row.checks === 'failed' ? 'failed' : ''}>{checkLabel(turnStatus(row, detail, turn).status, true)}</span></div>}
+        <span>{checkLabel(turn?.checks ?? row.checks)}</span></div>}
       {count ? <RunChildren key={master?.id ?? row.session} {...{ master, navigate, agents, agentId }} current={row.session}/> : <>
         <section>{t('独立会话', 'Standalone')}</section>
       {source ?? <section>

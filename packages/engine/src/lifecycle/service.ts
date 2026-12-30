@@ -11,6 +11,7 @@ import { connectUnix, listenUnix, localSocketPath } from '@clef/wire'
 import { connectHost } from '../host.ts'
 import { gitWorkspace } from '../commands/workspace.ts'
 import { startEngine } from '../server.ts'
+import { trialPrefix } from '../temp.ts'
 import { migrateLegacy } from './migrate.ts'
 import { isolateGemini } from '../provider-admin/cli.ts'
 import { providerKeys } from './keys.ts'
@@ -18,7 +19,7 @@ import { providerKeys } from './keys.ts'
 // Only the disposable copy is migrated. The real address is bound, but there
 // is no command handler, effect executor or access to the live workspace.
 async function trial(data: string, snapshot: string) {
-  await using scratch = await mkdtempDisposable('/tmp/clef-trial-')
+  await using scratch = await mkdtempDisposable(trialPrefix())
   const db = join(scratch.path, 'clef.sqlite')
   await copyFile(snapshot, db)
   const store = await openStore(scratch.path)

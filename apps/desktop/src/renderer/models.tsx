@@ -64,7 +64,7 @@ export function DefaultModel({routeId,profiles,groups,save,runnable}:ProfileData
       change={value=>run(async()=>{
         const [serviceId,id]:[string|undefined,string]=groups?JSON.parse(value):[undefined,value]
         if(id===model && serviceId===current.serviceId)return
-        if(row===routeId && document.querySelector('.profile-edit form[data-default=true][data-dirty=true]') && !canLeaveProfile())return
+        if(row===routeId && document.querySelector('.profile-edit form[data-default=true][data-dirty=true]') && !await canLeaveProfile())return
         const source=groups?.find(g=>g.serviceId===serviceId)
         const result=source?await window.clef.providerAdmin({kind:'catalog',routeId:source.routeId}):catalog
         const models=result?.kind==='catalog'?result.models:undefined
@@ -143,8 +143,8 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
   const found = catalog?.routeId === source ? catalog.models.find(m => m.id === (model || catalog.defaultModel)) : undefined
   const levels = found?.efforts ?? (effort ? [effort] : [])
   const selectedEffort = chooseEffort(levels, effort, found?.recommendedEffort)
-  function change(profile?:Model) {
-    if (!dirty || canLeaveProfile()) editModel(profile?.id===edit?.id ? undefined : profile)
+  async function change(profile?:Model) {
+    if (!dirty || await canLeaveProfile()) editModel(profile?.id===edit?.id ? undefined : profile)
   }
   return <div data-field="profiles">
     <Heading title={t('配置','Profiles')} add={t('新增配置','Add profile')} onAdd={()=>change({id:'',alias:''})}/>
@@ -161,13 +161,16 @@ export function Profiles({ routeId, providerName, profiles, save, groups, tryPro
             </button>
             <button className="quiet" onClick={()=>tryProfile(phrase(p))}>{t('试用','Try')}</button>
             <Choice label={t('更多','More')} value="" choices={[{id:'edit',label:t('编辑','Edit')},...p.id==='default'?[]:[{id:'delete',label:t('删除','Delete')}]]}
-              change={action=>{if(action==='edit')change(p);else if(edit?.id!==p.id||!dirty||canLeaveProfile())setRemove(p)}}><Ellipsis size={16}/></Choice>
+              change={async action=>{
+                if(action==='edit') await change(p)
+                else if(edit?.id!==p.id||!dirty||await canLeaveProfile())setRemove(p)
+              }}><Ellipsis size={16}/></Choice>
           </div>
           <small className="clip" title={detail}>{detail}</small>
         </div>
       })}
     </div>
-    {remove && <dialog className="chat-confirm" ref={node => { if (node && !node.open) node.showModal() }} onCancel={() => setRemove(undefined)}>
+    {remove && <dialog className="chat-confirm" ref={node => { if (node && !node.open) node.showModal() }} onCancel={e => { e.stopPropagation(); setRemove(undefined) }}>
       <h3>{t('删除模型配置','Delete profile')} · {remove.alias}?</h3>
       <Button onClick={() => setRemove(undefined)}>{t('取消','Cancel')}</Button>
       <Button disabled={busy} onClick={() => void run(async () => {

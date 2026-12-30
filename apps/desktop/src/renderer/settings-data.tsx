@@ -38,6 +38,7 @@ function bytes(value: number) {
 
 function Storage() {
   const api = window.clef
+  const [discover,setDiscover]=useState(false)
   const [copies, setCopies] = useState(true)
   const [usage, set] = useState<StorageUsage>()
   const [time, stamp] = useState('')
@@ -48,7 +49,7 @@ function Storage() {
       stamp(new Date().toTimeString().slice(0, 5))
     })
   }
-  useEffect(() => { void measure(); void api.preferences().then(p=>setCopies(p.masterCopies!==false)) }, [])
+  useEffect(() => { void measure(); void api.preferences().then(p=>{setCopies(p.masterCopies!==false);setDiscover(!!p.externalDiscovery)}) }, [])
   const items = ([
     ['worktrees', GitBranch, t('工作树', 'Worktrees')], ['outputs', Archive, t('输出归档', 'Output archives')],
     ['database', Database, t('会话数据库', 'Session database')], ['checkpoints', Flag, t('检查点', 'Checkpoints')],
@@ -73,11 +74,17 @@ function Storage() {
             <span title={size.toLocaleString()+' B'}>{bytes(size)}</span>
           </div>)}</div>
       </div>
-      <Foot note={t('仅清理搜索索引、无引用的临时文件和过期回放缓存。','Clears search indexes, unused temporary files and expired replays.')}>
+      <Foot note={t('清理搜索索引、无引用的临时文件、过期回放缓存以及过期或超限检查点。','Clears search indexes, unused temporary files, expired replays and expired or over-limit checkpoints.')}>
         <button className="quiet" disabled={busy} onClick={()=>measure()}>{t('重新统计','Measure again')}</button>
         <button className="pref-link" disabled={busy||!usage?.reclaimable} onClick={()=>measure(true)}>{t('回收 ','Clear ')}{bytes(usage?.reclaimable??0)}</button>
       </Foot>
     </SettingRow>
+    <SettingRow id="externalDiscovery" icon={<History size={17}/>} title={t('发现外部会话','Discover external chats')}
+      hint={t('在 Mac 和已配对手机上显示最近未关联的 Codex、Claude 和 Antigravity 会话，手机仅可查看。','Show recent unlinked Codex, Claude and Antigravity chats on this Mac and paired phones. Read-only on phones.')}
+      actions={<input type="checkbox" className="switch" aria-label={t('发现外部会话','Discover external chats')} checked={discover} disabled={busy} onChange={e=>{
+        const checked=e.target.checked
+        void run(async()=>setDiscover(!!(await api.preferences(undefined,undefined,undefined,checked)).externalDiscovery))
+      }}/>}/>
     <SettingRow id="copies" icon={<History size={17}/>} title={label} hint={t('关闭后已有副本仍会保留','Existing copies are kept when turned off')}
       actions={<input type="checkbox" className="switch" aria-label={label} checked={copies} disabled={busy} onChange={e=>{
         const checked=e.target.checked

@@ -62,6 +62,7 @@ export interface Purge {
   cleanup: string, files: Json
 }
 export interface Commit {
+  ephemeral?: boolean
   purge?: Purge
   operationId: OperationId
   target: string

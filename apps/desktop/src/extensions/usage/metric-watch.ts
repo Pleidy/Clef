@@ -11,7 +11,28 @@ export class TranscriptWatch {
   private directories=new Set<string>()
   private recentDirs:Probe[]=[]
   private offset=0
-  constructor(private changed:(path:string,discover:boolean)=>void){}
+  private timer?:NodeJS.Timeout
+  private activeUntil=0
+  private fast=false
+  constructor(private onChange:(path:string,discover:boolean)=>void,private working:()=>boolean=()=>false){}
+  get empty():boolean{return this.entries.length===0}
+  wake(){
+    this.activeUntil=Date.now()+60000
+    if(this.timer&&!this.fast)this.schedule()
+  }
+  private changed(path:string,discover:boolean){
+    this.wake()
+    this.onChange(path,discover)
+  }
+  private schedule(){
+    clearTimeout(this.timer)
+    this.fast=Date.now()<this.activeUntil||this.working()
+    this.timer=setTimeout(()=>{
+      this.timer=undefined
+      this.sweep(this.fast?64:16)
+      this.schedule()
+    },this.fast?3000:15000).unref()
+  }
   add(path:string,directory:boolean){
     if(directory&&this.directories.has(path))return
     try{
@@ -27,6 +48,10 @@ export class TranscriptWatch {
     for(const entry of this.entries){
       if(this.hot.size>=32)break
       if(!entry.directory)this.promote(entry)
+    }
+    if(!this.empty){
+      this.activeUntil=Date.now()+60000
+      this.schedule()
     }
   }
   private promote(e:Probe){
@@ -65,15 +90,17 @@ export class TranscriptWatch {
     }
     this.changed(e.path,e.directory)
   }
-  sweep(){
+  sweep(coldBatch=64){
     const checked=new Set([...this.hot,...this.recentDirs])
     for(const e of checked)this.check(e)
-    for(let i=0;i<Math.min(64,this.entries.length);i++){
+    for(let i=0;i<Math.min(coldBatch,this.entries.length);i++){
       const e=this.entries[this.offset++%this.entries.length]
       if(!checked.has(e))this.check(e)
     }
   }
   clear(){
+    clearTimeout(this.timer)
+    this.timer=undefined
     for(const e of this.hot)e.watcher?.close()
     this.hot.clear()
     this.directories.clear()

@@ -168,3 +168,12 @@ it('groups adjacent diff lines without merging additions into removals',()=>{
     {kind:'add',text:plus},{text:' unchanged'},
   ])
 })
+
+it('replaces a completed turn when only same-count process details changed',()=>{
+  const [turn]=historyTurns({next:null,messages:[{role:'user',text:'question'},{role:'assistant',text:'answer'}]})
+  const page:PhoneExternal={type:'phone.external',state:'readonly',session:'s',request:'r',next:null,messages:[],
+    turns:[{...turn,status:'completed',processCount:1,process:[{kind:'commentary',text:'old'}]}]}
+  const next=structuredClone(page)
+  next.turns![0].process=[{kind:'commentary',text:'new'}]
+  expect(mergeLatest(page,next).turns).toEqual(next.turns)
+})

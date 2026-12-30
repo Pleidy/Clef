@@ -70,14 +70,14 @@ export function runNeeds(run: TreeRun, notices: DesktopNotice[], noted: readonly
   const merges: Need[] = []
   const byTurn = Map.groupBy(notices.filter(n => n.delivery.runId === run.run), n => n.turnId)
   for (const row of run.rows) {
-    if (childPhase(row) === 'failed' || attentionFor(row, noted).phase !== 'waiting') continue
+    if (row.reused || childPhase(row) === 'failed') continue
     const items = (byTurn.get(row.turnId) ?? []).filter(n => !n.decision || !noted.includes(reminderId(n.decision)))
     const decisions = items.filter(n => n.decision?.state.status === 'pending' && n.decision.prompt.kind !== 'worktree')
     for (const notice of decisions) requests.push({ row, notice })
-    if (!decisions.length && row.state === 'waiting') {
+    if (!decisions.length && row.state === 'waiting' && attentionFor(row, noted).phase==='waiting') {
       requests.push({ row })
     }
-    if (row.merge === 'ready' && !row.reused) {
+    if (row.merge === 'ready') {
       const notice = items.find(n => n.decision?.prompt.kind === 'worktree')
       const prompt = notice?.decision?.prompt
       merges.push({ row, notice, merge: true, preview: prompt?.kind === 'worktree' ? prompt.preview : undefined })

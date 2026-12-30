@@ -112,7 +112,7 @@ function ServiceForm({ data, save, previous, close }: { data:ModelSettings; save
       {inUse.has(id)?<small>{t('已绑定','In use')}</small>:<button type="button" aria-label={t('移除 ','Remove ')+id} onClick={()=>change({models:f.models.filter(m=>m!==id)})}><X size={14}/></button>}</div>)}
     </div></div>
     <Foot note={message||(owners.length?t('已绑定至','Used by ')+owners.join('、'):'')}>
-      <Button onClick={()=>{if(!dirty||canLeaveProfile())close()}}>{t('取消','Cancel')}</Button><Button type="submit" tone="primary" disabled={busy}>{t('保存服务','Save service')}</Button></Foot>
+      <Button onClick={async ()=>{if(!dirty||await canLeaveProfile())close()}}>{t('取消','Cancel')}</Button><Button type="submit" tone="primary" disabled={busy}>{t('保存服务','Save service')}</Button></Foot>
   </form>
 }
 
@@ -209,8 +209,8 @@ export function Bindings({ endpoint, data, save, close, network }: {
     {!data.services.length&&<p>{t('先添加一个模型服务，再选择要使用的模型。','Add a model service to get started.')}</p>}
     <output>{message}</output>
     {(editing||dirty)&&<Foot note={bindings.length+t(' 个服务 · ',' services · ')+bindings.flatMap(b=>b.models).length+t(' 个可选模型',' models')}>
-      <Button onClick={()=>{
-        if(dirty&&!canLeaveProfile())return
+      <Button onClick={async ()=>{
+        if(dirty&&!await canLeaveProfile())return
         if(!endpoint)return close()
         rename(endpoint.name);choose(initialTool)
         set(endpoint.bindings??[]);edit(false);mark(false);setMessage('')

@@ -1,3 +1,4 @@
+import { confirmModal } from './confirm-dialog'
 import { Fragment, useEffect, useState } from 'react'
 import { ArrowRight, Button, Check, ChevronDown, ChevronRight, Copy, Info, Pencil, Plus, Tag, Trash2 } from '@clef/desktop-ui'
 import type { TaskRoute, WorkflowPreset, WorkflowStep } from '../ports'
@@ -8,13 +9,12 @@ import './workflows.css'
 const api = window.clef
 type CliStep = Extract<WorkflowStep, { actor: 'cli' }>
 const providers: CliStep['provider'][] = ['codex', 'claude', 'gemini', 'agy', 'opencode', 'pi', 'dsh']
-const writeOnly = (provider: string) => provider === 'gemini' || provider === 'agy'
+const supportsReadOnly = (provider: string) => provider !== 'gemini' && provider !== 'agy'
 const blank = (): WorkflowStep => ({ id: crypto.randomUUID(), actor: 'master', title: '', prompt: '' })
 
 function CliOptions({ step, route, change }: { step: CliStep; route?: TaskRoute; change(step: CliStep): void }) {
   const { models } = useModelCatalog(route, true)
   const efforts = models.find(m => m.id === step.model)?.efforts
-  const restricted = writeOnly(step.provider)
   const value = step.modelProfile ? 'profile:' + step.modelProfile : step.model ? 'model:' + step.model : ''
   return <>
     <select aria-label="模型" value={value} onChange={e => {
@@ -34,11 +34,15 @@ function CliOptions({ step, route, change }: { step: CliStep; route?: TaskRoute;
       {efforts.map(effort => <option key={effort}>{effort}</option>)}
     </select>}
     <select aria-label="模式" value={step.mode} onChange={e => change({ ...step, mode: e.target.value as CliStep['mode'] })}>
-      <option value="review" disabled={restricted}>只读审查</option>
-      <option value="analysis" disabled={restricted}>只读分析</option>
-      <option value="write">可写执行</option>
+      <option value="review">审查</option>
+      <option value="analysis">分析</option>
+      <option value="write">执行</option>
     </select>
-    {restricted && <small>{step.provider} 仅支持可写执行</small>}
+    <select aria-label="执行权限" value={step.readOnly ? 'read-only' : 'profile'}
+      onChange={e=>change({...step,readOnly:e.target.value==='read-only'})}>
+      <option value="profile">跟随执行端配置</option>
+      <option value="read-only" disabled={!supportsReadOnly(step.provider)}>只读</option>
+    </select>
   </>
 }
 
@@ -86,7 +90,8 @@ function Editor({ initial, items, close }: { initial: WorkflowPreset; items: Wor
             <select aria-label="执行者" value={step.actor === 'cli' ? step.provider : 'master'} onChange={e => {
               const provider = e.target.value as CliStep['provider'] | 'master'
               change(provider === 'master' ? { id, title, prompt, actor: 'master' } :
-                { id, title, prompt, actor: 'cli', provider, mode: writeOnly(provider) ? 'write' : 'review' })
+                { id, title, prompt, actor: 'cli', provider, mode: step.actor==='cli' ? step.mode : 'review',
+                  readOnly: step.actor==='cli' && step.readOnly })
             }}>
               <option value="master">主会话（当前 AI）</option>
               {providers.map(provider => <option key={provider}>{provider}</option>)}
@@ -123,7 +128,7 @@ export default function Workflows() {
     setTimeout(() => setCopied(''), 1600)
   }
   async function remove(item: WorkflowPreset) {
-    if (!confirm('确定删除工作流「' + item.name + '」？')) return
+    if (!await confirmModal({ title: '确定删除工作流「' + item.name + '」？', confirmLabel: '删除', tone: 'danger' })) return
     try { await api.workflowDelete(item.id) } catch (e) { fail((e as Error).message) }
   }
   if (draft) return <Editor initial={draft} items={items} close={() => edit(undefined)}/>

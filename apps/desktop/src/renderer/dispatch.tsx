@@ -1,3 +1,4 @@
+import { confirmModal } from './confirm-dialog'
 import { useEvidence } from './extension-slots'
 import { useModelCatalog } from './model-catalog'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -92,8 +93,11 @@ export default function NewChat({ open, visible, sessions, initialProject, examp
   const suggestion=saved.worker
   useEffect(() => {
     if (!setup || !example) return
-    if (!draft.read().draft.prompt.trim() || window.confirm(t('用派发示例替换当前草稿文字？','Replace the current draft with the example?')))
-      draft.edit({prompt:example,worker})
+    if (!draft.read().draft.prompt.trim()) draft.edit({prompt:example,worker})
+    else void confirmModal({
+      title: t('用派发示例替换当前草稿文字？', 'Replace the current draft with the example?'),
+      confirmLabel: t('替换', 'Replace'),
+    }).then(replace => { if (replace) draft.edit({prompt:example,worker}) })
     clearExample?.()
   },[setup,example])
   const findFiles = useCallback((_id: string, query: string) => api.taskFiles(project, query), [project])

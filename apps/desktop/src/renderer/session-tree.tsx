@@ -1,5 +1,7 @@
+import { alertModal } from './confirm-dialog'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useNoted } from './list-sync'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, Monitor, Plus, Search, X } from '@clef/desktop-ui'
 import type { DesktopNotice, ListPatch } from '@clef/contracts'
 import type { Route, SessionRow } from '../ports'
@@ -13,6 +15,7 @@ import { ListMenu, menuKeys, placeMenu } from './list-menu'
 import { t } from './language'
 
 export type ListActions = {
+  externalRows?:import('../ports').ExternalFeed['rows']
   activeExternalIds?: ReadonlySet<string>
   showArchived: boolean
   setShowArchived(value: boolean): void
@@ -22,16 +25,43 @@ export type ListActions = {
   manage(row: SessionRow): void
 }
 
-export function SessionTree({ hold, activeExternalIds, tree, projects, current, route, visible, navigate, manage, remove, flags, change, showArchived, setShowArchived }: ListActions & {
+function readFolders(): NonNullable<ListPatch['folders']> {
+  return JSON.parse(localStorage.clefFolders || '{}')
+}
+
+type RailItem = { key: string; nested?: boolean; render(): ReactNode }
+
+function VirtualRows({ items }: { items: RailItem[] }) {
+  const container = useRef<HTMLDivElement>(null)
+  const list = useVirtualizer({
+    count: items.length, getScrollElement: () => container.current?.parentElement ?? null, getItemKey: i => items[i].key,
+    estimateSize: () => 31, overscan: 5,
+  })
+  return <div ref={container} style={{ position: 'relative', height: list.getTotalSize() }}>
+    {list.getVirtualItems().map(({ index, start }) => {
+      const item = items[index]
+      return <div key={item.key} ref={list.measureElement} data-index={index} className="rail-group" data-nested={item.nested}
+        style={{ position: 'absolute', top: 0, width: '100%', transform: 'translateY(' + start + 'px)' }}>
+        {item.render()}
+      </div>
+    })}
+  </div>
+}
+
+export function SessionTree({ hold, externalRows, activeExternalIds, tree, projects, current, route, visible, navigate, manage, remove, flags, change, showArchived, setShowArchived }: ListActions & {
   hold: boolean; projects: Map<string, string>; tree: ReturnType<Overview['tree']>; current?: SessionRow; route: Route
   visible: boolean; notices: DesktopNotice[]; navigate(route: Route): void
 }) {
   const [sources, toggleSources] = useState(() => localStorage.getItem('clef:show-origins') === '1')
   const [query, search] = useState<string>()
   const [view, setView] = useState(() => readView(localStorage.getItem('sessionList')))
+  const [folders, setFolders] = useState(readFolders)
   const [editing, rename] = useState<string>()
   useEffect(() => {
-    const refresh = () => setView(readView(localStorage.sessionList))
+    const refresh = () => {
+      setFolders(readFolders())
+      setView(readView(localStorage.sessionList))
+    }
     window.addEventListener('clef:list', refresh)
     return () => window.removeEventListener('clef:list', refresh)
   }, [])
@@ -51,6 +81,8 @@ export function SessionTree({ hold, activeExternalIds, tree, projects, current, 
   const noted = useNoted()
   const roots = useMemo(() => {
     const items = navigationRoots(tree, noted, activeExternalIds)
+    const times=new Map(externalRows?.map(r=>[r.session,r.updatedAt]))
+    for(const item of items)if(external(item.master))item.at=Math.max(item.at,times.get(item.id) ?? 0)
     if (showArchived) {
       for (const master of tree.masters.values()) for (const run of master.runs) for (const row of run.rows) {
         if (!flags[row.session]?.archived || row.reused) continue
@@ -60,8 +92,7 @@ export function SessionTree({ hold, activeExternalIds, tree, projects, current, 
     }
     return items.map(item => item.id !== item.row.session && flags[item.id]?.name ?
       { ...item, title: flags[item.id].name! } : item)
-  }, [tree, flags, noted, activeExternalIds, showArchived])
-  const folders: NonNullable<ListPatch['folders']> = JSON.parse(localStorage.clefFolders || '{}')
+  }, [tree, flags, noted, activeExternalIds, externalRows, showArchived])
   const [paths, setPaths] = useState(new Map<string,string>())
   const pathKey = JSON.stringify([...new Set([...projects.keys(),...roots.map(projectOf)])].sort())
   useEffect(()=>{
@@ -106,9 +137,14 @@ export function SessionTree({ hold, activeExternalIds, tree, projects, current, 
       return JSON.stringify(order)===JSON.stringify(previous.order) ? previous : {...previous,order}
     })
   }, [roots,view.order,tree])
-  useEffect(() => { localStorage.setItem('sessionList', JSON.stringify(view)) }, [view])
+  useEffect(() => {
+    const content = JSON.stringify(view)
+    if (content !== localStorage.sessionList) localStorage.setItem('sessionList', content)
+  }, [view])
   const name = (path: string) => folders[groupId(path)]?.name || projects.get(path) || path.split('/').at(-1) || t('无文件夹', 'No folder')
   const filter = query?.trim().toLowerCase()
+  const recent=externalRows?.filter(r=>!showArchived && r.title && !tree.masters.has(r.session) &&
+    (!filter || (r.driver+' '+r.title).toLowerCase().includes(filter))).sort((a,b)=>b.updatedAt-a.updatedAt) ?? []
   const matches = filter ? roots.filter(item => [item.title, name(projectOf(item)), item.row.projectId, item.row.provider,
     ...item.master?.runs.flatMap(run => [runName(run), ...run.rows.map(s => s.title)]) ?? []]
     .some(label => label?.toLowerCase().includes(filter))) : roots
@@ -153,67 +189,113 @@ export function SessionTree({ hold, activeExternalIds, tree, projects, current, 
     let i=0
     update({order:view.order.map(k=>set.has(k)?moved[i++]:k)})
   }
-  function rows(items: Root[], pinned = false) {
-    return items.map((item, index) => {
-      const { id, title } = item
-      const outside = external(item.master)
-      const origin = outside ? t('外部发起的会话', 'Started outside Clef') : undefined
-      const source = item.master?.source ?? (outside ? t('外部','External') : 'Clef')
-      const prefix = sources ? (source === 'Mobile' ? t('手机','Mobile') : source) + t('：', ': ') : ''
-      const state = activity(item)
-      const label = item.stalled ? sessionStateLabel(item.stalled) : names[state]
-      const when = stamp(item.at, now, mode === 'time' && !pinned)
-      const draggable = manual && items.length > 1
-      function more(anchor: HTMLElement) {
-        open(id)
-        placeMenu(popup.current!, anchor, 168, draggable ? 246 : 180)
-        popup.current!.showPopover()
-      }
-      return <div className="rail-line rail-chat" key={id} data-external={outside} aria-current={selected === id} data-menu={id === context}
-        onContextMenu={e => { e.preventDefault(); more(e.currentTarget) }}
-        draggable={draggable} onDragStart={e => {
-          drag.current = id
-          e.dataTransfer.effectAllowed = 'move'
-          e.dataTransfer.setData('text/plain', title)
-        }} onDragEnd={() => { drag.current = undefined }}
-        onDragOver={e => {
-          const from = items.findIndex(r => r.id === drag.current)
-          if (!draggable || from < 0 || id === drag.current) return
-          e.preventDefault()
-          e.currentTarget.dataset.drop = from < index ? 'after' : 'before'
-        }} onDragLeave={e => { delete e.currentTarget.dataset.drop }}
-        onDrop={e => {
-          e.preventDefault()
-          delete e.currentTarget.dataset.drop
-          if (draggable && drag.current && items.some(r => r.id === drag.current)) move(drag.current, id)
-        }}>
-        {editing === id ? <input className="rail-rename" autoFocus defaultValue={title} maxLength={80}
-          aria-label={t('重命名会话', 'Rename chat')} onFocus={e => e.target.select()}
-          onKeyDown={e => {
-            e.stopPropagation()
-            if (e.nativeEvent.isComposing) return
-            if (e.key === 'Escape') { e.currentTarget.value = ''; rename(undefined) }
-            if (e.key === 'Enter') e.currentTarget.blur()
-          }} onBlur={e => {
-            const name = e.currentTarget.value.trim()
-            if (name && name !== title) {
-              if (id!==item.row.session) change(id,{...flags[id],name})
-              else void window.clef.nameSession(id,name).then(result=>{
+  function chat(items: Root[], index: number, pinned = false) {
+    const item = items[index]
+    const { id, title } = item
+    const outside = external(item.master)
+    const origin = outside ? t('外部发起的会话', 'Started outside Clef') : undefined
+    const source = item.master?.source ?? (outside ? t('外部','External') : 'Clef')
+    const prefix = sources ? (source === 'Mobile' ? t('手机','Mobile') : source) + t('：', ': ') : ''
+    const state = activity(item)
+    const label = item.stalled ? sessionStateLabel(item.stalled) : names[state]
+    const when = stamp(item.at, now, mode === 'time' && !pinned)
+    const draggable = manual && items.length > 1
+    function more(anchor: HTMLElement) {
+      open(id)
+      placeMenu(popup.current!, anchor, 168, draggable ? 246 : 180)
+      popup.current!.showPopover()
+    }
+    return <div className="rail-line rail-chat" key={id} data-external={outside} aria-current={selected === id} data-menu={id === context}
+      onContextMenu={e => { e.preventDefault(); more(e.currentTarget) }}
+      draggable={draggable} onDragStart={e => {
+        drag.current = id
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/plain', title)
+      }} onDragEnd={() => { drag.current = undefined }}
+      onDragOver={e => {
+        const from = items.findIndex(r => r.id === drag.current)
+        if (!draggable || from < 0 || id === drag.current) return
+        e.preventDefault()
+        e.currentTarget.dataset.drop = from < index ? 'after' : 'before'
+      }} onDragLeave={e => { delete e.currentTarget.dataset.drop }}
+      onDrop={e => {
+        e.preventDefault()
+        delete e.currentTarget.dataset.drop
+        if (draggable && drag.current && items.some(r => r.id === drag.current)) move(drag.current, id)
+      }}>
+      {editing === id ? <input className="rail-rename" autoFocus defaultValue={title} maxLength={80}
+        aria-label={t('重命名会话', 'Rename chat')} onFocus={e => e.target.select()}
+        onKeyDown={e => {
+          e.stopPropagation()
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') { e.currentTarget.value = ''; rename(undefined) }
+          if (e.key === 'Enter') e.currentTarget.blur()
+        }} onBlur={e => {
+          const name = e.currentTarget.value.trim()
+          if (name && name !== title) {
+            if (id!==item.row.session) change(id,{...flags[id],name})
+            else {
+              const failed = () => alertModal({ title: t('重命名失败', 'Rename failed') })
+              void window.clef.nameSession(id,name).then(result=>{
                 if (result.status==='accepted') change(id,{...flags[id],name:undefined})
-                else window.alert(t('重命名失败','Rename failed'))
-              }).catch(()=>window.alert(t('重命名失败','Rename failed')))
+                else void failed()
+              }, failed)
             }
-            rename(undefined)
-          }}/> : <button title={prefix + title + (origin && !prefix ? ' · ' + origin : '')} aria-label={[prefix + title, origin, label, when].filter(Boolean).join(' · ')}
-          onClick={() => navigate(item.route)}><span className="clip">{prefix && <span className="rail-source">{prefix}</span>}{title}</span>
-          {flags[id]?.archived && <small>{t('已归档', 'Archived')}</small>}
-          <span className="rail-stamp" data-state={item.stalled ? 'waiting' : state}>{item.stalled ? label : state === 'idle' ? when : state === 'running' ? <i className="rail-spinner" role="status" aria-label={label}/> : label}</span>
-        </button>}
-        <button aria-haspopup="menu" aria-label={title + t('的更多操作', ' actions')}
-          onClick={e => more(e.currentTarget.parentElement!)}><Ellipsis size={16}/></button>
-      </div>
-    })
+          }
+          rename(undefined)
+        }}/> : <button title={prefix + title + (origin && !prefix ? ' · ' + origin : '')} aria-label={[prefix + title, origin, label, when].filter(Boolean).join(' · ')}
+        onClick={() => navigate(item.route)}><span className="clip">{prefix && <span className="rail-source">{prefix}</span>}{title}</span>
+        {flags[id]?.archived && <small>{t('已归档', 'Archived')}</small>}
+        <span className="rail-stamp" data-state={item.stalled ? 'waiting' : state}>{item.stalled ? label : state === 'idle' ? when : state === 'running' ? <i className="rail-spinner" role="status" aria-label={label}/> : label}</span>
+      </button>}
+      <button aria-haspopup="menu" aria-label={title + t('的更多操作', ' actions')}
+        onClick={e => more(e.currentTarget.parentElement!)}><Ellipsis size={16}/></button>
+    </div>
   }
+  const externalHeader = () => <div className="rail-line rail-folder"><button aria-expanded={!view.folded.includes('external')} onClick={()=>
+        update({folded:view.folded.includes('external')?view.folded.filter(k=>k!=='external'):[...view.folded,'external']})}>
+        <Monitor size={15}/><span className="clip">{t('外部会话','External chats')}</span>
+        {view.folded.includes('external')?<ChevronRight size={12}/>:<ChevronDown size={12}/>}</button></div>
+  const externalRowsShown = filter || !view.folded.includes('external') ? recent : []
+  const externalChat = (row: typeof recent[number]) => <div key={row.session} className="rail-line rail-chat"
+        data-external="true" aria-current={selected===row.session}><button title={flags[row.session]?.name || row.title}
+        onClick={()=>navigate({panel:'master',masterSessionId:row.session,externalTitle:row.title})}>
+        <span className="clip"><span className="rail-source">{row.driver==='claude'?'Claude':row.driver==='agy'?'Antigravity':'Codex'} · </span>{flags[row.session]?.name || row.title}</span>
+        <span className="rail-stamp" data-state={row.running?'running':'idle'}>{row.running?<i className="rail-spinner" role="status"/>:stamp(row.updatedAt,now,false)}</span>
+      </button></div>
+  const section = nested && groups.length && !filter ? <div className="list-section">{names[mode]}</div> :
+    mode === 'none' && pins.length && groups.length ? <div className="list-section">{t('全部会话', 'All sessions')}</div> : null
+  const foldersShown = groups.map(([id, items]) => {
+      const key = mode + '/' + id
+      const shown = !!filter || mode === 'none' || !view.folded.includes(key)
+      const icon = mode === 'repo' ? <GitBranch size={15}/> : mode === 'environment' ? <Monitor size={15}/> :
+        shown && id ? <FolderOpen size={15}/> : <Folder size={15}/>
+      const label = mode === 'project' ? name(id) : mode === 'repo' ? id.split('/').at(-1) || t('无仓库','No repository') :
+        names[id as keyof typeof names]
+      const header = mode === 'none' ? undefined : () => <div className={nested ? 'rail-line rail-folder' : 'list-section'}>
+          <button aria-expanded={shown} aria-disabled={!!filter} title={(mode === 'project' || mode === 'repo') && id ? id : label} onClick={() => {
+            if (!filter) update({ folded: shown ? [...view.folded, key] : view.folded.filter(k => k !== key) })
+          }}>{nested && icon}<span className="clip">{label}</span>
+            {shown ? <ChevronDown size={12}/> : <ChevronRight size={12}/>}
+          </button>
+          {mode === 'project' && !id.startsWith('local/') && <button aria-label={t('新聊天 · ', 'New chat · ') + label}
+            onClick={() => navigate({ panel: 'new', projectId: id })}><Plus size={15}/></button>}
+        </div>
+      return { key, header, rows: shown ? items : [] }
+  })
+  const items: RailItem[] = []
+  function addRows(rows: Root[], pinned = false, indent = false) {
+    rows.forEach((row, i) => items.push({ key: 'chat/' + row.id, nested: indent, render: () => chat(rows, i, pinned) }))
+  }
+  addRows(pins, true)
+  if (recent.length) items.push({ key: 'external', render: externalHeader })
+  for (const row of externalRowsShown) items.push({ key: 'external/' + row.session, render: () => externalChat(row) })
+  if (section) items.push({ key: 'section', render: () => section })
+  for (const group of foldersShown) {
+    if (group.header) items.push({ key: group.key, render: group.header })
+    addRows(group.rows, false, nested)
+  }
+  addRows(added)
   const peers = [added, pins, ...groups.map(([, items]) => items)].find(items => items.some(r => r.id === context)) ?? []
   const position = peers.findIndex(r => r.id === context)
   const target = peers[position]
@@ -234,31 +316,16 @@ export function SessionTree({ hold, activeExternalIds, tree, projects, current, 
       <input type="search" autoFocus aria-label={t('搜索历史会话', 'Search history')} value={query}
         placeholder={t('搜索会话或项目', 'Sessions or projects')} onChange={e => search(e.target.value)}
         onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); search(undefined) } }}/></label>}
-    {!!pins.length && <div className="rail-pins">{rows(pins, true)}</div>}
-    {!pins.length && !groups.length && <small className="tree-empty">{filter ? t('没有匹配的会话', 'No matches') : t('暂无会话', 'No sessions')}</small>}
-    {nested && !!groups.length && !filter && <div className="list-section">{names[mode]}</div>}
-    {mode === 'none' && !!pins.length && !!groups.length && <div className="list-section">{t('全部会话', 'All sessions')}</div>}
-    {groups.map(([id, items]) => {
-      const key = mode + '/' + id
-      const shown = !!filter || mode === 'none' || !view.folded.includes(key)
-      const icon = mode === 'repo' ? <GitBranch size={15}/> : mode === 'environment' ? <Monitor size={15}/> :
-        shown && id ? <FolderOpen size={15}/> : <Folder size={15}/>
-      const label = mode === 'project' ? name(id) : mode === 'repo' ? id.split('/').at(-1) || t('无仓库','No repository') :
-        names[id as keyof typeof names]
-      return <section className="rail-group" key={key} data-nested={nested}>
-        {mode !== 'none' && <div className={nested ? 'rail-line rail-folder' : 'list-section'}>
-          <button aria-expanded={shown} aria-disabled={!!filter} title={(mode === 'project' || mode === 'repo') && id ? id : label} onClick={() => {
-            if (!filter) update({ folded: shown ? [...view.folded, key] : view.folded.filter(k => k !== key) })
-          }}>{nested && icon}<span className="clip">{label}</span>
-            {shown ? <ChevronDown size={12}/> : <ChevronRight size={12}/>}
-          </button>
-          {mode === 'project' && !id.startsWith('local/') && <button aria-label={t('新聊天 · ', 'New chat · ') + label}
-            onClick={() => navigate({ panel: 'new', projectId: id })}><Plus size={15}/></button>}
-        </div>}
-        {shown && rows(items)}
-      </section>
-    })}
-    {rows(added)}
+    {items.length > 80 ? <VirtualRows items={items}/> : <>
+      {!!pins.length && <div className="rail-pins">{pins.map((_, i) => chat(pins, i, true))}</div>}
+      {!!recent.length && <section className="rail-group">{externalHeader()}{externalRowsShown.map(externalChat)}</section>}
+      {!items.length && <small className="tree-empty">{filter ? t('没有匹配的会话', 'No matches') : t('暂无会话', 'No sessions')}</small>}
+      {section}
+      {foldersShown.map(({ key, header, rows }) => <section className="rail-group" key={key} data-nested={nested}>
+        {header?.()}{rows.map((_, i) => chat(rows, i))}
+      </section>)}
+      {added.map((_, i) => chat(added, i))}
+    </>}
     <div ref={popup} popover="auto" role="menu" className="list-menu row-menu" onKeyDown={menuKeys}
       onClick={e => { if ((e.target as HTMLElement).closest('button')) popup.current?.hidePopover() }}
       onToggle={e => {

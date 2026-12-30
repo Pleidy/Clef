@@ -3,15 +3,15 @@ import { ChevronDown, ChevronRight, Plus } from '@clef/desktop-ui'
 import type { Route } from '../ports'
 import { canLeaveProfile } from './profile-guard'
 
-const Expansion = createContext<{ row?: string; target?: string; route?: Route; show(row?: string, saved?: boolean): boolean }>({ show() {return false} })
+const Expansion = createContext<{ row?: string; target?: string; route?: Route; show(row?: string, saved?: boolean): Promise<boolean> }>({ async show() {return false} })
 export const useExpansion = () => useContext(Expansion)
 
 export function SettingsRows({ target, route, children }: { target?:string; route:Route; children:ReactNode }) {
   const [selection, set] = useState<{route:Route;row?:string}>()
   const manual = selection?.route === route
   const row = manual ? selection.row : target?.split('/')[0]
-  return <Expansion value={{ row, route, target:manual?undefined:target, show(next, saved) {
-    if (!saved && (next===row || !canLeaveProfile()))return false
+  return <Expansion value={{ row, route, target:manual?undefined:target, async show(next, saved) {
+    if (!saved && (next===row || !await canLeaveProfile()))return false
     set({route,row:next})
     return true
   } }}>{children}</Expansion>

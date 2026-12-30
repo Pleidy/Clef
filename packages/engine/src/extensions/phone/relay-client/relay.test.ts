@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
-import { networkInterfaces } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { SNAPSHOT_PAGE_SIZE, WireFrame } from '@clef/contracts'
@@ -114,7 +114,7 @@ async function localClient(path: string) {
 }
 
 it('registers only configured engines, pairs directly, closes unregistered relay phones, replays local pages and drains offline revocation after restart', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cn-relay-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cn-relay-'))
   const data = dir.path
   const log: object[] = []
   const traffic = vi.spyOn(Outbox.prototype, 'send')
@@ -266,7 +266,7 @@ it('registers only configured engines, pairs directly, closes unregistered relay
 }, 15000)
 
 it('acknowledges after direct and relay shutdown, stays off across restart and restores both without pairing',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/clef-sync-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'clef-sync-'))
   const data=dir.path
   const secret=root(),host=randomUUID(),roomId=randomUUID(),key=randomBytes(32)
   const relay=createRelay(secret,join(data,'relay.sqlite'))

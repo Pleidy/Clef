@@ -165,10 +165,13 @@ app.once('browser-window-created', (_, win) => {
       await evaluate(() => document.querySelector('.top-tabs button:first-child').click())
       await wait(() => document.querySelector('.work-run .work-body'))
       await evaluate(() => document.querySelector('.work-run .work-body').click())
+      await wait(() => document.querySelector('.session .requests .decision .note-action button'))
+      assert.equal(await evaluate(() => document.querySelectorAll('.session .running-line').length), 0)
+      await evaluate(() => document.querySelector('.session .requests .decision .note-action button').click())
       await wait(() => {
-        const line = document.querySelector('.session .live > .running-line')
+        const line = document.querySelector('.session .timeline .running-line')
         const input = document.querySelector('.session .live textarea')
-        return line?.checkVisibility() && /^.+ · 本轮 \d+/.test(line.innerText) &&
+        return line?.checkVisibility() && line.querySelector('time') &&
           input && line.getBoundingClientRect().bottom <= input.getBoundingClientRect().top
       })
       await evaluate(() => { window.sessionTimeline = document.querySelector('.session .timeline') })

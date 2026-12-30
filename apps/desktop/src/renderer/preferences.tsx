@@ -62,8 +62,8 @@ export function Projects() {
                   ...active?['Codex','Claude'].map(tool=>({id:tool,icon:<Plug/>,label:t('为 '+tool+' 注册 MCP','Register MCP for '+tool)})):
                     [{id:'default',icon:<Folder/>,label:t('设为默认','Set as default')}],
                   {id:'remove',icon:<FolderMinus/>,warning:true,label:t('移出列表','Remove from list'),detail:t('保留项目文件','Keep project files')},
-                ]} change={action=>{
-                  if(action==='rename'){if(show('rename-'+id))rename(label);return}
+                ]} change={async action=>{
+                  if(action==='rename'){if(await show('rename-'+id))rename(label);return}
                   void run(async()=>{
                     if(action==='default')list(await api.defaultProject(projectId))
                     else if(action==='remove')list(await api.projects({kind:'projectRemove',projectId}))

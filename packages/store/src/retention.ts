@@ -5,6 +5,10 @@ import { transaction } from './commands.ts'
 import type { CacheFile } from './ports.ts'
 import { cachePath } from './storage.ts'
 
+export const internalReceipts = `
+  (operation_id LIKE 'projection/%' OR operation_id LIKE 'agent/%')
+  AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.operation_id = receipts.operation_id)`
+
 function bytes(path: string): number {
   return statSync(path, { throwIfNoEntry: false })?.size ?? 0
 }
@@ -61,15 +65,31 @@ export function retention(directory: string, path: string, writer: DatabaseSync,
       return released
     },
 
+    pruneInternalReceipts(limit = 500) {
+      const deleted = Number(writer.prepare(`
+        DELETE FROM receipts WHERE rowid IN (
+          SELECT rowid FROM receipts WHERE ${internalReceipts} LIMIT ?
+        )`).run(limit).changes)
+      const more = deleted === limit && !!writer.prepare(`SELECT 1 FROM receipts WHERE ${internalReceipts} LIMIT 1`).get()
+      return { deleted, more }
+    },
+
     clearSearch() {
       for (const file of search) rmSync(file, { force: true })
     },
 
-    usage(now: number) {
+    usage(now: number, { includeCheckpoints = true }: { includeCheckpoints?: boolean } = {}) {
+      const wal = bytes(path + '-wal')
+      const free = Number(reader.prepare('PRAGMA freelist_count').get()!.freelist_count)
+      const pageSize = Number(reader.prepare('PRAGMA page_size').get()!.page_size)
+      const internal = reader.prepare(`
+        SELECT coalesce(sum(octet_length(operation_id) + octet_length(target) + octet_length(digest) + octet_length(result)), 0) AS bytes
+        FROM receipts WHERE ${internalReceipts}`).get()!
+      const sqliteBytes = free * pageSize + Number(internal.bytes) + (wal > 4 * 1024 * 1024 ? wal : 0)
       const indexBytes = search.reduce((sum, file) => sum + bytes(file), 0)
       return {
         database: bytes(path),
-        wal: bytes(path + '-wal'),
+        wal,
         outputs: directoryBytes(join(directory, 'outputs')) + directoryBytes(join(directory, 'commands')),
         indexes: directoryBytes(join(directory, 'indexes')),
         attachments: directoryBytes(join(directory, 'attachments')),
@@ -77,8 +97,8 @@ export function retention(directory: string, path: string, writer: DatabaseSync,
         masterCopies: directoryBytes(join(directory, 'master-copies')),
         snapshots: directoryBytes(join(directory, 'snapshots')),
         worktrees: directoryBytes(join(directory, 'worktrees')),
-        checkpoints: directoryBytes(join(directory, 'checkpoints')),
-        reclaimable: candidates(now).reduce((sum, entry) => sum + entry.size, indexBytes),
+        checkpoints: includeCheckpoints ? directoryBytes(join(directory, 'checkpoints')) : 0,
+        reclaimable: candidates(now).reduce((sum, entry) => sum + entry.size, indexBytes + sqliteBytes),
       }
     },
   }

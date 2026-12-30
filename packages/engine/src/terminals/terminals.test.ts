@@ -1,10 +1,12 @@
 import { mkdtempDisposableSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { TerminalEvent } from '@clef/contracts'
 import { terminalPool } from './pool.ts'
 
 it('replays only the retained byte range and waits for the host exit before removing a tab', async () => {
-  using temp = mkdtempDisposableSync('/tmp/sh-tail-')
+  using temp = mkdtempDisposableSync(join(tmpdir(), 'sh-tail-'))
   const events: TerminalEvent[] = []
   const requests: unknown[] = []
   const push = (event: TerminalEvent) => events.push(event)

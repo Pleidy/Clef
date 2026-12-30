@@ -18,7 +18,7 @@ export function defaults(home:string):MetricSettings {
   }catch{ /* optional T3 installation */ }
   return {enabled:true,cpu:true,memory:true,speed:true,weekly:true,running:false,network:false,
     floating:false,animate:true,manual:false,all:true,codexQuota:true,desktopQuota:true,agyQuota:true,
-    pin:'',gaugeDetail:false,gaugeSize:gaugeDiameter.standard,sources,folders}
+    pin:'',gaugeSize:gaugeDiameter.standard,sources,folders}
 }
 
 type SavedSettings = Partial<Omit<MetricSettings,'gaugeSize'>> & {gaugeSize?:unknown}

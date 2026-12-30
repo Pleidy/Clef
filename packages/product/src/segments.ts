@@ -33,7 +33,7 @@ export type TurnProcess = {
   from?: number
 }
 
-import { canFold, isOperation, operationLabel, tally } from './summary.ts'
+import { canFold, claudeUpdatePrefix, isOperation, operationLabel, tally } from './summary.ts'
 
 type Section = { body: Omit<ProcessSegment, 'counts'>; steps: ProcessStep[]; boundary?: boolean; cached?: ProcessSegment; running?: string }
 
@@ -78,7 +78,7 @@ export class ProcessLog {
     return this.sections[index]?.steps
   }
   snapshot(complete: boolean): TurnProcess {
-    const last = this.sections.findLastIndex(s => s.boundary)
+    const last = this.sections.findLastIndex(s => s.boundary || s.body.messageId?.startsWith(claudeUpdatePrefix))
     const finalStart = last + 1
     let longest = 0, length = 0, running: string | undefined
     const segments = this.sections.map((section, index) => {
@@ -100,7 +100,7 @@ export class ProcessLog {
       for (const step of steps) {
         if (step.category === 'thinking') segment.thinking = true
         if (step.category === 'plan') segment.plan = true
-        if (step.status === 'running') section.running = operationLabel(step)
+        if (step.status === 'running' && isOperation(step.category)) section.running = operationLabel(step)
       }
       running = section.running ?? running
       section.cached = segment

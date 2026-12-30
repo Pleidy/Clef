@@ -10,7 +10,7 @@ const Highlight = lazy(() => import('./highlight.tsx'))
 type Options = Pick<Appearance, 'locale'> & {
   onLink?: (href: string) => void
   renderImage?: (src: string, alt: string) => ReactNode
-  resolveFile?: (token: string) => string | undefined
+  resolveFile?: (token: string, explicit?: boolean) => string | undefined
 }
 
 function Code({ text, language, locale }: Options & { text: string; language: string }) {
@@ -87,16 +87,17 @@ function tokens(nodes: Token[], options: Options): ReactNode {
         return href ? file(href, node.text) : <code key={i}>{node.text}</code>
       }
       case 'image': case 'link': {
-        if (node.type === 'image' && options.renderImage)
-          return <Fragment key={i}>{options.renderImage(node.href, node.text)}</Fragment>
+        if (node.type === 'image' && options.renderImage) {
+          const image = options.renderImage(node.href, node.text)
+          if (image != null) return <Fragment key={i}>{image}</Fragment>
+        }
         const body = node.type === 'image' ? node.text || node.href : nested(node.tokens)
         if (/^https?:\/\//i.test(node.href)) return <a key={i} href={node.href} target="_blank" rel="noreferrer"
           onClick={options.onLink ? e => { e.preventDefault(); options.onLink!(node.href) } : undefined}>{body}</a>
         if (/^file:\/\//i.test(node.href)) return file(node.href, node.text && body)
-        if (node.type === 'image') {
-          const href = options.resolveFile?.(node.href)
-          return href ? file(href, body) : body
-        }
+        const local = options.resolveFile?.(node.href,true)
+        if (local) return node.type === 'image' ? file(local,body) :
+          <button className="du-route du-local" key={i} title={local} onClick={()=>options.onLink?.(local)}>{body}</button>
         if (/^clef:\/\//i.test(node.href)) return <button className="du-route" key={i}
           onClick={() => options.onLink?.(node.href)}>{body}</button>
         return body

@@ -8,7 +8,7 @@ export const manifest = {
   keywords:'统计 限额 usage quota metrics',
   requires:[],
   data:{
-    files:['local-metrics.json', 'local-metrics.json.tmp', 'local-status.json', 'metrics-v1.sqlite', 'metrics-v1.sqlite-wal', 'metrics-v1.sqlite-shm'],
+    files:['quota-windows.json', 'quota-windows.json.tmp', 'local-metrics.json', 'local-metrics.json.tmp', 'local-status.json', 'metrics-v1.sqlite', 'metrics-v1.sqlite-wal', 'metrics-v1.sqlite-shm'],
     settings:[],
     services:[],
     storage:[],

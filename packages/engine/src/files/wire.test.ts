@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { LocalEngine } from '@clef/client-runtime/local'
@@ -115,7 +116,7 @@ function verify(root: string) {
 }
 
 it('searches original turns and project files, respects nested ignores and opens the resolved line over Wire', async () => {
-  using root = mkdtempDisposableSync('/tmp/clef-find-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-find-'))
   const { project, data } = fixture(root.path)
   const log = join(root.path, 'editor-args')
   for (const name of ['code', 'cursor', 'zed', 'xed', 'idea', 'webstorm', 'clion', 'goland', 'pycharm', 'rider', 'rustrover']) {
@@ -181,7 +182,7 @@ printf '%s\\n' "$@" > "${log}"
 }, 15000)
 
 it('exports Markdown, JSON and attachment bytes, reveals a saved export and only emits redacted diagnostics over Wire', async () => {
-  using root = mkdtempDisposableSync('/tmp/clef-save-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-save-'))
   const { project, data } = fixture(root.path)
   const reveal = vi.spyOn(editors, 'reveal').mockResolvedValue(undefined)
   const unpack = (archive: string, file?: string) =>

@@ -4,6 +4,7 @@ export { Attachments, type Preview } from './attachments.tsx'
 export { patchRows } from './patch.ts'
 export { allowedExecution, forgetDraft, draftFor, emptyDraft, hasContent } from './drafts.ts'
 export { useVisibleClock } from './clock.ts'
+export { useImageZoom } from './image-zoom.ts'
 
 export const Markdown = lazy(() => import('./markdown.tsx'))
 export const Highlight = lazy(() => import('./highlight.tsx'))

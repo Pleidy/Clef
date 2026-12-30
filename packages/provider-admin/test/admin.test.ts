@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { mkdirSync, mkdtempDisposableSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseSystemNotification, ProviderAdminRequest, ProviderAdminResult, ProviderNetwork, type ProviderInspection } from '@clef/contracts'
@@ -14,7 +15,7 @@ import {
   nativeHistory, nativeRoot, networkEnv, providerFetch, requiresExit, templates,
 } from '../src/index.ts'
 
-const temporary = () => mkdtempDisposableSync('/tmp/admin-')
+const temporary = () => mkdtempDisposableSync(join(tmpdir(), 'admin-'))
 function json(file: string, data: unknown) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   writeFileSync(file, JSON.stringify(data), { mode: 0o600 })

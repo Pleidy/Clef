@@ -1,9 +1,10 @@
-type Kind = 'test' | 'check' | 'types' | 'lint' | 'build'
+type Kind = 'test' | 'check' | 'types' | 'lint' | 'build' | 'package'
 type Checks = 'passed' | 'failed' | 'not-run'
 type Result = 'passed' | 'failed' | 'unknown'
-type Command = { command: string; exitCode?: number | null; durationMs?: number; status?: string }
+type Command = { command: string; exitCode?: number | null; durationMs?: number; status?: string; network?: true }
 type Evidence = Command & { result: Result }
-export type Verification = { checks: Checks; reason?: 'none' | 'partial' | 'untracked' | 'stale' | 'unknown' | 'failed'; evidence: Evidence[] }
+type Failure = { kind: Kind | 'chain'; exitCode?: number | null; network?: true }
+export type Verification = { checks: Checks; failure?: Failure; reason?: 'none' | 'partial' | 'untracked' | 'stale' | 'unknown' | 'failed'; evidence: Evidence[] }
 
 // Tokenize without executing expansions. Quoted and unquoted pieces form one word.
 export function tokens(line: string) {
@@ -65,7 +66,12 @@ function category(args: string[]): Kind | 'edit' | undefined {
     if (/^type-?check(:|$)/.test(name)) return 'types'
     if (/^lint(:|$)/.test(name)) return 'lint'
     if (/^build(:|$)/.test(name)) return 'build'
+    if (/^package(:|$)/.test(name)) return 'package'
   }
+  if (name === 'package.sh' || /^(ba|z)?sh$/.test(name) && executable(sub) === 'package.sh') return 'package'
+  // A wrapper may source a local copy and keep the original path as $0.
+  if (/^(ba|z)?sh$/.test(name) && sub === '-c' && /^(source|\.) "?\$1"?$/.test(args[i+2]!) &&
+      executable(args[i+3]) === 'package.sh' && /^package(?:-[\w.-]+)?\.sh$/.test(executable(args[i+4]))) return 'package'
   const pair = name + ' ' + sub
   if (/^(vitest|jest|pytest)$/.test(name) || /^(node --test|(cargo|go|swift|make) test|make check)$/.test(pair)) return 'test'
   if (/^(tsc|vue-tsc)$/.test(name) || pair === 'cargo check') return 'types'
@@ -132,14 +138,33 @@ function edits(args: string[], variables: Set<string>, body?: string) {
     (args.includes('--fix') || args.includes('--write')) && (!!category(args) || args.some(arg => executable(arg) === 'prettier'))
 }
 
-export function commandInfo(command: string): { stages: ('edit' | Kind)[]; unsafe: boolean; command: string } {
+// Recognize only diagnostic wrappers which propagate a nonzero exit. Do not
+// treat a trailing pipe, arbitrary fallback or a reassigned status as a retry.
+function diagnosticsEnd(words: ReturnType<typeof tokens>, index: number) {
+  const op = words[index]?.op
+  if (op !== '||' && op !== ';') return
+  const handler = op === '||'
+  const capture = /^([A-Za-z_]\w*)=\$\?$/.exec(words[index+1]?.raw ?? '')
+  if (handler ? words[index+1]?.raw !== '{' : !capture || words[index+2]?.op !== ';') return
+  const start = index + (handler ? 2 : 3)
+  let end = start
+  while (end < words.length && end - start < 12 && words[end]?.op !== ';') end++
+  const print = words.slice(start, end).map(word => word.raw).join(' ')
+  if (!/^tail (?:-\d+ |-n \d+ )?["\w$./{}-]+(?: \| cut -c\d+-\d+)?$/.test(print) || words[end+1]?.raw !== 'exit') return
+  const code = words[end+2]?.raw
+  if (handler) {
+    if (/^[1-9]$/.test(code ?? '') && words[end+3]?.op === ';' && words[end+4]?.raw === '}') return end+4
+  } else if (end+3 === words.length && (code === '$' + capture![1] || code === '"$' + capture![1] + '"')) return end+2
+}
+
+export function commandInfo(command: string): { stages: ('edit' | Kind)[]; unsafe: boolean; chain: boolean; command: string } {
   const words = tokens(shellBody(command).trimEnd())
   const stages: ('edit' | Kind)[] = []
   const display: string[] = [], checks: string[] = []
   const variables = new Set<string>()
   let args: string[] = [], segment: string[] = []
   let body: string | undefined
-  let unsafe = false, pipefail = false, errexit = false, redirected = false
+  let chain = false, unsafe = false, pipefail = false, errexit = false, redirected = false
   for (let i = 0; i <= words.length; i++) {
     const token = words[i]
     const op = token?.op
@@ -184,10 +209,11 @@ export function commandInfo(command: string): { stages: ('edit' | Kind)[]; unsaf
       continue
     }
     const kind = category(args)
+    if (checks.length && args.length) chain = true
     if (redirected || kind === 'edit' || edits(args, variables, body)) stages.push('edit')
     if (kind && kind !== 'edit') {
       stages.push(kind)
-      checks.push(segment.join(' '))
+      checks.push(kind === 'package' && args[1] === '-c' ? 'bash scripts/package.sh' : segment.join(' '))
     }
     if (args[0] === 'set') {
       for (const [index, flag] of args.entries()) {
@@ -197,23 +223,26 @@ export function commandInfo(command: string): { stages: ('edit' | Kind)[]; unsaf
         if (option === 'pipefail') pipefail = flag.startsWith('-')
       }
     }
-    if (!errexit && (op === ';' || op === '\n') && checks.length || op === '||' || op === '&' || op === '|' && !pipefail) unsafe = true
+    const skip = kind && kind !== 'edit' ? diagnosticsEnd(words, i) : undefined
+    if (skip != null) i = skip
+    else if (!errexit && (op === ';' || op === '\n') && checks.length || op === '||' || op === '&' ||
+      op === '|' && checks.length > 0 && !pipefail) unsafe = true
     args = []
     segment = []
     body = undefined
     redirected = false
   }
   const text = checks.length ? checks.join(' && ') : display.join(' ')
-  return { stages, unsafe, command: text.replace(/\s+/g, ' ').trim().slice(0, 200) }
+  return { stages, unsafe, chain, command: text.replace(/\s+/g, ' ').trim().slice(0, 200) }
 }
 
 export function verification(events: ('edit' | Command)[]): Verification {
   const evidence: Evidence[] = []
-  const latest = new Map<Kind, { edit: number; result: Result; group?: Set<Kind> }>()
+  const latest = new Map<Kind, { edit: number; result: Result; failure?: Failure; group?: Set<Kind> }>()
   let edit = 0
   for (const event of events) {
     if (event === 'edit') { edit++; continue }
-    const { stages, command, unsafe } = commandInfo(event.command)
+    const { stages, command, unsafe, chain } = commandInfo(event.command)
     const result = unsafe || event.status === 'running' || event.status === 'inProgress' || event.status === 'declined' || event.exitCode == null
       ? 'unknown' : event.exitCode !== 0 || event.status === 'failed' ? 'failed' : 'passed'
     const kinds = new Set(stages.filter(stage => stage !== 'edit'))
@@ -221,22 +250,40 @@ export function verification(events: ('edit' | Command)[]): Verification {
     for (const kind of stages) {
       if (kind === 'edit') { edit++; continue }
       // One failing exit covers the chain. A retry resolves only its own category.
+      if (result === 'unknown' && latest.get(kind)?.result === 'failed') continue
       const prior = latest.get(kind)?.group
       if (prior && prior !== kinds) {
         for (const other of prior) latest.set(other, { edit: latest.get(other)!.edit, result: 'unknown' })
       }
-      latest.set(kind, { edit, result, group: result === 'failed' && kinds.size > 1 ? kinds : undefined })
+      const failure: Failure | undefined = result === 'failed'
+        ? { kind: chain || kinds.size > 1 ? 'chain' : kind, exitCode: event.exitCode, network: event.network } : undefined
+      latest.set(kind, { edit, result, failure, group: result === 'failed' && kinds.size > 1 ? kinds : undefined })
     }
   }
   if (!edit) return { checks: 'not-run', evidence }
   const values = [...latest.values()]
-  if (values.some(v => v.result === 'failed')) return { checks: 'failed', evidence, reason: 'failed' }
+  const failure = values.find(v => v.failure)?.failure
+  if (failure) return { checks: 'failed', evidence, reason: 'failed', failure }
   const reason = !values.length ? 'none' : values.every(v => v.edit !== edit) ? 'stale'
     : values.some(v => v.edit !== edit) ? 'partial' : values.some(v => v.result === 'unknown') ? 'unknown' : undefined
   return { checks: reason ? 'not-run' : 'passed', evidence, reason }
 }
 
 type Translate = (zh: string, en: string) => string
+export function checkFailure(verification: Verification | undefined, t: Translate) {
+  const failure = verification?.failure
+  if (!failure) return t('没有记录具体失败步骤，请查看本轮执行过程。', 'No specific failure recorded. See the activity for this turn.')
+  const label = {
+    test: t('测试', 'Tests'), types: t('类型检查', 'Type check'), lint: t('代码规范检查', 'Lint'),
+    check: t('项目检查', 'Project check'), build: t('构建', 'Build'), package: t('打包', 'Packaging'),
+    chain: t('组合命令', 'Command chain'),
+  }[failure.kind]
+  const reason = failure.network ? t('检测到网络连接错误', 'Network error detected')
+    : failure.kind === 'chain' ? t('无法确定具体失败步骤', 'Failing step unknown') : ''
+  const code = failure.exitCode == null ? '' : t('退出码 ', 'Exit code ') + failure.exitCode
+  return [label, reason, code].filter(Boolean).join(' · ')
+}
+
 export function checkReason(reason: Verification['reason'], t: Translate) {
   switch (reason) {
     case 'none': return t('改动后没有识别到检查命令', 'No check commands recognized after edits')

@@ -4,6 +4,7 @@ import {
   symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { createConnection } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readLabel, taskLabel, connectUnix, encodeFrame, listenUnix, PROTOCOL, type Json } from '../src/index.js'
@@ -19,7 +20,7 @@ let dir: string
 let path: string
 const listeners: Array<{ close(): Promise<void> }> = []
 beforeEach(() => {
-  dir = mkdtempSync('/tmp/com.clef.app-')
+  dir = mkdtempSync(join(tmpdir(), 'com.clef.app-'))
   path = join(dir, 'wire.sock')
 })
 afterEach(async () => {

@@ -39,8 +39,38 @@ function bounded(item:Item):Item {
   return {...item,text,length:text!==item.text?item.text.length:undefined,outputFile:item.outputFile && clip(item.outputFile,1024)}
 }
 
-function pageTurn(source:ExternalTurn,checklists:boolean,before=source.process.length) {
+function pageTurn(source:ExternalTurn,checklists:boolean,deliveries:boolean,before=source.process.length,lazy=false) {
   const turn:ExternalTurn={...source,process:[],files:[],error:source.error && clip(source.error,4096)}
+  if (!deliveries) {
+    delete turn.deliveries
+    delete turn.followUp
+  } else {
+    // Keep cards independent of the 80-operation page. Never truncate a file
+    // path to another valid path when bounding the payload.
+    if (turn.followUp) {
+      const q=turn.followUp
+      turn.followUp={title:clip(q.title,2048),blocked:q.blocked,recap:q.recap && clip(q.recap,4096),
+        options:q.options.slice(0,32).map(label=>clip(label,512))}
+    }
+    if (turn.deliveries) {
+      let allowance=128*1024
+      turn.deliveries=turn.deliveries.flatMap(item=>{
+        const value={...item,caption:item.caption && clip(item.caption,4096),display:item.display?.slice(0,64)}
+        const overhead=bytes({...value,files:[]})
+        if (overhead>=allowance) return []
+        let remaining=allowance-overhead
+        const files=item.files.filter(path=>{
+          const size=bytes(path)
+          if (size>4096 || size>remaining) return false
+          remaining-=size
+          return true
+        })
+        if (!files.length) return []
+        allowance=remaining
+        return [{...value,files}]
+      })
+    }
+  }
   for (const key of ['user','answer'] as const) {
     const value=source[key]
     if (!value) continue
@@ -64,7 +94,7 @@ function pageTurn(source:ExternalTurn,checklists:boolean,before=source.process.l
     if (item.kind==='tool') operations++
   }
   for (const f of source.files.slice(0,80)) {
-    const file={...f,path:clip(f.path,1024),patch:f.patch && clip(f.patch,4096)}
+    const file=lazy ? {path:f.path,additions:f.additions,deletions:f.deletions} : {...f,path:clip(f.path,1024),patch:f.patch && clip(f.patch,4096)}
     remaining-=bytes(file)
     if (remaining<0) break
     turn.files.push(file)
@@ -76,36 +106,54 @@ function pageTurn(source:ExternalTurn,checklists:boolean,before=source.process.l
 }
 
 // Only process/ requests opt into desktop ordering and tool metadata. The v31 turn schema stays unchanged.
-export async function turnPage(detail:Detail,offset=0,processTurn?:number,before?:number,remember?:(images:ExternalImage[])=>void,checklists=false) {
+export async function turnPage(detail:Detail,offset=0,processTurn?:number,before?:number,remember?:(images:ExternalImage[])=>void,checklists=false,deliveries=false,prose=false) {
   const all=recordedTurns(detail.messages.map(m=>remember && m.role==='assistant' ? desktopContent(m) : withContent(m)),detail.clearedAt,
-    detail.live?.active,remember ? detail.session.driver : undefined)
+    detail.live?.active,detail.session.driver,detail.session.cwd,0,detail.positions)
+  const lazy=!!detail.positions && !!remember
   const turns:ExternalTurn[]=[]
   let next:number|null
   if (processTurn!=null) {
     const source=all.find(t=>t.number===processTurn)
-    if (source) turns.push(pageTurn(source,checklists,before))
+    if (source) turns.push(pageTurn(source,checklists,deliveries,before,lazy))
     next=source ? (before ?? source.processCount)-turns[0].process.length || null : null
   } else {
-    let index=Math.min(offset || all.length,all.length), remaining=1024*1024
+    let index=detail.positions ? all.length : Math.min(offset || all.length,all.length), remaining=1024*1024
     while (index>0 && turns.length<10) {
-      const turn=pageTurn(all[index-1],checklists)
+      const turn=pageTurn(all[index-1],checklists,deliveries,undefined,lazy)
       remaining-=bytes(turn)
       if (remaining<0 && turns.length) break
       turns.unshift(turn)
       index--
     }
-    next=index || null
+    next=detail.positions ? index ? turns[0].number : detail.next : index || null
   }
   if (!remember) return {turns,next}
 
   const pictures:Record<number,Record<number,string[]>>={}
   const processes:Record<number,TurnProcess>={}
+  const bodies:Record<number,{user?:string,answer?:string,followUp?:ExternalTurn['followUp'],exchanges?:Record<number,Item>}>={}
   const images:ExternalImage[]=[]
   for (const turn of turns) {
     const source=all.find(t=>t.number===turn.number)!
     const first=Math.min(before ?? turn.processCount,turn.processCount)-turn.process.length
     const refs:Record<number,string[]>={}
     const full=processTurn==null && (turn.omittedProcess || turn.process.some(p=>p.kind==='tool' && p.summaryLength))
+    if (prose && processTurn==null) {
+      if (turn.userLength) (bodies[turn.number] ??= {}).user=source.user
+      if (turn.answerLength) (bodies[turn.number] ??= {}).answer=source.answer
+      if (turn.followUp && JSON.stringify(turn.followUp)!==JSON.stringify(source.followUp))
+        (bodies[turn.number] ??= {}).followUp=source.followUp
+      for (const [i,item] of source.process.entries()) {
+        if (item.kind!=='question' && item.kind!=='steer') continue
+        const part=turn.process[i-first]
+        if (!part || part.kind==='steer' && part.length || part.kind==='question' &&
+            (part.titleLength || part.answerLength || part.optionLengths || part.optionCount!==part.question.options.length)) {
+          const body=bodies[turn.number] ??= {}
+          body.exchanges ??= {}
+          body.exchanges[i]=item
+        }
+      }
+    }
     const start=full ? 0 : first
     for (let i=start; i<first+turn.process.length; i++) {
       const item=source.process[i]
@@ -125,12 +173,13 @@ export async function turnPage(detail:Detail,offset=0,processTurn?:number,before
       refs[i]=keys
       if (i>=first) (pictures[turn.number] ??= {})[i-first]=keys
     }
-    if (full) {
+    if (full || prose && processTurn==null && turn.process.some(p=>p.kind==='commentary' && p.length)) {
       const complete=source.status==='completed' && !source.error && !source.process.some(p=>p.kind==='question' && !p.question.answer)
-      processes[turn.number]=boundProcess(recordedProcess(source,refs).snapshot(complete))
+      const snapshot=recordedProcess(source,refs).snapshot(complete)
+      processes[turn.number]=prose ? snapshot : boundProcess(snapshot)
     }
   }
   if (images.length) remember(images)
-  const extra=Object.keys(pictures).length || Object.keys(processes).length ? {pictures,processes} : undefined
+  const extra=Object.keys(pictures).length || Object.keys(processes).length || Object.keys(bodies).length ? {pictures,processes,...(prose && {bodies})} : undefined
   return {turns,next,extra}
 }

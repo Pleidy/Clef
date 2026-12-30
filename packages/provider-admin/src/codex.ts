@@ -1,5 +1,6 @@
+import { backwards } from './activity.ts'
 import { existsSync } from 'node:fs'
-import { constants, open, readdir } from 'node:fs/promises'
+import { constants, open, readdir, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { createZstdDecompress } from 'node:zlib'
 import { setImmediate } from 'node:timers/promises'
@@ -39,20 +40,82 @@ export async function rolloutSources(file:string) {
   return paths
 }
 
-export async function missingBase(file:string,base:HistoryBase) {
-  const paths=await rolloutSources(file)
+export type RolloutPart={path:string,file:string,ino:number,base:number,end:number,modified:number}
+export type RolloutChain={parts:RolloutPart[],missing:boolean}
+
+// Keep only the last ancestry's paths. Recheck the files and the cutoffs on each lookup.
+let ancestors=new Map<string,string>()
+export async function rolloutChain(file:string,base?:HistoryBase):Promise<RolloutChain> {
+  const parts:RolloutPart[]=[]
   const seen=new Set([file])
+  let paths:Map<string,string>|undefined
+  const found=new Map<string,string>()
   while(base){
-    const previous=paths.get(base.thread_id)
-    if(!previous || seen.has(previous))return true
+    const hint=ancestors.get(base.thread_id)
+    const previous=hint && hint.slice(0,hint.lastIndexOf('/sessions/'))===file.slice(0,file.lastIndexOf('/sessions/')) && rolloutFile(hint)
+      ? hint : (paths??=await rolloutSources(file)).get(base.thread_id)
+    if(!previous || seen.has(previous))break
     seen.add(previous)
-    const path=rolloutFile(previous)
-    if(!path)return true
-    const header=await rolloutHeader(path).catch(()=>undefined)
-    if(!header)return true
+    const source=rolloutFile(previous)
+    if(!source)break
+    const info=await stat(source)
+    if(!source.endsWith('.zst') && info.size<base.end_byte_offset)break
+    const header=await rolloutHeader(source).catch(()=>undefined)
+    if(!header)break
+    found.set(base.thread_id,previous)
+    parts.unshift({path:previous,file:source,ino:info.ino,base:0,end:base.end_byte_offset,modified:info.mtimeMs})
     base=header.history_base
   }
-  return false
+  if(found.size)ancestors=found
+  let offset=0
+  for(const part of parts){part.base=offset;offset+=part.end}
+  return {parts,missing:!!base}
+}
+
+// Scan line heads only. A single image line can span hundreds of read buffers.
+export const pageBytes=8*1024*1024
+const marker=/^\s*\{(?:\s*"(?:timestamp|ordinal)"\s*:\s*(?:"[^"]*"|\d+)\s*,)*\s*"type"\s*:\s*"event_msg"\s*,\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"(task_started|thread_rolled_back|token_count)"/
+// An installed phone trims its saved page to ten turns and adds the number
+// dropped to the original cursor. Such a cursor lands inside the start row.
+export async function phoneCursor(file:string,end:number){
+  await using fd=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW)
+  const byte=Buffer.alloc(1)
+  await fd.read(byte,0,1,end-1)
+  if(byte[0]===10)return end
+  for await(const {offset} of backwards(fd,end,1)){
+    let drop=end-offset
+    for await(const {line,position} of lines(file,offset,Infinity,false,true)){
+      if(line && marker.exec(line.toString('latin1',0,512))?.[1]==='task_started' && !drop--)return position
+    }
+    break
+  }
+  return end
+}
+
+export async function windowStart(file:string,end:number,limit:number) {
+  await using fd=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW)
+  let start=end,count=0,undo=0
+  for await(const {line,offset} of backwards(fd,end,512)){
+    if(count && !undo && end-offset>pageBytes)return start
+    const head=line.toString('latin1')
+    const type=marker.exec(head)?.[1]
+    if(type==='thread_rolled_back')undo+=Number(/"num_turns"\s*:\s*(\d+)/.exec(head)?.[1] ?? 0)
+    if(type!=='task_started')continue
+    start=offset
+    if(undo)undo--
+    else if(++count===limit)return start
+  }
+  return 0
+}
+
+export async function previousTokens(file:string,end:number){
+  await using fd=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW)
+  for await(const {line} of backwards(fd,end,2048)){
+    const head=line.toString('latin1')
+    if(marker.exec(head)?.[1]!=='token_count')continue
+    const value=/"total_token_usage"\s*:\s*\{[^}]*"total_tokens"\s*:\s*(\d+)/.exec(head)
+    if(value)return Number(value[1])
+  }
 }
 
 // Offsets, including those in history_base and inline images, always address decoded bytes.
@@ -78,7 +141,7 @@ export async function* chunks(file:string,start=0,end=Infinity) {
 
 // Inspect only the top-level discriminator, before joining large discarded rows.
 function unused(part:Buffer) {
-  const type=/^\s*\{\s*(?:"timestamp"\s*:\s*"[^"]*"\s*,\s*)?"type"\s*:\s*"([^"]+)"/.exec(part.toString('latin1',0,160))?.[1]
+  const type=/^\s*\{\s*(?:"timestamp"\s*:\s*"[^"]*"\s*,\s*)?(?:"ordinal"\s*:\s*\d+\s*,\s*)?"type"\s*:\s*"([^"]+)"/.exec(part.toString('latin1',0,160))?.[1]
   return type && type!=='session_meta' && type!=='response_item' && type!=='event_msg' && type!=='turn_context'
 }
 

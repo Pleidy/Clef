@@ -39,8 +39,8 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
   const now = new Date()
   const minute=Math.floor(now.getTime()/60000)
   const { ids, name, counts, groups, matching, view, sort, order, hidden, hint } = useMemo(
-    ()=>sessionList(local, summary, query, archived, now, filter),
-    [local,summary,local.listView,client.listRevision,projects,query,archived,minute,filter,local.folded])
+    ()=>sessionList(local, summary, query, archived, now, filter,client.device?.access==='readOnly'),
+    [local,summary,local.listView,client.device?.access,client.listRevision,projects,query,archived,minute,filter,local.folded])
   const { mode } = view
   const [anchor, setAnchor] = useState<Anchor>()
   const [choice, choose] = useState(view)
@@ -210,13 +210,13 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
     const subtitle=[projects.find(p=>p.id===chat.row.projectId)?.name ?? (chat.row.temporary?'临时工作区':'未关联项目'),
       getProvider(chat.row),activityLabel(chat)].filter(Boolean).join(' · ')
     const topLevel = searching || flat || group.pinned
-    const options = (event?:GestureResponderEvent) => { setAnchor(event ? anchorAt(event) : undefined); select(session); setMenu('聊天选项') }
+    const options = (event?:GestureResponderEvent) => { if(chat.row.discovered)return; setAnchor(event ? anchorAt(event) : undefined); select(session); setMenu('聊天选项') }
     return <><View style={[s.row,s.chatRow,{paddingLeft:topLevel ? 0 : 18},
       selected === session && { backgroundColor: colors.selection }, drag?.id === session && { backgroundColor: colors.active }]}>
       {external && <View style={{ position: 'absolute', left: topLevel ? 0 : 5, width: 2.5, height: 16, borderRadius: 2, backgroundColor: colors.blue }}/>}
       <Pressable accessibilityLabel={chat.title + '，'+subtitle + (external ? '，外部主会话' : '') + (chat.waiting ? '，待处理' : chat.running ? '，进行中' : '')}
-        style={[s.row, { flex: 1, minHeight: rowHeight, gap: 6, paddingLeft: topLevel ? 8 : 0, paddingRight:selected===session?0:8 }]} onPress={editing ? options : () => go(session)} onLongPress={options} accessibilityHint={group.pinned ? '长按查看聊天选项' : undefined}
-        accessibilityActions={[{ name: 'showMenu', label: '聊天选项' }]} onAccessibilityAction={()=>options()}>
+        style={[s.row, { flex: 1, minHeight: rowHeight, gap: 6, paddingLeft: topLevel ? 8 : 0, paddingRight:selected===session?0:8 }]} onPress={editing && !chat.row.discovered ? options : () => go(session)} onLongPress={chat.row.discovered?undefined:options} accessibilityHint={group.pinned ? '长按查看聊天选项' : undefined}
+        accessibilityActions={chat.row.discovered?[]:[{ name: 'showMenu', label: '聊天选项' }]} onAccessibilityAction={()=>options()}>
         <View style={{flex:1,gap:2,paddingVertical:5}}>
           <Text style={[s.drawerTitle,selected===session && {fontWeight:'600',color:colors.blue}]} numberOfLines={1}>{chat.title}</Text>
           <Text style={s.drawerSubtitle} numberOfLines={2}>{subtitle}</Text>
@@ -226,7 +226,7 @@ export function Projects({ client, search, go, displayRequest }: { displayReques
           {chat.waiting ? '待处理' : stamp(chat.at, now, mode === 'time' && !group.pinned)}
         </Text>}
       </Pressable>
-      {editing && !searching && group.rows.length > 1 ? grip(group, chat) : selected !== session ? null :
+      {chat.row.discovered ? null : editing && !searching && group.rows.length > 1 ? grip(group, chat) : selected !== session ? null :
         <Pressable accessibilityLabel={chat.title + '的聊天选项'} style={s.drawerTap} onPress={options}>
           <Icon name="ellipsis" size={15} color={colors.muted}/></Pressable>}
       {drag?.to === session && drag.id !== session && <View pointerEvents="none" style={{ position: 'absolute',

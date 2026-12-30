@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, utimesSync, mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ProviderAdminResult } from '@clef/contracts'
 import { expect, it } from 'vitest'
 import { recordedTurns } from '../src/turns.ts'
-import { withContent } from '../src/history.ts'
+import { desktopContent, withContent } from '../src/history.ts'
 import { claudeMasters, photoSource, nativeHistory, subagentHistory } from '../src/index.ts'
 
 const owner = () => ({ writer: null })
@@ -21,8 +22,58 @@ const tool = (id: string, name: string, input: object) => ({ type: 'tool_use', i
 const response = (payload: object, at: number) => ({ type: 'response_item', payload, timestamp: stamp(at) })
 const event = (type: string, at: number) => ({ type: 'event_msg', payload: { type }, timestamp: stamp(at) })
 
+it('orders Claude discovery by the last main conversation record before limiting results', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-activity-'))
+  const file = (id: string) => join(dir.path, 'projects/p', id + '.jsonl')
+  const line = (text: string, at: number) => ({ type: 'user', cwd: dir.path, message: user(text), timestamp: stamp(at) })
+  write(file('active'), line('newer', 30))
+  write(file('old'), line('older', 10), { type:'assistant', cwd:dir.path, message:answer('done'), timestamp:stamp(20) },
+    { type:'custom-title', customTitle:'renamed', timestamp:stamp(40) },
+    { ...line('child', 41), isSidechain:true }, { ...line('summary', 42), isCompactSummary:true },
+    { ...line('metadata', 43), isMeta:true }, { type:'last-prompt', lastPrompt:'x'.repeat(70000) },
+    { type:'api-request-route' }, { type:'cost-state', timestamp:stamp(50) })
+  utimesSync(file('active'), 1, 1)
+  const history = nativeHistory(dir.path, 'claude', owner)
+  expect(await history.recent(1)).toMatchObject([{nativeId:'active',updatedAt:30000}])
+  expect((await history.list()).sessions).toMatchObject([
+    {nativeId:'active',updatedAt:30000}, {nativeId:'old',title:'renamed',updatedAt:20000}])
+  const before = await history.detail('old',0,0)
+  appendFileSync(file('old'), JSON.stringify({type:'cost-state', timestamp:stamp(60)})+'\n')
+  const after = await history.detail('old',0,0)
+  expect(after.session.updatedAt).toBe(20000)
+  expect(after.revision).not.toBe(before.revision)
+  appendFileSync(file('old'), JSON.stringify(line('continue', 70)))
+  expect(await history.recent(1)).toMatchObject([{nativeId:'old',updatedAt:70000}])
+  expect(await history.locate('old')).toBe(70000)
+})
+
+it('ignores untimed Claude file touches and incomplete records until a message arrives', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-activity-'))
+  const file = join(dir.path, 'projects/p/s.jsonl')
+  write(file, {type:'user',cwd:dir.path,message:user('legacy')})
+  const history = nativeHistory(dir.path,'claude',owner)
+  expect(await history.locate('s')).toBe(0)
+  const reply = JSON.stringify({type:'assistant',cwd:dir.path,message:answer('ok'),timestamp:stamp(30)})
+  appendFileSync(file,reply.slice(0,-1))
+  expect(await history.locate('s')).toBe(0)
+  appendFileSync(file,'}')
+  expect(await history.locate('s')).toBe(30000)
+})
+
+it('keeps Gemini conversation times across metadata updates in JSON and JSONL histories', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-activity-'))
+  const path = join(dir.path, 'tmp/demo/chats/session-')
+  const messages = [{type:'user',content:'hello',timestamp:stamp(1)},
+    {type:'gemini',content:'ok',timestamp:stamp(2)}, {type:'info',timestamp:stamp(3)}]
+  write(path+'one.json', {sessionId:'one',messages})
+  write(path+'two.jsonl', {sessionId:'two'}, ...messages)
+  const history = nativeHistory(dir.path,'gemini',owner)
+  expect(await history.locate('one')).toBe(2000)
+  expect(await history.locate('two')).toBe(2000)
+})
+
 it('reads local and current desktop IDs across clear boundaries without following forks or guessing collisions', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-segments-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-segments-'))
   const root = join(dir.path, '.claude')
   const desktop = join(dir.path, 'Library/Application Support/Claude/claude-code-sessions')
   const history = nativeHistory(root, 'claude', owner)
@@ -40,7 +91,9 @@ it('reads local and current desktop IDs across clear boundaries without followin
   write(file, { ...info, priorCliSessionIds: ids.slice(0, 2) })
   for (const id of [local, ...ids]) {
     const page = await history.detail(id, 1, 1)
-    expect(page).toMatchObject({ session: { nativeId: id }, priorIds: ids.slice(0,2), clearedAt: [1, 2], messages: [{ text: '1' }], next: 2 })
+    expect(await history.detail(id,0,1)).toMatchObject({priorIds:ids.slice(0,2),clearedAt:[1,2]})
+    expect([page.priorIds,page.clearedAt]).toEqual([undefined,undefined])
+    expect(page).toMatchObject({ session: { nativeId: id }, messages: [{ text: '1' }], next: 2 })
     expect((await history.detail(id)).messages.map(m => m.text)).toEqual(['0', '1', '2'])
   }
   expect(await claudeMasters(root,new Set([ids[0],ids[2],local]))).toEqual(new Map([[ids[2],ids[0]],[local,ids[0]]]))
@@ -52,7 +105,7 @@ it('reads local and current desktop IDs across clear boundaries without followin
 })
 
 it.each([true, false])('joins a rotated Claude transcript on refresh (rewind: %s)', async rewind => {
-  using dir = mkdtempDisposableSync('/tmp/clef-chain-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-chain-'))
   const root = join(dir.path, '.claude')
   const local = 'local_' + randomUUID(), old = randomUUID(), current = randomUUID()
   const file = (id:string) => join(root, 'projects/p', id + '.jsonl')
@@ -86,7 +139,7 @@ it.each([true, false])('joins a rotated Claude transcript on refresh (rewind: %s
 })
 
 it('prefers the current Claude ID over a prior match and rejects two prior matches', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-match-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-match-'))
   const root = join(dir.path,'.claude'), old = randomUUID()
   const history = nativeHistory(root,'claude',owner)
   write(join(root,'projects/p',old+'.jsonl'),{type:'user',cwd:dir.path,message:user('original')})
@@ -98,7 +151,7 @@ it('prefers the current Claude ID over a prior match and rejects two prior match
 })
 
 it('keeps the Claude logical chain and pairs reverse results with tool, plan, thinking and turn times', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-dialogue-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-dialogue-'))
   const path = join(dir.path, 'projects/p/s.jsonl')
   const row = <T extends { role: string }>(n: number, msg: T, parent = n - 1) => ({ type: msg.role, uuid: n, parentUuid: parent,
     sessionId: 's', cwd: dir.path, message: msg, timestamp: stamp(n) })
@@ -120,7 +173,7 @@ it('keeps the Claude logical chain and pairs reverse results with tool, plan, th
 })
 
 it('reads Codex reasoning, patch and calls through compaction and removes rolled back turns', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-rollout-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-rollout-'))
   const file = join(dir.path, 'sessions/test.jsonl')
   write(file, { type: 'session_meta', payload: { id: 's', cwd: dir.path, source: 'cli' } },
     response(user('first'), 1), { type: 'compacted' }, response(user('discarded'), 2),
@@ -153,7 +206,7 @@ it('reads Codex reasoning, patch and calls through compaction and removes rolled
 })
 
 it('keeps Antigravity answers separate from earlier tool calls and hides live answers', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-agy-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-agy-'))
   const id = randomUUID()
   const file = join(dir.path, id, '.system_generated/logs/transcript_full.jsonl')
   const user = { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'count' }
@@ -164,6 +217,7 @@ it('keeps Antigravity answers separate from earlier tool calls and hides live an
   write(file, ...[user, call, done, reply, user, { ...call, content: 'checking' }, done, call, done, reply]
     .map((row, i) => ({ ...row, created_at: stamp(i) })))
   const history = nativeHistory(dir.path, 'agy', owner)
+  expect(await history.locate(id)).toBe(9000)
   const { messages } = await history.detail(id)
   expect(messages.map(m => m.commentary)).toEqual([undefined, false, undefined, true, false])
   expect(recordedTurns(messages.map(withContent))).toMatchObject([
@@ -177,7 +231,7 @@ it('keeps Antigravity answers separate from earlier tool calls and hides live an
 })
 
 it('keeps trailing Antigravity edits and interrupted tools at prompt boundaries and EOF', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-agy-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-agy-'))
   const id = randomUUID()
   const file = join(dir.path, id, '.system_generated/logs/transcript_full.jsonl')
   const user = { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'go' }
@@ -204,7 +258,7 @@ it('keeps trailing Antigravity edits and interrupted tools at prompt boundaries 
 })
 
 it('joins both agy roots, rejects duplicate masters and coalesces WAL descendants, idle, killed and reawakened activity', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-agy-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-agy-'))
   const roots = ['antigravity', 'antigravity-cli'].map(n => join(dir.path, n, 'brain'))
   const root = randomUUID(), other = randomUUID()
   const file = (i: number, id: string) => join(roots[i], id, '.system_generated/logs/transcript_full.jsonl')
@@ -249,7 +303,7 @@ it('joins both agy roots, rejects duplicate masters and coalesces WAL descendant
 })
 
 it('retains missing Codex edges and reads grandchildren past a missing rollout', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-agents-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-agents-'))
   using db = new DatabaseSync(join(dir.path, 'state_5.sqlite'))
   db.exec(`CREATE TABLE thread_spawn_edges(parent_thread_id,child_thread_id,status);
     CREATE TABLE threads(id,rollout_path,agent_nickname,agent_role,tokens_used);
@@ -266,7 +320,7 @@ it('retains missing Codex edges and reads grandchildren past a missing rollout',
 })
 
 it('links Claude children by spawn tool ID, retains sidechain activity and excludes Warmup and compaction', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-agents-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-agents-'))
   const agent = (id: string) => join(dir.path, 'projects/p/root/subagents/agent-' + id)
   const start = { type: 'user', isSidechain: true, message: user('go'), timestamp: stamp(1) }
   write(agent('a') + '.jsonl', start, { type: 'assistant', isSidechain: true, timestamp: stamp(2),
@@ -289,7 +343,7 @@ it('links Claude children by spawn tool ID, retains sidechain activity and exclu
 })
 
 it('retains parallel Claude calls across cycles, repeated IDs and interim answers and reads only appended bytes', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-parallel-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-parallel-'))
   const file = join(home.path, 'projects/p/s.jsonl')
   const row = <T extends { role: string }>(uuid: string, parentUuid: string, message: T) => ({ type: message.role, uuid, parentUuid, message,
     cwd: home.path, sessionId: 's', timestamp: stamp(1) })
@@ -315,7 +369,7 @@ it('retains parallel Claude calls across cycles, repeated IDs and interim answer
 })
 
 it('uses the Claude filename and last valid conversation record for inherited files', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-inherited-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-inherited-'))
   const file = join(home.path, 'projects/p/new.jsonl')
   write(file, { type: 'user', sessionId: 'old', cwd: '/old', message: user('previous') },
     { type: 'assistant', sessionId: 'old', cwd: '/old', message: answer('earlier') },
@@ -329,7 +383,7 @@ it('uses the Claude filename and last valid conversation record for inherited fi
 })
 
 it('counts only user and assistant rows for Claude questions, tools, results and usage in both histories', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-blobs-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-blobs-'))
   const ask = { type: 'user', uuid: 'q', parentUuid: null, cwd: home.path, sessionId: 's', message: user('real') }
   const request = { type: 'assistant', uuid: 'a', parentUuid: 'q', message: {
     ...message('assistant', [tool('ok','Read',{}), tool('bad','Read',{}), tool('lost','Read',{})]),
@@ -357,7 +411,7 @@ it('counts only user and assistant rows for Claude questions, tools, results and
 })
 
 it('reads an inline user image in chunks without sending its base64 in mobile history',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/clef-history-image-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'clef-history-image-'))
   const data=Buffer.from('会话图片内容')
   const image={type:'input_image',image_url:'data:image/png;base64,'+data.toString('base64')}
   write(join(dir.path,'sessions/test.jsonl'),{type:'session_meta',payload:{id:'s',cwd:dir.path,source:'cli'}},
@@ -371,7 +425,7 @@ it('reads an inline user image in chunks without sending its base64 in mobile hi
 })
 
 it('keeps successful inner output out of raw Codex history and returns it only with content',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/clef-output-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'clef-output-'))
   const file=join(dir.path,'sessions/test.jsonl')
   const item={type:'CommandExecution',id:'command',process_id:'12',command:['pwd'],exit_code:0,aggregated_output:'x'.repeat(2200)+'tail'}
   write(file,{type:'session_meta',payload:{id:'s',cwd:dir.path,source:'cli'}},response(user('go'),1),
@@ -390,7 +444,7 @@ it('keeps successful inner output out of raw Codex history and returns it only w
 })
 
 it('associates inline images with the steer when its response precedes UserMessage',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/clef-steer-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'clef-steer-'))
   const image={type:'input_image',image_url:'data:image/png;base64,'+Buffer.from('image').toString('base64')}
   const completed=(text:string)=>({type:'event_msg',payload:{type:'item_completed',turn_id:'t',item:{type:'UserMessage',content:[{text}]}}})
   write(join(dir.path,'sessions/test.jsonl'),{type:'session_meta',payload:{id:'s',cwd:dir.path,source:'cli'}},
@@ -402,14 +456,14 @@ it('associates inline images with the steer when its response precedes UserMessa
 })
 
 it('uses the human command for the session title after bash output',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/clef-command-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'clef-command-'))
   const row=(text:string)=>({type:'user',cwd:dir.path,origin:{kind:'human'},message:user(text)})
   write(join(dir.path,'projects/p/s.jsonl'),row('<bash-input>pwd</bash-input>'),row('<bash-stdout>out</bash-stdout>'))
   expect((await nativeHistory(dir.path,'claude',owner).list()).sessions[0].title).toBe('! pwd')
 })
 
 it('keeps Claude titles stable across tool calls and prefers the latest rename, Desktop, then the first human line', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-titles-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-titles-'))
   const root = join(home.path, '.claude')
   const file = (id:string) => join(root, 'projects/p', id + '.jsonl')
   const title = (customTitle:string) => ({type:'custom-title',customTitle})
@@ -433,7 +487,7 @@ it('keeps Claude titles stable across tool calls and prefers the latest rename, 
 })
 
 it('applies acknowledged checklist edits across turns, a fork and an incremental read', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-plans-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-plans-'))
   const root = join(dir.path,'.claude')
   const local = 'local_'+randomUUID(), old=randomUUID(), next=randomUUID()
   const file = (id:string)=>join(root,'projects/p',id+'.jsonl')
@@ -482,4 +536,102 @@ it('omits only the two CCD bookkeeping tools from recorded operations',()=>{
   const [turn]=recordedTurns([{role:'assistant',text:'',meta:{tools}}])
   expect(turn.operations).toBe(1)
   expect(turn.process).toEqual([{kind:'tool',tool:tools[2]}])
+})
+
+it('follows only verified idle Antigravity forks across roots and leaves history individually readable', async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'agy-forks-'))
+  const roots=['antigravity','antigravity-cli'].map(name=>join(dir.path,name,'brain'))
+  const [old,a,b,agent,x,y,invalid]:string[]=Array.from({length:7},()=>randomUUID())
+  const file=(id:string)=>join(roots[id===old?0:1],id,'.system_generated/logs/transcript_full.jsonl')
+  const prompt=(content:string,n:number)=>({type:'USER_INPUT',source:'USER_EXPLICIT',content,created_at:stamp(n)})
+  for(const [n,id] of [old,a,b,agent,x,y,invalid].entries())write(file(id),prompt(id,n+1))
+  utimesSync(file(old),1,1)
+  const history=nativeHistory(roots[0],'agy',owner,[roots[1]])
+  expect((await history.detail(old)).messages[0].text).toBe(old)
+  const path=join(dirname(roots[1]),'conversation_summaries.db')
+  using db=new DatabaseSync(path)
+  db.exec('CREATE TABLE conversation_summaries(conversation_id,title,workspace_uris,parent_conversation_id,raw_summary)')
+  for(const [id,from] of [[a,old],[b,old],[x,y],[y,x],[invalid,'z'.repeat(36)],[agent,old]])
+    db.prepare('INSERT INTO conversation_summaries VALUES(?,?,?,?,?)').run(id,'检索排序','["file:///work/search"]',id===agent?old:'',Buffer.concat([Buffer.from([194,1,36]),Buffer.from(from)]))
+  db.exec('BEGIN EXCLUSIVE')
+  const followed=await history.detail(old)
+  expect(followed).toMatchObject({session:{nativeId:old,title:'检索排序',cwd:'/work/search'},priorIds:[old,b],messages:[{text:b}]})
+  db.exec('ROLLBACK')
+  db.exec('ALTER TABLE conversation_summaries RENAME TO updating')
+  expect(await history.detail(old)).toMatchObject({session:{title:'检索排序'},priorIds:[old,b],messages:[{text:b}]})
+  db.exec("ALTER TABLE updating RENAME TO conversation_summaries; UPDATE conversation_summaries SET title='更新后的标题'")
+  expect(await history.detail(old)).toMatchObject({session:{title:'更新后的标题'},priorIds:[old,b]})
+  expect((await history.detail(old,0,100,false,undefined,undefined,true)).messages[0].text).toBe(old)
+  const ids=(await history.list()).sessions.map(r=>r.nativeId)
+  expect(ids).not.toContain(agent)
+  expect(ids).toEqual(expect.arrayContaining([old,a,b]))
+  expect((await history.recent(12)).filter(r=>[old,a,b].includes(r.nativeId)).map(r=>r.nativeId)).toEqual([old])
+  for(const id of [x,y,invalid])expect((await history.detail(id)).priorIds).toBeUndefined()
+  appendFileSync(file(old),JSON.stringify(prompt('continued',10))+'\n')
+  utimesSync(file(old),Date.now()/1000+1,Date.now()/1000+1)
+  expect((await history.detail(old)).messages.at(-1)?.text).toBe('continued')
+  expect((await history.detail(b)).priorIds).toBeUndefined()
+})
+
+it('resumes Antigravity tools on append, replaces provisional rows and invalidates rewritten files',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'agy-append-'))
+  const id=randomUUID(),file=join(dir.path,id,'.system_generated/logs/transcript_full.jsonl')
+  const first={type:'USER_INPUT',source:'USER_EXPLICIT',content:'go'}
+  const planner={type:'PLANNER_RESPONSE',source:'MODEL'}
+  write(file,first,{...planner,tool_calls:[{name:'run_command'}]})
+  const history=nativeHistory(dir.path,'agy',owner)
+  const page=await history.detail(id)
+  expect((await history.detail(id,1)).messages[0]).toBe(page.messages[1])
+  appendFileSync(file,[{type:'GENERIC',source:'MODEL',status:'DONE',content:'ok'},{...planner,content:'done'}].map(r=>JSON.stringify(r)+'\n').join(''))
+  const delta=await history.detail(id,0,100,false,page.revision)
+  expect(delta).toMatchObject({replaceFrom:1,messages:[{text:'done',meta:{tools:[{status:'done'}]}}]})
+  write(file,{...first,content:'new'.repeat(200)})
+  expect((await history.detail(id)).messages[0].text).toBe('new'.repeat(200))
+  write(file,first)
+  expect((await history.detail(id)).messages[0].text).toBe('go')
+})
+
+it('reassembles complete tail pages including an image-only prompt and an image tool result',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'clef-image-pages-'))
+  const row=(message:{role:string})=>({type:message.role,message,cwd:dir.path})
+  const image={type:'image',source:{type:'base64',media_type:'image/png',data:Buffer.from('photo').toString('base64')}}
+  write(join(dir.path,'projects/p/s.jsonl'),row(user('first')),row(answer('one')),
+    row(message('user',[image])),row(message('assistant',[tool('read','Read',{file_path:'test.png'})])),
+    row(message('user',[{type:'tool_result',tool_use_id:'read',content:[image]}])),row(answer('two')),
+    row(user('last')),row(answer('three')))
+  const history=nativeHistory(dir.path,'claude',owner)
+  const full=(await history.detail('s',0,Infinity)).messages.map(desktopContent)
+  expect(full.some(m=>m.role==='user' && !m.text && m.meta?.images?.length)).toBe(true)
+  expect(full.some(m=>m.meta?.tools?.length && m.meta.images?.length)).toBe(true)
+  const messages:typeof full=[]
+  let offset=0
+  do {
+    const page=await history.detail('s',offset,1,'tail')
+    messages.unshift(...page.messages.map(desktopContent))
+    offset=page.next ?? 0
+  } while(offset)
+  expect(messages).toEqual(full)
+})
+
+it('sends the tail file list only when changed, including edits to the same path and removal',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'clef-tail-files-'))
+  const file=join(dir.path,'projects/p/s.jsonl')
+  const row=(message:{role:string})=>({type:message.role,message,cwd:dir.path})
+  const edit=(id:string)=>[row(message('assistant',[tool(id,'Write',{file_path:'x',content:id})])),
+    row(message('user',[{type:'tool_result',tool_use_id:id}]))]
+  const append=(...rows:object[])=>appendFileSync(file,rows.map(v=>JSON.stringify(v)+'\n').join(''))
+  write(file,row(user('change')),...edit('first'))
+  const history=nativeHistory(dir.path,'claude',owner)
+  const read=(revision?:string)=>history.detail('s',0,4,'tail',revision)
+  const first=await read()
+  expect(first.files).toMatchObject([{path:'x',additions:1}])
+  append(row(answer('one')))
+  const next=await read(first.revision)
+  expect(next.files).toBeUndefined()
+  append(...edit('second'))
+  const changed=await read(next.revision)
+  expect(changed.files).toMatchObject([{path:'x',additions:2}])
+  expect((await read(first.revision)).files).toEqual(changed.files)
+  write(file,row(user('new')))
+  expect((await read(changed.revision)).files).toEqual([])
 })

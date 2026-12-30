@@ -9,8 +9,15 @@ export type Draft = { selectedProfile?: string, requestedPermission?: Permission
 export type Message = {
   retryQueued?: boolean, mode?: 'queue' | 'steer', failedFile?: number, id: string, key: string, draft: Draft, attempt?: string, sent: boolean, failure?: string, attachments?: string[]
 }
+export type SavedChat = {
+  session:string, title:string, at:number, position:import('./reading').ReadingPosition
+  lines:{user?:string,answer?:string}[]
+}
 export type Local = {
+  lastChat?: SavedChat
   project?: string
+  // A dispatch can be acknowledged before its new session is in the catalog.
+  launches?: Record<string,string>
   listView?: ListView
   folded?: string[]
   unconfirmed?: string[]
@@ -87,7 +94,11 @@ export function command({ id, key, attempt, draft, attachments, mode }: Message)
 export function heads(messages: Message[], unconfirmed?:string[]) {
   const keys = new Set<string>()
   return messages.filter(m => {
-    if (m.failure || unconfirmed?.includes(m.id) || keys.has(m.key)) return false
+    if (keys.has(m.key)) return false
+    if (m.failure || unconfirmed?.includes(m.id)) {
+      if (!m.attempt && (m.sent || m.failedFile!=null)) keys.add(m.key)
+      return false
+    }
     keys.add(m.key)
     return !m.sent
   })

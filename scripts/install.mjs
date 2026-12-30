@@ -31,7 +31,7 @@ export function locations(source) {
     agents: join(home, 'Library/LaunchAgents') }
 }
 
-function release(app) {
+export function release(app) {
   const series = (() => { try { return field(app, 'ClefReleaseSeries') } catch { return '' } })()
   return { series, version: version(app), build: series && Number(field(app, 'CFBundleVersion')) }
 }
@@ -91,14 +91,17 @@ export function installApp({ applications, source }, system = { run, verify }, b
   return { app, changed }
 }
 
-export async function waitForIdle(data, timeoutMs = 300_000) {
+export async function waitForIdle(data, timeoutMs = 300_000, confirmations = 1) {
   if (!existsSync(join(data, 'clef.sqlite'))) return
   const deadline = Date.now() + timeoutMs
   using db = new DatabaseSync(join(data, 'clef.sqlite'), { readOnly: true })
   const busy = db.prepare(`SELECT count(*) AS n FROM projections WHERE key LIKE 'turn/%' AND
     (json_extract(state, '$.turn.endedAt') IS NULL OR json_extract(state, '$.turn.checkpoint') = 'pending')`)
   console.log('Waiting for turns and checkpoints:', busy.get().n)
-  while (busy.get().n) {
+  let idle = 0
+  while (true) {
+    idle = busy.get().n ? 0 : idle + 1
+    if (idle === confirmations) return
     if (Date.now() >= deadline) throw Error('仍有 ' + busy.get().n + ' 个轮次或检查点，请空闲后重试。未中断任务。')
     await wait(3000)
   }
@@ -152,7 +155,9 @@ async function drain(app, data) {
   } catch(error) { child.stdin.end(); throw error }
 }
 
-export async function install(paths, system = { run, loaded, verify, waitForIdle, verifyRuntime, drain }) {
+const installer = { run, loaded, verify, waitForIdle, verifyRuntime, drain }
+
+export async function install(paths, system = installer) {
   let lease
   try {
     return await switchApp(paths,system,async () => {
@@ -270,8 +275,20 @@ async function switchApp(paths, system, freeze) {
   console.log('Ready', label, 'desktop opened')
 }
 
+export async function activate(paths, job, system = installer) {
+  try {
+    await system.waitForIdle(paths.data, 12 * 60 * 60 * 1000, 2)
+    await install(paths, system)
+    const build = job.slice('com.clef.activate.'.length).replace('.', '-')
+    if (paths.source === join(paths.data, 'updates', build, 'Clef.app')) rmSync(paths.source, { recursive: true })
+  } finally {
+    system.run('/bin/launchctl', ['bootout', domain + '/' + job])
+  }
+}
+
 if (import.meta.main) {
-  await install(locations(resolve(import.meta.dirname, '../../..')))
+  const paths = locations(resolve(import.meta.dirname, '../../..'))
   const [, , mode, job] = process.argv
-  if (mode === '--activation-job' && /^com\.clef\.activate\.r2\.\d+$/.test(job)) run('/bin/launchctl', ['bootout', domain + '/' + job])
+  if (mode === '--activation-job' && /^com\.clef\.activate\.r2\.\d+$/.test(job)) await activate(paths, job)
+  else await install(paths)
 }

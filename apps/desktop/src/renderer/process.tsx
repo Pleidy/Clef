@@ -1,5 +1,4 @@
 import type { Checklist } from '@clef/provider-admin/turns'
-import { currentStep } from '../ports'
 import { ChecklistCard } from './checklist'
 import type { Decision } from '@clef/contracts'
 import { Result } from './decision'
@@ -12,7 +11,7 @@ import { requestText, type ProcessAction, type Route, type SessionRow } from '..
 import { childState } from './child-model'
 import { sessionRoute } from './tree'
 import { t, summary } from './language'
-import { runningLabel, description, fitSummary, isImpact, processElapsed, processHeading, summarize, finalStart, dispatchIds } from '../ports'
+import { runningLabel, description, fitSummary, isImpact, isOperation, processElapsed, processHeading, summarize, finalStart, dispatchIds } from '../ports'
 export { finalStart }
 import './process.css'
 
@@ -21,7 +20,7 @@ export type Action = ProcessAction & {
   target?:boolean; category?: string; paths?: string[]; startedAt?:number; images?:TurnImage[]
   card?: ReactNode; approvals?: Decision[]; open?():void; error?: string; exitCode?: number
 }
-export type Part = Action | { body: ReactNode; text?: string }
+export type Part = Action | { body: ReactNode; text?: string; progress?: boolean }
 
 export function elapsed(ms: number) {
   return processElapsed(ms, t)
@@ -61,7 +60,7 @@ function StepRow({ action, query }: { action: Action; query:string }) {
 }
 
 const en = () => t('zh','en') === 'en'
-function SummaryLine({ items, round, expanded, toggle, images, files }: {
+export function SummaryLine({ items, round, expanded, toggle, images, files }: {
   items: {category:string;text:string}[]; round?:boolean; expanded:boolean; toggle():void; images?:TurnImage[]; files?:FileActions
 }) {
   const ref = useRef<HTMLButtonElement>(null)
@@ -86,28 +85,34 @@ function SummaryLine({ items, round, expanded, toggle, images, files }: {
   },[label])
   return <div className="summary-line">
     <button ref={ref} className={round?'round-summary':'segment-summary'} aria-expanded={expanded} aria-label={label} onClick={toggle}>
-      <span>{label}</span><ChevronRight size={14}/>
+      <span className={items.length===1?'clip':undefined}>{label}</span><ChevronRight size={14}/>
     </button>
     {!!images?.length && <Gallery compact {...files} images={images} locale={en()?'en':'zh-CN'}/>}
   </div>
 }
 
-function Segment({ items, touch, files }: {items:Action[]; files?:FileActions; touch():void}) {
+export type RunningState = {label?:string; start?:number}
+
+function Segment({ items, touch, files, running }: {items:Action[]; files?:FileActions; touch():void; running?:RunningState}) {
   const query = useContext(FindText).toLowerCase()
   const [open,set] = useState(false)
   const target = items.findIndex(a=>a.target)
   useLayoutEffect(()=>{ if (target>=0) set(true) },[target])
   const expanded = open || !!query && items.some(a=>[a.name,a.value,a.output,a.command,a.error].some(s=>s?.toLowerCase().includes(query)))
-  const labels = summarize(items,en())
-  if (!labels.length && !expanded) return null
+  const labels = summarize(items,en(),expanded)
+  if (!running && !labels.length && !expanded) return null
+  const toggle = () => { touch(); set(!open) }
+  const images = items.flatMap(a=>a.images ?? [])
   return <div className="segment">
-    <SummaryLine files={files} items={labels} expanded={expanded} images={items.flatMap(a=>a.images ?? [])}
-      toggle={()=>{ touch(); set(!open) }}/>
+    {running ? <Running {...running} expanded={expanded} toggle={items.some(a=>isOperation(a.category)) ? toggle : undefined}>
+      {!!images.length && <Gallery compact {...files} images={images} locale={en()?'en':'zh-CN'}/>}
+    </Running> : <SummaryLine files={files} items={labels} expanded={expanded} images={images} toggle={toggle}/>}
     {expanded && <div className="step-list">{items.map((a,i)=><StepRow key={i} action={a} query={query}/>)}</div>}
   </div>
 }
 
-export function Process({ parts, completed, ms, files, reveal=false, plan, answer }: {
+export function Process({ parts, completed, ms, files, reveal=false, plan, answer, running, tail }: {
+  running?:RunningState; tail?:ReactNode
   plan?:Checklist; answer?:boolean; parts:Part[]; completed:boolean; files?:FileActions; ms?:number|null; reveal?:boolean
 }) {
   const reading = useContext(ReadingPosition)
@@ -135,8 +140,13 @@ export function Process({ parts, completed, ms, files, reveal=false, plan, answe
   const content:ReactNode[] = []
   const actions:Action[] = []
   let ops:Action[] = []
-  function flush() {
-    if (ops.length) content.push(<Segment files={files} key={'s'+content.length} items={ops} touch={()=>{ if (reading?.live) reading.keep.add(reading.id) }}/>)
+  function flush(last=false) {
+    const status = last ? running : undefined
+    const items = ops.filter(a=>a.status!=='waiting' && (a.status!=='running' || status))
+    const key='s'+content.length
+    if (last && tail) content.push(<Fragment key="tail">{tail}</Fragment>)
+    if (items.length || status) content.push(<Segment files={files} key={key} items={items} running={status}
+      touch={()=>{ if (reading?.live) reading.keep.add(reading.id) }}/>)
     ops=[]
   }
   for (const [i,part] of parts.entries()) {
@@ -150,14 +160,15 @@ export function Process({ parts, completed, ms, files, reveal=false, plan, answe
       content.push(i===start ? <div className="final-text" key={i}>{part.body}</div> : <Fragment key={i}>{part.body}</Fragment>)
     } else {
       if (part.command && part.category !== 'internal') actions.push(part)
-      if (show && part.category !== 'internal' && part.category !== 'image' && part.status !== 'running' && part.status !== 'waiting') ops.push(part)
+      if (show && part.category !== 'internal' && part.category !== 'image') ops.push(part)
     }
   }
-  flush()
+  flush(true)
   const heading = processHeading(ms, t)
   return <div className="turn-process" ref={root}>
     {start >= 0 && !transition && !kept && <SummaryLine round expanded={show} toggle={()=>toggle(!show)}
-      items={[{category:'time',text:heading},...summarize(actions,en()).filter(a=>isImpact(a.category))]}/>}
+      files={files} images={!show ? parts.slice(0,start).flatMap(p=>'body' in p ? [] : p.images ?? []) : undefined}
+      items={[{category:'time',text:heading},...summarize(actions,en(),false).filter(a=>isImpact(a.category))]}/>}
     {content}
     {plan && start<0 && <>
       <SummaryLine items={[{category:'plan',text:t('任务清单 · 已完成 ','Checklist · Completed ')+
@@ -176,23 +187,18 @@ export function Dispatch({ rows, navigate }: { rows: SessionRow[], navigate(rout
       {labels[childState(r)]} <ChevronRight size={14}/>
     </button><OpenBeside row={r}/></div>)}</section>
 }
-export function Running({ active, start, label, operation, waiting, plan }: {
-  plan?:Checklist
-  active?: boolean; start?: number; label?: string; operation?: { label:string; startedAt?:number }; waiting:number
-}) {
+export function Running({ label, start, expanded, toggle, children }: RunningState & {expanded?:boolean; toggle?():void; children?:ReactNode}) {
   const ref = useRef<HTMLDivElement>(null)
-  const now = useVisibleClock(ref, !!active || waiting > 0)
-  if (!active && !waiting) return null
-  const duration = operation?.startedAt != null ? now-operation.startedAt : 0
-  const index=plan ? currentStep(plan) : -1
-  if (plan && index>=0) return <div ref={ref} className="running-line planned" role="status">
-    <span>{index+1}/{plan.steps.length} ·&nbsp;</span><span className="clip">{plan.steps[index].title}</span>
-    {active && start != null && <span>&nbsp;· {t('本轮 ', 'This turn ')}{elapsed(Math.max(0,now-start))}</span>}
-  </div>
-  return <div ref={ref} className="running-line" role="status">
-    <span className="clip">{operation?.label || (waiting ? t('等待子会话','Waiting for children') : label || t('思考中', 'Thinking'))}
-      {duration > 60000 && ' '+elapsed(duration)}
-    {active && start != null && ' · ' + t('本轮 ', 'This turn ') + elapsed(Math.max(0, now - start))}</span>
+  const now = useVisibleClock(ref, true)
+  const content = <span className="running-content">
+    <span className="running-dots" aria-hidden="true"><i/><i/><i/></span>
+    <span className="clip">{label || t('思考中','Thinking')}</span>
+    {start != null && <time>{elapsed(Math.max(0,now-start))}</time>}
+  </span>
+  return <div className="summary-line running-line" ref={ref}>
+    {toggle ? <button className="running-toggle" aria-expanded={expanded} onClick={toggle}>{content}<ChevronRight size={14}/></button> :
+      <span role="status">{content}</span>}
+    {children}
   </div>
 }
 

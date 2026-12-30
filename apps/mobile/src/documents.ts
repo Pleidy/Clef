@@ -3,6 +3,8 @@ import { strFromU8, unzipSync } from 'fflate'
 import type { PhoneActivity } from '@clef/contracts'
 
 type Asset = PhoneActivity['assets'][number]
+export const isVideo = (name:string) => /\.(mov|mp4|m4v|webm|avi|mkv)$/i.test(name)
+
 export function distinctFiles(entries: { asset: Asset, index: number }[]) {
   const seen = new Set<string>()
   return entries.filter(({ asset }) => {

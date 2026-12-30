@@ -1,7 +1,8 @@
 import { useTurnTasks } from './TurnTasks'
 import { type Dispatch } from './dispatch'
+import { Running } from './Running'
 import { Process } from './Process'
-import { attentionFor, reminderId, failureId } from '@clef/contracts'
+import { reminderId } from '@clef/contracts'
 import { Outgoing } from './Outgoing'
 import { Acknowledgement } from './Acknowledgement'
 import { replyContext, sessionTurns, streamingTurn, timeDivider, type ConversationTurn } from './conversation'
@@ -9,10 +10,11 @@ import { anchorAt } from './Sheet'
 import type { ToolsPage } from './ChatTools'
 import { Response } from './Markdown'
 import { Entry, Turn, Prompt, type MessageMenu } from './MessageTools'
+import { ChatPreview } from './ChatPreview'
 import { Reader, type Bars } from './Reader'
 import { Attachments } from './Activity'
-import { Fragment, memo, useMemo, useSyncExternalStore, type ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Fragment, memo, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Alert, Pressable, Text, View } from 'react-native'
 import type { Decision } from '@clef/contracts'
 import { choice, decisionKey, reviewState, type Client } from './client'
 import { Decide } from './Decide'
@@ -23,14 +25,13 @@ import { colors } from './theme'
 import { Button, Icon, s, Status } from './ui'
 
 export function Decisions({ client }: { client: Client }) {
-  const requests = client.summary.decisions.filter(row => !client.local.noted?.includes(reminderId(row.decision)))
-  const extra = client.summary.sessions.filter(r => attentionFor(r, client.local.noted).phase === 'waiting' &&
-    !requests.some(d => d.sessionId === r.session))
-  if (!requests.length && !extra.length) return <View style={s.panel}><Text style={s.text}>暂时没有待处理的请求</Text></View>
-  return <>{extra.map(r=><View key={r.session}><Pressable style={s.option} onPress={()=>client.view(r.session)}>
+  const {requests,blocked}=client.needs
+  if (!requests.length && !blocked.length) return <View style={s.panel}><Text style={s.text}>暂时没有待处理的请求</Text></View>
+  return <>{blocked.map(({row:r,text})=><View key={r.session}><Pressable style={s.option}
+    onPress={()=>client.view(r.continuation ? r.parentSessionId ?? r.session : r.session)}>
     <Text style={[s.text,{flex:1}]} numberOfLines={2}>{client.local.chats?.[r.session]?.name||r.title}</Text>
-    <Text style={s.caption}>待处理</Text><Icon name="chevron.right" size={13}/>
-  </Pressable><Acknowledgement client={client} id={attentionFor(r, client.local.noted).key}/></View>)}{requests.map(({ decision, sessionId: id }) =>
+    <Text style={s.caption}>{text}</Text><Icon name="chevron.right" size={13}/>
+  </Pressable></View>)}{requests.map(({ decision, sessionId: id }) =>
     <View key={JSON.stringify(decisionKey(decision))} style={{ gap: 8 }}>
       <Pressable onPress={() => client.view(id)} style={s.row}>
         <Text style={s.kicker}>{client.local.chats?.[id]?.name||client.summary.sessions.find(row => row.session === id)?.title}</Text><Icon name="chevron.right" size={13}/>
@@ -48,10 +49,11 @@ function MissingBody({ client, id }: { client: Client, id: string }) {
 }
 
 type Row=ReturnType<Timeline['rows']['get']> & {}
-function notice(row:Row,client:Client,menu:MessageMenu,onLink:TaskProps['onLink'],decisions:ReactNode[]){
-  if(row.kind==='check')return row.state==='failed' ?
-    <View><Entry label="检查失败" name="exclamationmark.circle"/>
-      <Acknowledgement client={client} id={failureId(row.id.slice(6))}/></View>:null
+function notice(row:Row,client:Client,menu:MessageMenu,onLink:TaskProps['onLink'],decisions:ReactNode[],history:string[]){
+  if(row.kind==='check'){
+    if(row.state==='failed')history.push('检查记录 · '+(row.text || '有检查未通过，详情见本轮执行步骤'))
+    return null
+  }
   if(row.ref && row.text===undefined)return <MissingBody client={client} id={row.ref}/>
   if(row.state==='question'){
     let question:Decision
@@ -59,7 +61,11 @@ function notice(row:Row,client:Client,menu:MessageMenu,onLink:TaskProps['onLink'
     if(!question?.prompt || !question.state)return null
     const {state,prompt}=question
     if(state.status==='pending')return null
-    if(state.status==='void')return prompt.kind==='worktree' || state.reason==='stopped'?null:<Entry name="info.circle" label="请求已失效"/>
+    if(state.status==='void'){
+      if(state.reason==='merged-externally')history.push('已通过其他方式合入')
+      else if(prompt.kind!=='worktree' && state.reason!=='stopped')history.push('请求已失效')
+      return null
+    }
     const review=client.timeline!.reviews.get(question.turnId)
     if(prompt.kind==='worktree' && review==='rejected')return null
     const label=prompt.kind==='worktree'?reviewState(review ?? 'pending'):prompt.kind==='approval'?approval(prompt.text).title:'回答问题'
@@ -71,19 +77,37 @@ function notice(row:Row,client:Client,menu:MessageMenu,onLink:TaskProps['onLink'
 
 type TaskProps={bars:Bars,tasks:Dispatch[],client:Client,session:Session,tools(page:ToolsPage):void,onLink(id:string,turn?:string):void}
 type CellProps=Pick<TaskProps,'client'|'session'|'tools'|'onLink'> & {
-  turn:ConversationTurn; divider?:string|false; spaced:boolean; reply:boolean; current:boolean; located:boolean;
+  running:boolean; turn:ConversationTurn; divider?:string|false; spaced:boolean; reply:boolean; current:boolean; located:boolean;
   messages:ReturnType<typeof replyContext>; notices?:Row[]; agent(id:string):void; indicator?:ReactNode; online:boolean
 }
 const idle=()=>()=>{}
-const Cell=memo(function Cell({client,session,turn,divider,spaced,reply,current,located,messages,notices,tools,onLink,agent,indicator}:CellProps) {
+function RetryTask({client,session}:{client:Client,session:Session}){
+  const [busy,setBusy]=useState(false)
+  async function retry(){
+    const row=client.summary.sessions.find(r=>r.session===session.session)
+    if(!client.canDecide || row?.state!=='failed' || row.closed || row.attempt!==session.attempt || row.currentTurn!==session.currentTurn)return
+    setBusy(true)
+    try {
+      const result=await client.tool({kind:'retry',session:row.session,attempt:row.attempt})
+      if(result.sessionId)client.openWhenReady(result.sessionId)
+    }catch(e){client.issue(e instanceof Error?e.message:'重试未送达，请核对任务状态。')}
+    finally{setBusy(false)}
+  }
+  return <Button quiet title={busy?'正在重试…':'重试任务'} disabled={busy} onPress={()=>Alert.alert('重试失败任务？','将重新执行上次失败的任务。',[
+    {text:'取消',style:'cancel'},{text:'确认',onPress:retry}])}/>
+}
+
+const Cell=memo(function Cell({client,session,running,turn,divider,spaced,reply,current,located,messages,notices,tools,onLink,agent,indicator}:CellProps) {
   const {id,user}=turn
   const history=client.timeline!
   const live=current && (turn.status==='running' || turn.status==='waiting')
   useSyncExternalStore(live ? history.subscribe : idle,history.streamVersion)
   if(live && history.blocks.size)turn=streamingTurn(history,turn)
-  const menu:MessageMenu=(text,e)=>tools({kind:'turn',session,turn:id,text,hasFiles:turn.fileCount>0,anchor:e?anchorAt(e):{x:280,y:180}})
+  const menu:MessageMenu=(text,e,bubble)=>tools({kind:'turn',session,turn:id,text,hasFiles:turn.fileCount>0,
+    anchor:{message:e?anchorAt(e):{x:280,y:180},bubble}})
   const decisions:ReactNode[]=[]
-  const tail=notices?.map(row=><Fragment key={row.id}>{notice(row,client,menu,onLink,decisions)}</Fragment>)
+  const historyNotes:string[]=[]
+  const tail=notices?.map(row=><Fragment key={row.id}>{notice(row,client,menu,onLink,decisions,historyNotes)}</Fragment>)
   const stopped=current && session.canContinue && client.canDecide && !client.stopping(session)
   return <Turn divider={divider} spaced={spaced}>
     {located && <Text style={[s.caption,{alignSelf:'flex-end'}]}>已定位</Text>}
@@ -92,13 +116,15 @@ const Cell=memo(function Cell({client,session,turn,divider,spaced,reply,current,
     {messages.headings.has(id) && <Text style={s.text}>{messages.headings.get(id)}</Text>}
     <Attachments client={client} activity={client.inputs(id)} onMenu={menu} input/>
     {!!user && <Prompt text={messages.bubbles.get(id) ?? user} onMenu={menu}/>}
-    <Process client={client} session={session.session} turn={turn} agent={agent} reply={reply} tasks={indicator} decisions={decisions}
+    <Process client={client} session={session.session} turn={turn} running={running} startedAt={session.startedAt} agent={agent} reply={reply} tasks={indicator} decisions={decisions}
       menu={menu} onLink={onLink} activity={client.timeline!.activity.get(id)} bubbles={messages.bubbles} headings={messages.headings}
-      tail={turn.status==='failed' ? <Acknowledgement client={client} id={failureId(id)}/> : stopped ?
+      historyNotes={historyNotes} historical={!current}
+      tail={turn.status==='failed' && current && session.state==='failed' && !session.closed && !session.continuation && client.enhanced && client.canDecide ?
+        <RetryTask client={client} session={session}/> : stopped ?
         <Pressable style={s.tap} accessibilityRole="button" onPress={()=>client.continueSession(session)}><Text style={[s.text,{color:colors.blue}]}>继续</Text></Pressable>:null}/>
     {tail}
   </Turn>
-},(a,b)=>a.turn===b.turn && a.reply===b.reply && a.current===b.current && a.located===b.located &&
+},(a,b)=>a.turn===b.turn && a.running===b.running && a.reply===b.reply && a.current===b.current && a.located===b.located &&
   a.divider===b.divider && a.spaced===b.spaced && a.notices===b.notices && a.indicator===b.indicator &&
   a.online===b.online && a.messages.bubbles.get(a.turn.id)===b.messages.bubbles.get(b.turn.id) &&
   a.messages.headings.get(a.turn.id)===b.messages.headings.get(b.turn.id) && (!a.current || a.session===b.session))
@@ -126,6 +152,9 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
   const latest=turns.at(-1)?.id
   const running=active(session)
   const last=turns.findLast(t=>t.result.length>0 && t.status!=='running') ?? turns.at(-1)
+  const progress=client.online && running && !waiting && session.state!=='waiting' &&
+    !client.summary.decisions.some(d=>d.sessionId===session.session && d.decision.state.status==='pending')
+  const current=session.currentTurn ?? latest
   const children=useTurnTasks(client,session.session,running,tasks)
   let previous:number|undefined
   const cells=turns.map((turn,i)=>{
@@ -134,15 +163,19 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
     previous=turn.endedAt ?? at ?? previous
     const held=turn.collapsible && (turn.id===waiting || client.summary.decisions.some(d=>d.decision.turnId===turn.id))
     return <Cell key={turn.id} turn={held ? {...turn,collapsible:false} : turn} client={client} session={session} tools={tools} onLink={onLink}
-      located={client.jump===turn.id} current={turn.id===latest} spaced={!!i} divider={divider} online={client.online}
+      located={client.jump===turn.id} current={turn.id===current} running={progress && session.state!=='queued' && turn.id===current} spaced={!!i} divider={divider} online={client.online}
       notices={notes.get(turn.id)} messages={messages} reply={turn===last}
-      agent={children.agent} indicator={turn===last?children.indicator:undefined}/>
+      agent={children.agent} indicator={turn.id===latest?children.indicator:undefined}/>
   })
-  return <><Reader activeId={running ? latest : undefined} bars={bars} key={client.jump} jump={client.jump} position={history.position} stream={running?history:undefined}
+  const preview=!turns.length && !history.revision && client.savedChat(session.session)
+  return <><Reader loading={history.more || !!preview} activeId={running ? latest : undefined} bars={bars} key={client.jump} jump={client.jump} position={history.position} stream={running?history:undefined}
     latest={[rows.at(-1)?.id,rows.at(-1)?.text?.length,latest && history.steers.get(latest)?.at(-1)?.messageId,client.local.messages.findLast(m=>m.key===session.session)?.id].join('/')}>
+    {!!preview && <ChatPreview key="saved" chat={preview}/>}
     {cells}
     {history.more && <Text style={s.caption}>{client.online?'正在加载记录…':'等待重新连接…'}</Text>}
     {session.state && !running && !['succeeded','ended','stopped','archived','failed'].includes(session.state) && <View style={{alignSelf:'flex-start'}}><Status value={session.state}/></View>}
     <Outgoing key="outgoing" client={client} session={session} id={session.session}/>
+    {progress && (session.state==='queued' || !turns.some(t=>t.id===current)) &&
+      <Running key="running" label={session.state==='queued'?'排队中':'正在处理'} startedAt={session.startedAt}/>}
   </Reader>{children.panel}</>
 }

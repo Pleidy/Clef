@@ -1,3 +1,4 @@
+import { phoneNeeds } from './attention'
 import { attentionFor } from '@clef/contracts'
 import type { Catalog, PhoneSummary } from '@clef/contracts'
 import { routeName, type Session } from './tasks'
@@ -27,22 +28,25 @@ export function elapsed(t: Dispatch, now: number) {
   return (n >= 3600 ? pad(Math.floor(n / 3600)) + ':' : '') + pad(Math.floor(n / 60) % 60) + ':' + pad(n % 60)
 }
 
-export function dispatches(parent: Session, summary: PhoneSummary, catalog: Catalog, timeline?: Timeline, noted: string[] = []) {
+export function dispatches(parent: Session, summary: PhoneSummary, catalog: Catalog, timeline?: Timeline, noted: string[] = [],readOnly=false) {
+  const needs=phoneNeeds(summary,noted,readOnly)
   const tasks: Dispatch[] = []
   const names = { waiting: '待处理', running: '进行中', completed: '已完成', failed: '失败', quiet: '已完成' } as const
   for (const session of summary.sessions) {
     if (session.continuation || session.parentSessionId !== parent.session || session.session === parent.session) continue
     const status = attentionFor(session, noted)
-    tasks.push({ noteId: status.key, key: 'session/' + session.session, session, title: session.title,
+    const pending=needs.sessions.has(session.session)
+    tasks.push({ noteId: pending && status.phase==='waiting' ? status.key : undefined, key: 'session/' + session.session, session, title: session.title,
       route: routeName(catalog, session.execution?.routeId ?? session.provider), model: session.execution?.model ?? '—', effort: session.execution?.effort, tokens: session.tokens,
       startedAt: session.startedAt, endedAt: session.endedAt,
       issue: status.phase === 'quiet' ? '已了解，仍可处理' : session.state === 'stopped' ? '已停止' : undefined,
-      state: names[status.phase] })
+      state: pending ? '待处理' : session.state==='failed' ? '失败' :
+        status.phase==='waiting' ? (session.state==='waiting'?'进行中':'已完成') : names[status.phase] })
   }
   if (timeline) for (const [key, native] of timeline.children) {
     const { info } = native
     const status = attentionFor(info, noted)
-    tasks.push({ noteId: status.key, key: 'native/' + key, native, title: info.title,
+    tasks.push({ key: 'native/' + key, native, title: info.title,
       route: routeName(catalog, info.routeId ?? parent.execution?.routeId ?? parent.provider),
       model: info.model || '—', effort: info.effort, tokens: info.tokens,
       startedAt: info.startedAt, endedAt: info.endedAt,

@@ -5,12 +5,18 @@ import { recordedItems } from '../src/renderer/recorded'
 import { it, expect, vi } from 'vitest'
 import type { SessionRow } from '../src/ports'
 import { summary } from '../src/renderer/language'
-import { dispatched, finalStart, elapsed, Process, type Part } from '../src/renderer/process'
+import { dispatched, finalStart, elapsed, operationLabel, Process, type Part } from '../src/renderer/process'
 import { FindText } from '../src/renderer/reading'
 import { childPhase } from '../src/renderer/child-model'
 
 const tool = (name:string, value = name, command?:string) => ({ name, value, command, status:'done' })
 const bash = (cmd:string) => tool('Bash',cmd,cmd)
+it('names a single file without exposing paths or command text',()=>{
+  expect(operationLabel({...tool('Read'),category:'read',paths:['src/search.ts']})).toBe('正在读取 search.ts')
+  expect(operationLabel({...tool('Edit'),category:'edit',paths:['src/rank.ts']})).toBe('正在编辑 rank.ts')
+  expect(operationLabel({...tool('Read'),category:'read',paths:['src/a','src/b']})).toBe('正在读取文件')
+  expect(operationLabel(bash('pnpm test'))).toBe('正在运行命令')
+})
 it('keeps every paragraph after the last operation and ignores internal steps',()=>{
   const body = (text:string)=>({body:null,text})
   const parts:Part[] = [body('中间说明'),bash('test'),body('结论'),{...tool('plan'),category:'plan'},body('要点'),
@@ -62,6 +68,23 @@ it.each(['running','completed','stopped','failed'] as const)('only collapses nor
     expect(html.includes('round-summary')).toBe(state==='completed')
     expect(html.includes('interim text')).toBe(state!=='completed')
     expect(html).toContain('final text')
+  }finally{vi.unstubAllGlobals()}
+})
+
+it('leaves the terminal row above folded work and folds an update immediately before the answer',()=>{
+  vi.stubGlobal('document',{documentElement:{lang:'zh-CN'}})
+  try {
+    const run=()=>({role:'user' as const,human:true,text:'',meta:{tools:[{name:'Bash',summary:'pwd',status:'done' as const}]}})
+    const turns=recordedTurns([run(),{role:'assistant',text:'第一条回答'},
+      run(),{role:'assistant',text:'',meta:{tools:[{name:'Read',summary:'a',status:'done'}]}},
+      {role:'assistant',text:'正在整理',commentary:true},{role:'assistant',text:'第二条回答'}],[],false,'claude')
+    const items=recordedItems({id:'s',turns,rows:[],navigate:vi.fn(),open:vi.fn()})
+    expect(items.flatMap(i=>i.questions)).toEqual([])
+    const [first,second]=items.map(i=>renderToStaticMarkup(i.content))
+    expect(first).toContain('已在终端运行 pwd')
+    expect(first).not.toContain('round-summary')
+    expect(second).toMatch(/已在终端运行 pwd.*round-summary.*第二条回答/s)
+    expect(second).not.toContain('正在整理')
   }finally{vi.unstubAllGlobals()}
 })
 

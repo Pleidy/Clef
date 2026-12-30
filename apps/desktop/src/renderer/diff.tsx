@@ -94,7 +94,7 @@ export function Restore({ action, close, restoredTurn }: { action: TurnAction; c
   if (rewind) {
     const locked = applying && busy
     const count = preview?.turnIds?.length
-    const confirm = () => {
+    const confirmRewind = () => {
       if (!busy && !unresolved && preview?.ref) void restore(preview.ref)
     }
     return <dialog ref={dialog} className="modal rewind" aria-labelledby="rewind-title"
@@ -102,7 +102,7 @@ export function Restore({ action, close, restoredTurn }: { action: TurnAction; c
       onKeyDown={event => {
         if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.target instanceof HTMLButtonElement || event.target instanceof HTMLSelectElement) return
         event.preventDefault()
-        confirm()
+        confirmRewind()
       }}>
       <header>
         <h2 id="rewind-title">{t('确认回退', 'Confirm Undo')}</h2>
@@ -125,7 +125,7 @@ export function Restore({ action, close, restoredTurn }: { action: TurnAction; c
       {(busy || message) && <output>{busy ? t('正在处理…', 'Working…') : message}</output>}
       <footer>
         <button type="button" disabled={locked} onClick={close}>{t('取消', 'Cancel')}</button>
-        <button type="button" disabled={busy || !preview?.ref || unresolved} onClick={confirm}>
+        <button type="button" disabled={busy || !preview?.ref || unresolved} onClick={confirmRewind}>
           {t('确认', 'Confirm')} <CornerUpLeft aria-hidden size={14}/>
         </button>
       </footer>

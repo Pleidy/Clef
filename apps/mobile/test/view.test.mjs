@@ -19,7 +19,9 @@ it('budgets the encrypted first window, reads by reference and batches only live
   const children = new ChildThreads()
   const state = {
     sessions: { s: { sessionId: 's', status: 'open', name:'test', execution:{routeId:'codex'}, attemptId:'a' } },
-    turns:{t:{turnId:'t',sessionId:'s',status:'running',workspaceId:dir.path}}, decisions:{},
+    turns:{t:{turnId:'t',sessionId:'s',status:'running',workspaceId:dir.path,
+      verification: { checks:'failed', reason:'failed', failure:{kind:'package', network:true, exitCode:1},
+        evidence:[{command:'bash /private/path/package.sh', result:'failed', exitCode:1}] }}}, decisions:{},
     attempts: { a: { attemptId:'a', sessionId:'s', taskId: 'task', currentTurnId: 't' } }, tasks: { task: { taskId:'task',runId:'r',dependsOn:[], worktree: {} } },
     deliveries: [{ kind: 'completion', deliveryId: 'result', sessionId: 's', turnId: 't', outcome: { summary } }],
   }
@@ -30,7 +32,7 @@ it('budgets the encrypted first window, reads by reference and batches only live
   let push
   const ledger = {
     listeners: new Set(), unread: () => [], watchSession: () => () => {}, desktopState: () => state,
-    admin:{phoneTotals:()=>new Map(),cachedCatalog:()=>undefined}, serial:async fn=>fn(),
+    admin:{feed:{subscribe:()=>()=>{},snapshot:()=>({rows:[]})},phoneTotals:()=>new Map(),cachedCatalog:()=>undefined}, serial:async fn=>fn(),
     desktop: { sessionSummary:()=>undefined, output: { children: () => children, follow(_s, _t, send) {
       push = send
       send({ ...block, mode: 'replace', blockId: 'live', version: 1, text: summary })
@@ -109,6 +111,7 @@ it('budgets the encrypted first window, reads by reference and batches only live
   timeline.apply(PhoneFrame.parse(frames.at(-1)))
   expect(timeline.more).toBe(false)
   expect(checkLabel(timeline.rows.get('check/t').state)).toBe('检查失败')
+  expect(timeline.rows.get('check/t').text).toBe('打包 · 检测到网络连接错误 · 退出码 1')
   expect(['passed', 'not-run'].map(checkLabel)).toEqual(['检查通过', ''])
 
   const withdraw = {type:'command',operationId:'withdraw',body:{kind:'queueRemove',sessionId:'s',messageId:'queued'}}

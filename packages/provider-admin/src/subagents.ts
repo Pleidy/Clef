@@ -1,6 +1,5 @@
-import { copyFileSync, existsSync, mkdtempDisposableSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { AdminResult, ExternalAgent, ProviderAdminCommand } from '@clef/contracts'
@@ -8,7 +7,7 @@ import { readConfig } from './auth.ts'
 import { userText } from './content.ts'
 import { claudeMessage, claudeTimeline, dialogue, dialogueCache, toolImageSource } from './dialogue.ts'
 import { rolloutPath, rolloutFile, lines as archiveLines } from './codex.ts'
-import { desktopSessions, segments, entries, historyPage, withContent, readRecords, transcript } from './history.ts'
+import { readSummaries, desktopSessions, segments, entries, historyPage, withContent, readRecords, transcript } from './history.ts'
 import { AdminError } from './network.ts'
 
 type Detail = Extract<AdminResult, { kind: 'detail' }>
@@ -19,22 +18,8 @@ type Node = Partial<ExternalAgent> & { nativeId: string, file?: string, busy?: b
 type Line = Record<string, any>
 
 function summaries(file: string) {
-  function query(path: string) {
-    using db = new DatabaseSync(path, { readOnly: true })
-    return db.prepare('SELECT conversation_id, parent_conversation_id, agent_name, status, not_fully_idle, killed, step_count FROM conversation_summaries').all()
-  }
   if (!existsSync(file)) return []
-  // SQLite needs a writable shared-memory index when the WAL has no readable -shm.
-  try {
-    if (!existsSync(file + '-wal') || existsSync(file + '-shm')) return query(file)
-  } catch (error) {
-    if (!existsSync(file + '-wal')) throw error
-  }
-  using temp = mkdtempDisposableSync(join(tmpdir(), 'clef-wal-'))
-  const path = join(temp.path, 'summaries.db')
-  copyFileSync(file, path)
-  copyFileSync(file + '-wal', path + '-wal')
-  return query(path)
+  return readSummaries(file,db=>db.prepare('SELECT conversation_id, parent_conversation_id, agent_name, status, not_fully_idle, killed, step_count FROM conversation_summaries').all())
 }
 
 function agyNodes(roots: string[], id: string, known: Node[], index: Map<string, { stamp: string, rows: ReturnType<typeof summaries> }>) {

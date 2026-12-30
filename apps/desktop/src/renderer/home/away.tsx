@@ -10,15 +10,16 @@ import {
 import type { DesktopActivity } from '@clef/contracts'
 import { requestText, noticeRoute, type Route, type SessionRow } from '../../ports'
 import { useActivity } from './activity'
-import type { Overview, View } from '../model'
+import { type Overview, useSessionView } from '../model'
 import { t } from '../language'
 import { MergeTag, runName, Source } from '../tree'
 import { type Away, AwayCounts, awayRequests, ClockTime, type HomeData, Path, RunStatus, State, time } from './parts'
 import './away.css'
 
-function Failure({ event, row, tree, navigate, summary, visible, view, inspect }: Pick<HomeData, 'tree' | 'navigate'> & {
-  event: DesktopActivity; row?: SessionRow; summary?: string; visible: boolean; view: View; inspect(session?: string): void
+function Failure({ event, row, tree, navigate, summary, visible, model, inspect }: Pick<HomeData, 'tree' | 'navigate'> & {
+  event: DesktopActivity; row?: SessionRow; summary?: string; visible: boolean; model: Overview; inspect(session?: string): void
 }) {
+  const view = useSessionView(model, event.sessionId)
   const [page, setPage] = useState('details')
   const activity = useActivity(event.sessionId, event.turnId, visible && page === 'details')
   const failed = activity?.steps.findLast(s => s.kind === 'tool' && s.status === 'failed')
@@ -157,7 +158,7 @@ export default function AwaySummary({ away, needs, notices, tree, records, navig
         </section>
       })}
     </div></main>
-    {right && failure && <Failure key={failure.turnId} event={failure} inspect={inspect} view={model.view(failure.sessionId)} row={rows.get(failure.attemptId)} {...{ tree, navigate, visible }}
+    {right && failure && <Failure key={failure.turnId} event={failure} inspect={inspect} model={model} row={rows.get(failure.attemptId)} {...{ tree, navigate, visible }}
       summary={updates.get(failure.turnId) ?? rows.get(failure.attemptId)?.failure}/>}
   </>
 }

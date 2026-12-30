@@ -3,7 +3,7 @@ import { temporary } from '../projects/index.ts'
 import { turnVerification, type TurnData } from '../session-features/state.ts'
 import type { WorktreeDecision } from '@clef/contracts'
 import type { Action, Dispatch, Effect, State, Turn } from '@clef/orchestrator'
-import { beginTurn, checkpoint, mergeReview, openWorktree, preview, shadowRepository, turnDiff, withRepository } from '@clef/workspace'
+import { beginTurn, checkpoint, mergeReview, openWorktree, preview, turnDiff, withRepository } from '@clef/workspace'
 import type { Workspace } from '../commands/workspace.ts'
 
 type Submit = (action: Action) => Promise<boolean>
@@ -21,9 +21,7 @@ export async function prepare(state: State, effect: Effect, directory: string) {
   const session = state.sessions[effect.sessionId]
   if (session.access === 'full') {
     try {
-      const shadow = await shadowRepository(cwd, directory)
-      const base = await beginTurn(cwd, effect.turnId, shadow)
-      return base ? { shadow, base } : { checkpointError: '无法创建轮前快照' }
+      return await beginTurn(cwd, effect.turnId, directory)
     } catch (error) {
       return { checkpointError: (error as Error).message }
     }
@@ -45,7 +43,7 @@ export async function capture(state: State, effect: Effect, submit: Submit) {
   let changes
   try {
     const worktree = tree(state, turn)
-    const save = () => checkpoint(workspaceId, { attemptId, turnId, base, concurrent: !!turn.concurrent }, worktree, turn.shadow)
+    const save = () => checkpoint(workspaceId, { attemptId, turnId, base, baseOversized: turn.baseOversized, concurrent: !!turn.concurrent }, worktree, turn.shadow)
     changes = worktree ? await withRepository(worktree.project, save) : await save()
   } catch (error) {
     return submit({ type: 'confirmed', effectId, checkpoint: 'failed', checkpointError: (error as Error).message })

@@ -1,5 +1,6 @@
+import { displayedChecks, restoreChecks } from './session-features/checks.ts'
 import { checkLabel, checkReason } from '@clef/product'
-import { claudeMasters, nativeRoot } from '@clef/provider-admin'
+import { agyMasters, claudeMasters, nativeRoot } from '@clef/provider-admin'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -50,7 +51,8 @@ function delivery(record: DeliveryRecord, seq: number, turn?: TurnData): Deliver
   const { runId, attemptId, deliveryId: resultId } = record
   const base = { resultId, runId, seq, ref: resultId, sessionId: record.sessionId }
   if (record.kind === 'completion') {
-    const { summary, checks, work } = record.outcome
+    const { summary, work } = record.outcome
+    const checks = turn && displayedChecks(turn) || record.outcome.checks
     return { ...base, summary, impact: turn && checkReason(turnVerification(turn)?.reason, zh), payload: { attemptId, kind: work === 'succeeded' ? 'completed' : 'failed',
       checks: checks === 'not-run' ? 'notRun' : checks } }
   }
@@ -151,7 +153,10 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       if (id && !session.parentSessionId && !snapshot.sessions[id] &&
           (!source || ['Claude Code','MCP','CLI'].includes(source))) ids.add(id)
     }
-    const grouped = await claudeMasters(nativeRoot('claude',process.env.HOME ?? homedir()),ids)
+    const home=process.env.HOME ?? homedir()
+    const grouped = await claudeMasters(nativeRoot('claude',home),ids)
+    const roots=['antigravity','antigravity-cli'].map(name=>resolve(home,'.gemini',name,'brain'))
+    for(const [id,master] of await agyMasters(roots))grouped.set(id,master)
     aliases.clear()
     for (const [id,master] of grouped) aliases.set(id,master)
   }
@@ -187,9 +192,6 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     sequences.set(row.deliveryId, seq)
     deliveryBySeq.set(seq, row)
   }
-  await clean(directory,store,state,prefs)
-  await groupMasters(state)
-  desktop.restore(state, recovery.nativeAgents as NativeAgent[])
   const jobs = new Set<Promise<unknown>>()
   const listeners = new Set<() => void>()
   function deliveries(next: Transition) {
@@ -218,15 +220,58 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
   const cancelled = new Map<string,ReturnType<typeof Promise.withResolvers<void>>>()
 
 
+  const scoped = (id: string, by: ReturnType<typeof actor>) =>
+    by.source === 'mac' && by.name === 'cli' ? 'local/' + id : JSON.stringify([by.source, by.name, id])
+  const files = fileService(directory, store, () => state, scoped, now, deletingSessions, track, evict)
+  await clean(directory,store,state,prefs,files.removed)
+  await groupMasters(state)
+  await restoreChecks(directory, Object.values(state.turns))
+  desktop.restore(state, recovery.nativeAgents as NativeAgent[])
+
+  function evict(shadow: string, ids: string[]) {
+    return serial(async () => {
+      const operationId = randomUUID(), at = now()
+      const turns = { ...state.turns }
+      const events = []
+      for (const id of ids) {
+        const previous: TurnData = turns[id]
+        if (!previous?.shadow || resolve(previous.shadow) !== shadow) continue
+        const turn: TurnData = { ...previous, checkpoint: 'failed', checkpointError: '检查点已按容量策略清理' }
+        delete turn.base
+        delete turn.baseOversized
+        delete turn.changes
+        turns[id] = turn
+        const session = state.sessions[turn.sessionId]
+        const runId = state.tasks[state.attempts[turn.attemptId].taskId].runId
+        const payload = { type: 'turnChanged' as const, turn, operationId, at }
+        events.push({ sessionId: turn.sessionId, parentId: session.parentSessionId ?? null, runId, type: payload.type, payload })
+      }
+      if (!events.length) return
+      await store.commit({ operationId, ephemeral: true, target: 'checkpoints', content: ids, events,
+        projections: events.map(({ payload }) => ({ key: projectionKey(payload), state: payload })) }, 'control')
+      state = { ...state, turns }
+      for (const { payload } of events) desktop.append(payload, state)
+      for (const listener of listeners) listener()
+    })
+  }
+
   const submit = async (action: ProviderAction) => {
     if (action.type === 'finish') {
       // A queueSendNow claim may still be committing. Wait outside the writer.
       const barrier = await serial(async () => ({job:features.wait('steer/' + action.turnId)}))
       await barrier.job
     }
-    return submitProvider(action)
+    const accepted = await submitProvider(action)
+    if (accepted && action.type === 'confirmed' && action.changes) {
+      const turn: TurnData = state.turns[action.changes.turnId]
+      if (turn?.shadow) files.captured(turn.shadow)
+    }
+    return accepted
   }
-  const submitProvider = (action: ProviderAction) => serial(async () => {
+  const submitProvider = (action: ProviderAction, expected?: State['decisions'][string]) => serial(async () => {
+    // Git runs outside the writer. A newer preview or a user decision takes precedence.
+    if (expected && (closing || draining || state.decisions[decisionId(expected.request)] !== expected ||
+        !isPending(state, expected))) return false
 
     const cmd = { ...action, operationId: agentId('o') }
     const sessionId = 'effectId' in action ? state.effects[action.effectId]?.sessionId :
@@ -293,7 +338,41 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       }))
     })
   }
+  let cancelMerges: (() => void) | undefined
+  const pendingMerge = (d: State['decisions'][string]) => d.request.kind === 'worktree' && isPending(state, d)
+  function checkMerges(delay = 30000) {
+    const contains = workspace.containsPreview
+    if (!contains || closing || draining || cancelMerges || !Object.values(state.decisions).some(pendingMerge)) return
+    const reconcile = async () => {
+      for (const decision of Object.values(state.decisions)) {
+        if (closing || draining) return
+        const { turnId, request } = decision
+        if (request.detail?.kind !== 'worktree' || state.decisions[decisionId(request)] !== decision ||
+            !pendingMerge(decision) || request.detail.preview.artifactId !== turnId) continue
+        const { attemptId } = request
+        const tree = state.tasks[state.attempts[attemptId].taskId].worktree
+        if (tree && await contains(tree, request.detail.preview)) {
+          await submitProvider({ type: 'merged', turnId, attemptId }, decision)
+        }
+      }
+    }
+    cancelMerges = (services.clock ?? systemClock).schedule(delay, () => {
+      track(reconcile().finally(() => {
+        cancelMerges = undefined
+        checkMerges()
+      }))
+    })
+  }
+  async function pruneReceipts() {
+    const { more } = await store.pruneInternalReceipts()
+    if (closing) return
+    if (more) pruneTimer = setTimeout(() => track(pruneReceipts()), 200).unref()
+    else await store.checkpoint()
+  }
   await executor.recover(track)
+  const cancelMaintenance = (services.clock ?? systemClock).schedule(3000, () => track(files.maintain()))
+  let pruneTimer = setTimeout(() => track(pruneReceipts()), 200).unref()
+  checkMerges(0)
   scheduleResume()
   checkWaiters()
 
@@ -313,6 +392,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     executor.idle.refresh()
     if (next.events.some(e => e.type === 'sessionChanged')) scheduleResume()
     checkWaiters()
+    if (next.events.some(e => e.type === 'decisionChanged' && e.decision.request.kind === 'worktree')) checkMerges()
     for (const listener of listeners) listener()
     if (closing) return
     for (const effect of next.effects) {
@@ -353,9 +433,6 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     return result
   }
 
-  const scoped = (id: string, by: ReturnType<typeof actor>) =>
-    by.source === 'mac' && by.name === 'cli' ? 'local/' + id : JSON.stringify([by.source, by.name, id])
-  const files = fileService(directory, store, () => state, scoped, now,deletingSessions,track)
   const lookup = async (id: string, by = actor('cli')) => {
     const key = scoped(id, by)
     await files.pending.get(key)
@@ -431,7 +508,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
             desktop.reset(state,purge)
             for (const listener of listeners) listener()
             await admin.copies.drain()
-            await clean(directory,store,state,prefs)
+            await clean(directory,store,state,prefs,files.removed)
           } finally { files.resume() }
           return wire
         } finally { deletingSessions.clear() }
@@ -474,7 +551,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
           snapshots.set(ref, value)
           snapshotBytes += Buffer.byteLength(value)
         }
-        while (snapshots.size > 1 && (snapshots.size > 128 || snapshotBytes > 32 * 1024 * 1024)) {
+        while (snapshots.size > 1 && (snapshots.size > 32 || snapshotBytes > 8 * 1024 * 1024)) {
           const first = snapshots.keys().next().value!
           snapshotBytes -= Buffer.byteLength(snapshots.get(first)!)
           snapshots.delete(first)
@@ -582,12 +659,15 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     },
     async close() {
       closing = true
+      clearTimeout(pruneTimer)
+      cancelMaintenance()
       cancelCheck?.()
+      cancelMerges?.()
       cancelResume?.()
       await tail
       await executor.close(draining)
       await admin.close()
-      await Promise.allSettled(jobs)
+      while (jobs.size) await Promise.allSettled(jobs)
       await tail
       await files.close()
       desktop.close()

@@ -13,7 +13,7 @@ import { saveProviderKey } from './settings'
 
 const session = z.string().min(1)
 const request = z.discriminatedUnion('method', [
-  z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile']), href: z.string(), externalId: session.optional() }),
+  z.strictObject({ method: z.enum(['readLocalFile', 'revealLocalFile', 'localFileExists']), href: z.string(), externalId: session.optional() }),
   z.strictObject({ method: z.literal('previewExternalImage'), nativeId: z.union([z.guid(), z.string().startsWith('local_')]), file: z.string().min(1), original: z.boolean() }),
   z.strictObject({ method: z.literal('watchExternal'), nativeId: z.guid().nullable() }),
   z.strictObject({method:z.literal('extensions')}),
@@ -47,7 +47,7 @@ export type DesktopRequest = z.infer<typeof request>
 
 interface Frame {
   url: string
-  send?(channel: string, data: string): void
+  send?(channel: string, data: unknown): void
 }
 
 interface Services {
@@ -80,6 +80,8 @@ async function dispatch(call: DesktopRequest, services: Services) {
       ? { op: 'config.get' } : { op: 'config.set', config: call.config })
     case 'triggerEvents': return services.triggers!({ op: 'events.list' })
     case 'triggerDecide': return services.triggers!({ op: 'events.decide', triggerId: call.triggerId, revision: call.revision, decision: call.decision })
+    case 'localFileExists':
+      return services.files!.exists(call).catch(() => { throw Error(unauthorized) })
     case 'readLocalFile':
     case 'revealLocalFile':
       return services.files!.open(call, call.method === 'revealLocalFile').catch(() => { throw Error(unauthorized) })
@@ -131,7 +133,7 @@ async function dispatch(call: DesktopRequest, services: Services) {
 
 export function desktopHandler(owner: { mainFrame: Frame; once?(event: 'destroyed', listener: () => void): unknown }, page: string, services: Services) {
   const task = taskActions(services.store, (token, value) => {
-    if (owner.mainFrame.url === page) owner.mainFrame.send?.('activity/' + token, JSON.stringify(value))
+    if (owner.mainFrame.url === page) owner.mainFrame.send?.('activity/' + token, value)
   }, services.files?.confirm)
   owner.once?.('destroyed', task.close)
   return async (event: { sender: object; senderFrame: Frame | null }, raw: string) => {

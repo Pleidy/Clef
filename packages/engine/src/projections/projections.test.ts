@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempDisposableSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { SNAPSHOT_PAGE_SIZE, WireFrame, type Cursor, type NativeAgent, type Subscription } from '@clef/contracts'
-import { initialState, transition, type Action } from '@clef/orchestrator'
+import { initialState, transition, type Action, type Event } from '@clef/orchestrator'
 import { OutputStore } from '@clef/output'
 import { cachePath, openStore } from '@clef/store'
 import { connectUnix, localHost, localVersions, taskLabel, versions } from '@clef/wire'
@@ -56,7 +57,7 @@ it('pins pages at a watermark and resumes only after the last contiguous cursor'
 })
 
 it('keeps subscription receipts on the connection and leaves SQLite unchanged', async () => {
-  using root = mkdtempDisposableSync('/tmp/clef-sub-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-sub-'))
   const engine = await startEngine(root.path)
   const incoming = new PassThrough({ objectMode: true })
   const wire = await connectUnix(engine.desktopPath, { onMessage: item => { incoming.write(WireFrame.parse(item)) } })
@@ -94,15 +95,17 @@ it('keeps subscription receipts on the connection and leaves SQLite unchanged', 
 })
 
 it('projects the execution window in milliseconds and freezes it before checkpointing', async () => {
-  using root = mkdtempDisposableSync('/tmp/clef-projection-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-projection-'))
   const store = await openStore(root.path)
   let state = initialState()
   const hub = projections(store, root.path, () => state)
   const frames: WireFrame[] = []
   const watch = await hub.watch(subscription('overview'), frame => frames.push(WireFrame.parse(frame)))
   const start = 1796876523863
+  const events: Event[] = []
   function apply(action: Action, at: number) {
     const next = transition(state, { ...action, operationId: String(at) }, at)
+    events.push(...next.events)
     state = next.state
     for (const event of next.events) hub.append(event, state)
     return next.effects[0]?.effectId
@@ -128,22 +131,31 @@ it('projects the execution window in milliseconds and freezes it before checkpoi
     await hub.output.command(effect, { method: 'item/completed', params: { item: {
       type: 'commandExecution', status: 'failed', exitCode: 1
     } } })
+    expect(hub.sessionSummary('s')).toMatchObject({ state: 'running', activity: undefined, failure: undefined })
     hub.output.retry('t', retry)
     const checkpoint = apply({ ...ref, type: 'finish', completed: true, checks: 'failed', summary: 'ok' }, start + 37)!
     expect(hub.sessionSummary('s')?.activity).toBeUndefined()
     apply({ type: 'sent', effectId: checkpoint }, start + 40)
     apply({ type: 'confirmed', effectId: checkpoint }, start + 2000)
     expect(frames.at(-1)).toMatchObject({ type: 'event', projection: { item: { kind: 'sessionSummary',
-      value: { state: 'completed', checks: 'failed', failure: 'commandExecution · exit 1', updatedAt: start + 2000,
+      value: { state: 'completed', checks: 'failed', failure: undefined, updatedAt: start + 2000,
         checkpoint: 'committed', startedAt: start, providerEndedAt: start + 37 } } } })
+    await store.commit({ operationId: 'save', target: 's', content: {},
+      projections: events.map(state => ({ key: projectionKey(state), state })),
+      events: events.map(payload => ({ runId: 'run', sessionId: 's', parentId: null, type: payload.type, payload })) })
   } finally {
     watch.close()
     await store.close()
   }
+  const ledger = await openLedger(root.path)
+  try {
+    expect(ledger.desktop.sessionSummary('s')).toMatchObject({ state: 'completed', checks: 'failed', failure: undefined })
+    expect(ledger.desktopState().turns.t.outcome?.summary).toBe('ok')
+  } finally { await ledger.close() }
 })
 
 it('only projects a pending merge for a live worktree decision with an existing checkout', async () => {
-  using root = mkdtempDisposableSync('/tmp/clef-merge-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-merge-'))
   const store = await openStore(root.path)
   const path = join(root.path, 'tree')
   mkdirSync(path)
@@ -169,6 +181,8 @@ it('only projects a pending merge for a live worktree decision with an existing 
     const checkpoint = apply({ ...ref, type: 'finish', completed: true, checks: 'passed', summary: 'done' })
     apply({ type: 'sent', effectId: checkpoint })
     apply({ type: 'confirmed', effectId: checkpoint, skipped: ['.env'] })
+    const activityAt = hub.sessionSummary('s')!.updatedAt
+    expect(activityAt).toBe(now)
     const summary = await hub.watch(subscription('overview'), frame => overview.push(frame))
     const session = await hub.watch(subscription('session/s'), frame => detail.push(frame))
     apply({ ...ref, type: 'mergeReady', preview: { artifactId: 't', branch: 'child', head: '1', targetBranch: 'main', targetHead: '2' } })
@@ -177,10 +191,12 @@ it('only projects a pending merge for a live worktree decision with an existing 
     const question = ready.deliveries.at(-1)!
     expect(deliverable(ready, question, undefined)).toBe(true)
     expect(overview.at(-1)).toMatchObject({ projection: { item: { value: { merge: 'ready', pending: 1 } } } })
+    expect(hub.sessionSummary('s')?.updatedAt).toBe(activityAt)
     apply({ type: 'stop', sessionId: 's' })
     expect(state.turns.t.merge).toBe('ready')
     expect(deliverable(state, question, undefined)).toBe(false)
     expect(overview.at(-1)).toMatchObject({ projection: { item: { value: { merge: 'unavailable', pending: 0 } } } })
+    expect(hub.sessionSummary('s')?.updatedAt).toBe(activityAt)
     expect(detail.at(-1)).toMatchObject({ projection: { item: { kind: 'sessionTurn', value: { merge: 'unavailable' } } } })
     summary.close()
     session.close()
@@ -195,7 +211,7 @@ it('only projects a pending merge for a live worktree decision with an existing 
 })
 
 it('keeps completed runs when a session is reused and replays native agents on their own stream', async () => {
-  using root = mkdtempDisposableSync('/tmp/clef-tree-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-tree-'))
   const store = await openStore(root.path)
   let state = initialState()
   const hub = projections(store, root.path, () => state)
@@ -238,7 +254,7 @@ it('keeps completed runs when a session is reused and replays native agents on t
 })
 
 it('replays committed blocks, workspace and command byte offsets from the isolated journal', async () => {
-  using root = mkdtempDisposableSync('/tmp/clef-projection-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-projection-'))
   const store = await openStore(root.path)
   const sessionId = 'session'
   const runId = 'run'
@@ -322,7 +338,7 @@ it('replays committed blocks, workspace and command byte offsets from the isolat
 })
 
 it('batches ordinary output projections in the same 16 ms window', async () => {
-  using root = mkdtempDisposableSync('/tmp/clef-output-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-output-'))
   const store = await openStore(root.path)
   const { state } = transition(initialState(), {
     type: 'dispatch', operationId: 'start', runId: 'r', sessionId: 's', name: 'batch',
@@ -373,7 +389,7 @@ it('opens recent turns first, expands by stable turn IDs and preserves the compl
 })
 
 it('replaces only the completed message questions and drops them on finish or forget', async () => {
-  using root = mkdtempDisposableSync('/tmp/cf-quick-output-')
+  using root = mkdtempDisposableSync(join(tmpdir(), 'cf-quick-output-'))
   const store = await openStore(root.path)
   const output = new ProviderOutput(root.path, store, () => undefined, async () => {}, () => {}, async () => {})
   const effect = { turnId: 'turn', sessionId: 'session', attemptId: 'attempt' } as Parameters<typeof output.command>[0]
@@ -396,4 +412,52 @@ it('replaces only the completed message questions and drops them on finish or fo
     output.forget(['session'], ['turn'])
     expect(output.activeQuick()).toEqual([])
   } finally { await store.close() }
+})
+
+it('evicts the least recently closed session, replays its output and keeps subscribed streams and agents', async () => {
+  using root = mkdtempDisposableSync(join(tmpdir(), 'clef-lru-'))
+  const store = await openStore(root.path)
+  let state = initialState()
+  const hub = projections(store, root.path, () => state)
+  let at = 0
+  function apply(action: Action) {
+    const next = transition(state, { ...action, operationId: String(++at) }, at)
+    state = next.state
+    for (const event of next.events) hub.append(event, state)
+    return next.effects[0]?.effectId
+  }
+  const ref = { attemptId: 'a', turnId: 't' }
+  const frames: WireFrame[] = []
+  const open = (id: string) => hub.watch(subscription('session/' + id), frame => frames.push(frame))
+  try {
+    const effectId = apply({ ...ref, type: 'dispatch', runId: 'r', sessionId: 's', taskId: 'task',
+      execution: { routeId: 'agy' }, workspaceId: root.path, name: 'test', input: 'go' })!
+    apply({ type: 'sent', effectId })
+    apply({ type: 'confirmed', effectId })
+    await hub.output.agent('t', { ...ref, sessionId: 's', type: 'subagent', id: 'agy:child', title: 'review', status: 'started' })
+    apply({ ...ref, type: 'finish', completed: true, checks: 'passed', summary: 'ok' })
+    await store.commit({ operationId: 'projection/log', ephemeral: true, target: 's', content: null,
+      events: ['one', 'two'].map(artifactId => ({ sessionId: 's', runId: 'r', parentId: null, type: 'desktopOutput',
+        payload: { kind: 'artifact', value: { ...ref, artifactId, kind: 'output', ref: artifactId } } })) }, 'control')
+    const pinned = await open('s')
+    const original = frames[0]
+    for (let i = 0; i < 17; i++) (await open(String(i))).close()
+    expect(hub.owns('s', 'one')).toBe(true)
+    pinned.close()
+    for (let i = 0; i < 15; i++) (await open(String(i))).close()
+    expect(hub.owns('s', 'one')).toBe(true)
+    const extra = await open('extra')
+    extra.close()
+    expect(hub.owns('s', 'one')).toBeFalsy()
+    expect(hub.agyAgents('t')).toEqual([{ nativeId: 'child', role: 'review' }])
+    expect(hub.sessionSummary('s')?.agentCount).toBe(1)
+    const restored = await open('s')
+    expect(hub.owns('s', 'two')).toBe(true)
+    expect(original.type).toBe('snapshot')
+    if (original.type === 'snapshot') expect(frames.at(-1)).toMatchObject({ items: original.items })
+    restored.close()
+  } finally {
+    hub.close()
+    await store.close()
+  }
 })

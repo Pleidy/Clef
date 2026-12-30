@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempDisposableSync, writeFileSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { initialState, transition } from '@clef/orchestrator'
@@ -21,7 +22,7 @@ it('normalizes interrupted reminders without hiding a new decision',()=>{
 })
 
 it('strips legacy flags without deleting history and resets removed folders after merging',()=>{
-  using dir = mkdtempDisposableSync('/tmp/clef-list-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-list-'))
   const path = join(dir.path,'session-list.json')
   writeFileSync(path,JSON.stringify({chats:{a:{deleted:true,pinned:true,folder:'x'}}}))
   const list = preferences({},dir.path)
@@ -64,7 +65,7 @@ it('resolves encoded masters, descendants and dependent tasks across runs',()=>{
 })
 
 it('purges by payload, retains FK anchors and shared attachments, resumes cleanup after reopen',async()=>{
-  using dir = mkdtempDisposableSync('/tmp/clef-purge-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-purge-'))
   const store = await openStore(dir.path)
   const attachment = randomUUID()+'.png', shared = randomUUID()+'.jpg'
   for (const ref of [attachment,shared]) writeFileSync(join(dir.path,'attachments',ref),'image')
@@ -85,7 +86,7 @@ it('purges by payload, retains FK anchors and shared attachments, resumes cleanu
     expect(await reopened.receipt('old')).toMatchObject({wire:{digest:'same',result:{status:'rejected',reason:'session-deleted'}}})
     expect(await reopened.projection('turn/gone')).toBeNull()
     expect(await reopened.projection('turn/keep')).toMatchObject({seq:2})
-    await clean(dir.path,reopened,initialState(),preferences({},dir.path))
+    await clean(dir.path,reopened,initialState(),preferences({},dir.path), () => {})
     expect(existsSync(join(dir.path,'attachments',shared))).toBe(true)
     expect(existsSync(join(dir.path,'attachments',attachment))).toBe(false)
     expect(await reopened.cleanup()).toEqual([])

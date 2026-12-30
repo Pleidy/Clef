@@ -1,7 +1,8 @@
 import { ConnectionCoordinator, type Route } from '@clef/client-runtime'
 import * as SecureStore from 'expo-secure-store'
-import { attentionFor, reminderId, nearby, PROTOCOL_VERSION, WireFrame, type Decision, type DecisionResult, type Command } from '@clef/contracts'
-import { PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
+import { phoneNeeds } from './attention'
+import { reminderId, nearby, PROTOCOL_VERSION, WireFrame, type Decision, type DecisionResult, type Command } from '@clef/contracts'
+import { PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
 import { randomId } from './crypto'
 import { connect, invitation, type Computer, type Transport } from './transport'
 import { Transfer } from './photos'
@@ -9,7 +10,8 @@ import { active, command, empty, heads, rejection, launchKey, settle, type Draft
 import type { storage as deviceStorage } from './storage'
 import { connectionHint, failureCause, needsAction, type Cause } from './connection'
 import { Downloads } from './downloads'
-import { attachProcesses, numberedAnswer, replyContext, sendMode } from './conversation'
+import { attachProcesses, numberedAnswer, replyContext, sendMode, sessionTurns } from './conversation'
+import { historyTurns } from './reading'
 import { Timeline } from './timeline'
 import { defaultView, rememberActivity } from './session-list'
 
@@ -61,12 +63,21 @@ export class Client {
   lastSend = 0
   jump?: string
   private pendingOpen?: string
+  private linked?: {session:string,turn?:string}
+  openSessionLink(session:string,turn?:string) {
+    if (!this.current) return this.issue('请先连接创建此会话的电脑。')
+    if (this.summary.sessions.some(row=>row.session===session)) return this.view(session,turn,true)
+    if (this.online) return this.issue('当前电脑找不到该会话，请检查链接或切换电脑。')
+    this.linked={session,turn}
+    if (!this.connecting) this.retryNow()
+  }
   private seenAlerts=new Set<string>()
   alerts:{key:string,session:string,text:string}[]=[]
   dismissAlert(){
     this.alerts.shift()
     this.changed()
   }
+  get needs(){return phoneNeeds(this.summary,this.local.noted,this.device?.access==='readOnly')}
   private reminders(){
     const activeKeys=new Set<string>()
     const add=(key:string,session:string,text:string)=>{
@@ -76,16 +87,13 @@ export class Client {
       if(this.online && !this.background && session!==this.selected && !this.local.noted?.includes(key))
         this.alerts.push({key,session,text})
     }
-    for(const {decision,sessionId} of this.summary.decisions){
+    const {requests,blocked}=this.needs
+    for(const {decision,sessionId} of requests){
       const kind=decision.prompt.kind
       const row=this.summary.sessions.find(s=>s.session===sessionId)
       add(reminderId(decision),row?.continuation?row.parentSessionId??sessionId:sessionId,kind==='approval'?'需要审批':kind==='worktree'?'需要审阅合并':'有问题等你回答')
     }
-    for(const row of this.summary.sessions){
-      const status=attentionFor(row,this.local.noted)
-      if(status.phase==='failed')add(status.key,row.continuation?row.parentSessionId??row.session:row.session,
-        row.state==='failed'?'任务失败':'检查失败')
-    }
+    for(const {row,key,text} of blocked)add(key,row.continuation?row.parentSessionId??row.session:row.session,text)
     this.alerts=this.alerts.filter(a=>activeKeys.has(a.key) && a.session!==this.selected)
   }
   openWhenReady(id:string) {
@@ -106,7 +114,10 @@ export class Client {
   local = empty()
   route: Transport = { kind: 'direct' }
   readonly transfers = new Map<Message, Transfer>()
+  private uploadWatches=new Map<Message,{timer:ReturnType<typeof setTimeout>,index:number,retried:boolean}>()
   readonly confirmed = new Map<string, {text:string, activity:PhoneActivity}>()
+  hostVersion?: {version:string,build:number}
+  get protocolVersion() { return this.protocol }
   private protocol = 0
   private endBackground?: () => void
   private waiting = new Map<string,ReturnType<typeof setTimeout>>()
@@ -118,9 +129,21 @@ export class Client {
   private networkAvailable = true
   private cellular = false
   private background = false
+  private backgroundTimer?: ReturnType<typeof setTimeout>
+  private holdUntil = 0
+  private static readonly holdMs = 10_000
+  private restoring = false
+  readonly connectionLog: string[] = []
+  private logConnection(event: string) {
+    this.connectionLog.unshift(new Date().toLocaleTimeString() + ' · ' + event)
+    if (this.connectionLog.length > 12) this.connectionLog.pop()
+  }
+  get recovering() { return this.restoring && this.reconnecting && !this.cause }
+  get canRetry() { return !this.online && this.cause !== 'offline' && !this.recovering && (!this.connecting || !!this.cause) }
   cause?: Cause
   get reconnecting() { return !!this.coordinator && !this.online && !needsAction(this.cause) && this.networkAvailable }
   get connectionInfo() {
+    if (this.recovering) return ['正在恢复连接…', '会话和草稿已保留，连接后自动同步。'] as const
     const c = this.current
     const local = !!c && !c.relay && !c.alternate && directRoute(c.address) === 'lan'
     const cause = this.cause
@@ -159,6 +182,7 @@ export class Client {
   note(key: string) {
     if (this.local.noted?.includes(key)) return
     this.local.noted = [...(this.local.noted ?? []), key].slice(-512)
+    this.alerts=this.alerts.filter(a=>a.key!==key)
     if (this.device?.access === 'control') this.organize({ noted: [key] })
     else {
       this.local.localNoted = [...(this.local.localNoted ?? []), key].slice(-512)
@@ -205,7 +229,32 @@ export class Client {
     this.listRequest = request
     if (!this.link?.send({ type: 'phone.organize', request, patch, seed })) this.listRequest = undefined
   }
-  private reconcile(rows:Session[]) {
+  // A picker or export may stay open across the first dispatch receipt.
+  private launchDestinations=new WeakMap<Message,string>()
+  attachmentTarget(key:string) {
+    const launch=this.local.messages.find(m=>m.key===key && !m.attempt && !m.failure)
+    return ()=>launch ? this.launchDestinations.get(launch) ?? key : key
+  }
+  private bindLaunches(rows:Session[]) {
+    const local=this.local
+    for (const [key,id] of Object.entries(local.launches ?? {})) {
+      const row=rows.find(s=>s.session===id)
+      if (!row) continue
+      for (const m of local.messages) {
+        if (m.key!==key || m.sent || m.failure) continue
+        m.key=id
+        m.attempt=row.attempt
+        m.mode='queue'
+      }
+      const draft=local.drafts[key]
+      if ((draft?.text || draft?.photos?.length) && !local.drafts[id]) {
+        local.drafts[id]={text:draft.text,photos:draft.photos}
+        local.drafts[key]={...draft,text:'',photos:undefined}
+      }
+      delete local.launches![key]
+    }
+  }
+  private reconcile(rows:Session[], deleted?:Set<string>) {
     const ids = new Set(rows.map(row=>row.session))
     const virtual = new Set(rows.filter(row=>row.external).map(row=>row.session))
     const local = this.local
@@ -218,7 +267,26 @@ export class Client {
       if (patch.order) patch.order=patch.order.filter(id=>ids.has(id))
     }
     trim({chats:local.chats})
-    local.messages = local.messages.filter(m=>!m.attempt || ids.has(m.key))
+    // Absence from a snapshot is not a deletion receipt. Retain the outbox
+    // but never send to an absent session or to a different attempt.
+    if (deleted) {
+      if(local.lastChat && deleted.has(local.lastChat.session))delete local.lastChat
+      for (const [key,id] of Object.entries(local.launches ?? {})) {
+        if (!deleted.has(id)) continue
+        delete local.launches![key]
+        for (const m of local.messages) if (m.key===key) m.failure='原会话已删除，请核对后重发。'
+      }
+      local.messages=local.messages.filter(m=>{
+        if (!deleted.has(m.key)) return true
+        this.stopWatch(m)
+        this.transfers.get(m)?.cancel(this.online)
+        this.transfers.delete(m)
+        this.clearReceipt(m.id)
+        for (const p of m.draft.photos ?? []) this.files?.remove(p)
+        return false
+      })
+    }
+    this.bindLaunches(rows)
     for (const row of rows) {
       if (row.currentTurn && local.prompts[row.currentTurn]) (local.promptOwners ??= {})[row.currentTurn] = row.session
     }
@@ -228,7 +296,10 @@ export class Client {
       patch.mode || patch.sort || patch.folders || patch.noted?.length)
     for (const key of Object.keys(local.drafts)) {
       if (key==='new'||key.startsWith('new:')) continue
-      if (!ids.has(key.replace(/^external\//,''))) delete local.drafts[key]
+      if (deleted?.has(key.replace(/^external\//,''))) {
+        for (const p of local.drafts[key].photos ?? []) this.files?.remove(p)
+        delete local.drafts[key]
+      }
     }
     for (const [turn,owner] of Object.entries(local.promptOwners??{})) if (!ids.has(owner)) {
       delete local.promptOwners![turn]
@@ -237,7 +308,7 @@ export class Client {
     for (const row of this.summary.sessions) if (row.currentTurn && !ids.has(row.session)) delete local.prompts[row.currentTurn]
     for (const turn of Object.keys(local.prompts)) if (!local.promptOwners?.[turn] && !rows.some(r=>r.currentTurn===turn)) delete local.prompts[turn]
     for (const cache of [this.recentExternal,this.histories]) for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id)
-    if (this.selected && !ids.has(this.selected)) this.view(undefined)
+    if (this.selected && !ids.has(this.selected) && !Object.values(local.launches ?? {}).includes(this.selected)) this.view(undefined)
     this.infoCache = undefined
   }
   private acceptList(data: Extract<PhoneFrame, { type: 'phone.preferences' }>) {
@@ -253,6 +324,7 @@ export class Client {
     }
     this.local.noted = [...new Set([...(data.value.noted ?? []), ...(this.local.localNoted ?? []),
       ...(this.local.listQueue ?? []).flatMap(item => item.patch.noted ?? [])])].slice(-512)
+    this.alerts=this.alerts.filter(a=>!this.local.noted?.includes(a.key))
     const chats = this.local.chats ??= {}
     for (const patch of [data.value, ...this.local.listQueue?.map(item => item.patch) ?? []]) {
       for (const [id, fields] of Object.entries(patch.chats ?? {})) chats[id] = { ...chats[id], ...fields }
@@ -265,6 +337,9 @@ export class Client {
     this.persist()
     this.syncList()
   }
+  get externalSync(){return this.protocol>=PHONE_EXTERNAL_SYNC_VERSION}
+  readonly externalUpdates=new Set<(session:string)=>void>()
+  get supportsQuota() { return this.protocol >= PHONE_QUOTA_VERSION }
   get supportsInsights() { return this.protocol >= PHONE_INSIGHTS_VERSION }
   get turnHistory() { return this.protocol >= 30 }
   get contentEnabled() { return this.protocol >= 28 }
@@ -286,8 +361,8 @@ export class Client {
   }
   tool(action: PhoneAction, small = false): Promise<any> {
     return new Promise((resolve,reject)=>{
-      if (!this.online || !this.enhanced) return reject(Error('请连接电脑后重试。'))
-      const prefix = action.kind==='subagents' && action.agent ? 'process/' : action.kind==='preview' && small ? 'picture/' : ''
+      if (!this.online || !this.enhanced || action.kind==='quota' && !this.supportsQuota) return reject(Error('请连接电脑后重试。'))
+      const prefix = action.kind==='subagents' && action.agent ? 'process/text/' : action.kind==='preview' && small ? 'picture/' : ''
       const request = (this.protocol >= 31 ? prefix : '') + randomId()
       const link = this.link
       let text = ''
@@ -304,7 +379,7 @@ export class Client {
           if (value.error) throw Error(/[一-龥]/.test(value.error)?value.error:rejection(value.error))
           if (action.kind==='delete') {
             const ids = new Set<string>(value.deleted ?? [action.session])
-            this.reconcile(this.summary.sessions.filter(r=>!ids.has(r.session)))
+            this.reconcile(this.summary.sessions.filter(r=>!ids.has(r.session)),ids)
             this.summary = {...this.summary,sessions:this.summary.sessions.filter(r=>!ids.has(r.session)),
               decisions:this.summary.decisions.filter(d=>!ids.has(d.sessionId))}
             this.persist()
@@ -324,19 +399,26 @@ export class Client {
     })
   }
   private historyRequests = new Map<string, (value?: PhoneExternal) => void>()
-  history(session: string, offset = 0, submit?: { ticket: string; prompt: string }, revision?: string, process?:{processTurn:number,before:number}) {
+  history(session: string, offset = 0, submit?: { ticket: string; prompt: string }, revision?: string, process?:{processTurn:number,before:number}, signal?:AbortSignal,original=false) {
     return new Promise<PhoneExternal | undefined>(resolve => {
-      if (!this.online || this.protocol < PHONE_LIST_VERSION || (submit && !this.canDecide)) return resolve(undefined)
-      const request = (this.protocol >= 31 ? 'process/' : '') + randomId()
+      if (signal?.aborted || !this.online || this.protocol < PHONE_LIST_VERSION || (submit && !this.canDecide)) return resolve(undefined)
+      const request = (this.protocol >= 31 ? original ? 'process/text/original/' : 'process/text/' : '') + randomId()
       // Opted-in engines send optional metadata before the ordinary v31 history page.
       let extra = ''
       this.pendingTools.set(request, chunk => { extra += chunk })
-      const timer = setTimeout(() => this.historyRequests.get(request)?.(), submit ? 25000 : 120000)
+      const cancel=()=>this.historyRequests.get(request)?.()
+      if(!submit)signal?.addEventListener('abort',cancel,{once:true})
+      const timer = setTimeout(cancel, submit ? 25000 : 12000)
       this.historyRequests.set(request, value => {
         clearTimeout(timer)
+        signal?.removeEventListener('abort',cancel)
         this.historyRequests.delete(request)
         this.pendingTools.delete(request)
-        if (value?.turns && extra) attachProcesses(value.turns, JSON.parse(extra))
+        if (value?.turns && extra) {
+          const data=JSON.parse(extra)
+          attachProcesses(value.turns,data)
+          if(data.fork)Object.assign(value,{fork:true})
+        }
         if (value?.session === session && session === this.selected && !this.subscription && !offset && !process && !submit)
           this.branch = value.branch
         resolve(value?.session === session ? value : undefined)
@@ -445,7 +527,33 @@ export class Client {
     }
     this.persist()
   }
+  private stopWatch(m:Message) {
+    clearTimeout(this.uploadWatches.get(m)?.timer)
+    this.uploadWatches.delete(m)
+  }
+  private watchUpload(m:Message, transfer:Transfer, retry=false) {
+    const index=transfer.index
+    const last=this.uploadWatches.get(m)
+    const retried=retry || (last?.index===index && last.retried)
+    this.stopWatch(m)
+    const timer=setTimeout(()=>{
+      this.stopWatch(m)
+      if(!this.canDecide || this.transfers.get(m)!==transfer || m.failure || transfer.index!==index)return
+      if(!retried) {
+        transfer.retry(false)
+        this.watchUpload(m,transfer,true)
+        this.renderSoon()
+        return
+      }
+      m.failedFile=index
+      m.failure=(transfer.current.name ?? '附件')+' · 上传超时，可单独重试该文件。'
+      this.persist()
+      this.flush()
+    },20000)
+    this.uploadWatches.set(m,{timer,index,retried})
+  }
   cancelUpload(m: Message) {
+    this.stopWatch(m)
     this.transfers.get(m)?.cancel(this.online)
     this.transfers.delete(m)
     delete m.failedFile
@@ -484,7 +592,7 @@ export class Client {
     if (transfer?.retry(remove)) {
       this.transfers.delete(m)
       m.attachments = transfer.ids
-    }
+    } else if (transfer) this.watchUpload(m,transfer)
     if (!m.draft.photos?.length && !m.draft.text.trim()) this.edit(m)
     this.persist()
     this.flush()
@@ -492,17 +600,20 @@ export class Client {
   private async progress(data: Extract<PhoneFrame, { type: 'phone.progress' }>) {
     for (const [m, transfer] of this.transfers) {
       if (transfer.ids[transfer.index] !== data.id || m.failure) continue
+      const index=transfer.index
       try {
         const done = await transfer.advance(data)
-        if (this.transfers.get(m) !== transfer) return
+        if (this.transfers.get(m) !== transfer || transfer.ids[index]!==data.id || m.failure) return
         if (done) {
+          this.stopWatch(m)
           this.transfers.delete(m)
           m.attachments = transfer.ids
           this.flush()
-        }
+        } else this.watchUpload(m,transfer)
         this.renderSoon()
       } catch (error) {
-        if (this.transfers.get(m) !== transfer || m.failure) return
+        if (this.transfers.get(m) !== transfer || transfer.ids[index]!==data.id || m.failure) return
+        this.stopWatch(m)
         m.failedFile = transfer.index
         m.failure = (transfer.current.name ?? '照片') + ' · ' + (error instanceof Error && /[\u4e00-\u9fa5]/.test(error.message) ? error.message : '读取失败')
         this.persist()
@@ -519,15 +630,36 @@ export class Client {
         action.includes('"attemptId":' + JSON.stringify(session.attempt)))
     }) ?? []
   }
+  private acknowledgements=new Map<string,ReturnType<typeof setTimeout>>()
+  private automaticChecks=new Set<string>()
+  private clearReceipt(id:string) {
+    clearTimeout(this.acknowledgements.get(id))
+    this.acknowledgements.delete(id)
+    clearTimeout(this.waiting.get(id))
+    this.waiting.delete(id)
+    this.automaticChecks.delete(id)
+  }
+  private watchReceipt(id:string) {
+    this.clearReceipt(id)
+    this.acknowledgements.set(id,setTimeout(()=>{
+      this.acknowledgements.delete(id)
+      if (!this.online) return
+      this.automaticChecks.add(id)
+      this.checkReceipt(id)
+    },8000))
+  }
+  private unconfirmed(id:string) {
+    const pending=this.local.unconfirmed??=[]
+    if (!pending.includes(id)) pending.push(id)
+    this.persist()
+    this.flush()
+  }
   checking(id:string){return this.waiting.has(id)}
   checkReceipt(id:string){
     if(!this.online || this.waiting.has(id))return
     this.waiting.set(id,setTimeout(()=>{
-      this.waiting.delete(id)
-      const pending=this.local.unconfirmed??=[]
-      if(!pending.includes(id))pending.push(id)
-      this.persist()
-      this.flush()
+      this.clearReceipt(id)
+      this.unconfirmed(id)
     },12000))
     this.link?.send({type:'receipt.get',operationId:id})
     this.changed()
@@ -535,6 +667,16 @@ export class Client {
   private flush() {
     if (!this.canDecide) return
     for (const message of heads(this.local.messages,this.local.unconfirmed)) {
+      if (this.local.launches?.[message.key]) continue
+      if (message.attempt) {
+        const row=this.summary.sessions.find(s=>s.session===message.key)
+        if (!row) continue
+        if (row.attempt!==message.attempt) {
+          message.failure=rejection('stale-attempt')
+          this.persist()
+          continue
+        }
+      }
       if (this.protocol < 28 && this.summary.sessions.some(s => s.session === message.key && active(s))) continue
       if (message.attempt && message.draft.override && !this.summary.sessions.find(s => s.session === message.key)?.execution) {
         message.failure = '当前电脑不支持切换模型，请更新电脑端后重试。'
@@ -547,17 +689,20 @@ export class Client {
             this.protocol >= PHONE_CHILD_ASSETS_VERSION, this.protocol >= 28)
           this.transfers.set(message, transfer)
           transfer.begin()
+          this.watchUpload(message,transfer)
           this.renderSoon()
         }
         continue
       }
       message.sent = true
       this.persist()
+      this.watchReceipt(message.id)
       if (!this.link?.send(command(message))) return
     }
-    if (this.background && !this.local.messages.some(m => !m.failure)) this.stopConnection()
+    if (this.endBackground && !this.local.messages.some(m => !m.failure)) this.stopConnection()
   }
   private clearTransfers() {
+    for (const m of this.uploadWatches.keys()) this.stopWatch(m)
     for (const transfer of this.transfers.values()) transfer.cancel(false)
     this.transfers.clear()
   }
@@ -636,7 +781,7 @@ export class Client {
     } })) {
       delete this.local.pending[operationId]
       replies[key]={ error: '未送达，请重新连接后重试' }
-    }
+    } else this.watchReceipt(operationId)
     this.persist()
     this.changed()
   }
@@ -645,13 +790,36 @@ export class Client {
     return Object.values(this.local.pending).some(action=>action.endsWith(key))
   }
 
+  private reopening = false
+  get coldPreview() { return this.reopening ? this.local.lastChat : undefined }
+  savedChat(session:string) {
+    const saved=this.local.lastChat
+    return saved?.session===session && Date.now()-saved.at<86400000 ? saved : undefined
+  }
+  private rememberChat() {
+    const row=this.summary.sessions.find(r=>r.session===this.selected)
+    if (!row || !this.current) return
+    const id=row.session
+    const external=this.recentExternal.get(id)
+    const history=this.timeline
+    const clip=(text?:string)=>{
+      const value=text?.replace(/^附件 · .+$/gm,'[附件]').trim()
+      return value && value.length>600 ? value.slice(0,600)+'…' : value
+    }
+    const lines=external ? historyTurns(external).slice(-4).map(t=>({user:clip(t.user),answer:clip(t.answer)})) :
+      history ? sessionTurns(history,row,this.local.prompts).slice(-4).map(t=>({user:clip(t.user),answer:clip(t.result.join(''))})) : []
+    const previous=this.savedChat(id)
+    if (!lines.some(line=>line.user || line.answer) && previous) return
+    this.local.lastChat={session:id,title:row.title,at:Date.now(),lines,position:{...(external?.position ?? history?.position)}}
+    this.activityDirty=true
+  }
   async load() {
     const ids: string[] = JSON.parse(await SecureStore.getItemAsync(computersKey) ?? '[]')
     for (const id of ids) {
       const data = await SecureStore.getItemAsync(key(id))
       if (data) this.computers.push(JSON.parse(data))
     }
-    if (this.computers[0] && !this.current) this.select(this.computers[0])
+    if (this.computers[0] && !this.current) this.select(this.computers[0],true)
     this.changed()
   }
   private async remember(computer: Computer, link: MobileLink) {
@@ -681,6 +849,7 @@ export class Client {
     this.changed()
   }
   private clearView() {
+    this.reopening = false
     this.seenAlerts.clear()
     this.confirmed.clear()
     clearTimeout(this.saveTimer)
@@ -689,9 +858,11 @@ export class Client {
     this.downloads.cancel()
     this.selected = undefined
     this.branch = undefined
+    this.linked=undefined
     this.jump = this.pendingOpen = undefined
     this.subscription = undefined
     this.updated = undefined
+    this.hostVersion = undefined
     this.device = undefined
     this.local = empty()
     for (const finish of this.historyRequests.values()) finish()
@@ -701,12 +872,15 @@ export class Client {
   }
   disconnect() {
     this.stopConnection()
+    this.restoring = false
     this.coordinator = undefined
     this.cause = undefined
     this.error = ''
     this.changed()
   }
   private stopConnection() {
+    clearTimeout(this.backgroundTimer)
+    this.holdUntil = 0
     clearTimeout(this.modelWarmup)
     this.cancelReads()
     this.flushActivity()
@@ -729,8 +903,13 @@ export class Client {
     this.changed()
   }
   private cancelReads(){
+    clearTimeout(this.renderTimer)
+    this.renderTimer=undefined
     this.alerts=[]
     this.refreshRequest=undefined
+    for(const timer of this.acknowledgements.values())clearTimeout(timer)
+    this.acknowledgements.clear()
+    this.automaticChecks.clear()
     for(const timer of this.waiting.values())clearTimeout(timer)
     this.waiting.clear()
     for (const finish of this.historyRequests.values()) finish()
@@ -742,7 +921,13 @@ export class Client {
     clearTimeout(this.modelWarmup)
     this.cancelReads()
     this.cause = !this.networkAvailable ? 'offline' : failures ? failureCause(failures) : this.link?.failure ?? 'interrupted'
-    if (needsAction(this.cause)) this.coordinator?.suspend()
+    if (this.background || needsAction(this.cause)) this.coordinator?.suspend()
+    if (this.background && this.holdUntil && this.link?.failure) this.logConnection('后台连接已失效')
+    else if (!this.background || failures) this.logConnection(connectionHint(this.cause, false)[0])
+    if (!failures && this.cause === 'interrupted') {
+      this.restoring = true
+      this.cause = undefined
+    }
     clearTimeout(this.syncTimer)
     this.downloads.cancel()
     clearInterval(this.recheck)
@@ -750,31 +935,43 @@ export class Client {
     this.subscription = undefined
     this.link = undefined
     this.online = this.connecting = false
-    if (Object.keys(this.local.pending).length) this.error = '连接中断，提交结果待核对。'
     this.changed()
   }
   pause(native?: { beginUpload():Promise<void>, endUpload():void }) {
+    if (this.background) return
     this.background = true
-    if (native && this.online && this.local.messages.some(m => !m.failure && m.draft.photos?.length)) {
-      this.endBackground = () => native.endUpload()
-      void native.beginUpload().then(() => { if (this.background && this.endBackground) this.stopConnection() })
-    } else this.stopConnection()
+    this.rememberChat()
+    this.flushActivity()
+    if (!native || !this.online) return this.stopConnection()
+    if (this.local.messages.some(m => !m.failure && m.draft.photos?.length)) {
+      const end = this.endBackground = () => native.endUpload()
+      const expired = () => { if (this.endBackground === end) this.stopConnection() }
+      void native.beginUpload().then(expired, expired)
+      return
+    }
+    // iOS may freeze JS before this timer runs. Check the deadline again on resume.
+    this.holdUntil = Date.now() + Client.holdMs
+    this.backgroundTimer = setTimeout(() => {
+      if (this.background && this.holdUntil) this.stopConnection()
+    }, Client.holdMs)
   }
   resume() {
+    clearTimeout(this.backgroundTimer)
+    if (this.holdUntil && Date.now() >= this.holdUntil) this.stopConnection()
+    this.holdUntil = 0
     this.background = false
     if (this.endBackground) {
       this.endBackground()
       this.endBackground = undefined
-      if (this.online) return
     }
     if (!this.coordinator || this.pairing) return
     if (needsAction(this.cause) && this.cause !== 'permission') return
-    if (!this.networkAvailable) {
-      this.cause = 'offline'
-      this.changed()
-      return
+    if (!this.networkAvailable) return this.networkChanged(false, this.cellular)
+    if (!this.online) {
+      this.restoring = true
+      this.cause = undefined
     }
-    if (this.cause === 'offline' || this.cause === 'permission') this.cause = undefined
+    this.logConnection(this.online ? '回到前台，检查已有连接' : '回到前台，自动重连')
     void this.coordinator.foreground()
   }
   retryNow() {
@@ -787,15 +984,22 @@ export class Client {
       return
     }
     this.cause = undefined
+    this.restoring = true
+    this.logConnection('手动重试')
     void coordinator.foreground()
   }
+  networkMatches(available:boolean, cellular:boolean) {
+    return this.networkAvailable===available && this.cellular===cellular
+  }
   networkChanged(available = true, cellular = false) {
+    const changed = this.networkAvailable !== available || this.cellular !== cellular
     this.networkAvailable = available
     this.cellular = cellular
     const coordinator = this.coordinator
     if (!coordinator || this.background || this.pairing || needsAction(this.cause)) return
     if (!available) {
       coordinator.suspend()
+      this.logConnection('手机未联网')
       this.connecting = false
       this.cause = 'offline'
       this.changed()
@@ -803,8 +1007,11 @@ export class Client {
     }
     // Discard an unfinished dial on the old interface, including its retry timer.
     if (!coordinator.status.connected) {
+      if (!changed && coordinator.status.connecting) return
       coordinator.suspend()
-      if (this.cause === 'offline') this.cause = undefined
+      this.restoring = true
+      this.cause = undefined
+      this.logConnection('网络可用，自动重连')
     }
     return coordinator.foreground()
   }
@@ -823,20 +1030,22 @@ export class Client {
       },
       async (link, route, current) => {
         this.link = link
+        this.logConnection('已验证 · ' + ({ lan: '局域网', mesh: 'Tailscale', relay: '中继' })[route])
         this.connecting = true
         this.syncTimer = setTimeout(() => {
           if (current() && !this.online) link.close('sync')
         }, 15_000)
         await link.use()
         if (current()) this.recheck = setInterval(() => {
-          if (current() && this.online) void this.coordinator?.networkChanged()
+          if (current() && this.online && !this.background) void this.coordinator?.networkChanged()
         }, route === 'lan' ? 20_000 : 30_000)
-      }, failures => this.offline(failures))
+      }, failures => this.offline(failures), undefined, { meshTimeoutMs: 5000, maxRetryMs: 5000 })
     return this.coordinator
   }
-  select(computer: Computer) {
+  select(computer: Computer, cold=false) {
     this.disconnect()
     if (computer.deviceId !== this.current?.deviceId) {
+      this.connectionLog.length = 0
       this.clearView()
       this.local = this.files?.load(computer.deviceId) ?? empty()
       const { drafts, catalog, messages } = this.local
@@ -848,6 +1057,11 @@ export class Client {
       for (const m of messages) if (m.key === 'new') m.key = launchKey(m.draft.project)
     }
     this.current = computer
+    this.reopening = cold && !!this.local.lastChat && !!this.savedChat(this.local.lastChat.session)
+    if (this.local.lastChat && !this.savedChat(this.local.lastChat.session)) {
+      delete this.local.lastChat
+      this.scheduleSave()
+    }
     const coordinator = this.coordinate(computer)
     if (this.networkAvailable && !this.background) coordinator.connect()
     else {
@@ -1028,6 +1242,7 @@ export class Client {
         }
         this.route = route
         this.protocol = welcomed
+        this.hostVersion = access!.hostVersion
         this.device = access!.device
         const current = this.current!
         const saved = current.relay ? current : { ...current, credential: access!.credential }
@@ -1069,6 +1284,9 @@ export class Client {
         return
       } else if (data.type === 'phone.preferences') {
         this.acceptList(data)
+      } else if (data.type === 'phone.externalChanged') {
+        if(this.externalSync)for(const update of this.externalUpdates)update(data.session)
+        return
       } else if (data.type === 'phone.external') {
         this.historyRequests.get(data.request)?.(data)
       } else if (data.type === 'phone.catalog') {
@@ -1107,7 +1325,8 @@ export class Client {
         void this.progress(data)
         return
       } else if (data.type === 'phone.review') {
-        this.error = reviewState(data.state)
+        if (data.state==='conflict' || data.state==='rejected') this.error = reviewState(data.state)
+        else if (this.error===reviewState('conflict') || this.error===reviewState('rejected')) this.error = ''
       } else if (data.type === 'phone.summary') {
         // v21–29 assigned succeeded to every external master, including busy ones.
         if(!this.turnHistory)for(const row of data.sessions)if(row.external && row.state==='succeeded')delete row.state
@@ -1118,20 +1337,32 @@ export class Client {
         this.reminders()
         this.scheduleSave()
         summary = []
+        if (!this.online) this.error=''
+        const saved=this.coldPreview
+        this.reopening=false
+        if (this.linked) {
+          const {session,turn}=this.linked
+          this.linked=undefined
+          if (this.summary.sessions.some(r=>r.session===session)) this.view(session,turn,true)
+          else this.issue('当前电脑找不到该会话，请检查链接或切换电脑。')
+        } else if (saved && !this.pendingOpen && this.summary.sessions.some(r=>r.session===saved.session)) {
+          this.view(saved.session)
+        }
         if(this.pendingOpen && this.summary.sessions.some(r=>r.session===this.pendingOpen)) this.view(this.pendingOpen)
         if (!this.online) {
           clearTimeout(this.syncTimer)
           this.cause = undefined
+          this.restoring = false
+          this.logConnection('会话已同步')
           this.online = true
           this.listRequest = undefined
           this.syncList(true)
           this.modelRequests.clear()
           this.warmModels()
           this.connecting = false
-          this.error = ''
           const pending=[...Object.keys(this.local.pending),...this.local.messages.filter(m=>m.sent).map(m=>m.id)]
           for(const id of pending)this.checkReceipt(id)
-          if(this.selected)this.view(this.selected)
+          if(this.selected && this.summary.sessions.some(row=>row.session===this.selected))this.view(this.selected,this.jump)
         }
         this.flush()
       } else if (data.type === 'phone.view' && data.page.requestId === this.subscription) {
@@ -1160,7 +1391,10 @@ export class Client {
         this.fetchMissing()
       } else if (data.type === 'phone.item' && data.subscriptionId === this.subscription) {
         if (data.ref.startsWith('process/')) {
-          this.timeline?.processItem(data)
+          for (const ref of this.timeline?.processItem(data) ?? []) {
+            if (this.reading?.ref!==ref) this.missing.add(ref)
+          }
+          this.fetchMissing()
           if (!data.more) this.renderSoon()
           return
         }
@@ -1191,8 +1425,14 @@ export class Client {
         return
       } else if (data.type === 'receipt' || data.type === 'receipt.error') {
         const { operationId } = data
-        clearTimeout(this.waiting.get(operationId))
-        const checked = this.waiting.delete(operationId)
+        const checked = this.waiting.has(operationId)
+        const automatic=this.automaticChecks.has(operationId)
+        this.clearReceipt(operationId)
+        if (automatic && data.type==='receipt.error' && data.code==='unknown') {
+          // A slow writer can still acknowledge the original command.
+          this.unconfirmed(operationId)
+          return
+        }
         const timedOut=this.local.unconfirmed?.includes(operationId)
         if(timedOut)this.local.unconfirmed=this.local.unconfirmed!.filter(id=>id!==operationId)
         const action = this.local.pending[operationId]
@@ -1221,7 +1461,7 @@ export class Client {
           } else this.error = data.type === 'receipt.error' ? '未送达，请核对电脑上的结果。'
             : data.result.status === 'alreadyDecided' ? choice(data.result.result, computer.deviceId)
             : data.result.status === 'rejected' ? '未送达 · ' + rejection(data.result.reason)
-            : action.startsWith('stop/') ? '电脑已确认停止' : action.startsWith('resume')?'正在继续':'决定已由电脑接收'
+            : ''
         } else {
           const result = settle(this.local, data)
           if(timedOut && data.type==='receipt.error' && data.code==='unknown'){
@@ -1235,15 +1475,14 @@ export class Client {
           } else if (result?.sessionId) {
             const session = this.summary.sessions.find(row => row.session === result.sessionId)
             if (session && !checked && !active(session)) session.state = 'starting'
-            if (!result.message.attempt && !this.selected) {
+            if (!result.message.attempt) {
               const key=result.message.key
-              const draft=this.local.drafts[key]
-              if (draft?.text && !draft.photos?.length && !this.local.drafts[result.sessionId] &&
-                  key===launchKey(this.local.project) && !this.local.messages.some(m=>m.key===key)) {
-                this.local.drafts[result.sessionId]={text:draft.text}
-                this.local.drafts[key]={...draft,text:''}
-              }
-              this.view(result.sessionId)
+              this.launchDestinations.set(result.message,result.sessionId)
+              const launches=this.local.launches??={}
+              launches[key]=result.sessionId
+              this.bindLaunches(this.summary.sessions)
+              if (!this.selected && (!this.local.project || key===launchKey(this.local.project))) this.view(result.sessionId)
+              if (!session) this.refreshList()
             }
             if (data.type === 'receipt' && data.result.status === 'accepted' && data.result.turnId)
               this.confirm(result.sessionId, data.result.turnId, result.message)
@@ -1303,6 +1542,7 @@ export class Client {
   }
   view(sessionId?: string, jump?:string, reload=false) {
     if (!reload && sessionId && sessionId===this.selected && this.subscription && !this.pendingOpen && this.jump===jump && !jump) return
+    this.linked=undefined
     this.pendingOpen=undefined
     this.jump=jump
     this.flushActivity()
@@ -1310,7 +1550,12 @@ export class Client {
     if (this.subscription && this.online) this.link?.send({ type: 'command', operationId: randomId(),
       body: { kind: 'unsubscribe', subscriptionId: this.subscription } })
     this.confirmed.clear()
+    this.reopening=false
     this.selected = sessionId
+    if (this.local.lastChat && sessionId!==this.local.lastChat.session) {
+      delete this.local.lastChat
+      this.scheduleSave()
+    }
     this.branch = undefined
     this.alerts=this.alerts.filter(a=>a.session!==sessionId)
     this.cancelItems()
@@ -1322,6 +1567,7 @@ export class Client {
       this.histories.delete(sessionId)
       this.histories.set(sessionId,cached ?? new Timeline(this.current.host, sessionId))
       if (this.histories.size > 12) this.histories.delete(this.histories.keys().next().value!)
+      if(!cached && !jump) Object.assign(this.timeline!.position,this.savedChat(sessionId)?.position)
       this.timeline!.steer = false
       this.timeline!.queue = []
       if (this.online) {
@@ -1358,6 +1604,7 @@ export class Client {
     if (!this.canDecide) return this.issue('未送达，请重新连接后操作。')
     this.local.pending[operationId] = label
     this.persist()
+    this.watchReceipt(operationId)
     this.issue(this.link?.send({ type: 'command', operationId, body }) ? '' : '未送达，请核对电脑上的结果。')
   }
 }

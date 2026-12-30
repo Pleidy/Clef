@@ -1,7 +1,6 @@
 import { recordedTurns } from '@clef/provider-admin/turns'
 import { useEffect, useRef, useState } from 'react'
-import { attentionFor, type AdminResult, type ExternalAgent } from '@clef/contracts'
-import { Acknowledgement } from './Acknowledgement'
+import { type AdminResult, type ExternalAgent } from '@clef/contracts'
 import { ArrowLeft, ChevronRight, useVisibleClock } from '@clef/desktop-ui'
 import type { Route, SessionRow } from '../ports'
 import { agentTree, type AgentRow, type SidebarAgent, compactTokens, duration } from './child-model'
@@ -91,7 +90,6 @@ function TreeRows({ tree, row, navigate, selected }: {
           {step.output && <p>{step.output}</p>}
           {step.error && <p>{step.error}</p>}
         </details> : <button aria-current={selected === a.nativeId} onClick={() => navigate(link(row,a))}>{name}</button>}
-        {a.source?.state === 'failed' && <Acknowledgement id={attentionFor(a.source).key}/>}
         {children.has(a.nativeId) && <details open={active.has(a.nativeId)}>
           <summary>{t('子代理','Subagents')} {children.get(a.nativeId)!.length}</summary>{branch(a.nativeId)}</details>}
       </div>

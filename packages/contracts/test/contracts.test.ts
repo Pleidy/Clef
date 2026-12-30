@@ -12,8 +12,11 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v33 retains Gemini history, takeover and integration while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([33, 21, 21])
+test("v38 adds external deliveries and follow-ups while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([38, 21, 21])
+  for (const command of [{kind:'integrationUpdates'}, {kind:'updateIntegrations',revision:'checked'}])
+    ProviderAdminRequest.parse({ type:'provider.admin',requestId:'1',command })
+  expect(ProviderAdminRequest.shape.command.safeParse({kind:'updateIntegrations'}).success).toBe(false)
   for (const command of [{ kind: "history" }, { kind: "takeover", nativeId: "s", runId: "r", prompt: "continue" },
     { kind: "preview", enabled: true }]) {
     ProviderAdminRequest.parse({ type: "provider.admin", requestId: "1", command: { ...command, driver: "gemini" } })
@@ -40,19 +43,22 @@ test("phone history and all its nested display fields match the installed v25 sc
       return value
     }))
   }
-  // Project out only additions negotiated at v28 through v33, keeping every installed frame under comparison.
+  // Project out only additions negotiated at v28 through v36, keeping every installed frame under comparison.
   const decision = expanded(current, "Decision")
   delete decision.properties.stepId
   expect(decision).toEqual(expanded(JSON.parse(readFileSync(new URL("v30.json", directory), "utf8")).schemas, "Decision"))
   const phone = expanded(current, "PhoneFrame")
   phone.oneOf = phone.oneOf.filter(({properties}: {properties: typeof phone}) => {
+    if (properties.type.const === "phone.access") delete properties.hostVersion
     if (properties.type.const === "phone.organize") delete properties.refresh
     if (properties.type.const === "phone.summary") {
       properties.sessions.items.required.splice(1,0,'state')
+      delete properties.sessions.items.properties.discovered
       delete properties.sessions.items.properties.activity
       delete properties.sessions.items.properties.canContinue
     }
     if (properties.type.const === "phone.history") {
+      delete properties.fullTurn
       delete properties.turnOffset
       delete properties.processTurn
       delete properties.before
@@ -83,7 +89,7 @@ test("phone history and all its nested display fields match the installed v25 sc
       delete properties.reason
       delete properties.revision
     }
-    return !["phone.queue","phone.branch"].includes(properties.type.const)
+    return !["phone.queue","phone.branch","phone.externalChanged"].includes(properties.type.const)
   })
   expect(phone).toEqual(expanded(previous, "PhoneFrame"))
   for (const key of ["ExternalLive", "ExternalMessageMeta", "ExternalTool", "ExternalFileChange", "ExternalStep", "ExternalImage"])

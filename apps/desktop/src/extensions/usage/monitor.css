@@ -25,6 +25,7 @@
 .mt-grid{display:grid;grid-template-columns:1fr 1.3fr .8fr;font-size:11px;color:var(--clef-muted);padding:6px 0}
 .mt-grid b{display:block;font-size:18px;margin-top:2px}
 .mt-sys{padding:4px 0}
+.mt-sys .critical,.mt-sys .critical b{color:light-dark(#d62832,#ff6961)}
 .mt-options{display:grid;gap:10px;margin-block:14px}
 .mt-options .cf-card{display:grid;gap:10px;padding:14px 16px}
 .mt-options details.cf-card:not([open]){display:block}

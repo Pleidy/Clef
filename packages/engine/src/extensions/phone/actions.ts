@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { photoSource, type InlinePhoto } from '@clef/provider-admin'
 import { turnPage } from './turns.ts'
 import { filePatch } from '../../checkpoints/index.ts'
@@ -8,7 +9,7 @@ import type { activity } from './activity.ts'
 import { temporary } from '../../projects/index.ts'
 import { history, type SessionData, type TurnData } from '../../session-features/state.ts'
 import { settings, owner } from '../../provider-env/settings.ts'
-import { modelInsights } from '../index.ts'
+import { modelInsights, phoneQuota } from '../index.ts'
 import { Driver } from '@clef/contracts'
 import { targets } from '../../delete.ts'
 import { join } from 'node:path'
@@ -31,7 +32,7 @@ type Input = Extract<PhoneFrame,{ type:'phone.action' }>
 export function mobileActions(ledger: Ledger, device: PairedDevice, online: () => boolean,
     sessions: Map<string, Row>, catalog: () => LocalCatalog, send: (value: PhoneFrame) => void, directory:string,
     publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
-    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false) {
+    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,storage?:string,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false, deliveries=()=>false) {
   const childPhotos=new Map<string,Map<string,InlinePhoto>>()
   const by = actor('mobile',device.deviceId)
   const live = () => online() && device.status === 'active'
@@ -39,6 +40,19 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     if (!live() || device.access !== 'control') throw Error('当前设备仅可查看')
   }
   async function execute(a: PhoneAction, request: string) {
+    if(a.kind==='quota'){
+      const published=catalog().routes?.find(r=>r.id===a.routeId)
+      if(!live() || !published)return []
+      const model=a.model ?? published.defaultModel
+      const runner=owner(settings(directory),a.routeId)
+      if(runner?.bindings?.length){
+        const binding=runner.bindings.find(b=>b.serviceId===a.serviceId)
+        if(!binding || !model || !published.models?.some(m=>m.serviceId===a.serviceId && m.id===model))return []
+        return phoneQuota(directory,binding.routeId,model,published.driver)
+      }
+      if(a.serviceId || runner && runner.id!==a.routeId)return []
+      return phoneQuota(directory,a.routeId,model,published.driver)
+    }
     if(a.kind==='modelInsights'){
       if(!live())return {}
       return modelInsights(directory, live)
@@ -115,7 +129,7 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
         return {paths}
       }
       const uploaded=a.uploaded && external?.images.has(a.path)
-      const base=uploaded ? await projectPath(root,'.user_uploaded') : root
+      const base=uploaded ? await projectPath(external?.storage ?? root,'.user_uploaded') : root
       if(a.uploaded && !uploaded)throw Error('图片不可用')
       const target=await readable(base,a.path)
       if (/\.(png|jpe?g|gif|webp|heic|pdf|docx?|xlsx?|pptx?)$/i.test(target)) {
@@ -133,7 +147,7 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
       const byTurn=rounds() && a.offset==null
       const process=byTurn && a.agent && request.startsWith('process/')
       const result = driver==='claude'||driver==='codex'||driver==='agy'
-        ? await ledger.admin.externalAgents(driver,sessionId,a.agent) : process ? await ledger.admin.subagentTurns(sessionId,a.agent!,request)
+        ? await ledger.admin.externalAgents(driver,external?.storage ? basename(external.storage) : sessionId,a.agent) : process ? await ledger.admin.subagentTurns(sessionId,a.agent!,request)
         : (await ledger.admin.request({type:'provider.admin', requestId:request,
           command:{kind:'subagents',sessionId,watch:a.agent?[{nativeId:a.agent,...(byTurn?{turns:true}:{offset:a.offset??0,limit:32})}]:[]}})).result
       if (result.kind!=='subagents') return {agents:[]}
@@ -151,12 +165,16 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
           const files=external?.images ?? childPhotos.get(sessionId) ?? new Map<string,InlinePhoto>()
           for (const image of images) files.set(image.file,photoSource.get(image)!)
           if(!external)childPhotos.set(sessionId,files as Map<string,InlinePhoto>)
-        } : undefined,checklists())
+        } : undefined,checklists(),deliveries(),request.startsWith('process/text/'))
         return {rootId:result.rootId,agents,revision:result.updates[0].revision,...page,...extra}
       }
       return {rootId:result.rootId,agents,next:detail?.next,messages:detail?.messages.map(m=>({
         role:m.role,text:clip(m.text,32768),...(rounds() && m.steer && {steer:true}),tools:m.meta?.tools?.slice(-40).map(t=>({...t,summary:clip(t.summary,512)})),
       }))}
+    }
+    if(a.kind==='diff' && a.path && preview?.root(a.session)?.driver==='codex'){
+      const {files}=await ledger.admin.codexChanges(a.session,Number(a.turn))
+      return {diff:files?.find(f=>f.path===a.path)?.patch}
     }
     if (sessionId && (!row || row.continuation)) throw Error('该会话不可用，请返回主会话')
     if (a.kind==='files') {

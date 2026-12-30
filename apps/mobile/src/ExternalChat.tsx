@@ -1,6 +1,6 @@
 import { useTurnTasks } from './TurnTasks'
 import type { Dispatch } from './dispatch'
-import { currentStep, externalTurn } from './conversation'
+import { ChatPreview } from './ChatPreview'
 import { MessageBoundary, Recorded } from './Recorded'
 import { useEffect, useRef, useState, useSyncExternalStore, useMemo, type ReactNode } from 'react'
 import { Keyboard, Pressable, Text, View } from 'react-native'
@@ -9,7 +9,7 @@ import type { PhoneExternal } from '@clef/contracts'
 import type { Client } from './client'
 import type { Session } from './tasks'
 import { ComposerCard, confirmStop } from './ComposerCard'
-import { ComposerStatus, Running } from './ComposerStatus'
+import { ComposerStatus } from './ComposerStatus'
 import { Dock } from './Reader'
 import { Sheet } from './Sheet'
 import { colors } from './theme'
@@ -18,15 +18,25 @@ import { Button, Icon, s } from './ui'
 type Props = { tasks:Dispatch[], top:number, own?:Session; parentButton:ReactNode; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
 
 export function ExternalChat(props: Props) {
-  return <MessageBoundary text="原会话显示失败，请重新打开。未接管原会话。"><ExternalBody {...props}/></MessageBoundary>
+  return <MessageBoundary text="原会话显示失败，请重新打开。未接管原会话。"><ExternalBody key={props.session.session} {...props}/></MessageBoundary>
 }
+export function ForkOrigin({original,open}:{original:boolean,open():void}) {
+  return <Pressable accessibilityRole="button" onPress={open} style={{paddingVertical:8}}>
+    <Text style={s.caption}>{original?'原会话 · 返回分叉会话':'分叉自原会话 · 打开原会话'}</Text>
+  </Pressable>
+}
+
 function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, connection }: Props) {
   const id = session.session
   const [bottom,measure]=useState(0)
   const key = 'external/' + id
+  const [original,showOriginal]=useState(false)
   const recent=client.recentExternal.get(id)
-  const position=useRef<import('./reading').ReadingPosition>(recent?.position ?? {}).current
-  const [history, setHistory] = useState<PhoneExternal|undefined>(recent)
+  const saved=client.savedChat(id)
+  const position=useRef<import('./reading').ReadingPosition>(recent?.position ?? {...saved?.position}).current
+  const [syncing,setSyncing]=useState(false)
+  const [synced,setSynced]=useState(false)
+  const [history, setHistory] = useState<(PhoneExternal & {fork?:boolean})|undefined>(recent)
   const [revision, refresh] = useState(0)
   const [confirmation, ask] = useState<{ticket:string,draft:string}>()
   const [failed, failure] = useState('')
@@ -35,7 +45,7 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
   const running = useRef(history?.live?.active)
   const version = useRef<string|undefined>(undefined)
   useEffect(()=>{
-    if(!history?.revision || !client.summary.sessions.some(r=>r.session===id))return
+    if(original || !history?.revision || !client.summary.sessions.some(r=>r.session===id))return
     // Recheck the writer and live activity on entry.
     client.recentExternal.delete(id)
     const drop=position.offset!=null ? 0 : Math.max(0,history.turns ? history.turns.length-10 : history.messages.length-48)
@@ -45,31 +55,49 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
   },[client,id,history])
   const draft = useSyncExternalStore(client.subscribeDraft,()=>client.local.drafts[key]?.text || '')
   const agy = history?.driver === 'agy'
-  const status = externalStatus(history,client.online,client.canDecide,!!own || sending,!!own && client.stopping(own),problem)
-  const blocked = !status.canSend
+  const status = externalStatus(history,client.online,client.canDecide,!!own || sending,!!own && client.stopping(own),problem,client.connectionInfo[0],client.recovering || client.connecting)
+  const blocked = !synced || !status.canSend
   useEffect(() => {
-    if (!client.online || sending) return
+    if (!client.online || sending) {setSyncing(false); setSynced(false); return}
+    const controller=new AbortController()
+    let indicator:ReturnType<typeof setTimeout>
     if(client.contentEnabled)version.current=undefined
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
+    let pending=false,dirty=false
+    function wake(session:string) {
+      if(session!==id || cancelled)return
+      clearTimeout(timer)
+      if(pending)dirty=true
+      else void load()
+    }
+    client.externalUpdates.add(wake)
     async function load() {
-      const page = await client.history(id,0,undefined,version.current)
+      pending=true
+      indicator=setTimeout(()=>setSyncing(true),400)
+      const page = await client.history(id,0,undefined,version.current,undefined,controller.signal,original)
+      clearTimeout(indicator)
+      pending=false
       if (cancelled) return
+      setSyncing(false)
       if (!page || page.state==='error') report(page?.error || '未能读取原会话，已暂停输入。')
       else {
         running.current = page.live?.active ?? (page.unchanged && running.current)
         version.current = page.revision
+        setSynced(true)
         setHistory(last=>mergeLatest(last,page))
         report('')
       }
-      timer = setTimeout(load, running.current ? 2000 : own ? 2200 : page?.state==='busy' ? 5000 : 12000)
+      const delay=dirty ? 60 : !page || page.state==='error' ? 2500 : running.current || own ? 1800 : 5000
+      dirty=false
+      timer=setTimeout(load,delay)
     }
     void load()
-    return () => { cancelled = true; clearTimeout(timer) }
-  }, [id, client.online, own?.attempt, sending, revision])
+    return () => { cancelled = true; controller.abort(); clearTimeout(indicator); client.externalUpdates.delete(wake); clearTimeout(timer) }
+  }, [id, client.online, own?.attempt, sending, revision, original])
   async function earlier(){
     if (history?.next == null) return
-    const page=await client.history(id,history.next)
+    const page=await client.history(id,history.next,undefined,undefined,undefined,undefined,original)
     if(page && page.state!=='error' && page.revision===history.revision) {
       setHistory(last=>last && last.revision===page.revision && last.next===history.next ?
         {...last,next:page.next,turns:page.turns?.concat(last.turns ?? []),messages:[...page.messages,...last.messages]} : last)
@@ -103,39 +131,51 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
   const last=turns.at(-1)
   const active=last?.status==='running' || !!history?.live?.active
   const children=useTurnTasks(client,history && history.driver!=='gemini'?id:'',active,tasks)
-  const retry=()=>{version.current=undefined; refresh(r=>r+1)}
+  const retry=()=>{setSyncing(true);version.current=undefined; refresh(r=>r+1)}
   const action = status.action==='connect' ? connection : status.action==='retry' ? retry :
     status.action==='stop' && own && client.canDecide ? () => confirmStop(client,own) : undefined
-  const current=active && last ? externalTurn(last) : undefined
-  const busy=history?.state==='busy'
-  const paired=busy && currentStep(current?.checklist)>=0
-  const progress=active && (!busy || current?.checklist) && <Running key={last?.number} busy={busy}
-    plan={current?.checklist} title={session.title} label={current?.running} startedAt={last?.startedAt ?? history?.live?.startedAt}/>
-  const bar = <View key="external">
+  const bar = <View key="external" style={{paddingVertical:8}}>
     {!!history?.copyAt && <Text style={s.caption}>原记录已清理，正在查看 Clef 副本</Text>}
     {!!failed && <Text style={[s.caption,{color:colors.red}]}>{failed}</Text>}
-    <View style={[s.row,{paddingVertical:3,minHeight:paired?28:52,gap:8},paired && {marginTop:8,marginBottom:-12}]}>
+    <View style={[s.row,{gap:8}]}>
       <Icon name={status.icon} size={17} color={problem ? colors.red : colors.muted}/>
-      <View style={[s.row,{flex:1,flexWrap:'wrap',gap:6}]}>
-        <Text style={[s.caption,{fontWeight:'500',color:colors.ink}]}>{status.label}</Text>
-        {!!status.reason && <Text style={[s.caption,{borderLeftWidth:1,borderColor:colors.line,paddingLeft:8,flexShrink:1}]}>{status.reason}</Text>}
+      <View style={{flex:1,gap:4}}>
+        <View style={[s.row,{flexWrap:'wrap',columnGap:6}]}>
+          <Text style={[s.caption,{fontWeight:'500',color:colors.ink}]}>{!synced && status.canSend?'正在核对会话':status.label}</Text>
+          {client.online && !problem && (syncing || !synced && !!recent) &&
+            <Text style={s.caption}>{!synced && recent?'缓存 · 同步中':'同步中…'}</Text>}
+        </View>
+        {!!status.reason && <Text style={s.caption}>{status.reason}</Text>}
       </View>
+      {!!client.online && !sending && status.action!=='retry' &&
+        <Pressable style={s.tap} accessibilityLabel="刷新外部会话" accessibilityRole="button" disabled={syncing} onPress={retry}>
+          <Icon name="arrow.clockwise" size={16} color={syncing?colors.soft:colors.blue}/>
+        </Pressable>}
       {action && <Pressable accessibilityRole="button" style={s.tap} onPress={action}>
         <Text style={[s.caption,{fontWeight:'600',color:status.action==='stop'?colors.red:colors.blue}]}>{status.title}</Text>
       </Pressable>}
     </View>
-    {busy && progress}
   </View>
   return <View style={{ flex: 1 }}>
     {children.panel}
-    <Recorded agent={children.agent} tasks={children.indicator} bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
+    <Recorded pending={!!own && client.summary.decisions.some(d=>d.sessionId===own.session && d.decision.state.status==='pending')} loadingHistory={!history} revision={history?.revision} agent={children.agent} tasks={children.indicator} bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
       note={!turns.length && history?'暂无可显示的对话':undefined}
       more={history?.next!=null?earlier:undefined}
-      process={(processTurn,before)=>client.history(id,0,undefined,undefined,{processTurn,before})}
+      process={async(processTurn,before)=>{
+        const page=await client.history(id,0,undefined,undefined,{processTurn,before},undefined,original)
+        if(page?.revision && page.revision!==history?.revision){retry();return}
+        return page
+      }}
       replace={turn=>setHistory(last=>last && last.revision===history?.revision ?
-        {...last,turns:last.turns?.map(t=>t.number===turn.number?turn:t)}:last)}/>
+        {...last,turns:last.turns?.map(t=>t.number===turn.number?turn:t)}:last)}>
+      {(original || history?.fork) && <ForkOrigin original={original} open={()=>{
+        version.current=undefined
+        setHistory(undefined)
+        showOriginal(!original)
+      }}/>}
+      {!history && !original && saved && <ChatPreview key="saved" chat={saved}/>}
+    </Recorded>
     <Dock top={top} measure={measure} readOnly={blocked}>
-    {!busy && progress}
     {blocked ? <>
       <ComposerStatus client={client} id={key} session={own} connection={connection} standalone external={bar}/>
       {parentButton}

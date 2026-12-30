@@ -6,9 +6,9 @@ import { requestText, noticeRoute, type SessionRow } from '../../ports'
 import { Acknowledgement } from '../Acknowledgement'
 import { t } from '../language'
 import { useNoted } from '../list-sync'
-import { activityLabel, rowKey, status } from '../model'
+import { activityLabel, status } from '../model'
 import { useReply } from '../reply-drafts'
-import { sessionRoute } from '../tree'
+import type { LiveSession } from '../tree'
 import { Elapsed } from '../ui'
 import { type Away, awayRequests, QuickRequests, type HomeData, HomeEmpty, providerName, StopTask, time, Wave } from './parts'
 import './home.css'
@@ -87,11 +87,10 @@ function RequestRow({ item, navigate, project }: Pick<HomeData, 'navigate'> & { 
   </div>
 }
 
-export default function Workbench({ rows, projects, needs, navigate, manage, create, away }: Pick<HomeData, 'needs' | 'navigate'> & {
-  rows: SessionRow[]; projects: Map<string, string>; create(): void; manage(row: SessionRow): void; away?: Away
+export default function Workbench({ running: sessions, projects, needs, navigate, manage, create, away }: Pick<HomeData, 'needs' | 'navigate'> & {
+  running: LiveSession[]; projects: Map<string, string>; create(): void; manage(row: SessionRow): void; away?: Away
 }) {
-  const running = rows.filter(r => status(r.state) === 'running')
-    .sort((a, b) => (b.updatedAt ?? b.startedAt ?? 0) - (a.updatedAt ?? a.startedAt ?? 0))
+  const running = sessions.filter(({ master, row }) => master || row?.state !== 'waiting')
   const idle = !needs.count && !running.length
   const project = (root: string) => projects.get(root) ?? root.split('/').at(-1)!
   const now = new Date()
@@ -114,18 +113,19 @@ export default function Workbench({ rows, projects, needs, navigate, manage, cre
     {!!running.length && <section className="work-active">
       <h3 className="home-line">{t('正在执行', 'Running')}<small>{running.length}</small>
         <button onClick={live}>{t('实时会话', 'Live sessions')}<ArrowUpRight size={14}/></button></h3>
-      <div className="home-card">{running.map(row =>
-        <div className="work-row work-run" key={rowKey(row)} onContextMenu={e => { e.preventDefault(); manage(row) }}>
-          <button className="work-body home-line" onClick={() => navigate(sessionRoute(row))}>
+      <div className="home-card">{running.map(({key, row, route, title, master, driver, waiting}) =>
+        <div className="work-row work-run" key={key} onContextMenu={row && (e => { e.preventDefault(); manage(row) })}>
+          <button className="work-body home-line" onClick={() => navigate(route)}>
             <Wave/>
             <span className="work-body">
-              <span className="home-line"><b className="work-name clip">{row.title}</b><small data-provider={row.provider}>{providerName(row.provider)}</small></span>
-              <span className="work-step clip">{activityLabel(row)} · {project(row.projectRoot ?? row.projectId)}</span>
+              <span className="home-line"><b className="work-name clip">{title}</b><small data-provider={row?.provider ?? driver}>{providerName(row?.provider ?? driver ?? master!.source ?? 'CLI')}</small></span>
+              <span className="work-step clip">{waiting && (!row || status(row.state) !== 'running') ? t('等待子会话','Waiting for children') :
+                row ? activityLabel(row) : t('正在执行','In progress')}{row && ' · ' + project(row.projectRoot ?? row.projectId)}</span>
             </span>
           </button>
-          <Elapsed row={row}/>
+          {row && <Elapsed row={row}/>}
           <div className="home-line"><button className="home-key" aria-label={t('切入实时会话', 'View live sessions')} onClick={live}><ArrowUpRight size={16}/></button>
-            <StopTask row={row}/></div>
+            {row && status(row.state) === 'running' && <StopTask row={row}/>}</div>
         </div>)}</div>
     </section>}
     {idle && <HomeEmpty {...{ create, navigate }}/>}

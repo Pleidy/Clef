@@ -1,7 +1,8 @@
-import { createRoot } from 'react-dom/client'
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Gallery } from './gallery.tsx'
+export { Gallery, copyImage } from './gallery.tsx'
+import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useVisibleClock } from './clock.ts'
-import { Copy, Download, ExternalLink, FolderOpen, Maximize2, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, ListChecks, MessageCircleQuestion, Terminal, X } from 'lucide-react'
+import { Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, ListChecks, MessageCircleQuestion, Terminal } from 'lucide-react'
 import type { Artifact, Decision, MessageBlock } from '@clef/contracts'
 import { blockKey, sections } from './blocks.ts'
 import { Lines } from './lines.tsx'
@@ -32,7 +33,8 @@ export interface MessageProps extends Appearance {
   images?: readonly TurnImage[]
   onOpenFile?(path: string): void
   onRevealFile?(path: string): void
-  resolveFile?: (token: string) => string | undefined
+  renderImage?: (src: string, alt: string) => ReactNode
+  resolveFile?: (token: string, explicit?: boolean) => string | undefined
   onLink?: (href: string) => void
 }
 
@@ -80,139 +82,7 @@ function Step({ block, tool, locale, onLink, resolveFile }: Pick<MessageProps, '
   </div>
 }
 
-type ImageActions = Pick<MessageProps, 'locale' | 'onOpenFile' | 'onRevealFile'>
-
-function ImageFile({ image, locale, onOpenFile, onRevealFile }: ImageActions & { image: TurnImage }) {
-  const t = labels(locale)
-  const path = image.localPath
-  return <>
-    <span className="du-fill du-cut" title={image.ref}>{image.ref}</span>
-    {path && onOpenFile && <button title={t('打开', 'Open')} aria-label={t('打开', 'Open')}
-      onClick={() => onOpenFile(path)}><ExternalLink size={14}/></button>}
-    {path && onRevealFile && <button title={t('在访达中显示', 'Show in Finder')} aria-label={t('在访达中显示', 'Show in Finder')}
-      onClick={() => onRevealFile(path)}><FolderOpen size={14}/></button>}
-  </>
-}
-
-export async function copyImage(img: HTMLImageElement) {
-  await img.decode()
-  const canvas = document.createElement('canvas')
-  canvas.width = img.naturalWidth
-  canvas.height = img.naturalHeight
-  canvas.getContext('2d')!.drawImage(img,0,0)
-  const blob = await new Promise<Blob>((resolve,reject) => canvas.toBlob(v => v ? resolve(v) : reject(), 'image/png'))
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png':blob })])
-}
-
-function PreviewImage({image,ref}: {image:TurnImage;ref?:React.RefObject<HTMLImageElement|null>}) {
-  const local = useRef<HTMLImageElement>(null)
-  const element = ref ?? local
-  const [src,set] = useState(image.src)
-  useLayoutEffect(()=>{
-    const load = image.thumbnail
-    if (!load) return
-    const observer = new IntersectionObserver(([entry])=>{
-      if (!entry.isIntersecting) return
-      observer.disconnect()
-      void load().then(set)
-    })
-    observer.observe(element.current!)
-    return ()=>observer.disconnect()
-  },[image.artifactId])
-  return <img ref={element} loading="lazy" src={(image.thumbnail ? src : image.src) || undefined} alt={image.summary ?? image.ref}/>
-}
-
-function Thumbnail({ image, locale, open, ...actions }: ImageActions & { image: TurnImage; open: () => void }) {
-  const t = labels(locale)
-  const ref = useRef<HTMLImageElement>(null)
-  const [notice, notify] = useState('')
-  const view = t('查看原图','View original')
-  async function copy() {
-    const img = ref.current!
-    try {
-      if (image.original) {
-        const original = new Image()
-        original.src = await image.original()
-        await copyImage(original)
-      } else await copyImage(img)
-      notify(t('已复制','Copied'))
-    } catch { notify(t('复制失败','Copy failed')) }
-  }
-  return <div className="du-thumb" onMouseLeave={()=>notify('')}>
-    <button type="button" onClick={open} aria-label={view}>
-      <PreviewImage ref={ref} image={image}/>
-    </button>
-    <div className="du-image-tools">
-      <ImageFile image={image} locale={locale} {...actions}/>
-      <button type="button" onClick={open} title={view} aria-label={view}><Maximize2 size={14}/></button>
-      <button type="button" onClick={copy} title={t('复制图片','Copy image')} aria-label={t('复制图片','Copy image')}><Copy size={14}/></button>
-      <a download={image.ref.split('/').pop()||'image'} href={image.src} onClick={async e => {
-        if (!image.original) return
-        e.preventDefault()
-        const link = document.createElement('a')
-        link.download = e.currentTarget.download
-        link.href = await image.original()
-        link.click()
-      }} title={t('下载图片','Download')} aria-label={t('下载图片','Download')}><Download size={14}/></a>
-      <small role="status">{notice}</small>
-    </div>
-  </div>
-}
-
-type GalleryProps = ImageActions & { images: readonly TurnImage[] }
-
-function ImagePreview({ images, locale, start, dismiss, ...actions }: GalleryProps & { start: number; dismiss(): void }) {
-  const t = labels(locale)
-  const [index, select] = useState(start)
-  const selected = images[index]
-  const load = selected.original
-  const [source, set] = useState<{ index: number; src: string }>()
-  useLayoutEffect(() => {
-    if (!load) return
-    let active = true
-    void load().then(src => { if (active) set({index, src}) })
-    return () => { active = false }
-  }, [load, index])
-  const dialog = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => dialog.current!.showModal(), [])
-  return <Surface className="du-gallery" locale={locale}>
-    <dialog ref={dialog} aria-label={t('图片预览', 'Image preview')} onClose={dismiss} onKeyDown={e => {
-      if (e.key === 'ArrowLeft') select((index + images.length - 1) % images.length)
-      if (e.key === 'ArrowRight') select((index + 1) % images.length)
-    }}>
-      <header className="du-row">
-        <ImageFile image={selected} locale={locale} {...actions} onOpenFile={actions.onOpenFile && (path => {
-          dialog.current!.close()
-          actions.onOpenFile!(path)
-        })}/>
-        {images.length > 1 && <small>{index + 1} / {images.length}</small>}
-        <button aria-label={t('关闭', 'Close')} onClick={() => dialog.current!.close()}><X /></button>
-      </header><img src={source?.index === index ? source.src : selected.src || undefined} alt={selected.summary ?? selected.ref} />
-    </dialog>
-  </Surface>
-}
-
-export function Gallery({ images, compact, ...actions }: GalleryProps & {compact?: boolean}) {
-  function open(start: number) {
-    const host = document.body.appendChild(document.createElement('div'))
-    const root = createRoot(host)
-    root.render(<ImagePreview {...actions} images={images} start={start} dismiss={() => {
-      root.unmount()
-      host.remove()
-    }}/>)
-  }
-  if (compact) return <div className="segment-images">
-    {images.length > 3 && <button onClick={() => open(3)}>+{images.length-3}</button>}
-    {images.slice(0,3).map((image,i) => <button key={image.artifactId} onClick={() => open(i)}>
-      <PreviewImage image={image}/>
-    </button>)}
-  </div>
-  return <div className="du-gallery" data-multiple={images.length>1}>
-    {images.map((image, i) => <Thumbnail {...actions} key={image.artifactId} image={image} open={() => open(i)}/>)}
-  </div>
-}
-
-export default function MessageBlocks({ afterText, blocks, tools, images, decisions, onDecision, onLink, resolveFile, onOpenFile, onRevealFile, ...appearance }: MessageProps) {
+export default function MessageBlocks({ afterText, blocks, tools, images, decisions, onDecision, onLink, resolveFile, renderImage, onOpenFile, onRevealFile, ...appearance }: MessageProps) {
   const { locale } = appearance
   const t = labels(locale)
   const [mode, setMode] = useState('all')
@@ -229,7 +99,7 @@ export default function MessageBlocks({ afterText, blocks, tools, images, decisi
     return <div key={key(i)} className="du-block" data-block-id={item.blockId}>
       {item.kind === 'text' ?
         <Suspense fallback={<div className="du-raw">{item.text}</div>}>
-          <Markdown text={item.text} locale={locale} onLink={onLink} resolveFile={resolveFile} />
+          <Markdown text={item.text} locale={locale} onLink={onLink} resolveFile={resolveFile} renderImage={renderImage} />
         </Suspense> :
         tools?.get(key(i))?.card ?? <Step block={item} tool={tools?.get(key(i))} locale={locale} onLink={onLink} resolveFile={resolveFile} />}
       {item.kind === 'text' && afterText?.(item)}

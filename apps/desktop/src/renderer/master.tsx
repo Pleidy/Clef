@@ -85,14 +85,20 @@ export default function MasterPage({ master, run, notices, navigate, open, right
   const noted = useNoted()
   const { requests, merges } = runNeeds(run, notices, noted)
   const files = useRunFiles(rows, merges, visible)
-  const needs = requests.length + merges.length
+  const needs = requests.length
   const nodes = dependencies(rows)
   const selected = nodes.find(n => n.row.session === selection) ??
     nodes.find(n => n.before.length && n.row.state === 'queued') ?? nodes.find(n => n.before.length) ?? nodes[0]
   const results = rows.filter(row => row.state === 'completed' || row.state === 'failed')
     .sort((a, b) => (b.providerEndedAt ?? 0) - (a.providerEndedAt ?? 0))
   const counts = Map.groupBy(rows, childState)
-  const attention = rows.filter(r => ['failed','waiting'].includes(attentionFor(r,noted).phase) || r.state === 'stopped')
+  const attention = rows.filter(row => {
+    if (row.reused || childNoted(row, noted)) return false
+    if (['failed','stopped','unknown'].includes(row.state)) {
+      return nodes.some(n => n.row.state === 'queued' && n.before.includes(row))
+    }
+    return attentionFor(row, noted).phase === 'waiting'
+  })
   const waiting = counts.get('waiting')?.filter(r => !childNoted(r,noted)).length ?? 0
   const running = counts.get('running')?.length ?? 0
   const state = (['running', 'waiting', 'failed', 'stopped', 'completed'] as const).find(key => counts.has(key))!
@@ -176,14 +182,14 @@ export default function MasterPage({ master, run, notices, navigate, open, right
           <section className="run-brief">
             <h2>{t('已完成 ' + completed + ' 项，共 ' + total + ' 项', completed + ' of ' + total + ' completed')}</h2>
             <p>{running ? t('还有 ' + running + ' 项正在执行。', running + ' still running.') :
-              merges.length ? t('有 ' + merges.length + ' 项变更等待合并，请先查看差异。', merges.length + ' pending merges. Review the changes first.') :
               requests.length ? t('请在子会话中处理待办事项。','Review pending requests in the child sessions.') :
+              merges.length ? t('有 ' + merges.length + ' 项变更可在「变更」中审阅。', merges.length + ' changes available for review in Changes.') :
               completed === total ? t('本批任务均已完成。','All tasks in this batch are complete.') :
               t('当前批次没有正在执行的任务。','Nothing is running in this batch.')}</p>
             {!!needs && <button className="brief-action" onClick={() => inspect('run')}>{t('查看待处理事项','Review pending items')} · {needs}<ChevronRight size={14}/></button>}
             {!!attention.length && <><h3>{t('需要关注','Needs attention')} · {attention.length}</h3>
               {attention.map(row => <button key={row.turnId} className="brief-issue" onClick={() => navigate(sessionRoute(row))}>
-                <StatusDot state={childState(row)}/><span>{row.title}<small title={row.failure}>{row.failure && cleanSummary(row.failure) || (row.checks === 'failed' ? t('验证失败','Checks failed') : stateName(childState(row)))}</small></span>
+                <StatusDot state={childState(row)}/><span>{row.title}<small title={row.failure}>{row.failure && cleanSummary(row.failure) || stateName(childState(row))}</small></span>
                 <ChevronRight size={14}/>
               </button>)}</>}
             {master.row && <button className="brief-action" onClick={() => navigate(sessionRoute(master.row!))}>{t('返回主对话','Open main chat')}<ChevronRight size={14}/></button>}

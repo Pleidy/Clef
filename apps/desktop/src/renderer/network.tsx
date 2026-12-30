@@ -69,13 +69,13 @@ export function Network({routeId,network,required,provider,info,reload,inspected
           {routeId==='claude'?native:<Choice label={t('认证方式','Authentication')} value={method} choices={[
             ...['pi','dsh'].includes(routeId)?[]:[{id:'oauth',label:'OAuth'}],
             {id:'native_env',label:native},{id:'key',label:t('API 密钥','API key')},
-          ]} change={value=>{
+          ]} change={async value=>{
             if(value==='key'){
               if(provider.hasCredential&&provider.authMode)void run(()=>credential(true))
               else if(!provider.hasCredential)enter(true)
               return
             }
-            if(secret&&!canLeaveProfile())return
+            if(secret&&!await canLeaveProfile())return
             key('');enter(false)
             void run(async()=>{
               reload(await admin({kind:'configure',driver:provider.driver,authMode:value as Provider['authMode']},'list'))

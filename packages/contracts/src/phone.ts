@@ -37,6 +37,15 @@ export const PHONE_BINDINGS_VERSION = 12
 export const PHONE_ASSET_VERSION = 13
 export const PHONE_CHILD_ASSETS_VERSION = 14
 export const PHONE_TOOLS_VERSION = 16
+export const PHONE_HOST_VERSION = 36
+export const PHONE_DELIVERY_VERSION = 38
+export const PHONE_EXTERNAL_SYNC_VERSION = 35
+export const PHONE_QUOTA_VERSION = 34
+export const PhoneQuota = z.array(z.strictObject({
+  window: z.enum(['5h','weekly','pool']), remaining: z.number().min(0).max(100),
+  resetsAt: count.nullable(), validUntil: count,
+})).max(3)
+export type PhoneQuota = z.infer<typeof PhoneQuota>
 export const PHONE_BRANCH_VERSION = 33
 export const PHONE_CHECKLIST_VERSION = 32
 export const PHONE_INSIGHTS_VERSION = 24
@@ -64,6 +73,7 @@ const tid = {...sid, turn: id}
 const mobileJob = z.strictObject({routeId: id, profile: id.optional(), prompt: id.max(32000), after: z.array(count).max(12)})
 export const PhoneAction = z.discriminatedUnion('kind', [
   z.strictObject({kind:z.literal('modelInsights')}),
+  z.strictObject({kind:z.literal('quota'),routeId:id,serviceId:id.optional(),model:id.optional()}),
   z.strictObject({kind: z.literal('delete'), ...sid, external: z.boolean().optional()}),
   z.strictObject({kind: z.literal('rename'), ...sid, title: id.max(80), external: z.boolean().optional()}),
   z.strictObject({kind:z.literal('profile'),routeId:id,previous:id.optional(),alias:id.max(80).optional(),
@@ -217,10 +227,11 @@ export const PhoneFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('phone.queue'), subscriptionId: id, steer: z.boolean(), more: z.boolean(),
     messages: z.array(z.strictObject({ messageId: id, prompt: z.string(), steer: z.boolean() })) }),
   upload, nativeChild, preferences, external,
+  z.strictObject({ type:z.literal('phone.externalChanged'), session:id }),
   z.strictObject({type: z.literal('phone.action'), request: id, action: PhoneAction}),
   z.strictObject({type: z.literal('phone.result'), request: id, data: z.string(), more: z.boolean()}),
   z.strictObject({ type: z.literal('phone.organize'), refresh:z.boolean().optional(), request: id, patch: ListPatch, seed: z.boolean() }),
-  z.strictObject({ type: z.literal('phone.history'), turnOffset:count.optional(), processTurn:count.optional(), before:count.optional(), session: id, revision: id.optional(), recent: z.boolean().optional(), request: id, offset: count.optional(),
+  z.strictObject({ type: z.literal('phone.history'), fullTurn:count.optional(), turnOffset:count.optional(), processTurn:count.optional(), before:count.optional(), session: id, revision: id.optional(), recent: z.boolean().optional(), request: id, offset: count.optional(),
     submit: z.strictObject({ ticket: id, prompt: z.string().trim().min(1).max(32000) }).optional() }),
   z.strictObject({ type: z.literal('phone.models'), routeId: id }),
   z.strictObject({ type: z.literal('phone.refreshAssets'), subscriptionId:id, turnIds:z.array(id).min(1).max(64) }),
@@ -253,13 +264,14 @@ export const PhoneFrame = z.discriminatedUnion('type', [
     status: z.enum(['uploading', 'ready', 'failed', 'cancelled']) }),
   z.strictObject({ type: z.literal('phone.review'), decision: DecisionKey, state: id }),
   z.strictObject({ type: z.literal('phone.remote'), enabled: z.boolean(), port: count, relayPath: z.literal('/clef-remote'), candidates }),
-  z.strictObject({ type: z.literal('phone.access'), device, credential }),
+  z.strictObject({ type: z.literal('phone.access'), device, credential,
+    hostVersion: z.strictObject({ version:id.max(64), build:count }).optional() }),
   z.strictObject({ type: z.literal('phone.revoke') }),
   z.strictObject({ type: z.literal('phone.revoked'), deviceId: id }),
   z.strictObject({ type: z.literal('phone.summary'), sessions: z.array(AgentPage.shape.sessions.unwrap().element.extend({
     state: id.optional(), execution: Execution.optional(), projectId: id.optional(),
     temporary: z.boolean().optional(), taskId: id.optional(), dependencies: z.array(id).optional(),
-    activity:id.optional(), canContinue:z.boolean().optional(), currentTurn: id.optional(), external: z.boolean().optional(), continuation: z.boolean().optional(), attention: z.boolean().optional(),
+    activity:id.optional(), canContinue:z.boolean().optional(), currentTurn: id.optional(), external: z.boolean().optional(), discovered:z.boolean().optional(), continuation: z.boolean().optional(), attention: z.boolean().optional(),
     pendingKeys: z.array(id).optional(), checksFailed: z.boolean().optional(), mergeState: z.enum(['ready','conflict']).optional(),
     repoId: id.optional(), repoName: id.optional(), repositoryKnown: z.boolean().optional(),
     createdAt: count.optional(), updatedAt: count.optional(), tokens: count.optional(),

@@ -41,14 +41,15 @@ export function evidence() {
   const files = new Set<string>()
   const events: Parameters<typeof verification>[0] = []
   const commands = new Map<string, number>()
-  function record(item: { id: string; command?: string; status?: string; exitCode?: number; durationMs?: number }, running: boolean) {
+  function record(item: { id: string; command?: string; status?: string; aggregatedOutput?: string; exitCode?: number; durationMs?: number }, running: boolean) {
     const { id, command, exitCode, durationMs } = item
     if (!command) return
     const index = commands.get(id) ?? events.length
     commands.set(id, index)
-    events[index] = { command, exitCode, durationMs, status: running ? 'running' : item.status }
+    const network = !running && (item.status === 'failed' || !!exitCode) &&
+      /\b(?:ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ERR_NETWORK|network socket disconnected before secure TLS|Could not resolve host)\b/i.test(item.aggregatedOutput?.slice(-4096) ?? '')
+    events[index] = { command, exitCode, durationMs, ...(network && { network: true as const }), status: running ? 'running' : item.status }
   }
-  let failure: string | undefined
   let finalAnswer: string | undefined
   return {
     observe(frame: object) {
@@ -58,7 +59,6 @@ export function evidence() {
         if (item.status === 'completed' && item.changes) {
           for (const { path } of item.changes) if (path) written.add(path)
         }
-        if (item.status === 'failed' && item.aggregatedOutput) failure = item.aggregatedOutput
       }
       if ('method' in frame && (frame.method === 'item/completed' || frame.method === 'item/started') && 'params' in frame) {
         const { item } = (frame as { params: { item: {
@@ -74,7 +74,6 @@ export function evidence() {
             if (file.kind?.move_path) written.add(file.kind.move_path)
           }
         }
-        if (item.type === 'commandExecution' && item.status === 'failed') failure = item.aggregatedOutput
       }
       for (const path of written) files.add(path)
       if (written.size) {
@@ -87,7 +86,7 @@ export function evidence() {
       return {
         checks: result.checks,
         verification: result.reason || result.evidence.length ? result : undefined,
-        summary: completed ? finalAnswer ?? text : failure || error || text || '执行端未完成本轮',
+        summary: completed ? finalAnswer ?? text : error || finalAnswer || text || '执行失败',
         artifacts: [...files].map(ref => ({ kind: 'file' as const, ref })),
       }
     },

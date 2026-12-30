@@ -37,6 +37,11 @@ export class Transfer {
   }
   get total() { return this.photos.reduce((n, p) => n + p.size, 0) }
   get current() { return this.photos[this.index] }
+  get currentPercent() {
+    if (!this.current?.size) return 0
+    const completed = this.photos.slice(0, this.index).reduce((n, p) => n + p.size, 0)
+    return Math.max(0, Math.min(100, Math.floor(100 * (this.received - completed) / this.current.size)))
+  }
   private write(part: Upload['part']) {
     this.send({ type: 'phone.upload', id: this.ids[this.index], part })
   }
@@ -87,7 +92,7 @@ export class Transfer {
       this.stream ??= this.files.open(photo)
       const start = this.hashed
       const data = await this.stream.readBytes(Math.min(chunk, (start < offset ? offset : end) - start))
-      if (this.cancelled) return
+      if (this.cancelled || progress.id !== this.ids[this.index]) return
       if (!data.length) throw Error('无法读取文件')
       this.hash.update(data)
       this.hashed += data.length

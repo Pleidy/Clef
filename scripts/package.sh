@@ -57,13 +57,21 @@ if [[ "$identity" == - ]]; then
 fi
 echo "Mac signing identity: $identity"
 build_dir="${CLEF_BUILD_DIR:-$PWD/apps/desktop/dist}"
+release="${CLEF_RELEASE_DIR:-/private/tmp/clef-release}"
+mkdir -p "$build_dir" "$release"
+exec 9<"$build_dir" 8<"$release"
+/usr/bin/lockf -st 0 9 || { echo "Packaging busy: $build_dir" >&2; exit 1; }
+if [[ ! "$build_dir" -ef "$release" ]]; then
+  /usr/bin/lockf -st 0 8 || { echo "Packaging busy: $release" >&2; exit 1; }
+fi
+# Keep the locks in this shell only, even if a build tool outlives it.
+{
 packages/remote-host/build.sh
 pnpm --filter @clef/desktop run package --dir --arm64 --config.directories.output="$build_dir"
-release="${CLEF_RELEASE_DIR:-/private/tmp/clef-release}"
-mkdir -p "$release"
 app="$release/Clef.app"
 rm -f "$app.sig"
-ditto "$build_dir/mac-arm64/Clef.app" "$app"
+rm -rf "$app"
+mv "$build_dir/mac-arm64/Clef.app" "$app"
 res="$app/Contents/Resources"
 node="$res/node-runtime/bin/node"
 helper="$res/remote/clef-remote-host"
@@ -127,3 +135,4 @@ cd "$release"
 ditto -c -k --keepParent Clef.app Clef.zip
 shasum -a 256 Clef.zip Clef.app.sig > SHA256SUMS
 cat SHA256SUMS
+} 9<&- 8<&-

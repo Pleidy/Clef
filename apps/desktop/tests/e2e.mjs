@@ -19,7 +19,7 @@ const binary = join(root, 'codex')
 mkdirSync(data, { recursive: true })
 mkdirSync(project)
 Object.assign(process.env, {
-  HOME: root, CLEF_DATA_DIR: data, PATH: [dirname(process.execPath), '/usr/bin', '/bin'].join(':'),
+  HOME: root, TMPDIR: root, CLEF_DATA_DIR: data, PATH: [dirname(process.execPath), '/usr/bin', '/bin'].join(':'),
   GIT_CONFIG_GLOBAL: '/dev/null'
 })
 const git = (...args) => execFileSync('git', args, { cwd: project })

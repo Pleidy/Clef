@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useWindowDimensions, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Client } from './client'
-import { Running } from './ComposerStatus'
 import { Prompt } from './MessageTools'
 import { Dock, Reader } from './Reader'
 import { Attachments } from './Activity'
@@ -74,14 +73,12 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
         <Attachments input client={client} activity={activity}/>
         {!!turn.user && <Prompt text={turn.user}/>}
       </View>
-      <Process key={turn.id} client={client} session={client.selected!} turn={turn} activity={activity} reply/>
+      <Process key={turn.id} client={client} session={client.selected!} turn={turn} activity={activity} running={running} startedAt={task.startedAt} reply/>
     </Reader>
     <Dock top={top} measure={measureBottom}>
-    {running && <Running label={turn.running} startedAt={turn.startedAt}/>}
     <Glass style={{gap:8,padding:12}}>
       <Text style={[s.caption,{textAlign:'center'}]}>{[task.route,task.model,task.effort,compactTokens(task.tokens)].filter(Boolean).join(' · ')}</Text>
       <Text style={[s.caption, { textAlign: 'center' }]}>{running ? '原生子会话由主会话控制' : '原生子会话已结束，可回看记录'}</Text>
-      <Acknowledgement client={client} id={task.noteId}/>
       <Button title="回到主会话" icon="bubble.left" quiet onPress={close}/>
     </Glass>
     </Dock>
@@ -164,7 +161,7 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
                   <Text style={s.caption}>{compactTokens(item.tokens)}</Text>
                 </View>
               </Pressable>
-              {(item.state === '失败' || item.state === '待处理') && <Acknowledgement client={client} id={item.noteId}/>}</View>}/>
+              {item.session && item.state === '待处理' && client.canDecide && <Acknowledgement client={client} id={item.noteId}/>}</View>}/>
           {delegate&&!list.searching&&<View style={{marginHorizontal:18,paddingTop:8}}><Button quiet title="派发子会话" icon="plus" onPress={()=>dismiss(delegate)}/></View>}
         </View>
       </KeyboardPadding>}

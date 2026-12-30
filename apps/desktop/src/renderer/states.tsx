@@ -6,7 +6,7 @@ import { failureId } from '@clef/contracts'
 import { useSyncExternalStore, type ReactNode } from 'react'
 import {
   ArrowUpRight, Button, ChevronRight, CircleAlert, CloudOff, draftFor, FileCode, History,
-  Layers, MessagesSquare, Plus, RefreshCw, SquareTerminal, Unplug, WifiOff,
+  Layers, Plus, RefreshCw, SquareTerminal, Unplug, WifiOff,
 } from '@clef/desktop-ui'
 import type { FileLocation } from './files'
 import type { Selection } from './shell'
@@ -36,11 +36,10 @@ export function Empty({ online, create }: { online?: boolean; create(): void }) 
 
 export function Loading({ selection }: { selection?: Selection }) {
   return <div className="session-loading" role="status">
-    <MessagesSquare size={54}/>
+    <div className="session-skeleton" aria-hidden><i/><i/><i/></div>
     <h2>{t('正在加载会话记录…', 'Loading conversation…')}</h2>
     {selection?.master && <div className="flex"><Layers size={15}/>{selection.master.title}
       {selection.run && <><ChevronRight size={13}/> Run {selection.run.number}</>}</div>}
-    <i/>
   </div>
 }
 
@@ -86,19 +85,20 @@ export function Unsent({ session }: { session: string }) {
     <><CloudOff size={14}/>{t('草稿未发送', 'Draft not sent')}</> : null
 }
 
-export function Failure({ text, checks, turnId, browse, children }: {
+export function Failure({ text, current, turnId, browse, children }: {
   children?: ReactNode
-  text: string; checks: boolean; turnId: string; browse?(file: FileLocation): void
+  text: string; current: boolean; turnId: string; browse?(file: FileLocation): void
 }) {
   const source = /(?:^|[\s(])([\w./-]+\.\w+):(\d+)/m.exec(text)
-  return <div className="execution-failure" role="alert">
+  const body = <div className="execution-failure" role={current?'alert':undefined}>
     <CircleAlert size={17}/>
-    <div><b>{checks ? t('检查未通过', 'Checks failed') : t('执行失败', 'Execution failed')}</b>
+    <div><b>{t('执行失败', 'Execution failed')}</b>
       <p title={text}>{cleanSummary(source && browse && text.endsWith(source[0]) ? text.slice(0, source.index) : text)}</p>
       {source && browse && <button onClick={() => browse({ turnId, path: source[1], line: Number(source[2]) })}>
         <FileCode size={14}/>{source[1]}:{source[2]}<ArrowUpRight size={13}/>
       </button>}
-      <div className="turn-menu">{children}<Acknowledgement id={failureId(turnId)}/></div>
+      <div className="turn-menu">{children}{current && <Acknowledgement id={failureId(turnId)}/>}</div>
     </div>
   </div>
+  return current ? body : <details><summary>{t('本轮执行记录','Turn details')}</summary>{body}</details>
 }

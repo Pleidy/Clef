@@ -1,9 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { actor } from '../decisions/wire.ts'
+import { beginTurn, shadowPaths, withShadow } from '@clef/workspace'
 import { localHost } from '@clef/wire'
 import { Driver, type Command } from '@clef/contracts'
 import { ProcessRegistry } from '@clef/host/ownership'
@@ -22,6 +24,7 @@ const fs = require('node:fs')
 const root = ${JSON.stringify(root)}
 const send = value => console.log(JSON.stringify(value))
 const log = value => fs.appendFileSync(root + '/writes', value + '\\n')
+fs.appendFileSync(root + '/temps', process.env.TMPDIR + '\\n')
 fs.appendFileSync(root + '/pids', process.pid + ' ' + process.ppid + ' ')
 const mode = fs.readFileSync(root + '/mode', 'utf8')
 const recording = mode === 'gateway' && JSON.parse(fs.readFileSync(root + '/recording'))
@@ -135,6 +138,7 @@ if (process.argv[2] === 'exec') {
         action()
       }
     },
+    temps: () => readFileSync(file('temps'), 'utf8').trim().split('\n'),
     writes: () => readFileSync(file('writes'), 'utf8').trim().split('\n'),
     async [Symbol.asyncDispose]() {
       await ledger.close()
@@ -150,7 +154,7 @@ it.each([
   ['invalidModel', 'failed', 'agy 未指定有效模型，无法启动执行器'],
   ['withoutLog', 'unknown', '结果待核对'],
 ])('checks the recorded agy result before trusting end_turn (%s)', async (mode, work, summary) => {
-  using dir = mkdtempDisposableSync('/tmp/cf-agy-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-agy-'))
   const tape = JSON.parse(readFileSync(new URL('../../../providers/test/fixtures/agy.gateway.json', import.meta.url), 'utf8'))
   writeFileSync(join(dir.path, 'recording'), JSON.stringify({ init: tape.init, ...tape[mode] }))
   await using f = await fixture(dir.path)
@@ -161,7 +165,7 @@ it.each([
 }, 30_000)
 
 it('reports unchecked authentication in diagnostics after Codex discovery without inspection', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-diagnostics-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-diagnostics-'))
   const codex = join(dir.path, 'codex')
   writeFileSync(codex, '#!/bin/sh\n[ "$1" = --version ] && echo codex-1.2.3\n', { mode: 0o700 })
   writeFileSync(join(dir.path, 'settings.json'), JSON.stringify({ providerPaths: { codex } }))
@@ -177,7 +181,7 @@ it('reports unchecked authentication in diagnostics after Codex discovery withou
 })
 
 it('exports provider evidence and the last failure without configuration keys, environment or proxy credentials', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-diagnostics-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-diagnostics-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'), { timeout: 10_000 })
@@ -210,7 +214,7 @@ it('exports provider evidence and the last failure without configuration keys, e
 }, 30_000)
 
 it('refuses a live external writer and sends the edited queued message on exit before allowing takeover', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-native-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-native-'))
   const root = join(dir.path, '.codex')
   const locks = join(root, 'thread-writer-locks')
   mkdirSync(locks, { recursive: true })
@@ -261,7 +265,7 @@ it('refuses a live external writer and sends the edited queued message on exit b
 }, 30_000)
 
 it('releases a Clef native session after the holding process fails', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-held-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-held-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'), { timeout: 10_000 })
@@ -277,7 +281,7 @@ it('releases a Clef native session after the holding process fails', async () =>
 }, 30_000)
 
 it('fails a silent ACP initialize after 60 seconds and starts the queued writer', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-handshake-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-handshake-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('silent-init')
   await vi.waitFor(() => expect(f.writes()).toEqual(['init']), { timeout: 10_000 })
@@ -294,7 +298,7 @@ it('fails a silent ACP initialize after 60 seconds and starts the queued writer'
 }, 30_000)
 
 it('fails a running process without a terminal event and releases its checkout', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-exit-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-exit-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   await vi.waitFor(() => expect(f.ledger.desktopState().turns[first.turnId!].status).toBe('running'), { timeout: 10_000 })
@@ -309,7 +313,7 @@ it('fails a running process without a terminal event and releases its checkout',
 }, 30_000)
 
 it('warns on silence and repeated commands but not one long command', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-silent-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-silent-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   const summary = () => f.ledger.desktop.sessionSummary(first.sessionId!)
@@ -342,7 +346,7 @@ it('warns on silence and repeated commands but not one long command', async () =
 }, 30_000)
 
 it('uses checkpoint-only changes in the desktop, inbox and report even with successful commands', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-checkpoint-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-checkpoint-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('checkpoint-only')
   await f.done(first.turnId!)
@@ -356,7 +360,7 @@ it('uses checkpoint-only changes in the desktop, inbox and report even with succ
 }, 30_000)
 
 it('does not warn while waiting for a subagent', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-quiet-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-quiet-'))
   const home = realpathSync(dir.path)
   vi.stubEnv('HOME', home)
   try {
@@ -390,7 +394,7 @@ it('does not warn while waiting for a subagent', async () => {
 }, 30_000)
 
 it('reports the current workspace owner and its changing status to the queued session', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-owner-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-owner-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   const next = await f.writer('next')
@@ -408,7 +412,7 @@ it('reports the current workspace owner and its changing status to the queued se
 }, 30_000)
 
 it('switches to exec only before delivery, and distinguishes agy login from exit before acknowledgement', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-switch-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-switch-'))
   await using f = await fixture(dir.path)
   const before = await f.dispatch('incompatible', 'once')
   await f.done(before.turnId!)
@@ -423,11 +427,14 @@ it('switches to exec only before delivery, and distinguishes agy login from exit
 }, 30_000)
 
 it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the same thread', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-idle-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-idle-'))
   await using f = await fixture(dir.path)
   const parent = await f.dispatch('ok', 'parent')
   const sessionId = parent.sessionId!
   await f.done(parent.turnId!)
+  const [temp] = f.temps()
+  expect(temp).not.toBe(process.env.TMPDIR)
+  expect(lstatSync(temp).mode & 0o777).toBe(0o700)
   const processState = () => f.ledger.desktopState().sessions[sessionId].process
   expect(processState()).toBe('alive')
   expect(f.timers.size).toBe(0)
@@ -459,6 +466,7 @@ it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the
   expect(f.timers.size).toBe(2)
   for (const expire of f.timers) expire()
   await vi.waitFor(() => expect(processState()).toBe('dead'), { timeout: 10_000 })
+  rmdirSync(temp)
   const after = await f.command({ kind: 'continue', sessionId, prompt: 'wait' })
   await vi.waitFor(() => expect(f.ledger.counts().needsYou).toBe(1), { timeout: 10_000 })
   const late = await f.ledger.serial(() => f.ledger.command({ type: 'command', operationId: 'late',
@@ -467,6 +475,8 @@ it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the
   await f.command({ kind: 'answer', decision: { ...original, requestId: after.turnId + '/0' },
     answer: { kind: 'approve', scope: 'once' } })
   await f.done(after.turnId!)
+  expect(f.temps().at(-1)).toBe(temp)
+  expect(existsSync(temp)).toBe(true)
   expect(f.writes().slice(-3)).toEqual(['init', 'thread/resume original', 'native wait'])
   f.configure(false)
   await vi.waitFor(() => expect(f.timers.size).toBe(0))
@@ -474,7 +484,7 @@ it('reuses a live CLI, sleeps only after opt-in and inactivity, then resumes the
 }, 30_000)
 
 it('deletes a waiting tree without draining its sibling and never recycles delivery cursors',async()=>{
-  using dir = mkdtempDisposableSync('/tmp/cf-delete-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-delete-'))
   let seq = 0
   {
     await using f = await fixture(dir.path)
@@ -496,7 +506,13 @@ it('deletes a waiting tree without draining its sibling and never recycles deliv
     expect(await search('parent')).toMatchObject({result:{kind:'search',hits:expect.arrayContaining([expect.objectContaining({sessionId:parent.sessionId})])}})
     const before = await f.ledger.unread({consumerId:'test'})
     const keep = before.find(d=>d.sessionId===sibling.sessionId)!
+    const [parentTemp, siblingTemp, childTemp] = f.temps()
+    rmdirSync(childTemp)
+    symlinkSync(siblingTemp, childTemp)
     await f.command({kind:'deleteSession',sessionId:parent.sessionId!})
+    expect(existsSync(parentTemp)).toBe(false)
+    expect(existsSync(siblingTemp)).toBe(true)
+    expect(lstatSync(childTemp).isSymbolicLink()).toBe(true)
     watch.close()
     expect(new Set(snapshots).size).toBe(2)
     expect(await search('parent')).toMatchObject({result:{kind:'search',hits:[]}})
@@ -526,7 +542,7 @@ it('deletes a waiting tree without draining its sibling and never recycles deliv
 }, 30_000)
 
 it('keeps queued messages on quota failure and resumes only after opting in', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-quota-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-quota-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   const sessionId = first.sessionId!
@@ -547,7 +563,7 @@ it('keeps queued messages on quota failure and resumes only after opting in', as
 }, 30_000)
 
 it.each(['known','unknown'])('sends new input before the paused queue when reset is %s', async reset => {
-  using dir = mkdtempDisposableSync('/tmp/cf-send-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-send-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   const sessionId = first.sessionId!
@@ -570,7 +586,7 @@ it.each(['known','unknown'])('sends new input before the paused queue when reset
 }, 30_000)
 
 it('reschedules a session paused before its first turn could start', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-queued-quota-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-queued-quota-'))
   await using f = await fixture(dir.path)
   const first = await f.writer('hold')
   await vi.waitFor(() => expect(f.ledger.desktop.sessionSummary(first.sessionId!)?.state).toBe('running'), { timeout: 10_000 })
@@ -583,3 +599,48 @@ it('reschedules a session paused before its first turn could start', async () =>
   expect(f.writes()).toContain('native pending')
   expect(f.ledger.desktop.sessionSummary(first.sessionId!)?.quotaPause).toBeDefined()
 }, 30_000)
+
+it('releases the ledger writer before removing the deleted session’s shadow refs', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-ref-'))
+  await using f = await fixture(dir.path)
+  const first = await f.writer('checkpoint-only')
+  await f.done(first.turnId!)
+  const second = await f.writer('second')
+  await f.done(second.turnId!)
+  const [shadow] = await shadowPaths(dir.path)
+  const refs = () => execFileSync('git', ['show-ref'], { cwd: shadow, encoding: 'utf8' })
+  await withShadow(shadow, async () => {
+    await f.command({ kind: 'deleteSession', sessionId: first.sessionId! })
+    await f.ledger.serial(async () => expect(f.ledger.desktopState().turns[first.turnId!]).toBeUndefined())
+    expect(refs()).toContain(first.turnId)
+  })
+  await withShadow(shadow, async () => {
+    expect(refs()).not.toContain(first.turnId)
+    expect(refs()).toContain(second.turnId)
+  })
+}, 20000)
+
+it('measures orphan checkpoints outside the store worker and refreshes usage after explicit reclamation', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-size-'))
+  const ledger = await openLedger(dir.path)
+  await using _cleanup = { [Symbol.asyncDispose]: ledger.close }
+  const cwd = join(dir.path, 'workspace')
+  mkdirSync(cwd)
+  const { shadow } = await beginTurn(cwd, 'orphan', dir.path)
+  using usage = vi.spyOn(ledger.store, 'usage')
+  using reclaim = vi.spyOn(ledger.store, 'reclaim')
+  let measuring!: ReturnType<typeof ledger.files.storage>
+  await withShadow(shadow!, async () => {
+    measuring = ledger.files.storage(false)
+    await ledger.store.commit({ operationId: 'available', content: {}, target: 'test', events: [] }, 'control')
+    expect(await ledger.store.receipt('available')).toBeTruthy()
+  })
+  const before = await measuring
+  expect(usage).toHaveBeenCalledWith({ includeCheckpoints: false })
+  expect(before.checkpoints).toBeGreaterThan(0)
+  expect(before.reclaimable).toBeGreaterThan(0)
+  expect(await ledger.files.storage(true)).toMatchObject({ checkpoints: 0 })
+  expect(reclaim).toHaveBeenCalledWith({ includeCheckpoints: false })
+  expect(existsSync(shadow!)).toBe(false)
+  expect((await ledger.files.storage(false)).checkpoints).toBe(0)
+})

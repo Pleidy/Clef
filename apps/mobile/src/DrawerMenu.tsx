@@ -89,7 +89,7 @@ export function ViewOptions({ view, setView, edit, manage }: {
 
 export function DrawerFooter({ client, path, settings }: { client: Client, path: string, settings(): void }) {
   const name = client.current ? computerName(client.current, client.computers) : '未选择电脑'
-  const state = client.online ? '已连接' : client.connecting ? '连接中' : '未连接'
+  const state = client.online ? '已连接' : client.recovering ? '正在恢复连接…' : client.connecting ? '连接中' : '未连接'
   const device = <View>
     <Icon name="laptopcomputer" size={19}/>
     <View style={[styles.dot, { backgroundColor: client.online ? colors.green : client.connecting ? colors.amber : colors.muted }]}/>

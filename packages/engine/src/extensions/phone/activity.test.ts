@@ -179,7 +179,7 @@ it('publishes completed questions once per message in live and archived activity
 })
 
 it('keeps file evidence and completed tool steps across Claude, ACP, Pi and exec archives', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-tools-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-tools-'))
   const store = new OutputStore(join(dir.path, 'outputs'), 0)
   const report = evidence()
   await store.open('turn')

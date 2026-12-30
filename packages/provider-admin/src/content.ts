@@ -21,24 +21,49 @@ export function userText(raw:string, human=false) {
   return clean===raw ? raw : clean.trim()
 }
 
+// Claude attaches the artifact viewer's state to the start of a human message.
+// Require the complete envelope and its JSON line so pasted examples stay intact.
+function withoutArtifactContext(text:string) {
+  const prefix = /^\s*<artifact-view-context\s+artifact="[^"\r\n]+">\s*(\{[^\r\n]*\})\r?\n[\s\S]*?<\/artifact-view-context>(?:[ \t]*\r?\n)*[ \t]*/
+  for (;;) {
+    const match = prefix.exec(text)
+    if (!match) return text
+    try {
+      const { context } = JSON.parse(match[1])
+      if (!context || typeof context !== 'object' || Array.isArray(context)) return text
+    } catch { return text }
+    text = text.slice(match[0].length)
+  }
+}
+
 export function claudeUser(row:Row) {
+  const input=claudeInput(row)
+  return typeof input==='string' ? input : ''
+}
+
+export function claudeInput(row:Row) {
   if (row.isMeta || row.isCompactSummary || row.isVisibleInTranscriptOnly || ['task-notification','coordinator'].includes(row.origin?.kind)) return ''
   const text = textOf(row.message?.content)
   if (interrupted(text)) return ''
   if (row.origin?.kind==='human') {
-    const body=text.replace(/^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*)+/,'')
+    const body=withoutArtifactContext(text.replace(/^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*)+/,''))
     const command=/^<command-name>(.*?)<\/command-name>/.exec(body)
     if (command) {
       const args=/<command-args>([\s\S]*?)<\/command-args>/.exec(body)?.[1].trim()
       return ['/'+command[1].trim().replace(/^\//,''),args].filter(Boolean).join(' ')
     }
     const bash=/^<bash-input>([\s\S]*?)<\/bash-input>/.exec(body)
-    if (bash) return '! '+bash[1].trim()
+    if (bash) {
+      const command=bash[1].trim()
+      const pane=/^<bash-stdout>([\s\S]*?)(?:\r?\n)?\[[^[\]]*typed into the terminal pane[^[\]]*\]<\/bash-stdout><bash-stderr>([\s\S]*?)<\/bash-stderr>/.exec(body.slice(bash[0].length))
+      if (pane) return {command,output:[pane[1],pane[2]].filter(Boolean).join('\n')}
+      return '! '+command
+    }
     if (/^<bash-(stdout|stderr)>/.test(body)) return ''
     return userText(body,true)
   }
   if (parseSystemNotification(text)) return ''
-  return userText(text)
+  return userText(withoutArtifactContext(text))
 }
 export const interrupted = (text:string) => /^\[Request interrupted by user.*\]$/.test(text.trim())
 

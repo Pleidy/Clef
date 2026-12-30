@@ -1,8 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight } from '@clef/desktop-ui'
-import type { SessionRow } from '../../ports'
-import { rowKey } from '../model'
+import type { LiveSession } from '../tree'
 import { t } from '../language'
 import { HomeEmpty, type HomeData } from './parts'
 import { liveCapacity, liveGrid, liveText } from './live-layout'
@@ -10,34 +7,20 @@ import './live.css'
 
 export default function Live({ rows, position, subscriptions, render, create, navigate }: Pick<HomeData, 'navigate'> & {
   subscriptions: { current: string[] | string | null }
-  rows: SessionRow[]; position: { left: number; manualUntil: number; anchor?: string }
-  create(): void; render(row: SessionRow, onCurrentPage: boolean): ReactNode
+  rows: LiveSession[]; position: { left: number; manualUntil: number; anchor?: string }
+  create(): void; render(row: LiveSession, visible: boolean): ReactNode
 }) {
   const strip = useRef<HTMLDivElement>(null)
   const [size, resize] = useState({ width: 0, height: 0 })
-  const [page, setPage] = useState(0)
-  const [packing, pack] = useState({ capacity: 0, shift: 0 })
+  const [left, setLeft] = useState(position.left)
   const [focus, select] = useState(position.anchor)
-  const [neighbor, preview] = useState<number>()
-  const { columns, capacity } = liveCapacity(size.width, size.height)
-  const count = Math.ceil(rows.length / capacity)
-  // Repack before committing the new grid. Keep the anchored page's React
-  // key even when its index changes, so the focused editor stays in the DOM.
-  if (size.width && packing.capacity !== capacity) {
-    const start = page * packing.capacity
-    const slot = rows.slice(start, start + packing.capacity).findIndex(row => rowKey(row) === focus)
-    const anchor = packing.capacity ? start + Math.max(slot, 0) : rows.findIndex(row => rowKey(row) === focus)
-    const next = anchor >= 0 ? Math.floor(anchor / capacity) : Math.round(position.left / size.width)
-    const target = Math.max(0, Math.min(next, count - 1))
-    pack({ capacity, shift: packing.shift + page - target })
-    setPage(target)
-    preview(undefined)
-  }
-  const current = Math.max(0, Math.min(page, count - 1))
-  const first = current * capacity
-  const shown = rows.slice(first, first + capacity)
-  const selected = shown.find(row => rowKey(row) === focus) ?? shown[0]
-  const ids = JSON.stringify(rows.map(rowKey))
+  const { columns } = liveGrid(rows.length, liveCapacity(size.width, size.height).columns)
+  const width = size.width / (columns || 1)
+  const first = width ? Math.floor((left + .5) / width) : 0
+  const end = width ? Math.ceil((left - .5) / width) + columns : 0
+  const shown = rows.slice(first, end)
+  const selected = shown.find(row => row.key === focus) ?? shown[0]
+  const ids = JSON.stringify(rows.map(row => row.key))
   const previous = useRef<string[]>(undefined)
 
   useLayoutEffect(() => {
@@ -54,80 +37,53 @@ export default function Live({ rows, position, subscriptions, render, create, na
   }, [])
 
   useLayoutEffect(() => {
-    if (!size.width || !count) return
+    if (!width) return
     const el = strip.current!
     const keys: string[] = JSON.parse(ids)
     const prior = previous.current
-    let next = page
-    if (prior) {
-      const anchor = focus && prior.slice(first, first + capacity).includes(focus) ? focus : prior[first]
-      const index = keys.indexOf(anchor)
-      if (index >= 0) next = Math.floor(index / capacity)
-      const old = new Set(prior)
-      const added = keys.findLastIndex(key => !old.has(key))
-      if (added >= 0 && Date.now() >= position.manualUntil && !el.contains(document.activeElement)) {
-        next = Math.floor(added / capacity)
-      }
+    const old = new Set(prior)
+    const added = prior ? keys.findLastIndex(key => !old.has(key)) : -1
+    const anchor = position.anchor && keys.indexOf(position.anchor)
+    if (added >= 0 && Date.now() >= position.manualUntil && !el.contains(document.activeElement)) {
+      el.scrollLeft = (added + 1 - columns) * width
+    } else if (typeof anchor === 'number' && anchor >= 0) {
+      const start = Math.round(position.left / width)
+      el.scrollLeft = Math.max(anchor + 1 - columns, Math.min(anchor, start)) * width
     }
     previous.current = keys
-    const target = Math.max(0, Math.min(next, count - 1))
-    position.left = el.scrollLeft = target * size.width
-    setPage(target)
-    preview(undefined)
-  }, [size.width, capacity, ids, position, count])
+    scroll()
+  }, [width, columns, ids, position])
 
   useLayoutEffect(() => {
-    if (size.width && selected) position.anchor = rowKey(selected)
-  }, [size.width, selected, position])
+    if (selected) position.anchor = selected.key
+  }, [selected, position])
 
   function pause() { position.manualUntil = Date.now() + 10000 }
-  function move(next: number) {
-    pause()
-    strip.current!.scrollLeft = next * size.width
-  }
   function scroll() {
     const el = strip.current!
-    if (!el.clientWidth) return
-    const offset = el.scrollLeft / el.clientWidth
-    const next = Math.max(0, Math.min(Math.round(offset), count - 1))
-    position.left = el.scrollLeft
-    setPage(next)
-    // Keep both sides of a swipe painted, but subscribe only to the nearest page.
-    preview(Math.abs(offset - next) < 0.001 ? undefined : offset > next ? next + 1 : next - 1)
+    if (el.clientWidth) setLeft(position.left = el.scrollLeft)
   }
-  // macOS reports a covered window as hidden. Only paging or leaving this view
-  // should release the live streams and their incremental activity readers.
-  const active = JSON.stringify(size.width && shown.length ? shown.map(r => r.session) : null)
+  const active = JSON.stringify(size.width && shown.length ? shown.flatMap(r => r.row ? [r.id] : []) : null)
   useEffect(() => {
     if (!size.width) return
     subscriptions.current = JSON.parse(active)
     void window.clef.showSession(subscriptions.current)
   }, [active, subscriptions, !!size.width])
-  const pager = document.getElementById('live-pages')
   return <main className="home-board" aria-label={t('实时会话', 'Live sessions')}>
-    {pager && count > 1 && createPortal(<nav className="pane-pages home-line" aria-label={t('实时会话翻页', 'Live session pages')}>
-      <button disabled={!current} aria-label={t('上一页', 'Previous page')} onClick={() => move(current - 1)}><ChevronLeft size={14}/></button>
-      <span>{first + 1}{shown.length > 1 && '–' + (first + shown.length)} / {rows.length}</span>
-      <button disabled={current + 1 >= count} aria-label={t('下一页', 'Next page')} onClick={() => move(current + 1)}><ChevronRight size={14}/></button>
-    </nav>, pager)}
     {!rows.length && <HomeEmpty live create={create} navigate={navigate}/>}
     <div className="pane-strip" ref={strip} tabIndex={rows.length ? 0 : -1} onScroll={scroll}
-      onPointerDown={pause} onWheel={pause} onKeyDown={pause}>
-      {size.width > 0 && Array.from({ length: count }, (_, index) => {
-        const start = index * capacity
-        const entries = rows.slice(start, start + capacity)
-        const grid = liveGrid(entries.length, columns)
-        return <div className="pane-page" data-count={grid.columns} key={index + packing.shift} inert={index !== current}
-          style={{ gridTemplateColumns: 'repeat(' + grid.columns + ', minmax(0,1fr))', gridTemplateRows: 'repeat(' + grid.rows + ', minmax(0,1fr))' }}>
-          {(current === index || neighbor === index) && entries.map((row, slot) =>
-            <div className="pane-slot" key={rowKey(row)} data-current={selected === row}
-              style={{ '--pane-text': liveText(grid.columns, (size.width - grid.columns + 1) / grid.columns * (slot < grid.tall ? grid.span : 1)) + 'px',
-                ...(slot < grid.tall && { gridRow: 'span 2', gridColumn: 'span ' + grid.span }) } as CSSProperties}
-              onFocus={() => select(rowKey(row))} onPointerDown={() => select(rowKey(row))}>
-              {render(row, current === index)}
-            </div>)}
+      data-count={columns} onPointerDown={pause} onWheel={pause} onKeyDown={pause}
+      style={{ '--pane-text': liveText(columns, width) + 'px', '--columns': columns } as CSSProperties}>
+      {size.width > 0 && rows.map((row, index) => {
+        const visible = index >= first && index < end
+        return <div className="pane-slot" key={row.key} data-current={selected === row} inert={!visible}
+          onFocus={() => select(row.key)} onPointerDown={() => select(row.key)}>
+          {index >= first - 1 && index <= end && render(row, visible)}
         </div>
       })}
     </div>
+    {rows.length > columns && <div className="pane-position"><i style={{
+      width: 100 * columns / rows.length + '%', transform: 'translateX(' + 100 * left / size.width + '%)'
+    }}/></div>}
   </main>
 }

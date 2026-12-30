@@ -1,4 +1,4 @@
-import { checkReason } from '../ports'
+import { checkFailure, checkReason } from '../ports'
 import { RichText } from './prompt'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import {
@@ -43,9 +43,9 @@ export function Stats({ files }: { files: TurnChanges['files'] }) {
     {removed > 0 && <span className="failed">−{removed}</span>}</span>
 }
 
-export function TurnDiff({ onLink, turn, visible, files, workspace, root, expanded, undo, review }: {
+export function TurnDiff({ onLink, turn, visible, files, workspace, root, expanded, undo, review, verification }: {
   onLink(href: string): void; workspace: string; root?: string
-  undo?: () => void; review?: () => void
+  undo?: () => void; review?: () => void; verification?: TurnActivity['verification']
   turn: SessionTurn; visible: boolean; files: (TurnChanges['files'][number] & { diff?: string })[]; expanded: boolean
 }) {
   const [all, showAll] = useState(false)
@@ -64,9 +64,14 @@ export function TurnDiff({ onLink, turn, visible, files, workspace, root, expand
   }, [read])
   const name = (path: string) => path.split('/').at(-1) || path
   const names = Map.groupBy(files, file => name(file.path))
-  const mixed = files.some(f => f.possible)
-  const shown = expanded || all || mixed ? files : files.slice(0, 3)
-  const cards = shown.map((file, i) => {
+  // Group for display, but keep patch and disclosure indices in the original diff order.
+  const confirmed: number[] = [], possible: number[] = []
+  files.forEach((file, i) => (file.possible ? possible : confirmed).push(i))
+  const order = [...confirmed, ...possible]
+  const preview = order.slice(0, 3)
+  const shown = expanded || all ? order : preview
+  const cards = shown.map(i => {
+    const file = files[i]
     const title = file.from ? file.from + ' → ' + file.path : file.path
     const short = names.get(name(file.path))!.length > 1 ? file.path : name(file.path)
     const label = file.from ? (name(file.from) === short ? title : name(file.from) + ' → ' + short) : short
@@ -94,28 +99,31 @@ export function TurnDiff({ onLink, turn, visible, files, workspace, root, expand
         <small>{file.additions === null ? t('二进制文件，无文本差异', 'No text diff for binary file') : title}</small>}
     </div>
   })
-  const groups = mixed ? <>
-    {files.some(f => !f.possible) && <small>{t('确定属于本轮', 'From this turn')}</small>}
-    {cards.filter((_, i) => !files[i].possible)}
-    <small>{t('可能混入', 'Possibly unrelated')} · {t('同期有其他会话运行，默认不撤销', 'Concurrent sessions ran. Excluded from undo by default.')}</small>
-    {cards.filter((_, i) => files[i].possible)}
+  const groups = possible.length ? <>
+    {confirmed.length > 0 && <small>{t('确定属于本轮', 'From this turn')}</small>}
+    {cards.slice(0, confirmed.length)}
+    <small>{t('可能混入 ' + possible.length + ' 个文件', possible.length + ' possibly unrelated')} · {t('同期有其他会话运行，默认不撤销', 'Concurrent sessions ran. Excluded from undo by default.')}</small>
+    {cards.slice(confirmed.length)}
   </> : cards
   return <>
     {expanded ? groups : <section className="turn-files">
-      <header><span>{mixed ? t('本轮改动', 'Turn changes') : t('已修改 ' + files.length + ' 个文件', files.length + ' files changed')}</span>
+      <header><span>{possible.length ? t('本轮涉及 ' + files.length + ' 个文件', files.length + ' files in this turn') : t('已修改 ' + files.length + ' 个文件', files.length + ' files changed')}</span>
         <Stats files={files}/>
         <button onClick={review ?? (() => {
           showAll(true)
-          set(open.size ? new Set<number>() : new Set(files.map((_, i) => i)))
+          set(open.size ? new Set<number>() : new Set(order))
         })}>{!review && open.size ? t('收起更改','Hide changes') : t('查看更改','View changes')}</button>
         {undo && <button type="button" onClick={undo}>{t('撤销','Undo')}</button>}
       </header>
       {groups}
-      {!mixed && files.length > 3 && <button className="show-files" aria-expanded={all} onClick={() => {
-        if (all) set(current => new Set([...current].filter(index => index < 3)))
+      {files.length > preview.length && <button className="show-files" aria-expanded={all} onClick={() => {
+        if (all) set(current => new Set(preview.filter(index => current.has(index))))
         showAll(!all)
-      }}>{all ? t('收起','Show less') : t('再显示 ' + (files.length - 3) + ' 个', 'Show ' + (files.length - 3) + ' more')}</button>}
+      }}>{all ? t('收起','Show less') : t('再显示 ' + (files.length - preview.length) + ' 个', 'Show ' + (files.length - preview.length) + ' more')}</button>}
     </section>}
+    {!!open.size && files.length > 0 && turn.checks === 'failed' && <small>
+      {t('检查记录', 'Check history')} · {checkFailure(verification, t)}
+    </small>}
     {!!open.size && files.length > 0 && turn.checks === 'not-run' && <small>{checkLabel(turn.checks)}</small>}
     {message && <output>{message}</output>}
   </>
@@ -127,7 +135,7 @@ export function Handoff({ onLink, master, run, navigate, turn, row, detail, veri
   const go = () => navigate({ panel: 'master', masterSessionId: master.id, runId: run.run })
   const { status, reason } = turnStatus(row, detail, turn, verification?.reason)
   const checks = checkLabel(status, true)
-  const explanation = checkReason(verification?.reason, t)
+  const explanation = verification?.checks === 'failed' ? checkFailure(verification, t) : checkReason(verification?.reason, t)
   const evidence = verification && (explanation || verification.evidence.length > 0)
   const merge = turn.merge === 'ready' ? <MergeTag/> : mergeLabel(turn.merge)
   return <Card className="cf-card handoff">
@@ -144,8 +152,8 @@ export function Handoff({ onLink, master, run, navigate, turn, row, detail, veri
     </div>
     <div className="flex handoff-meta">
       {row.branch && <><GitBranch size={14}/><span className="clip">{row.branch}</span></>}
-      {checks && <span className={status === 'completed' || status === 'failed' ? status : 'amber'}>{checks}</span>}
-      {reason && <span className="clip" title={reason}>{reason}</span>}
+      {open && checks && <span className={status === 'completed' || status === 'failed' ? status : 'amber'}>{checks}</span>}
+      {open && reason && <span className="clip" title={reason}>{reason}</span>}
       {merge}
     </div>
     {open && evidence && <div className="check-evidence">

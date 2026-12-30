@@ -7,14 +7,65 @@ import { expect, it, vi } from 'vitest'
 import { Sessions } from '../src/main/sessions'
 import { latestQuestion } from '../src/renderer/quick-reply'
 import { DecisionCard, DecisionHistory, deliveryLabel } from '../src/renderer/decision'
-import { quotaRecovery, activityLabel, sessionStateLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, stateCount, status } from '../src/renderer/model'
+import { quotaRecovery, activityLabel, sessionStateLabel, checkLabel, elapsed, groups, isLive, matches, mergeLabel, Overview, sessionDetail, stateCount, status } from '../src/renderer/model'
 import { Badge, Elapsed } from '../src/renderer/ui'
-import { currentProgress, type TurnActivity, startupHint, type SessionEvent } from '../src/ports'
+import { currentProgress, type TurnActivity, startupHint, type SessionEvent, type TaskInfo } from '../src/ports'
 
 const row: SessionSummary = {
   run: '发布', provider: 'codex', state: 'running', title: '主任务', session: 'main', attempt: 'a1',
   origin: 'main', projectId: '/tmp/project', turnId: 't1', pending: 0, checkpoint: 'none', merge: 'unavailable'
 }
+
+it('isolates list, session and native agent notifications without a browser clock', () => {
+  const model = new Overview()
+  const list = vi.fn(), session = vi.fn(), agents = vi.fn()
+  model.subscribeList(list)
+  const stop = model.subscribeSession('main')(session)
+  model.subscribeAgents('t1')(agents)
+  model.apply({kind:'projection',session:null,reset:true,items:[{revision:1,item:{kind:'sessionSummary',value:row}}]})
+  const records = model.list()
+  const block: MessageBlock = {sessionId:'main',turnId:'t1',messageId:'m',blockId:'b',version:1,kind:'text',mode:'replace',text:'hello'}
+  model.apply({kind:'block',session:'main',block})
+  model.apply({kind:'output',session:'main',chunk:{commandId:'c',offset:0,data:'YQ=='}})
+  model.apply({kind:'projection',session:null,agentTurn:'t1',reset:false,items:[{revision:1,
+    item:{kind:'nativeAgent',value:{turnId:'t1',agentId:'a',title:'检查',state:'running'}}}]})
+  expect(model.list()).toBe(records)
+  expect([model.listSnapshot(),model.sessionSnapshot('main'),model.agentSnapshot('t1')]).toEqual([1,2,1])
+  expect([model.sessionSnapshot('other'),model.agentSnapshot('other')]).toEqual([0,0])
+  stop()
+  model.apply({kind:'block',session:'main',block:{...block,version:2}})
+  expect([list.mock.calls.length,session.mock.calls.length,agents.mock.calls.length]).toEqual([1,2,1])
+})
+
+it('refreshes task details on queue publications and turn changes, independently of streaming timestamps', () => {
+  const model = new Overview()
+  const summary = (updatedAt:number) => model.apply({kind:'projection',session:null,reset:false,items:[
+    {revision:1,item:{kind:'sessionSummary',value:{...row,updatedAt}}}]})
+  summary(1)
+  const view = model.view(row.session)
+  summary(2)
+  expect(view.taskRevision).toBe(0)
+  summary(2)
+  expect(view.taskRevision).toBe(1)
+  model.apply({kind:'projection',session:row.session,reset:false,items:[{revision:1,item:{kind:'sessionTurn',
+    value:{sessionId:row.session,attemptId:row.attempt,turnId:row.turnId,progress:['running'],checkpoint:'none',merge:'unavailable'}}}]})
+  expect(view.taskRevision).toBe(2)
+})
+
+it('previews the most recent 30 tasks but authorizes activity only after this visit’s taskInfo resolves', async () => {
+  const old = {checkoutRoot:'/old'} as TaskInfo
+  for (let i=0;i<30;i++) sessionDetail(String(i),old)
+  expect(sessionDetail('0')).toEqual({detail:old,authorized:false})
+  sessionDetail('30',old)
+  expect(sessionDetail('1').detail).toBeUndefined()
+  const request = Promise.withResolvers<TaskInfo>()
+  const loaded = request.promise.then(data => sessionDetail('0',data))
+  expect(sessionDetail('0').authorized).toBe(false)
+  const fresh = {checkoutRoot:'/new'} as TaskInfo
+  request.resolve(fresh)
+  expect(await loaded).toEqual({detail:fresh,authorized:true})
+  expect(sessionDetail('0')).toEqual({detail:fresh,authorized:false})
+})
 
 it('shows the quota reset minute and only adds the date for another day', () => {
   const reset = new Date(2026, 11, 24, 2, 33, 45).getTime()
@@ -96,7 +147,7 @@ it('keeps execution, checks and merge independent in the overview and live panes
   expect(mergeLabel(review.merge)).toBe('待合并')
   expect(isLive({ ...review, merge: 'merged', pending: 0 })).toBe(false)
   expect(activityLabel({ ...row, activity: 'commandExecution' })).toBe('执行命令')
-  expect(activityLabel({ ...review, failure: 'lint failed' })).toBe('lint failed')
+  expect(activityLabel({ ...review, failure: 'commandExecution · exit 1' })).toBe('待合并')
   expect(checkLabel(undefined)).toBe('未知')
 })
 
@@ -222,6 +273,44 @@ it('resumes a hidden window’s agent subscription without remounting the conver
   }
 })
 
+it('retains current turn blocks through history snapshots and a late block from an older turn', async () => {
+  let receive!: (frame: WireFrame) => void
+  let subscriptionId = ''
+  const link: wire.WireSession = {
+    closed: new Promise(() => {}), close() {},
+    send(value) {
+      const frame = value as WireFrame
+      if (frame.type === 'command' && frame.body.kind === 'subscribe') subscriptionId = frame.body.subscriptionId
+    }
+  }
+  const connect = vi.spyOn(wire, 'connectUnix').mockImplementation(async (_, endpoint) => {
+    receive = frame => endpoint.onMessage(frame, link)
+    return link
+  })
+  const sessions = new Sessions(new LocalEngine(undefined, 'desktop'), () => {})
+  const block = (turnId: string) => ({ sessionId:'s',turnId,messageId:'m',blockId:'b',
+    kind:'text',mode:'replace',version:1,text:turnId } as const)
+  const snapshot = (...ids: string[]) => receive({type:'snapshot',subscriptionId,next:null,
+    watermark:{host:wire.localHost,stream:'session/s',generation:1,seq:10},
+    items:ids.map(id=>({revision:1,item:{kind:'block',value:block(id)}}))})
+  try {
+    await sessions.connect()
+    receive({type:'welcome',versions:wire.versions,version:wire.versions.max,host:wire.localHost})
+    sessions.watchSessions(['s'])
+    sessions.show('s')
+    snapshot('previous','current')
+    expect(sessions.turnBlocks('s','current')).toEqual([block('current')])
+    sessions.moreHistory('s','earlier')
+    snapshot('earlier','previous','current')
+    expect(sessions.turnBlocks('s','current')).toEqual([block('current')])
+    receive({type:'block',subscriptionId,block:{...block('previous'),version:2,text:'late'}})
+    expect(sessions.turnBlocks('s','current')).toEqual([block('current')])
+  } finally {
+    sessions.close()
+    connect.mockRestore()
+  }
+})
+
 it('subscribes only to the visible detail and resumes the last complete watermark', async () => {
   let receive!: (frame: WireFrame) => void
   const frames: WireFrame[] = []
@@ -279,7 +368,11 @@ it('subscribes only to the visible detail and resumes the last complete watermar
     receive({ ...page, subscriptionId: resumed.subscriptionId, next: null })
     await expect(sessions.readOutput('first', 'log-0')).rejects.toThrow('当前会话无此命令')
     const overview = subscriptions()[0]
-    receive({ ...page, subscriptionId: overview.subscriptionId, watermark: { ...watermark, stream: 'overview' }, next: null })
+    receive({ ...page, subscriptionId: overview.subscriptionId, watermark: { ...watermark, stream: 'overview' }, next: null,
+      items: [{ revision: 1, item: { kind: 'sessionSummary', value: { ...row, state: 'completed', failure: 'commandExecution · exit 1' } } }] })
+    const restoredOverview = new Overview()
+    restoredOverview.apply(events.at(-1)!)
+    expect(restoredOverview.list()[0].failure).toBeUndefined()
     sessions.rendererReady()
     expect(frames.at(-3)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: resumed.subscriptionId } })
     expect(frames.at(-2)).toMatchObject({ body: { kind: 'unsubscribe', subscriptionId: overview.subscriptionId } })
@@ -331,7 +424,7 @@ it('subscribes only to the visible detail and resumes the last complete watermar
       receive({type:'block', subscriptionId:active[0].subscriptionId, block:{
         sessionId:'first',turnId:'t',messageId:'m',blockId:'b',kind:'text',mode:'replace',version,text:String(version)
       }})
-      expect(sessions.recent('first','t')).toEqual([String(version)])
+      expect(sessions.turnBlocks('first','t').map(block => block.text)).toEqual([String(version)])
       const count=subscriptions().length
       sessions.show('first')
       expect(subscriptions()).toHaveLength(count)
@@ -375,15 +468,26 @@ it('expires quick replies after an answer, another message or a new operation an
   activity.messages.pop()
   activity.steps.push({id:'c',kind:'tool',title:'pwd',status:'running',command:'pwd'})
   expect(latestQuestion(activity,'q')).toBe(false)
-  expect(currentProgress(activity,undefined,undefined,false)).toBe('pwd')
+  expect(currentProgress(activity,undefined,undefined,false)).toBe('正在运行命令')
+  activity.steps[0].status='success'
   expect(currentProgress(activity,'**正在检查分页滚动位置**。下一步。',undefined,false)).toBe('正在检查分页滚动位置。')
   for (const text of ['**A：成立。**下面是详情。','正在检查分页滚动位置。\n## 结果','正在检查分页滚动位置。\n| 项目 | 结果 |','正在检查分页滚动位置。'+'说明'.repeat(150)])
     expect(currentProgress(activity,text,undefined,false)).toBe('正在输出回答')
   activity.steps[0].title='检查当前目录'
-  expect(currentProgress(activity,'A：成立。',undefined,false)).toBe('检查当前目录')
+  expect(currentProgress(activity,'A：成立。',undefined,false)).toBe('正在输出回答')
   activity.plan={steps:[{title:'核对',status:'in_progress'},{title:'整理',status:'in_progress'}],current:0}
   expect(currentProgress(activity,'正在检查。',undefined,false)).toBe('1/2 · 核对')
-  expect(activityLabel({...row,activity:undefined,failure:'commandExecution · exit 1'})).toBe('命令失败，退出码 1')
+  expect(activityLabel({...row,activity:undefined,failure:'commandExecution · exit 1'})).toBe('正在执行')
+})
+
+it('keeps actionable turn failures and omits command exit codes', () => {
+  const failed = { ...row, state:'failed' } as const
+  expect(activityLabel({...failed,failure:'authentication_failed'})).toContain('登录已失效')
+  expect(activityLabel({...failed,failure:'billing_error'})).toContain('额度不足')
+  expect(activityLabel({...failed,failure:'exit-blocked'})).toContain('出口不符合限制')
+  expect(activityLabel({...failed,failure:'provider-unavailable'})).toContain('执行端无法启动')
+  expect(activityLabel({...failed,failure:'commandExecution · exit 1'})).toBe('执行失败')
+  expect(activityLabel(failed)).toBe('执行失败')
 })
 
 it('keeps plan-only dialogue and centers long checklists at either end and in the middle', async()=>{

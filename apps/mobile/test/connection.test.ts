@@ -246,16 +246,18 @@ it('rechecks timed-out messages and named actions once per reconnect without res
   expect(next.send.mock.calls.some(([frame])=>frame.type==='command')).toBe(false)
   client.disconnect()
 })
-it('alerts once for a new question and failure outside the current chat',async()=>{
+it('prioritizes a pending question over another alert for the same chat',async()=>{
   const {client,events}=await connected()
   client.view('s')
   const update={...summary,sessions:[session,{...session,session:'else',currentTurn:'t',state:'failed'}],
     decisions:[{sessionId:'s',decision:request},{sessionId:'else',decision:{...request,requestId:'q2'}}]}
   events.message(update)
-  expect(client.alerts.map(a=>[a.session,a.text])).toEqual([['else','有问题等你回答'],['else','任务失败']])
+  expect(client.alerts.map(a=>[a.session,a.text])).toEqual([['else','有问题等你回答']])
   client.dismissAlert()
   events.message(update)
-  expect(client.alerts).toHaveLength(1)
+  expect(client.alerts).toHaveLength(0)
+  events.message({...update,decisions:[]})
+  expect(client.alerts.map(a=>a.text)).toEqual(['任务失败'])
   client.view('else')
   expect(client.alerts).toHaveLength(0)
   client.disconnect()
@@ -347,6 +349,11 @@ it.each(['merge', 'discard'] as const)('submits only %s and the bound preview, r
   expect(pendingTitle(Object.values(client.local.pending)[0])).toBe(kind==='merge'?'合并':'放弃合并')
   events.message({ type: 'phone.review', decision: decisionKey(request), state: 'rejected' })
   expect(client.error).toContain('预览已失效')
+  events.message({ type: 'phone.review', decision: decisionKey(request), state: 'merged' })
+  expect(client.error).toBe('')
+  client.issue('当前发送失败')
+  events.message({ type: 'phone.review', decision: decisionKey(request), state: 'discarded' })
+  expect(client.error).toBe('当前发送失败')
 })
 
 afterEach(() => vi.useRealTimers())
@@ -656,5 +663,326 @@ it('correlates optional external process metadata with the requested history pag
   const result=externalTurn((await history)!.turns![0])
   expect(client.branch).toBe('feature/phone')
   expect(result.segments[0]).toMatchObject({images:['a.png'],counts:[{category:'read',count:1}]})
+  client.disconnect()
+})
+
+it('requests quota only after negotiating v34 and rejects an older host without sending',async()=>{
+  const {client,send,events}=await connected()
+  const action={kind:'quota',routeId:'custom',serviceId:'two',model:'same'} as const
+  const pending=client.tool(action)
+  const frame=send.mock.lastCall![0]
+  expect(frame).toMatchObject({type:'phone.action',action})
+  events.message({type:'phone.result',request:frame.request,data:'[]',more:false})
+  expect(await pending).toEqual([])
+  client.select(computer('two'))
+  const old=await welcome('two',true,33)
+  expect(client.supportsQuota).toBe(false)
+  await expect(client.tool(action)).rejects.toThrow()
+  expect(old.send).not.toHaveBeenCalledWith(expect.objectContaining({action}))
+  client.disconnect()
+})
+
+const background = { beginUpload: async () => {}, endUpload() {} }
+it('keeps a healthy socket over a short app switch and probes on return', async () => {
+  vi.useFakeTimers()
+  const { client, events, send } = await connected()
+  const count = links.length
+  client.pause(background)
+  events.message(summary)
+  await vi.advanceTimersByTimeAsync(3000)
+  client.resume()
+  expect(send).toHaveBeenLastCalledWith({ type: 'phone.probe' })
+  events.message({ type: 'phone.probe' })
+  await vi.advanceTimersByTimeAsync(12000)
+  expect(client.online).toBe(true)
+  expect(links.length).toBe(count)
+  client.disconnect()
+})
+it('recovers after a long background stay without showing a stale disconnect during sync', async () => {
+  vi.useFakeTimers()
+  const { client } = await connected()
+  const count = links.length
+  client.pause(background)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(client.online).toBe(false)
+  expect(links.length).toBe(count)
+  client.resume()
+  expect(client.connectionInfo[0]).toContain('正在恢复连接')
+  const { events } = await welcome('one', false)
+  expect(client.connectionInfo[0]).toContain('正在恢复连接')
+  events.message(summary)
+  expect(client.online).toBe(true)
+  client.disconnect()
+})
+it('waits until foreground after a socket loss in background', async () => {
+  vi.useFakeTimers()
+  const { client, events } = await connected()
+  const count = links.length
+  client.pause(background)
+  events.closed('interrupted')
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(links.length).toBe(count)
+  client.resume()
+  expect(links.length).toBe(count + 1)
+  expect(client.cause).toBeUndefined()
+  await welcome()
+  client.disconnect()
+})
+
+it('expires the hold by wall clock after iOS freezes timers and waits for connectivity', async () => {
+  vi.useFakeTimers()
+  const { client } = await connected()
+  const count = links.length
+  client.pause(background)
+  await client.networkChanged(false)
+  vi.setSystemTime(Date.now() + 30_000)
+  client.resume()
+  expect(client.online).toBe(false)
+  expect(client.cause).toBe('offline')
+  expect(client.canRetry).toBe(false)
+  expect(links.length).toBe(count)
+  await client.networkChanged(true)
+  expect(client.recovering).toBe(true)
+  expect(client.canRetry).toBe(false)
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(client.cause).toBe('timeout')
+  expect(client.canRetry).toBe(true)
+  await vi.advanceTimersByTimeAsync(1000)
+  await welcome()
+  expect(client.online).toBe(true)
+  expect(client.connectionLog.join(' ')).not.toContain('127.0.0.1')
+  client.disconnect()
+})
+
+it('allows a slow mesh handshake and replaces an unresponsive foreground socket', async () => {
+  vi.useFakeTimers()
+  const client = new Client(() => {})
+  client.select({ ...computer('one'), address: 'ws://100.100.1.2:1234' })
+  const count = links.length
+  await vi.advanceTimersByTimeAsync(3000)
+  await welcome()
+  expect(client.online).toBe(true)
+  client.pause(background)
+  client.resume()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(links.length).toBe(count + 1)
+  expect(client.recovering).toBe(true)
+  expect(client.canRetry).toBe(false)
+  await welcome()
+  expect(client.online).toBe(true)
+  client.disconnect()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each([false,true])('binds follow-ups and the draft to the first upload even when summary comes first = %s',async early=>{
+  const {client,events,send}=await connected()
+  client.project('work')
+  const execution={routeId:'codex',permissionMode:'ask'}
+  const first=client.send({text:'图',project:'work',execution,photos:[{file:'p',size:10,extension:'jpg'}]})
+  const upload=send.mock.lastCall![0]
+  const picker=client.attachmentTarget(launchKey('work'))
+  client.send({text:'补充',project:'work',execution})
+  client.draft(launchKey('work'),{text:'未发送',project:'work',execution})
+  events.message({type:'phone.progress',id:upload.id,status:'ready',received:10,revision:'a'.repeat(64),name:'图.jpg'})
+  await vi.waitFor(()=>expect(send.mock.lastCall![0].operationId).toBe(first))
+  const list={...summary,sessions:[session,{...session,session:'created',attempt:'a2',state:'running'}]}
+  if(early)events.message(list)
+  events.message({type:'receipt',operationId:first,recordedAt:1,digest:'done',result:{status:'accepted',sessionId:'created',turnId:'t'}})
+  if(!early)events.message(list)
+  const commands=send.mock.calls.map(([m])=>m.body).filter(b=>['dispatch','resume'].includes(b?.kind))
+  expect(commands).toMatchObject([{kind:'dispatch'},{kind:'resume',sessionId:'created',attemptId:'a2',prompt:'补充'}])
+  expect(client.local.drafts.created?.text).toBe('未发送')
+  expect(picker()).toBe('created')
+  expect(client.selected).toBe('created')
+  client.disconnect()
+})
+
+it('queries stalled online actions once and accepts a late receipt without duplicate sends',async()=>{
+  vi.useFakeTimers()
+  const {client,send,events}=await connected()
+  const id=client.send({text:'first'},session)!
+  client.send({text:'second'},session)
+  client.stop(session)
+  const stop=send.mock.lastCall![0].operationId
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(send.mock.calls.filter(([m])=>m.type==='receipt.get').map(([m])=>m.operationId)).toEqual([id,stop])
+  await vi.advanceTimersByTimeAsync(12000)
+  events.message({type:'phone.probe'})
+  expect(client.local.unconfirmed).toContain(id)
+  expect(send.mock.calls.filter(([m])=>m.body?.kind==='resume').map(([m])=>m.body.prompt)).toEqual(['first','second'])
+  events.message({type:'receipt',operationId:id,recordedAt:1,digest:'r',result:{status:'accepted',sessionId:'s',turnId:'t'}})
+  expect(client.local.unconfirmed).not.toContain(id)
+  client.disconnect()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('never dispatches another new chat when the first receipt is uncertain',async()=>{
+  vi.useFakeTimers()
+  const {client,send,events}=await connected()
+  const id=client.send({text:'first',project:'work'})!
+  client.send({text:'second',project:'work'})
+  await vi.advanceTimersByTimeAsync(8000)
+  events.message({type:'receipt.error',code:'unknown',operationId:id})
+  expect(client.local.unconfirmed).toContain(id)
+  expect(send.mock.calls.filter(([m])=>m.body?.kind==='dispatch')).toHaveLength(1)
+  client.disconnect()
+})
+
+it('retains missing drafts and pending followups but waits for the matching session before sending',async()=>{
+  const {client}=await connected()
+  client.view('s')
+  client.pause()
+  client.send({text:'queued'},session)
+  client.draft('s',{text:'draft'})
+  client.draft('external/ext',{text:'external draft'})
+  client.resume()
+  const {events,send}=await welcome('one',false)
+  events.message({...summary,sessions:[]})
+  expect(client.local.messages).toHaveLength(1)
+  expect(send.mock.calls.some(([m])=>m.body?.kind==='resume')).toBe(false)
+  events.message(summary)
+  expect(client.local.drafts.s.text).toBe('draft')
+  expect(client.local.drafts['external/ext'].text).toBe('external draft')
+  expect(send.mock.lastCall![0].body).toMatchObject({kind:'resume',sessionId:'s',prompt:'queued'})
+  client.disconnect()
+})
+
+it('opens a session link without pairing, including a turn before the first summary',async()=>{
+  const {client}=await connected()
+  client.openSessionLink('s','turn-1')
+  expect(client.selected).toBe('s')
+  expect(client.jump).toBe('turn-1')
+  client.select(computer('two'))
+  client.openSessionLink('s','turn-2')
+  await welcome('two')
+  expect(client.selected).toBe('s')
+  expect(client.jump).toBe('turn-2')
+  expect(client.pairing).toBe(false)
+  client.disconnect()
+})
+
+it('expires a stalled history read and ignores the late response',async()=>{
+  vi.useFakeTimers()
+  const {client,events,send}=await connected()
+  const result=client.history('ext')
+  const request=send.mock.lastCall![0].request
+  await vi.advanceTimersByTimeAsync(12000)
+  events.message({type:'phone.external',request,session:'ext',state:'busy',messages:[],next:null})
+  expect(await result).toBeUndefined()
+  client.disconnect()
+})
+
+it('restores one bounded preview and its reading anchor only after matching the computer and session',async()=>{
+  const {client,events}=await connected()
+  client.view('s')
+  const cursor={host:'one',stream:'session/s',seq:2,generation:1}
+  events.message({type:'phone.view',page:{type:'agent.page',requestId:client.currentSubscription,cursor,
+    events:[{id:'t',kind:'state',cursor:{...cursor,seq:1},revision:1},
+      {id:'o',kind:'result',cursor,revision:2,state:'completion'}]},results:{t:'问题\n附件 · /private/movie.mov',o:'答'.repeat(900)}})
+  const position={anchor:'t',offset:225,inset:19}
+  Object.assign(client.timeline!.position,position)
+  client.pause()
+  expect(client.local.lastChat?.lines).toEqual([{user:'问题',answer:'答'.repeat(600)+'…'}])
+  client.select(computer('two'),true)
+  expect(client.coldPreview).toBeUndefined()
+  client.select(computer('one'),true)
+  expect(client.coldPreview?.session).toBe('s')
+  expect(client.selected).toBeUndefined()
+  client.resume()
+  const sync=await welcome()
+  expect(client.selected).toBe('s')
+  expect(client.timeline?.position).toEqual(position)
+  expect(sync.send.mock.calls.filter(([m])=>m.body?.kind==='subscribe')).toHaveLength(1)
+  client.view()
+  expect(client.local.lastChat).toBeUndefined()
+  client.disconnect()
+})
+
+it('does not restore a missing session or persist an external ticket, and lets a link override resume',async()=>{
+  const {client,events}=await connected()
+  const ext={...session,session:'ext',external:true}
+  events.message({...summary,sessions:[session,ext]})
+  client.view('ext')
+  client.recentExternal.set('ext',{session:'ext',type:'phone.external',request:'r',state:'available',ticket:'secret',
+    position:{anchor:'0',offset:54},messages:[{role:'user',text:'hi'},{role:'assistant',text:'hello'}],next:null})
+  client.pause()
+  expect(client.local.lastChat?.lines).toEqual([{user:'hi',answer:'hello'}])
+  expect(JSON.stringify(client.local.lastChat)).not.toContain('secret')
+  client.select(computer('two'))
+  client.select(computer('one'),true)
+  client.resume()
+  await welcome()
+  expect(client.selected).toBeUndefined()
+  expect(client.coldPreview).toBeUndefined()
+  client.select(computer('two'))
+  client.select(computer('one'),true)
+  client.openSessionLink('s','link')
+  const other=await welcome('one',false)
+  other.events.message({...summary,sessions:[session,ext]})
+  expect(client.selected).toBe('s')
+  expect(client.jump).toBe('link')
+  client.disconnect()
+})
+
+it('keeps a stalled video retry scoped to the active file and ignores late progress',async()=>{
+  vi.useFakeTimers()
+  const {client,events,send}=await connected()
+  client.send({text:'检查',photos:[{name:'图.jpg',file:'p',size:4,extension:'jpg'},
+    {name:'录屏.mov',file:'v',size:5,extension:'mov'}]},session)
+  const first=send.mock.lastCall![0].id
+  events.message({type:'phone.progress',id:first,status:'ready',received:4})
+  await vi.advanceTimersByTimeAsync(0)
+  const original=send.mock.lastCall![0].id
+  const message=client.local.messages[0]
+  await vi.advanceTimersByTimeAsync(20000)
+  const current=send.mock.lastCall![0]
+  events.message({type:'phone.probe'})
+  expect(current).toMatchObject({type:'phone.upload',part:{kind:'begin',name:'录屏.mov'}})
+  expect(current.id).not.toBe(original)
+  events.message({type:'phone.progress',id:original,status:'ready',received:5})
+  await vi.advanceTimersByTimeAsync(20000)
+  expect(message.failedFile).toBe(1)
+  expect(message.failure).toContain('录屏.mov')
+  client.retryFile(message,false)
+  const last=send.mock.lastCall![0].id
+  events.message({type:'phone.progress',id:last,status:'ready',received:5})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(send.mock.lastCall![0].body.attachments).toEqual([first,last])
+  client.disconnect()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('cancels obsolete external reads without accepting stale branch data',async()=>{
+  const {client,events,send}=await connected()
+  events.message({...summary,sessions:[{...session,session:'ext',external:true}]})
+  client.view('ext')
+  const stop=new AbortController()
+  const job=client.history('ext',0,undefined,undefined,undefined,stop.signal)
+  const request=send.mock.lastCall![0].request
+  stop.abort()
+  events.message({type:'phone.external',session:'ext',state:'busy',request,branch:'old',messages:[],next:null})
+  expect(await job).toBeUndefined()
+  expect(client.branch).toBeUndefined()
+  client.disconnect()
+})
+
+it('clears recovered alerts and never announces diagnostics, passive reviews or background agent failures',async()=>{
+  const {client,events}=await connected()
+  client.view('s')
+  const peer={...session,session:'else',currentTurn:'first',checksFailed:true}
+  const child={...peer,session:'child',parentSessionId:'else',state:'failed',currentTurn:'worker'}
+  const preview={artifactId:'t',branch:'topic',head:'abc',targetBranch:'main',targetHead:'123'}
+  const decision:Decision={...request,prompt:{kind:'worktree',text:'确认',preview}}
+  events.message({...summary,sessions:[session,peer,child],decisions:[{sessionId:'else',decision}]})
+  expect(client.alerts).toEqual([])
+  expect(client.needs.sessions.size).toBe(0)
+  events.message({...summary,sessions:[session,{...peer,state:'failed'}]})
+  expect(client.alerts.map(a=>a.text)).toEqual(['任务失败'])
+  events.message({...summary,sessions:[session,{...peer,state:'running',currentTurn:'next'}]})
+  expect(client.alerts).toEqual([])
+  events.message({...summary,sessions:[session,{...peer,state:'waiting'}],decisions:[{sessionId:'else',decision:request}]})
+  expect(client.alerts.map(a=>a.text)).toEqual(['有问题等你回答'])
+  client.note(client.alerts[0].key)
+  expect(client.alerts).toEqual([])
   client.disconnect()
 })

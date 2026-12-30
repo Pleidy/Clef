@@ -13,10 +13,16 @@
 .tree-empty { padding: 0 14px 6px }
 .rail footer:has(.cf-dot[data-state=waiting]) { color: var(--clef-amber) }
 .session-loading { min-height: 0; padding-bottom: 5%; font-size: 13px; color: var(--clef-soft); overflow: auto }
-.session-loading > svg { padding: 14px; border-radius: 16px; color: var(--clef-accent); background: color-mix(in srgb, currentColor 9%, transparent) }
-.session-loading h2 { margin: 19px 0 9px; color: var(--clef-ink) }
-.session-loading i { margin-top: 18px; background: var(--clef-panel); width: 156px; height: 3px; border-radius: 2px }
-.session-loading i::after { content: ''; display: block; background: var(--clef-accent); width: 38%; height: 100%; margin-left: 26%; border-radius: inherit }
+.session-loading h2 { margin: 18px 0 5px; color: var(--clef-ink); font-size: 14px; font-weight: 500 }
+.session-skeleton { display: grid; gap: 8px; width: 206px }
+.session-skeleton i { height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--clef-ink) 10%, transparent) }
+.session-skeleton i:first-child { width: 72% }
+.session-skeleton i:last-child { width: 48% }
+@keyframes session-breathe { 50% { opacity: .5 } }
+@media (prefers-reduced-motion: no-preference) {
+  .session-loading { animation: clef-fade 160ms ease-out backwards; animation-delay: 120ms }
+  .session-skeleton { animation: session-breathe 1.8s ease-in-out infinite }
+}
 .connection-notice, .execution-failure { display: flex; align-items: center; gap: 13px; padding: 14px 16px; margin: 14px 0 0; border-radius: 12px; background: color-mix(in srgb,var(--clef-amber) 7%,transparent); color: var(--clef-ink); text-align: left }
 .connection-notice > svg { color: var(--clef-amber) }
 .connection-notice b, .execution-failure b { font-weight: 600 }

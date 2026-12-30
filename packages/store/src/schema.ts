@@ -90,4 +90,5 @@ export function migrate(db: DatabaseSync) {
     coalesce(json_extract(payload,'$.turn.attemptId'),json_extract(payload,'$.attempt.attemptId'),
       json_extract(payload,'$.delivery.attemptId')), seq)
     WHERE type IN ('turnChanged','attemptChanged','delivered')`)
+  db.exec('CREATE INDEX IF NOT EXISTS outbox_operation ON outbox(operation_id);')
 }

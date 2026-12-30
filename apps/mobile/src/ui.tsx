@@ -90,28 +90,24 @@ export function Icon({ name, color = ink, size = 20 }: { name: SymbolName, color
   return <SymbolView name={name} size={size} tintColor={color} weight="medium" />
 }
 const nativeGlass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable()
-export function Glass({children,radius=sizes.status,style}:{children:ReactNode,radius?:number,style?:StyleProp<ViewStyle>}) {
+export function Glass({children,radius=sizes.status,style,frosted=false}:{children:ReactNode,radius?:number,style?:StyleProp<ViewStyle>,frosted?:boolean}) {
   const {glass}=useEffects()
   const scheme=useColorScheme()==='dark'?'dark':'light'
   const fill=[StyleSheet.absoluteFill,{borderRadius:radius}]
   return <View style={[{borderRadius:radius,boxShadow:shadow[scheme]},style]}>
-    {glass && nativeGlass ? <GlassView pointerEvents="none" glassEffectStyle="regular" style={fill}/> :
+    {glass && nativeGlass && !frosted ? <GlassView pointerEvents="none" glassEffectStyle="regular" style={fill}/> :
       <View pointerEvents="none" style={[fill,{overflow:'hidden'}]}>
         {glass && <BlurView tint="systemUltraThinMaterial" intensity={70} style={StyleSheet.absoluteFill}/>}
-        <View style={[fill,{backgroundColor:glass?c.frost:c.glass,borderWidth:0.5,borderColor:c.edge}]}/>
+        <View style={[fill,{backgroundColor:glass?c.frost:c.glass,borderWidth:0.5,borderColor:frosted?c.shine:c.edge}]}/>
         <View style={[fill,{top:0.5,borderTopWidth:0.5,borderColor:c.shine}]}/>
       </View>}
     {children}
   </View>
 }
 
-export function Fade({top=false,capsule=false,running=false,paddingBottom=0}:{top?:boolean,capsule?:boolean,running?:boolean,paddingBottom?:number}) {
+export function Fade({top=false,capsule=false,paddingBottom=0}:{top?:boolean,capsule?:boolean,paddingBottom?:number}) {
   const bg=(useColorScheme()==='dark'?dark:light).page
   const {glass}=useEffects()
-  if(running)return <View pointerEvents="none" style={{position:'absolute',top:8,bottom:8-sizes.capsule,left:-sizes.margin,right:-sizes.margin,backgroundColor:c.page}}>
-    <View style={{position:'absolute',left:0,right:0,bottom:'100%',height:sizes.dockFade,
-      backgroundImage:'linear-gradient(to top, '+bg+', '+bg+'00)'}}/>
-  </View>
   // The capsule's own height bounds this ramp. 93% over the Dock's 55% gives 97%.
   if(capsule) return glass ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,{
     left:-sizes.margin,right:-sizes.margin,backgroundImage:'linear-gradient(to bottom, '+bg+'00, '+bg+'ee)'

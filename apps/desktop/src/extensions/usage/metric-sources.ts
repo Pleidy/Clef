@@ -1,4 +1,7 @@
 // Paths are relative to the current user's home. No machine- or account-specific IDs.
+export const CRITICAL_PERCENT = 95
+export const critical = (value:number|null) => value!=null && value>=CRITICAL_PERCENT
+
 export const metricSources = {
   codex:     ['Codex', true, '.codex/sessions'],
   claude:    ['Claude Code', true, '.claude/projects'],

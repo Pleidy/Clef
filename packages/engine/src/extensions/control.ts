@@ -23,6 +23,7 @@ export type EngineContext={
 }
 export type EngineExtension={
   id:string
+  defaultEnabled?:boolean
   start(context:EngineContext):Promise<Runtime>
   clear(directory:string):Promise<void>
 }
@@ -54,7 +55,7 @@ export function engineExtensions(context:EngineContext){
     if(inspect)return {connected:active.get(id)?.connected()??0}
     const entry=entries.find(item=>item.id===id)!
     const saved=read()
-    const enabled=saved.enabled[id]!==false
+    const enabled=saved.enabled[id]??entry.defaultEnabled??true
     if(version!==saved.version)return {version:saved.version,ok:false,enabled:active.has(id)}
     try{
       await apply(entry,enabled)
@@ -66,7 +67,7 @@ export function engineExtensions(context:EngineContext){
     active,
     async initialize(){
       const saved=read()
-      for(const entry of entries)if(saved.enabled[entry.id]!==false){
+      for(const entry of entries)if(saved.enabled[entry.id]??entry.defaultEnabled??true){
         try{await apply(entry,true,true)}catch{console.error(entry.id,'startup failed')}
       }
     },

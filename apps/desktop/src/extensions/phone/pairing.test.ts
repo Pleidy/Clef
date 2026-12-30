@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { mkdtempDisposableSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connectWebSocket, Pairing, versions, type Check } from '@clef/wire'
 import { expect, it, vi } from 'vitest'
@@ -40,7 +41,7 @@ vi.mock('@clef/keychain', async original => ({
 }))
 
 it('pairs over an isolated encrypted socket after both confirmations and the phone receipt', async () => {
-  using dir = mkdtempDisposableSync('/tmp/sh-phone-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'sh-phone-'))
   saved.clear()
   const server = await startEngine(dir.path)
   const device = phonePairing(dir.path,()=>{})
@@ -66,7 +67,7 @@ it('pairs over an isolated encrypted socket after both confirmations and the pho
 })
 
 it('reads preview profiles with CLI defaults and publishes both Antigravity choices under agy', async () => {
-  using dir = mkdtempDisposableSync('/tmp/profiles-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'profiles-'))
   const profile = { id: 'default', alias: '默认' }
   writeFileSync(join(dir.path, 'settings.json'), JSON.stringify({ providers: {
     opencode: { modelProfiles: [{ ...profile, model: '', effort: '' }] },
@@ -87,7 +88,7 @@ it('publishes the default and configured conflict policies with the project', ()
 })
 
 it('keeps local management and the other phone available after a port collision and a missing key', async () => {
-  using dir = mkdtempDisposableSync('/tmp/sh-direct-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'sh-direct-'))
   await using occupied = createServer().listen(0, '127.0.0.1')
   await once(occupied, 'listening')
   const { port } = occupied.address() as import('node:net').AddressInfo
@@ -131,7 +132,7 @@ function desktop(directory:string){
 }
 
 it('keeps a paired phone connected on desktop quit, clears all keys on explicit erase and pairs again',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/sh-erase-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'sh-erase-'))
   saved.clear()
   const server=await startEngine(dir.path)
   const first=desktop(dir.path)

@@ -9,10 +9,6 @@
 .check-step span,.check-intro {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere}
 .check-intro {color:var(--clef-soft); margin:2px 0 6px}
 .more-steps {display:flex; align-items:center; gap:4px; padding:3px 0 3px 22px; font-size:12px}
-.pane-focus .check-step {padding:2px 0; line-height:16px}
-.pane-focus .check-step span {-webkit-line-clamp:1}
-.pane-focus .check-step svg {width:12px; height:12px; margin:2px 2px 0}
-.pane-focus summary+.check-step {margin-top:4px}
 @keyframes checklist-spin {to {transform:rotate(360deg)}}
 @media (prefers-reduced-motion:no-preference) {
   .check-step {transition:color 140ms}

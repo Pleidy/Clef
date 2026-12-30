@@ -1,11 +1,12 @@
-import { attentionFor, reminderId } from '@clef/contracts'
 import { pairingLabel } from '@clef/client-runtime'
 import { useCallback, useEffect, useReducer, useState, useMemo } from 'react'
 import { Alert, AppState, Image, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ChatPreview } from './ChatPreview'
 import { RemoteControl } from './RemoteControl'
 import { Drawer, VisualEffects, KeyboardPadding } from './Motion'
 import { Dock } from './Reader'
+import { messageLink } from './reading'
 import { titleWidth } from './layout'
 import { ChatTools, type ToolsPage } from './ChatTools'
 import { Projects } from './Projects'
@@ -13,7 +14,7 @@ import { DrawerFooter } from './DrawerMenu'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import Constants from 'expo-constants'
 import { modelName } from 'expo-device'
-import { addNetworkStateListener, NetworkStateType } from 'expo-network'
+import { addNetworkStateListener, getNetworkStateAsync, NetworkStateType } from 'expo-network'
 import { DirectAddress } from '@clef/contracts'
 import { Receipt } from './Outgoing'
 import { Client } from './client'
@@ -100,11 +101,12 @@ function ComputerCard({ client, computer, remote }: { client: Client, computer: 
   const [address, setAddress] = useState(computer.address)
   const [alternate, setAlternate] = useState(computer.alternate ?? '')
   const [expanded, expand] = useState(false)
+  const [diagnostics, showDiagnostics] = useState(false)
   const selected = client.current?.deviceId === computer.deviceId
   const active = selected && client.online
   const [status, hint] = client.connectionInfo
   const editing = address !== computer.address || alternate !== (computer.alternate ?? '')
-  const retry = selected && !editing && !!client.cause
+  const retry = selected && !editing && client.canRetry && !!client.cause
   return <View style={s.panel}>
     <View style={s.row}><View style={s.circle}><Icon name="laptopcomputer" size={25}/></View>
       <View style={s.col}><Text style={s.title}>{computerName(computer, client.computers)}</Text>
@@ -116,6 +118,10 @@ function ComputerCard({ client, computer, remote }: { client: Client, computer: 
       {!!client.updated && <Text style={s.caption}>上次同步 {new Date(client.updated).toLocaleString()}</Text>}
     </View>}
     <Option icon="desktopcomputer" title="控制电脑" detail={remoteLabel(computer)} onPress={remote}/>
+    {selected && !!client.connectionLog.length && <>
+      <Option icon="clock" title="最近连接记录" detail={diagnostics ? '收起' : '查看'} onPress={() => showDiagnostics(!diagnostics)}/>
+      {diagnostics && <Text selectable style={s.caption}>{client.connectionLog.join('\n')}</Text>}
+    </>}
     <Option icon="network" title="连接地址" detail={expanded ? '收起' : '编辑'} onPress={() => expand(!expanded)}/>
     {expanded && <><TextInput placeholderTextColor={colors.muted} accessibilityLabel="直连地址" style={s.input} autoCapitalize="none" autoCorrect={false} value={address} onChangeText={setAddress}/>
     <TextInput placeholderTextColor={colors.muted} accessibilityLabel="另一条直连地址" placeholder={address.startsWith('ws://100.') ? '局域网地址（可选）' : '组网地址（可选）'}
@@ -126,7 +132,7 @@ function ComputerCard({ client, computer, remote }: { client: Client, computer: 
           <View style={{ flex: 1 }}><Button title="停止重连" quiet onPress={() => client.disconnect()}/></View>}
         {retry && client.cause === 'permission'
           ? <View style={{ flex: 1 }}><Button title="前往设置" onPress={() => void Linking.openSettings()}/></View>
-          : !(retry && client.cause === 'offline') && <View style={{ flex: 1 }}>
+          : (!selected || editing || client.canRetry) && <View style={{ flex: 1 }}>
             <Button title={editing ? '连接新地址' : retry ? '立即重试' : selected && client.connecting ? '连接中…' : '连接'}
               disabled={selected && client.connecting && !editing && !retry || !DirectAddress.safeParse(address).success ||
                 !!alternate && !DirectAddress.safeParse(alternate).success}
@@ -146,28 +152,61 @@ function Screens() {
   const [client] = useState(() => new Client(changed, storage, phoneName(modelName, Constants.deviceName)))
   const [page, setPage] = useState<Page>('首页')
   useEffect(() => {
-    const open = ({ url }: { url: string }) => { setPage('配对'); client.pair(url) }
+    let alive=true
+    const loaded=client.load()
+    const open = async ({ url }: { url: string }) => {
+      await loaded
+      if (!alive) return
+      const target=messageLink(url)
+      if (target?.session) {
+        openTools(undefined)
+        show(false)
+        setPanel(undefined)
+        setTrail([])
+        setPage('首页')
+        client.openSessionLink(target.session,target.turn)
+      } else if (url.startsWith('clef://pair#') || url.startsWith('clef://web#')) {
+        setPage('配对')
+        client.pair(url)
+      } else client.issue('无法识别此链接。')
+    }
+    let revision = 0
+    let lost:ReturnType<typeof setTimeout>|undefined
+    const updateNetwork = (state: Awaited<ReturnType<typeof getNetworkStateAsync>>) => {
+      revision++
+      if (state.isConnected == null) return
+      const handoff=!!lost && state.isConnected
+      clearTimeout(lost)
+      lost=undefined
+      const cellular=state.type===NetworkStateType.CELLULAR
+      if(!handoff && client.networkMatches(state.isConnected,cellular))return
+      // iOS can report a brief disconnect during a Wi-Fi / cellular handoff.
+      if(!state.isConnected) lost=setTimeout(()=>{lost=undefined;void client.networkChanged(false,cellular)},600)
+      else void client.networkChanged(true,cellular)
+    }
     const app = AppState.addEventListener('change', state => {
+      const request = ++revision
       if (state === 'background') client.pause(preview())
-      else if (state === 'active') client.resume()
+      else if (state === 'active') {
+        client.resume()
+        // An interface change while the app was suspended can go unreported.
+        void getNetworkStateAsync().then(network => {
+          if (revision === request) updateNetwork(network)
+        }).catch(() => {})
+      }
     })
-    const network = addNetworkStateListener(state => {
-      if (state.isConnected != null) void client.networkChanged(state.isConnected, state.type === NetworkStateType.CELLULAR)
-    })
+    const network = addNetworkStateListener(updateNetwork)
     const links = Linking.addEventListener('url', open)
-    void client.load().then(async () => {
-      const url = await Linking.getInitialURL()
-      if (url) open({ url })
-    })
-    return () => { app.remove(); network.remove(); links.remove(); client.disconnect() }
+    void Linking.getInitialURL().then(url=>{ if (url) void open({url}) })
+    return () => { alive=false; revision++; clearTimeout(lost); app.remove(); network.remove(); links.remove(); client.disconnect() }
   }, [client])
   useEffect(() => { if (client.online && page === '配对') setPage('首页') }, [client.online, page])
   const pairing = client.pairing || page === '配对' || (!client.current && page !== '设置')
   const selected = client.summary.sessions.find(x => x.session === client.selected)
   const [panel, setPanel] = useState<TaskList>()
   const [trail, setTrail] = useState<TaskList[]>([])
-  const tasks = useMemo(()=>selected ? dispatches(selected,client.summary,client.local.catalog,client.timeline,client.local.noted) : [],
-    [selected,client.summary,client.local.catalog,client.timeline,client.timeline?.childRevision,client.listRevision])
+  const tasks = useMemo(()=>selected ? dispatches(selected,client.summary,client.local.catalog,client.timeline,client.local.noted,client.device?.access==='readOnly') : [],
+    [selected,client.summary,client.local.catalog,client.timeline,client.timeline?.childRevision,client.listRevision,client.device?.access])
   const parent = selected && client.summary.sessions.find(row => row.session === selected.parentSessionId)
   const back = () => {
     if (!parent) return
@@ -209,10 +248,7 @@ function Screens() {
   const [search, setSearch] = useState('')
   const path = client.route.kind === 'relay' ? '中继' : (client.route.address ?? client.current?.address)?.startsWith('ws://100.') ? 'Tailscale' : '局域网'
   const [tools,openTools]=useState<ToolsPage>()
-  const pending = new Set([
-    ...client.summary.decisions.filter(d => !client.local.noted?.includes(reminderId(d.decision))).map(d => d.sessionId),
-    ...client.summary.sessions.filter(r => attentionFor(r, client.local.noted).phase === 'waiting').map(r => r.session)
-  ]).size
+  const pending = client.needs.sessions.size
   const navigate = useCallback((next: Page, session?: string, turn?:string) => {
     openTools(undefined)
     show(false)
@@ -224,6 +260,7 @@ function Screens() {
   }, [client])
   const onLink = useCallback((id: string, turn?: string) => navigate('首页', id, turn), [navigate])
   const home = !pairing && !selected && page === '首页' && !!client.current
+  const previewChat=home ? client.coldPreview : undefined
   const projectName = selected && (client.local.catalog.projects.find(p=>p.id===selected.projectId)?.name ??
     (selected.temporary ? '临时工作区' : selected.repoName ?? (selected.external ? selected.provider : undefined)))
   const workspace = [projectName, (!client.online || client.computers.length>1 || !projectName) && client.current?.name].filter(Boolean).join(' · ')
@@ -257,13 +294,14 @@ function Screens() {
           {parent ? <Tap style={s.navButton} accessibilityLabel="返回子会话列表" onPress={back}><Icon name="chevron.left" size={21}/></Tap> :
           <Tap style={s.navButton} accessibilityLabel="会话抽屉" onPress={() => show(true)}>
             <View style={{gap:5}}>{[19,13].map(width => <View key={width} style={{width,height:2,borderRadius:1,backgroundColor:ink}}/>)}</View>
+            {!client.online && !!client.current && <View style={{position:'absolute',bottom:6,right:5,width:7,height:7,borderRadius:4,backgroundColor:colors.amber}}/>}
             {pending > 0 && <View style={{ position: 'absolute', top: 5, right: 4, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.red }}/>}
           </Tap>}
         </Glass>
       </View>
       <Pressable disabled={!selected} accessibilityRole="button" accessibilityHint="会话详情" onPress={()=>openTools({kind:'details',session:selected})}
         style={{width:title,alignItems:'center',minHeight:44,justifyContent:'center'}}>
-        <Text numberOfLines={1} style={s.navTitle}>{(selected && (client.local.chats?.[selected.session]?.name || selected.title)) ?? (home ? '' : page === '等你决定' ? '待办' : page)}</Text>
+        <Text numberOfLines={1} style={s.navTitle}>{(selected && (client.local.chats?.[selected.session]?.name || selected.title)) ?? (home ? previewChat?.title ?? '' : page === '等你决定' ? '待办' : page)}</Text>
         {selected && <View style={[s.row,{maxWidth:'100%',gap:5}]}>
           {!!workspace && <Text style={[s.project,branch ? {maxWidth:'45%'} : undefined]} numberOfLines={1}>{workspace}</Text>}
           {!!branch && <>
@@ -285,7 +323,7 @@ function Screens() {
         <Text style={s.text}>{client.online?'已连接':client.connectionInfo[0]}</Text>
         {!client.online && <>
           {!!client.connectionInfo[1] && <Text style={s.muted}>{client.connectionInfo[1]}</Text>}
-          <Button title="重试" onPress={()=>client.retryNow()}/>
+          {client.canRetry && <Button title="重试" onPress={()=>client.retryNow()}/>}
         </>}
       </View>
     </Sheet>}
@@ -306,7 +344,7 @@ function Screens() {
           <Text style={[s.caption, { flexShrink: 1 }]}>{client.connectionInfo[0]}{client.cause && client.reconnecting ? ' · 自动重连中' : ''}</Text>
           <Icon name="chevron.right" size={10} color={colors.muted}/>
         </Pressable>
-        {client.reconnecting && !!client.cause && <Pressable style={s.tap} accessibilityRole="button" onPress={() => client.retryNow()}>
+        {client.canRetry && client.reconnecting && !!client.cause && <Pressable style={s.tap} accessibilityRole="button" onPress={() => client.retryNow()}>
           <Text style={s.kicker}>重试</Text></Pressable>}
       </View>}
     </View>
@@ -317,13 +355,24 @@ function Screens() {
         <ScrollView key={page} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
           {pairing ? <Pair client={client}/> : page === '设置' ? <>
             <Text style={s.heading}>设备与连接</Text>
-            {client.online && <Text style={s.muted}>{path} · 已加密</Text>}
+            <Text style={s.caption}>Clef iOS {Constants.nativeAppVersion} ({Constants.nativeBuildVersion})</Text>
+            {client.online && <>
+              {!!client.hostVersion && <Text style={s.caption}>Clef Mac {client.hostVersion.version} ({client.hostVersion.build})</Text>}
+              <Text style={s.muted}>{path} · 已加密 · 通信协议 v{client.protocolVersion}</Text>
+            </>}
+            {!!client.updated && <Text style={s.caption}>最近同步 · {new Date(client.updated).toLocaleString()}</Text>}
             {client.computers.map(c => <ComputerCard key={c.deviceId} client={client} computer={c} remote={()=>control(c.deviceId)}/>)}
             <Button title="配对其他电脑" icon="plus" quiet onPress={() => { client.disconnect(); navigate('配对') }}/>
-            <Text style={s.muted}>手机进入后台后会暂停连接，回到前台时自动同步最新进展。</Text>
+            <Text style={s.muted}>短暂离开会保留连接，回到前台时自动核对最新进展。</Text>
           </> : <Decisions client={client}/>}
         </ScrollView>)}
-      {home ? composer : floating && !selected.external &&
+      {previewChat ? <>
+        <ScrollView contentContainerStyle={s.content}><ChatPreview chat={previewChat}/></ScrollView>
+        <View style={[s.row,{justifyContent:'space-between',paddingHorizontal:sizes.margin}]}>
+          <Tap style={s.tap} accessibilityLabel="查看连接状态" onPress={()=>showConnection(true)}><Text style={s.caption}>{client.connectionInfo[0]}</Text></Tap>
+          <Tap style={s.tap} onPress={()=>navigate('首页')}><Text style={s.kicker}>返回首页</Text></Tap>
+        </View>
+      </> : home ? composer : floating && !selected.external &&
         <Dock top={top} measure={measureBottom}>{composer}</Dock>}
       </View>
     {alert && <Pressable style={[s.row,{position:'absolute',top:floating?top:0,left:12,right:12,minHeight:48,zIndex:4,padding:10,borderRadius:12,backgroundColor:colors.selection}]}
@@ -333,7 +382,7 @@ function Screens() {
       <Text style={s.kicker}>{alert.text}</Text><Icon name="chevron.right" size={12}/>
     </Pressable>}
     </PageView>
-    {tools && !pairing && <ChatTools key={tools.kind+(tools.session?.session||'')} client={client} page={tools} notify={notify} onInsert={focusComposer}
+    {tools && !pairing && <ChatTools key={tools.kind+(tools.session?.session||'')} client={client} page={tools} bars={{top,bottom}} notify={notify} onInsert={focusComposer}
       childrenList={selected && tasks.length ? ()=>{
         openTools(undefined)
         if(client.selected===selected.session)setPanel(openList(selected.session,tasks))

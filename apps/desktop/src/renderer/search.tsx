@@ -7,7 +7,7 @@ import {
 } from '@clef/desktop-ui'
 import type { SearchHit, SessionInfo } from '@clef/contracts'
 import type { Route, SessionRow } from '../ports'
-import { activityLabel, type Master, type Overview, type TreeRun, type View } from './model'
+import { activityLabel, type Master, type Overview, type TreeRun, useSessionView } from './model'
 import { dot, runName, sessionRoute } from './tree'
 import { TaskStatus } from './dispatch-panel'
 import { useSearch } from './files'
@@ -46,10 +46,11 @@ function Snippet({ hit }: { hit: SearchHit }) {
   return <>{hit.before}<mark>{hit.match}</mark>{hit.after}</>
 }
 
-function Preview({ result, view, open, inspect, navigate, preview }: Pick<Props, 'inspect' | 'navigate' | 'preview'> & {
-  result: Result; view: View; open(): void
+function Preview({ result, model, open, inspect, navigate, preview }: Pick<Props, 'model' | 'inspect' | 'navigate' | 'preview'> & {
+  result: Result; open(): void
 }) {
   const { row, hit, master, run, project } = result
+  const view = useSessionView(model, row.session)
   const [tab, select] = useState('preview')
   const [info, set] = useState<SessionInfo>()
   const [error, fail] = useState(false)
@@ -234,7 +235,7 @@ export default function GlobalSearch({ route, title, model, projects, rows, visi
         <span className="stretch"/><kbd>↑</kbd><kbd>↓</kbd>{t('选择', 'Select')}<i/><kbd>↵</kbd>{t('打开', 'Open')}
       </footer>
     </main>
-    {right && (current ? <Preview key={current.row.session} result={current} view={model.view(current.row.session)}
+    {right && (current ? <Preview key={current.row.session} result={current} model={model}
       open={() => open(current)} {...{ inspect, navigate, preview }}/> : <aside className="right-panel"><PanelResizer side="right"/></aside>)}
   </>
 }

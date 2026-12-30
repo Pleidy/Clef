@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { decodeFrames, encodeFrame, startHost } from '../src/index.js'
@@ -24,7 +25,7 @@ const env = () => ({ HOME: dir, TMPDIR: dir, PATH: '/usr/bin:/bin' })
 const base64 = (text: string) => Buffer.from(text).toString('base64')
 
 beforeEach(context => {
-  dir = mkdtempSync('/tmp/com.clef.app-')
+  dir = mkdtempSync(join(tmpdir(), 'com.clef.app-'))
   registry = new ProcessRegistry(context.task.name)
 })
 

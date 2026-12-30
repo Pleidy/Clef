@@ -1,4 +1,3 @@
-.running-line {height:32px;flex:none;font-size:12px;white-space:nowrap;overflow:hidden}
 .dispatch-list i,.agent-tree i,.child-title i {display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--clef-blue);flex:none}
 :is(.dispatch-list,.agent-tree,.child-title) i[data-state=completed]{background:var(--clef-green)}
 :is(.dispatch-list,.agent-tree,.child-title) i:is([data-state=failed],[data-state=stopped]){background:var(--clef-red)}
@@ -33,8 +32,19 @@
 .step-row:hover {color:var(--clef-ink)}
 .op-detail pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--clef-panel);border-radius:7px;padding:10px 12px;margin:4px 0;font:12px/20px var(--mono)}
 .op-detail .cf-command {overflow:auto}
-.running-line {color:var(--clef-muted);line-height:20px}
+.running-line [role=status] {min-width:0}
+.running-content,.running-dots {display:flex;align-items:center;min-width:0;gap:8px}
+.running-dots {gap:3px;flex:none}
+.running-dots i {width:4px;height:4px;border-radius:50%;background:var(--clef-accent)}
+.running-content time {flex:none;font-size:inherit;color:inherit}
+@media (prefers-reduced-motion:no-preference) {
+  .running-line[data-ticking] .running-dots i {animation-name:running-dot;animation-duration:1.2s;animation-iteration-count:infinite}
+  .running-dots i:nth-child(2) {animation-delay:.14s}
+  .running-dots i:nth-child(3) {animation-delay:.28s}
+}
+@keyframes running-dot {
+  0%,60%,100% {opacity:.45;transform:translateY(0)}
+  30% {opacity:1;transform:translateY(-3px)}
+}
 .dispatch-list button,.dispatch-list b {gap:9px;min-height:31px;line-height:20px;color:var(--clef-soft)}
 .dispatch-list button:hover {background:var(--clef-panel)}
-.running-line.planned span:not(.clip),.external-status:has(.planned)>:is(.clip,button) {flex:none;white-space:nowrap}
-.external-status .running-line.planned {min-width:0;flex:0 1 auto}

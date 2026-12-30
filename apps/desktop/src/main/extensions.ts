@@ -20,6 +20,7 @@ type Desktop = {
   watch(ids:string[]|null):void
   sessions():Sessions|undefined
   navigate(route:Route):void
+  openLink(href:string):Promise<unknown>
   popup():boolean
   running():number
   locked():boolean
@@ -53,7 +54,7 @@ type Runtime = {
     expanded():boolean
     dispose():void
     redraw():void
-    tray():{title:string;tooltip:string;image():Electron.NativeImage|undefined}
+    tray():{key:string;title:string;tooltip:string;image():Electron.NativeImage|undefined}
   }
   command?(value:unknown):unknown
   suspend?(paused:boolean):void | Promise<void>

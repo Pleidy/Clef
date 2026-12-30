@@ -21,7 +21,7 @@ export const shellRequest = z.discriminatedUnion('method', [
   z.strictObject({ method: z.literal('openLink'), href: z.url({ protocol: /^(clef|file|https?)$/ }) }),
   z.strictObject({ method: z.literal('codexHistoryRoots'), edit: z.union([z.literal('add'), z.strictObject({ remove: id })]).optional() }),
   z.strictObject({ method: z.literal('pageError'), name: z.string(), stack: z.string() }),
-  z.strictObject({ method: z.literal('preferences'), masterCopies: z.boolean().optional(), worktrees: z.enum(['choose','default']).optional(), policy: z.enum(['parallel', 'queue', 'worktree']).optional() }),
+  z.strictObject({ method: z.literal('preferences'), externalDiscovery:z.boolean().optional(), masterCopies: z.boolean().optional(), worktrees: z.enum(['choose','default']).optional(), policy: z.enum(['parallel', 'queue', 'worktree']).optional() }),
   z.strictObject({ method: z.literal('selectProject'), path: id.refine(isAbsolute).optional() }),
   z.strictObject({ method: z.literal('providerPath'), driver: Driver, path: z.string().optional() }),
   z.strictObject({ method: z.enum(['integrationPaths', 'readActivity', 'quit', 'finishWelcome', 'storage', 'reclaim', 'awayActivity', 'dictate',
@@ -87,6 +87,7 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
             title: t('选择项目外的工作树目录', 'Choose a worktree folder outside the project'), properties: ['openDirectory', 'createDirectory']
           })).filePaths[0] : undefined
           const settings = await store.read()
+          if(call.externalDiscovery!=null){settings.externalDiscovery=call.externalDiscovery;await store.write(settings)}
           if (call.masterCopies != null) {
             settings.masterCopies = call.masterCopies
             await store.write(settings)
@@ -101,7 +102,7 @@ export function shellActions(directory: string, store: SettingsStore, local: Loc
             await manage.dispatch({ method: 'projects' })
           }
           const { project, muted = [], workspaceConflictPolicy = 'parallel' } = settings
-          return { project, shortcut, muted, masterCopies: settings.masterCopies, worktreeRoot: settings.worktreeRoot, workspaceConflictPolicy, login: app.getLoginItemSettings().openAtLogin } satisfies Preferences
+          return { project, shortcut, muted, externalDiscovery:settings.externalDiscovery, masterCopies: settings.masterCopies, worktreeRoot: settings.worktreeRoot, workspaceConflictPolicy, login: app.getLoginItemSettings().openAtLogin } satisfies Preferences
         }
         case 'providerPath': {
           const settings = await store.read()

@@ -11,6 +11,7 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 export function desktopPeer(ledger: Ledger, session: WireSession, extensions?: ReturnType<typeof import('../extensions/control.ts').engineExtensions>) {
   let closed = false
   let pool: Awaited<ReturnType<Ledger['terminals']>>
+  let stopFeed:(()=>void)|undefined
   let consumerId: string
   const send = (message: ShellMessage) => { if (!closed) session.send(message) }
   const push = (event: TerminalEvent) => send({ type: 'desktop.terminal', event })
@@ -88,6 +89,7 @@ export function desktopPeer(ledger: Ledger, session: WireSession, extensions?: R
   const update = () => { void ledger.serial(refresh).catch(() => session.close()) }
   void session.closed.then(() => {
     closed = true
+    stopFeed?.()
     extensions?.unsubscribe(send)
     ledger.listeners.delete(update)
     output.quickListeners.delete(quickChanged)
@@ -99,10 +101,15 @@ export function desktopPeer(ledger: Ledger, session: WireSession, extensions?: R
   let tail = Promise.resolve()
   return ({ action, requestId, project }: ShellRequest) => {
     if (action.kind === 'readActivity') return readActivity(requestId, action.away)
-    if (action.kind === 'storage') return ledger.files.storage(action.reclaim).then(usage =>
-      send({ type: 'desktop.storage', requestId, usage }))
+    if (action.kind === 'storage') {
+      const job = ledger.files.storage(action.reclaim)
+      ledger.track(job)
+      void job.then(usage => send({ type: 'desktop.storage', requestId, usage }), () => session.close())
+      return
+    }
     if (action.kind === 'notices') {
       extensions?.subscribe(send)
+      stopFeed??=ledger.admin.feed.subscribe(send)
       consumerId = action.consumerId
       ledger.prefs.listeners.add(preferences)
       ledger.settingsListeners.add(settings)

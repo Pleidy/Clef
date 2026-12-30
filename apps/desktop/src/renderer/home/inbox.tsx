@@ -10,7 +10,7 @@ import { requestText, noticeRoute, stepTitle, type Route, type SessionRow } from
 import { useReply } from '../reply-drafts'
 import { useActivity } from './activity'
 import { t } from '../language'
-import type { Overview } from '../model'
+import { type Overview, useSessionView } from '../model'
 import { SessionPanel } from '../panel'
 import { Icon } from '../ui'
 import { Request } from '../request'
@@ -100,7 +100,7 @@ export default function Inbox({ route, needs, notices, navigate, tree, records, 
   function mute(item: PendingNotice) {
     return <button className="mute" onClick={() => window.clef.mute(item.project, true).then(() => say(t('此项目已静音，可在设置 > 项目中恢复。', 'Project muted. Unmute it in Settings > Projects.')))}>{t('静音', 'Mute')}</button>
   }
-  const view = row && model.view(row.session)
+  const view = useSessionView(model, row?.session)
   const files = current && view?.turns.get(current.turnId)?.changes?.files
   return <>
     <main className="home-page home-inbox"><div>

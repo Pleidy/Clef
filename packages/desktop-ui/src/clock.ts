@@ -12,8 +12,10 @@ export function useVisibleClock(ref: RefObject<HTMLElement | null>, live: boolea
   const [now, update] = useState(Date.now)
   useEffect(() => {
     if (!live) return
+    const element = ref.current!
     let inView = false
     function sync() {
+      element.toggleAttribute('data-ticking', inView && !document.hidden)
       if (inView && !document.hidden) {
         update(Date.now())
         clocks.add(update)
@@ -30,7 +32,7 @@ export function useVisibleClock(ref: RefObject<HTMLElement | null>, live: boolea
       inView = entry.isIntersecting
       sync()
     })
-    observer.observe(ref.current!)
+    observer.observe(element)
     document.addEventListener('visibilitychange', sync)
     return () => {
       observer.disconnect()

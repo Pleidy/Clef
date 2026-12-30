@@ -1,12 +1,14 @@
+import { Sessions } from '../../main/sessions'
 import type { MetricSnapshot } from './types'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { GaugeFeed } from './gauge-feed'
 import { hash } from './metrics-index'
 import { activity } from '../../main/task-activity'
 import { readInfo, readTurnResult } from '../../main/task-ipc'
-import { panelContains, panelLayout, panelHeight, panelUsage, panelQuotas, gaugeBounds, gaugeModel, gaugeSize } from './gauge-model'
+import { cardUpdates, panelContains, panelLayout, panelUsage, panelQuotas, gaugeBounds, gaugeModel, gaugeSize } from './gauge-model'
 import { defaults, mergeSettings } from './source-defaults'
-import { quotaKey } from './metric-sources'
+import { trayFlags } from './meter'
+import { critical, quotaKey } from './metric-sources'
 import { displayModel, coordination, type SessionRow } from '../../ports'
 import type { AdminResult, DesktopNotice, ProviderAdminCommand } from '@clef/contracts'
 
@@ -24,6 +26,17 @@ function sample() {
       {title:'other session',provider:'',phase:'waiting',rate:0}],
   } as MetricSnapshot
 }
+
+it('keys the tray by theme and each enabled critical column at 95%',()=>{
+  expect([null,94,95,100].map(critical)).toEqual([false,false,true,true])
+  const s=sample()
+  s.cpu=95
+  expect(trayFlags(s,false,false)).toEqual(['','','1',''])
+  s.memory=96
+  expect(trayFlags(s,false,true)).toEqual(['','1','1','1'])
+  s.settings.cpu=false
+  expect(trayFlags(s,false,true)).toEqual(['','1','','1'])
+})
 
 it('shows the pinned window, system load and silent sessions without exposing session titles in the compact view', () => {
   const s = sample()
@@ -63,8 +76,6 @@ it('keeps all sessions scrollable, handles disabled glow and uses only the exist
 })
 
 it('migrates old size presets, restores exact diameters and rejects corrupt preferences', () => {
-  expect(mergeSettings('/test', {floating:true}).gaugeDetail).toBe(false)
-  expect(mergeSettings('/test', {gaugeDetail:true}).gaugeDetail).toBe(true)
   for (const [value, expected] of [
     ['small',127], ['medium',144], ['large',173], [undefined,144], ['unknown',144],
     [NaN,144], [Infinity,144], [42,64], [450,200], [95.6,96], [83,83],
@@ -105,37 +116,18 @@ it('keeps the dial round at all sizes with or without traffic and leaves headroo
   expect(sweep(500)).toBeLessThan(1)
 })
 
-const empty={quotas:0,expanded:false,lines:0,results:0,requests:0,providers:0,week:false}
-it('fits only populated sections and drops the week before the provider distribution',()=>{
-  const idle=(room:number,parts:Partial<typeof empty>)=>panelHeight(room,0,0,{...empty,...parts})
-  expect(idle(900,{}).height).toBe(122)
+const empty={quotas:0,lines:0,results:0,requests:0,providers:0,week:false}
+const area={x:0,y:0,width:1440,height:900}
+const dial={x:1296,y:750,width:116,height:116}
+it('sizes a single strip independently of the scrollable info window',()=>{
   const weekly=sample()
   weekly.quotas[0].window='weekly'
-  const quotas=panelQuotas(weekly,false)
-  expect(quotas).toMatchObject([{windows:[{period:'weekly',left:0.4}]}])
-  expect(idle(900,{quotas:quotas.length}).height).toBe(219)
-  expect(idle(900,{lines:1}).height).toBe(204)
-  expect(idle(900,{lines:3,results:3}).height).toBe(353)
-  expect(idle(900,{requests:3}).height).toBe(402)
-  expect(idle(900,{requests:5}).height).toBe(402)
-  const all={quotas:2,lines:3,results:3,providers:3,week:true}
-  expect(idle(900,all)).toMatchObject({height:710,week:true,distribution:true})
-  expect(idle(640,all)).toMatchObject({height:587,week:false,distribution:true})
-  expect(idle(480,all)).toMatchObject({height:480,week:false,distribution:false})
-  expect(panelHeight(640,1,0,{...empty,...all})).toMatchObject({height:234,week:false,distribution:false})
-  expect(panelHeight(640,1,0,{...empty,...all,expanded:true}).height).toBe(465)
-})
-
-it.each([
-  [642,1,0,480], [642,1,1,356], [642,4,0,476], [642,4,1,392],
-  [560,1,0,398], [560,1,1,274], [560,4,0,434], [560,4,1,310],
-])('fits the footer in %i px with %i detail cards and %i approvals',(room,count,requests,sessions)=>{
-  const parts={...empty,quotas:1,lines:3,results:3,requests}
-  const fixed=(count===1?122:86)+124*requests+40
-  expect(panelHeight(room,count,count,parts)).toMatchObject({height:fixed+sessions,sessions})
-  expect(panelHeight(room,count,count,{...parts,expanded:true})).toMatchObject({
-    height:room,sessions:Math.max(240,room-fixed-231),
-  })
+  expect(panelQuotas(weekly)).toMatchObject([{windows:[{period:'weekly',left:0.4}]}])
+  const all={quotas:2,lines:3,results:3,providers:3,week:true,requests:2}
+  for (const [n,width] of [[0,420],[1,420],[2,744],[3,1036],[4,1216],[7,1216]]) {
+    expect(panelLayout(area,dial,n,'live',all)).toMatchObject({bounds:{width},columns:Math.min(4,n)})
+    expect(panelLayout(area,dial,n,'info',all)).toMatchObject({bounds:{width:500,height:754},columns:0})
+  }
 })
 
 it('combines today’s Clef and local usage and keeps missing calendar days at zero',()=>{
@@ -154,7 +146,7 @@ it('routes only current Clef results, using cached first sentences without readi
     rows.set(String(i),{session:String(i),turnId:'t'+i,run:'r',updatedAt:i+1,title:state,state,reused:i===4?true:undefined} as SessionRow)
   }
   const query=vi.fn()
-  const feed=new GaugeFeed(rows,query,vi.fn(),()=>({turnResult:(id:string)=>id==='3'?'保存成功。第二句。':undefined} as unknown as import('../../main/sessions').Sessions),vi.fn())
+  const feed=new GaugeFeed(rows,query,vi.fn(),()=>({turn:(id:string)=>id==='3'?{result:'保存成功。第二句。'}:undefined} as unknown as import('../../main/sessions').Sessions),vi.fn())
   feed.update({...sample(),agents:[]},false,100)
   const {finished}=feed.sections(false,100)
   expect(finished.map(r=>[r.state,r.result])).toEqual([['completed','保存成功。'],['failed',''],['stopped','']])
@@ -173,7 +165,7 @@ it('reads only visible results of never-opened sessions once, including a failed
   const feed=new GaugeFeed(rows,vi.fn(),vi.fn(),()=>undefined,changed)
   const s={...sample(),agents:[]}
   feed.update(s,false,100)
-  feed.sections(false,100)
+  feed.sections(false,100,false)
   expect(read).not.toHaveBeenCalled()
   const results=()=>feed.sections(false,100,true).finished.map(r=>r.result)
   expect(results()).toEqual(['','',''])
@@ -188,44 +180,14 @@ it('reads only visible results of never-opened sessions once, including a failed
   feed.close()
 })
 
-it('shares an unsubscribed brief card’s completion with recent sessions',async()=>{
-  const row={session:'s',turnId:'t',state:'running',title:'任务'} as SessionRow
-  const read=vi.mocked(readTurnResult).mockClear().mockResolvedValueOnce('已保存。第二句。')
-  const feed=new GaugeFeed(new Map([['s',row]]),vi.fn(),vi.fn(),()=>undefined,vi.fn())
-  const s={...sample(),agents:[]}
-  feed.update(s,false,100)
-  feed.select(0,1,false)
-  row.state='completed'
-  feed.update(s,false,200)
-  feed.cards(false,200)
-  await Promise.resolve()
-  expect(feed.cards(false,200)[0].progress).toBe('已保存。')
-  feed.update(s,false,8200)
-  expect(feed.sections(false,8200).finished[0].result).toBe('已保存。')
-  expect(read).toHaveBeenCalledExactlyOnceWith('t')
-  feed.close()
-})
-
-const area={x:0,y:0,width:1440,height:900}
-const dial={x:1296,y:750,width:116,height:116}
-it('sizes both modes from the visible count and clamps the last page',()=>{
-  for (const [n,width,height] of [[0,420,122],[1,444,638],[2,782,562],[3,1102,562],[4,1310,562],[7,1310,562]]) {
-    expect(panelLayout(area,dial,n,false,0,empty).bounds).toMatchObject({width:n?500:420,height:122+72*n})
-    expect(panelLayout(area,dial,n,true,0,empty)).toMatchObject({bounds:{width,height},columns:Math.min(4,n),end:Math.min(4,n)})
-  }
-  expect(panelLayout(area,dial,7,true,1,empty)).toMatchObject({start:4,end:7})
-  expect(panelLayout(area,dial,4,true,1,empty)).toMatchObject({start:0,end:4})
-})
-
-it('fits four corners and reduces the number of columns before shrinking the body',()=>{
+it('anchors both modes within the display',()=>{
   for (const x of [0,1324]) for (const y of [0,784]) {
-    const b=panelLayout(area,{...dial,x,y},4,true,0,empty).bounds
+    const b=panelLayout(area,{...dial,x,y},4,'live',empty).bounds
     expect(x ? b.x+b.width : b.x).toBe(x ? 1428 : 12)
     expect(y ? b.y+b.height : b.y).toBe(y ? 788 : 112)
   }
   const left={x:-860,y:24,width:860,height:540}
-  expect(panelLayout(left,{...dial,x:-860,y:24},7,true,2,empty)).toMatchObject({columns:2,start:4,end:6,bounds:{x:-848,y:136,width:782,height:428}})
-  expect(panelLayout({...left,width:400},{...dial,x:-860,y:24},4,true,0,empty).bounds.width).toBe(388)
+  expect(panelLayout(left,{...dial,x:-860,y:24},7,'live',empty)).toMatchObject({columns:4,bounds:{x:-860,y:136,width:860,height:428}})
 })
 
 it('orders pending first, ignores rate changes and holds results eight seconds and through hover',()=>{
@@ -234,8 +196,7 @@ it('orders pending first, ignores rate changes and holds results eight seconds a
   const feed=new GaugeFeed(rows,vi.fn(),vi.fn(),()=>undefined,vi.fn())
   const set=(id:string,startedAt:number,state:string)=>rows.set(id,{title:id,turnId:id,session:id,startedAt,state,provider:'codex'} as SessionRow)
   const titles=(now:number,hover=false)=>{
-    const count=feed.update(s,hover,now)
-    feed.select(0,count,false)
+    feed.update(s,hover,now)
     return feed.cards(false,now).map(a=>a.title)
   }
   set('b',100,'running')
@@ -250,7 +211,7 @@ it('orders pending first, ignores rate changes and holds results eight seconds a
   expect(titles(8699)).toHaveLength(3)
   set('d',8500,'running')
   const pointer={x:400,y:200}
-  const hovered=(detail:boolean)=>panelContains(panelLayout(area,dial,3,detail,0,empty).bounds,pointer)
+  const hovered=(detail:boolean)=>panelContains(panelLayout(area,dial,3,detail?'live':'info',empty).bounds,pointer)
   expect(titles(8700,hovered(true))).toEqual(['c','a','b'])
   expect(titles(8701,hovered(false))).toEqual(['c','d'])
   feed.close()
@@ -265,7 +226,7 @@ it('matches only the native hash and sends no identifiers, commands or markup to
   const s=sample()
   s.agents=['native-id','other'].map(id=>({sid:hash(id),provider:'',title:'Claude Desktop · 12345',rate:3,at:10}))
   feed.update(s,false,100)
-  feed.select(0,2,false)
+  feed.select(0,2,true)
   await Promise.resolve()
   const cards=feed.cards(false,100)
   expect(cards[0]).toMatchObject({title,open:true})
@@ -280,12 +241,16 @@ it('matches only the native hash and sends no identifiers, commands or markup to
   expect(watch).toHaveBeenLastCalledWith(null)
 })
 
+const sessionData=()=>({
+  turn:()=>({turnId:'t',sessionId:'s',progress:['running']}),turnDecisions:()=>[],turnBlocks:()=>[],
+}) as unknown as import('../../main/sessions').Sessions
+
 const command='ls **/*.ts `pwd` /tmp/attachments/id/demo.ts\n# [log](out.txt)'
 
-it('uses engine approval and form payloads and displays the delegated request without local attachments',async()=>{
+it('uses engine approval and form payloads and passes the original request to the shared attachment renderer',async()=>{
   const path='/tmp/attachments/00000000-0000-0000-0000-000000000000/demo.png'
   const row={session:'s',turnId:'t',title:'检查布局',provider:'codex',state:'waiting',pending:1} as SessionRow
-  const feed=new GaugeFeed(new Map([['s',row]]),vi.fn(),vi.fn(),()=>undefined,vi.fn())
+  const feed=new GaugeFeed(new Map([['s',row]]),vi.fn(),vi.fn(),sessionData,vi.fn())
   const s=sample()
   s.agents=[]
   const fields=['选择范围','选择分支'].map((label,i)=>({fieldId:String(i),label,type:'text',required:true}))
@@ -297,59 +262,107 @@ it('uses engine approval and form payloads and displays the delegated request wi
     const {requests}=feed.sections(false,100)
     expect(requests[0].question).toBe(text)
     expect(feed.route(requests[0].key)).toMatchObject({sessionId:'s',turnId:'t'})
-    expect(feed.cards(false,100)).toHaveLength(0)
+    expect(feed.cards(false,100)).toMatchObject([{phase:'waiting'}])
   }
   row.pending=0
   row.state='running'
   feed.update(s,false,100)
   vi.mocked(readInfo).mockResolvedValueOnce({turns:[{turnId:'t',input:coordination.zh+'\n检查布局\n附件 · '+path}]})
   feed.select(0,1,true)
-  expect(feed.cards(false,100)[0].answer).toBe('正在读取…')
+  expect(feed.cards(false,100)[0].placeholder).toBe('正在读取…')
   await Promise.resolve()
-  expect(feed.cards(false,100)[0].user).toBe('检查布局')
-  feed.select(0,1,false)
+  expect(feed.cards(false,100)[0].body).toMatchObject({info:{turns:[{input:coordination.zh+'\n检查布局\n附件 · '+path}]}})
+  feed.select(0,0,true)
   vi.mocked(readInfo).mockRejectedValueOnce(Error())
   feed.select(0,1,true)
-  await vi.waitFor(()=>expect(feed.cards(false,100)[0].answer).toBe('暂时读不到对话内容'))
+  await vi.waitFor(()=>expect(feed.cards(false,100)[0].placeholder).toBe('暂时读不到对话内容'))
   feed.close()
 })
 
-it('reads only visible brief activities, at most eight, without subscribing to or fetching the conversation',()=>{
-  const rows=new Map<string,SessionRow>()
-  const watch=vi.fn()
-  const feed=new GaugeFeed(rows,vi.fn(),watch,()=>undefined,vi.fn())
-  const s=sample()
-  s.agents=[]
-  for(let i=0;i<10;i++) rows.set(String(i),{session:String(i),turnId:String(i),state:'running',title:'任务',provider:'codex'} as SessionRow)
-  const stop=vi.fn()
-  vi.mocked(readInfo).mockClear()
-  vi.mocked(activity).mockClear().mockImplementation((_,id,_live,send)=>{
-    send({steps:[{id,kind:'tool',title:'pnpm test',command:'pnpm test',status:'running'}],
-      plan:id==='0'?{steps:[{title:'**核对布局**',status:'in_progress'}]}:undefined,images:[],messages:[]})
-    return stop
-  })
-  feed.update(s,false,100)
-  feed.select(0,10,false)
-  expect(activity).toHaveBeenCalledTimes(8)
-  expect(feed.cards(false,100).slice(0,2).map(c=>c.progress)).toEqual(['1/1 · 核对布局','pnpm test'])
-  feed.select(7,10,false)
-  expect(stop).toHaveBeenCalledTimes(7)
-  expect(activity).toHaveBeenCalledTimes(10)
-  expect(watch).toHaveBeenCalledWith([])
-  expect(readInfo).not.toHaveBeenCalled()
+it('reuses the body across clock ticks and invalidates it for blocks, child rows and release',async()=>{
+  const row={session:'s',turnId:'t',title:'检查',provider:'codex',state:'running',startedAt:1} as SessionRow
+  const rows=new Map([['s',row]])
+  const turn=sessionData().turn('s','t')
+  let block={turnId:'t',text:'first',version:1}
+  const sessions={turn:()=>turn,turnBlocks:()=>[block],turnDecisions:()=>[]} as unknown as Sessions
+  const feed=new GaugeFeed(rows,vi.fn(),vi.fn(),()=>sessions,vi.fn())
+  vi.mocked(readInfo).mockResolvedValueOnce({turns:[{turnId:'t',input:'检查'}]})
+  feed.update({...sample(),agents:[]},false,100)
+  feed.select(0,1,true)
+  const loading=feed.cards(false,100)[0]
+  await Promise.resolve()
+  const sent=new Map<number,number>()
+  const send=(now:number)=>cardUpdates(feed.cards(false,now),sent)[0]
+  const first=send(100)
+  expect(first.body).toBeDefined()
+  expect(first.bodyRev).not.toBe(loading.bodyRev)
+  const tick=send(1100)
+  expect(tick.rev).not.toBe(first.rev)
+  expect(tick.bodyRev).toBe(first.bodyRev)
+  expect(tick.reuseBody).toBe(true)
+  expect(tick.body).toBeUndefined()
+  block={turnId:'t',text:'next',version:2}
+  const updated=send(1100)
+  expect(updated.bodyRev).not.toBe(tick.bodyRev)
+  expect(updated.body).toMatchObject({messages:[block]})
+  rows.set('child',{...row,session:'child',masterSessionId:'s'})
+  const child=send(1100)
+  expect(child.bodyRev).not.toBe(updated.bodyRev)
+  expect(child.body?.children).toHaveLength(1)
+  feed.select(0,0,true)
+  const released=send(1100)
+  expect(released.bodyRev).not.toBe(child.bodyRev)
+  expect(released.reuseBody).toBeUndefined()
+  expect(released.body).toBeUndefined()
+  expect(sent.size).toBe(0)
   feed.close()
-  expect(stop).toHaveBeenCalledTimes(10)
+})
+
+it('keeps shells across the strip and subscribes only to visible sessions',async()=>{
+  const rows=new Map<string,SessionRow>()
+  const watch=vi.fn(),stop=vi.fn()
+  const feed=new GaugeFeed(rows,vi.fn(),watch,sessionData,vi.fn())
+  const s={...sample(),agents:[]}
+  for(let i=0;i<6;i++) rows.set(String(i),{session:String(i),turnId:String(i),state:'running',title:'任务',provider:'codex'} as SessionRow)
+  vi.mocked(readInfo).mockClear().mockImplementation(async c=>({turns:[{turnId:'sessionId' in c?c.sessionId:''}]}))
+  vi.mocked(activity).mockClear().mockReturnValue(stop)
+  feed.update(s,false,100)
+  const loaded=()=>feed.cards(false,100).map(c=>!!c.body)
+  feed.select(0,4,true)
+  await Promise.resolve()
+  expect(loaded()).toEqual([true,true,true,true,false,false])
+  feed.select(2,6,true)
+  await Promise.resolve()
+  expect(loaded()).toEqual([false,false,true,true,true,true])
+  expect(stop).toHaveBeenCalledTimes(2)
+  expect(watch).toHaveBeenLastCalledWith(['2','3','4','5'])
+  expect(readInfo).toHaveBeenCalledTimes(6)
+  feed.close()
+  expect(stop).toHaveBeenCalledTimes(6)
+  expect(watch).toHaveBeenLastCalledWith(null)
   vi.mocked(activity).mockReset()
 })
 
-it('keeps running commands verbatim in brief progress, steps and details for Clef and external sessions',async()=>{
-  const row={session:'s',turnId:'t',title:'检查',provider:'codex',state:'running'} as SessionRow
+it('omits a master waiting only for its active child even during hover',()=>{
+  const parent={session:'p',turnId:'p',state:'running',title:'Parent'} as SessionRow
+  const child={session:'c',turnId:'c',state:'running',masterSessionId:'p',title:'Child'} as SessionRow
+  const feed=new GaugeFeed(new Map([['p',parent],['c',child]]),vi.fn(),vi.fn(),sessionData,vi.fn())
+  const s={...sample(),agents:[]}
+  expect(feed.update(s,false,100)).toBe(2)
+  parent.activity='waitingForAgents'
+  expect(feed.update(s,true,101)).toBe(1)
+  expect(feed.cards(false,101)[0].title).toBe('Child')
+  feed.close()
+})
+
+it('uses running labels and preserves structured steps for Clef and external cards',async()=>{
+  const row={session:'s',turnId:'t',title:'检查',provider:'codex',state:'running',startedAt:1} as SessionRow
   const session={nativeId:'id',driver:'codex',title:'检查',cwd:'/tmp',updatedAt:0,origin:'tui',writer:null} as const
   const query=async(c:ProviderAdminCommand):Promise<AdminResult>=>c.kind==='history' ?
     {kind:'history',sessions:[session],next:null} :
     {kind:'detail',session,next:null,messages:[{role:'assistant',text:'',meta:{tools:[{name:'exec_command',summary:command,status:'done'}]}}],
       live:{active:true,tools:[{name:'exec_command',summary:command,status:'running'}]}}
-  const feed=new GaugeFeed(new Map([['s',row]]),query,vi.fn(),()=>undefined,vi.fn())
+  const feed=new GaugeFeed(new Map([['s',row]]),query,vi.fn(),sessionData,vi.fn())
   const s=sample()
   s.agents=[{sid:hash('id'),provider:'',title:'Codex',at:2,rate:0}]
   vi.mocked(activity).mockImplementation((_,id,_live,send)=>{
@@ -358,15 +371,16 @@ it('keeps running commands verbatim in brief progress, steps and details for Cle
   })
   vi.mocked(readInfo).mockResolvedValueOnce({turns:[{turnId:'t',input:'检查'}]})
   feed.update(s,false,100)
-  feed.select(0,2,false)
-  await Promise.resolve()
-  feed.select(0,2,false)
-  await vi.waitFor(()=>expect(feed.cards(false,100).map(c=>c.progress)).toEqual([command,command]))
   feed.select(0,2,true)
-  for (const card of feed.cards(false,100)) {
-    expect(card.note).toBe(command)
-    expect(card.steps[0].title).toBe(card.source.startsWith('Clef')?'运行了 '+command:command)
-  }
+  await Promise.resolve()
+  feed.select(0,2,true)
+  await vi.waitFor(()=>expect(feed.cards(false,100).map(c=>c.progress)).toEqual(['正在运行命令','正在运行命令']))
+  feed.select(0,2,true)
+  await Promise.resolve()
+  expect(feed.cards(false,100)).toMatchObject([
+    {body:{activity:{steps:[{command}]}}},
+    {body:{history:{messages:[{meta:{tools:[{summary:command}]}}]}}}
+  ])
   feed.close()
   vi.mocked(activity).mockReset()
 })
@@ -395,13 +409,13 @@ async function slowHistory(driver:'codex'|'claude'='codex') {
   return {select,read,pending,page}
 }
 
-it('keeps an in-flight external read across brief and detail mode switches',async()=>{
+it('releases an in-flight external detail on leaving live mode',async()=>{
   const {select,read,pending,page}=await slowHistory()
-  await select(0,false)
-  await select(0,true)
+  const shell=await select(0,false)
   pending.resolve(page)
-  expect((await select(0)).answer).toBe('读取完成')
-  expect(read).toHaveBeenCalledTimes(1)
+  expect(shell.body).toBeUndefined()
+  expect((await select(0)).body).toMatchObject({history:{messages:[{text:'读取完成'}]}})
+  expect(read).toHaveBeenCalledTimes(2)
 })
 
 it('refreshes five seconds after a slow first read and after the Claude cache expires',async()=>{
@@ -413,7 +427,7 @@ it('refreshes five seconds after a slow first read and after the Claude cache ex
   await select(1)
   expect(read).toHaveBeenCalledTimes(2)
   read.mockImplementationOnce(async()=>{vi.setSystemTime(Date.now()+4200);return page})
-  await select(15000)
+  await select(600000)
   await select(5000)
   expect(read).toHaveBeenCalledTimes(4)
 })
@@ -444,7 +458,7 @@ it('retries unseen histories, throttles incremental reads by cost and refreshes 
   const feed=new GaugeFeed(new Map(),query,vi.fn(),()=>undefined,vi.fn())
   const s=sample(),sid=hash('id')
   s.agents=[{sid,provider:'',title:'Antigravity · 1',rate:0,at:1}]
-  const tick=async(ms:number,full=false)=>{
+  const tick=async(ms:number,full=true)=>{
     await vi.advanceTimersByTimeAsync(ms)
     feed.update(s,false,Date.now())
     feed.select(0,1,full)
@@ -457,10 +471,12 @@ it('retries unseen histories, throttles incremental reads by cost and refreshes 
     expect(query).toHaveBeenCalledTimes(1)
     expect((await tick(1)).open).toBe(false)
     expect((await tick(10000)).open).toBe(true)
-    expect(await tick(0)).toMatchObject({progress:'读取记录',answer:'',user:''})
+    expect(await tick(0)).toMatchObject({progress:'读取记录',body:expect.any(Object)})
     const card=await tick(4999,true)
-    expect(card).toMatchObject({title:'日志',user:'检查记录',answer:'已完成\n\n查看 记录 和 结果。'})
-    expect(JSON.stringify(card)).not.toContain('/attachments/')
+    expect(card.title).toBe('日志')
+    expect(card.body).toMatchObject({history:{messages:[
+      {text:expect.stringContaining('检查记录')},{text:expect.stringContaining('task-notification')},
+      {text:expect.stringContaining('# **已完成**')}]}})
     expect(query).toHaveBeenCalledTimes(4)
     await tick(1,true)
     expect(query).toHaveBeenLastCalledWith(expect.objectContaining({kind:'detail',revision:'rev'}))
@@ -499,9 +515,9 @@ it('uses external master names and renders tool context and long reports separat
   const card=()=>feed.cards(false,100)[0]
   feed.masterTitles.set('external',title)
   feed.update(s,false,100)
-  feed.select(0,1,false)
+  feed.select(0,1,true)
   await Promise.resolve()
-  feed.select(0,1,false)
+  feed.select(0,1,true)
   await vi.waitFor(()=>expect(card()).toMatchObject({title,model:'Opus 5.6',progress:'正在输出回答'}))
   feed.chats={external:{name:'用户修改的名称'}}
   expect(card().title).toBe('用户修改的名称')
@@ -509,15 +525,62 @@ it('uses external master names and renders tool context and long reports separat
   feed.masterTitles.clear()
   expect(card().title).toBe('检查主题')
   feed.select(0,1,true)
-  expect(card().steps[0].title).toBe('使用了 desktop · inspect com.clef.app')
+  expect(card().body).toMatchObject({history:{messages:[{}, {meta:{tools:[{summary:'com.clef.app'}]}}]}})
   expect(card().progress).toBe('正在输出回答')
   answer=report
   s.agents=[]
   s.data={...s.data,finished:[{sid,state:'completed'}]}
   feed.update(s,false,100)
   feed.select(0,1,true)
-  await vi.waitFor(()=>expect(card().note).toBe('已核对所有主题色。'))
-  expect(card().answer).toContain('对话状态 69 · 检查通过')
-  expect(card().answer).not.toMatch(/\||---/)
+  await vi.waitFor(()=>expect(card().body).toMatchObject({history:{messages:[{}, {text:report}]}}))
+  feed.close()
+})
+
+it('keeps requests and completed reviews independent of the live Sessions subscription through hover',async()=>{
+  const sessions=new Sessions({} as never,vi.fn())
+  const rows=new Map<string,SessionRow>()
+  for(const [id,state] of [['a','running'],['b','running'],['merge','completed'],['approval','waiting'],['question','waiting']]){
+    rows.set(id,{session:id,title:id,turnId:id,state,provider:'codex',pending:state==='running'?0:1,
+      merge:id==='merge'?'ready':'unavailable'} as SessionRow)
+  }
+  const notices=['merge','approval','question'].map(turnId=>({turnId,decision:{
+    requestId:turnId,turnId,state:{status:'pending'},prompt:{kind:turnId==='merge'?'worktree':turnId,text:'确认操作'},
+    impact:JSON.stringify({text:'说明',preview:{}}),requestedAt:0}} as DesktopNotice))
+  const watched:string[][]=[]
+  Object.assign(sessions,{connected:true,link:{send:({body}:any)=>{
+    if(body.kind!=='subscribe')return
+    const id=body.cursor.stream.slice(8)
+    const decision=notices.find(n=>n.turnId===id)?.decision
+    queueMicrotask(()=>sessions['receive']({type:'snapshot',subscriptionId:body.subscriptionId,
+      watermark:{...body.cursor,generation:1,seq:1},items:decision?[{item:{kind:'decision',value:decision}}]:[]} as never))
+  }}})
+  sessions.watchSessions(['merge','approval','question'])
+  await Promise.resolve()
+  expect(sessions.turnDecisions('merge','merge')).toHaveLength(1)
+  const feed=new GaugeFeed(rows,vi.fn(),ids=>{
+    sessions.watchSessions(ids)
+    if(ids)watched.push(ids)
+  },()=>sessions,vi.fn())
+  const s=sample()
+  s.agents=[]
+  feed.notices=notices
+  vi.mocked(readInfo).mockResolvedValue({turns:[]})
+  for(let i=0;i<12;i++){
+    const count=feed.update(s,i%2===1,1000*i)
+    const {requests,finished}=feed.sections(false,i*1000)
+    const layout=panelLayout(area,dial,count,'live',empty)
+    feed.select(0,layout.columns,true)
+    await Promise.resolve()
+    expect([count,layout.columns,requests.length]).toEqual([4,4,2])
+    expect(requests.map(r=>r.impact)).toEqual(['',''])
+    expect(finished.map(r=>r.title)).toEqual(['merge'])
+    expect(watched).toEqual([['approval','question','a','b']])
+  }
+  expect(sessions.turnDecisions('merge','merge')).toEqual([])
+  feed.notices=[]
+  sessions.show('approval')
+  await Promise.resolve()
+  feed.update(s,false,13000)
+  expect(feed.sections(false,13000).requests).toHaveLength(0)
   feed.close()
 })

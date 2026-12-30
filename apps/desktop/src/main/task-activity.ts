@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
-import { existsSync, watch, type FSWatcher } from 'node:fs'
-import { open, readFile, realpath, stat, type FileHandle } from 'node:fs/promises'
+import { constants, existsSync, watch, type FSWatcher } from 'node:fs'
+import { open, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { shellBody, toolUpdates } from '../resources'
 import { localSocketPath } from '@clef/wire'
 import { normalizeQuestions, parseSystemNotification } from '@clef/contracts'
-import { previewBuffer, previewToolImage } from './attachment-preview'
-import { planSteps, operation, type Checklist, type TurnActivity } from '../ports'
+import { imageType, previewBuffer, previewToolImage } from './attachment-preview'
+import { claudeUpdatePrefix, planSteps, operation, type Checklist, type TurnActivity } from '../ports'
 
 // The engine streams message text and terminal bytes separately. Only extract public activity
 // fields from this turn's archive. Never forward handshake, stderr or reasoning frames.
@@ -17,7 +17,7 @@ function textContent(parts: { type: string; text: string }[]) {
 
 const formats: Record<string, string> = { '.jpg': 'jpeg', '.jpeg': 'jpeg', '.png': 'png', '.webp': 'webp', '.gif': 'gif' }
 type Picture = TurnActivity['images'][number]
-type Source = { file: string; format: string; limit: number; range?: { position: number; skip: number; size: number } }
+type Source = { file: string; format: string; limit: number; identity?: string; range?: { position: number; skip: number; size: number } }
 const sources = new Map<string, Source>()
 async function block(file: FileHandle, position: number) {
   const header = Buffer.alloc(8)
@@ -29,15 +29,20 @@ async function block(file: FileHandle, position: number) {
   return { raw: Buffer.from(await new Response(stream).arrayBuffer()), next: position+8+size }
 }
 
+const imageLimit = 64 * 1024 * 1024
+const identity = (info: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }) =>
+  [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join('/')
+
 async function image(root: string, path: string, id: string) {
   const format = formats[extname(path).toLowerCase()]
-  if (!format) return
-  const file = await realpath(resolve(root, path))
-  const ref = relative(await realpath(root), file)
-  if (ref.startsWith('../')) return
+  if (!format || !root || root === '/') return
+  const ref = relative(root, resolve(root, path))
+  if (!ref || ref.split('/').some(part => part.startsWith('.'))) return
+  const file = join(await realpath(root), ref)
+  if (await realpath(file) !== file) return
   const info = await stat(file)
-  if (!info.isFile() || info.size > 64 * 1024 * 1024) return
-  return { file, format, picture: { artifactId: id, ref, localPath: ref, summary: basename(ref) } }
+  if (!info.isFile() || info.nlink !== 1 || info.size > imageLimit) return
+  return { file, format, identity: identity(info), picture: { artifactId: id, ref, localPath: ref, summary: basename(ref) } }
 }
 
 const completed = new Map<string, TurnActivity>()
@@ -72,7 +77,14 @@ export function activityImage(root: string, turnId: string, artifactId: string, 
     const source = sources.get(key)
     if (!source) throw Error('image-not-in-turn')
     const {file,format,limit,range} = source
-    if (!range) return previewBuffer(await readFile(file),original,format,limit)
+    if (!range) {
+      await using fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      const info = await fd.stat()
+      if (!info.isFile() || info.nlink !== 1 || identity(info) !== source.identity) throw Error('image-changed')
+      const data = await fd.readFile()
+      if (imageType(data) !== format) throw Error('unsupported-image')
+      return previewBuffer(data, original, format, limit)
+    }
     await using archive = await open(file,'r')
     let {position,skip,size} = range
     const data = Buffer.allocUnsafe(size)
@@ -277,7 +289,8 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
       for (const b of frame.message.content) {
         if ((b.type === 'text' || b.type === 'thinking') && frame.type === 'assistant') {
           if (b.type === 'text') progress = b.text.slice(0,301)
-          const id = frame.message.id
+          const update = b.type === 'thinking' && frame.thinking_display === 'updates' && b.thinking?.trim()
+          const id = update ? claudeUpdatePrefix + frame.message.id : frame.message.id
           if (!messages.has(id)) messages.set(id, { id, index: steps.size, at })
         } else if (b.type === 'text' && frame.type === 'user') {
           const note = parseSystemNotification(b.text)
@@ -351,13 +364,13 @@ function scan(root: string, path: string, live: boolean, extraImages: string[], 
     for (const [file,id] of pendingImages) {
       const value = await image(root,file,id).catch(()=>undefined)
       if (!value) continue
-      remember(id,{file:value.file,format:value.format,limit:420})
+      remember(id,{file:value.file,format:value.format,identity:value.identity,limit:840})
       images.set(value.picture.ref,value.picture)
     }
     for (const [id,file] of viewed) {
       const value = await image(root,file,id).catch(()=>undefined)
       if (!value) continue
-      remember(id,{file:value.file,format:value.format,limit:260})
+      remember(id,{file:value.file,format:value.format,identity:value.identity,limit:260})
       images.set(id,{...value.picture,stepId:id})
     }
     viewed.clear()

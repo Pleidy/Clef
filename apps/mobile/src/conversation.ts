@@ -222,6 +222,7 @@ function ordinary(history:Timeline,id:string,user:string|undefined,status:Status
     }
   }
   const turn = turnData(id,user,status,process ?? log.snapshot(status==='completed'),activity)
+  if (!process && status==='running') turn.running ??= '正在处理'
   if (process && body && !process.segments.some(s=>s.messageId || s.text)) {
     turn.segments = [...turn.segments,{text:body,counts:[]}]
     turn.result = [body]
@@ -319,12 +320,15 @@ export function sessionTurns(history:Timeline, session?:Session, prompts:Record<
   return turns
 }
 
-type PageExtras = { pictures?:Record<number,Record<number,string[]>>, processes?:Record<number,TurnProcess> }
-type RecordedTurn = ExternalTurn & { overview?:TurnProcess }
+type Bodies = {user?:string,answer?:string,followUp?:ExternalTurn['followUp'],exchanges?:Record<number,ExternalTurn['process'][number]>}
+type PageExtras = { bodies?:Record<number,Bodies>, pictures?:Record<number,Record<number,string[]>>, processes?:Record<number,TurnProcess> }
+type RecordedTurn = ExternalTurn & { overview?:TurnProcess, exchanges?:Bodies['exchanges'] }
 
 // Attach by object before prependProcess changes the page-relative indices.
 export function attachProcesses(turns:RecordedTurn[], extras:PageExtras) {
   for (const turn of turns) {
+    const body=extras.bodies?.[turn.number]
+    if (body) Object.assign(turn,body)
     const overview = extras.processes?.[turn.number]
     if (overview) turn.overview = overview
     for (const [i,images] of Object.entries(extras.pictures?.[turn.number] ?? {})) {
@@ -339,7 +343,7 @@ export function externalTurn(source:RecordedTurn):ConversationTurn {
   const cached=recordedCache.get(source)
   if (cached) return cached
   const log = recordedProcess(source)
-  const pending = source.process.some(item=>item.kind==='question' && !item.question.answer)
+  const pending = [...source.process,...Object.values(source.exchanges ?? {})].some(item=>item.kind==='question' && !item.question.answer)
   const status = pending ? 'waiting' : source.status
   const visible = log.snapshot(status==='completed' && !source.error)
   const turn = turnData(String(source.number),source.user,status,source.overview ?? visible)
@@ -356,7 +360,7 @@ export function externalTurn(source:RecordedTurn):ConversationTurn {
     }
   }
   turn.segments = turn.segments.map(s=>{
-    const item = source.process[Number(s.steerId)-source.omittedProcess]
+    const item = source.exchanges?.[Number(s.steerId)] ?? source.process[Number(s.steerId)-source.omittedProcess]
     const exchange = item?.kind==='question' || item?.kind==='steer' ? item : undefined
     const index = sections.get(s.messageId ?? s.steerId)
     return {...s,exchange,steps:index == null ? undefined : log.details(index)}

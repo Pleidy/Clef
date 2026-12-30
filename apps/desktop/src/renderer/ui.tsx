@@ -1,10 +1,10 @@
 import { FindText, Reveal, ReadingPosition, useReading } from './reading'
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
-import { useVisibleClock } from '@clef/desktop-ui'
+import { ArrowUp, useVisibleClock } from '@clef/desktop-ui'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { SessionRow } from '../ports'
 import { stateLabel, t } from './language'
-import { elapsed, states, status, timing } from './model'
+import { elapsed, states, status, timing, type SessionTiming } from './model'
 
 const paths = {
   phone: 'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 18h4',
@@ -50,7 +50,7 @@ export function Badge({ state }: { state: SessionRow['state'] }) {
   return <span className={'badge ' + key}><i className="dot" />{stateLabel(key, states[key])}</span>
 }
 
-export function Elapsed({ row }: { row: SessionRow }) {
+export function Elapsed({ row }: { row: SessionTiming }) {
   const ref = useRef<HTMLTimeElement>(null)
   const now = useVisibleClock(ref, timing(row))
   return <time ref={ref}>{elapsed(row, now)}</time>
@@ -64,8 +64,8 @@ export function showDialog(node: HTMLDialogElement | null) {
 }
 
 export interface ListItem { live?:boolean; reply?: boolean; activity?: boolean; questions?: string[]; search?(): string[]; key: string; height: number; content: ReactNode }
-export function Virtual({ reading, load, items, className, position, follow, target, arrivals }: {
-  reading?: boolean; load?(): void; items: ListItem[]; className: string; arrivals?: { replies: string[]; requests: Set<string> }
+export function Virtual({ reading, load, earlier, before, items, className, position, follow, target, arrivals }: {
+  reading?: boolean; load?(): void; earlier?():void; before?:number; items: ListItem[]; className: string; arrivals?: { replies: string[]; requests: Set<string> }
   position: { scroll?: number; measurements?: VirtualItem[]; cursor?: { reply?: string; requests: Set<string> } }; follow?: boolean; target?: { turnId?: string }
 }) {
   const container = useRef<HTMLDivElement>(null)
@@ -108,7 +108,7 @@ export function Virtual({ reading, load, items, className, position, follow, tar
   function pause(el: HTMLDivElement) {
     if (!follow) return
     anchor.current=undefined
-    if (items.at(-1)?.key.endsWith('/plan')) {
+    if (items.at(-1)?.key.endsWith('/plan') || el.querySelector('.checklist + .segment .running-line')) {
       const bounds=el.getBoundingClientRect()
       for (const block of el.querySelectorAll<HTMLElement>('.turn-process .du-block')) {
         const rect=block.getBoundingClientRect()
@@ -117,6 +117,10 @@ export function Virtual({ reading, load, items, className, position, follow, tar
     }
     rememberLatest()
     position.scroll = el.scrollTop
+    if(earlier) {
+      const row=list.getVirtualItemForOffset(el.scrollTop)
+      if(row)readingRow.current={key:row.key,inset:el.scrollTop-row.start}
+    }
     show(el.scrollHeight > el.clientHeight)
   }
   function latest() {
@@ -134,14 +138,20 @@ export function Virtual({ reading, load, items, className, position, follow, tar
     initialOffset: position.scroll ?? 0, initialMeasurementsCache: position.measurements, overscan: 3
   })
   // A partially visible turn can grow below the reading position as its details arrive.
-  if (follow) list.shouldAdjustScrollPositionOnItemSizeChange = (item, _, view) => item.end <= (view.scrollOffset ?? 0)
+  if (follow) list.shouldAdjustScrollPositionOnItemSizeChange = (item, _, view) => !earlier && item.end <= (view.scrollOffset ?? 0)
   useLayoutEffect(() => () => {
     if (follow) position.measurements = position.scroll === undefined ? undefined : list.takeSnapshot()
   }, [list, position, follow])
   const total = list.getTotalSize()
+  const readingRow=useRef<{key:VirtualItem['key']; inset:number}>(undefined)
   useLayoutEffect(() => {
     const el = container.current!
     if (!follow) return
+    const row=readingRow.current
+    if (earlier && position.scroll!==undefined && row) {
+      const point=list.measurementsCache.find(item=>item.key===row.key)
+      if(point)position.scroll=point.start+row.inset
+    }
     el.style.paddingBottom = ''
     const mark=anchor.current
     if (position.scroll !== undefined && mark?.node.isConnected)
@@ -166,6 +176,19 @@ export function Virtual({ reading, load, items, className, position, follow, tar
     observer.observe(el)
     return () => observer.disconnect()
   }, [follow, position])
+  useLayoutEffect(() => {
+    if (!before || !earlier) return
+    const el = container.current!
+    const observer = new ResizeObserver(() => {
+      if (el.clientHeight && el.scrollHeight <= el.clientHeight) {
+        observer.disconnect()
+        earlier()
+      }
+    })
+    observer.observe(el)
+    observer.observe(el.firstElementChild!)
+    return () => observer.disconnect()
+  }, [before])
   const index = target?.turnId ? items.findIndex(item => item.key === target.turnId) : -1
   useLayoutEffect(() => {
     if (index >= 0) {
@@ -187,18 +210,24 @@ export function Virtual({ reading, load, items, className, position, follow, tar
   const count = away && arrivals && cursor ? arrivals.replies.length - 1 -
     (cursor.reply ? arrivals.replies.lastIndexOf(cursor.reply) : -1) +
     [...arrivals.requests].filter(id => !cursor.requests.has(id)).length : 0
+  const latestLabel = t('回到最新', 'Back to latest')
   return <>{reader.controls}<div className={className} ref={container}
     onWheelCapture={e => {
       if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pause(e.currentTarget)
+      if (e.deltaY < 0 && e.currentTarget.scrollTop < 160) earlier?.()
     }}
     onClickCapture={e => {
-      if ((e.target as Element).closest('details > summary, .step-row, .more-steps, .segment-summary, .round-summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
+      const target=e.target as Element
+      if (target.closest('details > summary, .running-toggle, .step-row, .more-steps, .segment-summary, .round-summary, .turn-files button, .handoff-toggle[aria-expanded=false]')) pause(e.currentTarget)
+      const segment=target.closest('.running-toggle')?.closest<HTMLElement>('.segment')
+      if (segment) remember(segment)
     }}
     onScroll={e => {
       const el = e.currentTarget
       if (!follow) { position.scroll = el.scrollTop; return }
       reader.track()
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight
+      if(el.scrollTop<previous.current && el.scrollTop<160)earlier?.()
       const down = el.scrollTop > previous.current
       previous.current = el.scrollTop
       if ((gap < 1 && position.scroll === undefined) || (down && gap <= 40)) {
@@ -221,6 +250,8 @@ export function Virtual({ reading, load, items, className, position, follow, tar
     </div>
   </div>
   {follow && arrivals && away && <div className="latest-anchor">
-    <button onClick={latest}>↓ {t('回到最新', 'Back to latest')}{count > 0 && <b>{count}</b>}</button>
+    <button onClick={latest} aria-label={latestLabel} title={latestLabel}>
+      <ArrowUp size={18}/>{count > 0 && <b>{count}</b>}
+    </button>
   </div>}</>
 }

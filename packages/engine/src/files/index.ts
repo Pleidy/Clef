@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { FileAction, type Command, type FilePage, type FileQuery, type Receipt, type ReceiptError, type WireFrame } from '@clef/contracts'
 import { digest, type Actor, type State } from '@clef/orchestrator'
 import type { Store } from '@clef/store'
+import { inspectShadowRepo, isShadowPath, maintainShadowRepo, shadowPaths } from '@clef/workspace'
+import { busy } from '../commands/queries.ts'
 import { diagnostics } from '../diagnostics/index.ts'
 import { searchService } from '../search/index.ts'
 import { installedEditors, openEditor, reveal } from './editors.ts'
@@ -23,10 +25,50 @@ function reason(error: unknown) {
 
 export function fileService(directory: string, store: Store, read: () => State,
   scoped: (id: string, actor: Actor) => string, now: () => number,
-  deleting?: Set<string>, track?: (job:Promise<unknown>,sessionId:string)=>void) {
+  deleting: Set<string>, track: (job: Promise<unknown>, sessionId?: string) => void,
+  evict: (shadow: string, ids: string[]) => Promise<void>) {
   const search = searchService(store)
   let paused = 0
   const pending = new Map<string, Promise<Receipt | ReceiptError>>()
+
+  function readLiveTurns() {
+    const state = read()
+    const pending = new Set(Object.values(state.decisions).filter(d => d.status === 'pending').map(d => d.turnId))
+    return new Map(Object.values(state.turns).map(t =>
+      [t.turnId, busy(t) || pending.has(t.turnId) ? undefined : t.endedAt]))
+  }
+
+  type Measurement = ReturnType<typeof inspectShadowRepo>
+  const sizes = new Map<string, { at: number; job: Measurement }>()
+  const running = new Map<string, Measurement>()
+
+  function measure(shadow: string, mode: 'inspect' | 'maintain' | 'reclaim') {
+    const at = now()
+    const cached = sizes.get(shadow)
+    if (mode === 'inspect' && cached && at - cached.at < 30000) return cached.job
+    const active = running.get(shadow)
+    if (active && mode !== 'reclaim') return active
+    const job: Measurement = mode === 'inspect' ? inspectShadowRepo(shadow, readLiveTurns, at) :
+      maintainShadowRepo(shadow, readLiveTurns, at, mode === 'reclaim').finally(() => {
+        if (running.get(shadow) === job) running.delete(shadow)
+      }).then(async result => {
+        if (result.evictedTurnIds.length) await evict(shadow, result.evictedTurnIds)
+        return { bytes: result.bytes, reclaimable: result.reclaimable }
+      })
+    if (mode !== 'inspect') running.set(shadow, job)
+    sizes.set(shadow, { at, job })
+    return job
+  }
+
+  async function checkpoints(mode: 'inspect' | 'maintain' | 'reclaim') {
+    let bytes = 0, reclaimable = 0
+    for (const shadow of await shadowPaths(directory)) {
+      const result = await measure(shadow, mode)
+      bytes += result.bytes
+      reclaimable += result.reclaimable
+    }
+    return { bytes, reclaimable }
+  }
 
   async function query(request: FileQuery['query']): Promise<FilePage['result']> {
     if (paused) throw Error('search-busy')
@@ -77,7 +119,7 @@ export function fileService(directory: string, store: Store, read: () => State,
     }
     let result: Receipt['result']
     const projections = []
-    if ('sessionId' in action && action.sessionId && deleting?.has(action.sessionId)) {
+    if ('sessionId' in action && action.sessionId && deleting.has(action.sessionId)) {
       return {type:'receipt',operationId,digest:hash,recordedAt:now(),result:{status:'rejected',reason:'session-deleting'}}
     }
     try {
@@ -99,14 +141,26 @@ export function fileService(directory: string, store: Store, read: () => State,
     async pause() { paused++; await search.close() },
     resume() { paused-- },
     pending, close: search.close,
+    maintain: () => checkpoints('maintain'),
+    captured(shadow: string) {
+      if (isShadowPath(directory, shadow)) track(measure(shadow, 'maintain'))
+    },
+    removed(job: Promise<void>, shadow: string) {
+      track(job.then(() => { sizes.delete(shadow) }))
+    },
     async storage(reclaim: boolean) {
-      if (!reclaim) return store.usage()
-      if (paused) throw Error('search-busy')
-      paused++
-      try {
-        await search.close()
-        return await store.reclaim()
-      } finally { paused-- }
+      const stats = await checkpoints(reclaim ? 'reclaim' : 'inspect')
+      const options = { includeCheckpoints: false }
+      let usage
+      if (reclaim) {
+        if (paused) throw Error('search-busy')
+        paused++
+        try {
+          await search.close()
+          usage = await store.reclaim(options)
+        } finally { paused-- }
+      } else usage = await store.usage(options)
+      return { ...usage, checkpoints: stats.bytes, reclaimable: usage.reclaimable + stats.reclaimable }
     },
     handle(frame: WireFrame, by: Actor) {
       if (frame.type === 'files.query') {
@@ -118,7 +172,7 @@ export function fileService(directory: string, store: Store, read: () => State,
       if (frame.type !== 'command' || !isFileAction(frame.body)) return
       const id = scoped(frame.operationId, by)
       const job = command(frame.operationId, frame.body, by, id)
-      if ('sessionId' in frame.body && frame.body.sessionId) track?.(job,frame.body.sessionId)
+      if ('sessionId' in frame.body && frame.body.sessionId) track(job,frame.body.sessionId)
       if (!pending.has(id)) {
         pending.set(id, job)
         const clear = () => pending.delete(id)

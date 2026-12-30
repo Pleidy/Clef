@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { Decision, TurnChanges, type Command, type DecisionKey } from '@clef/contracts'
@@ -101,7 +102,7 @@ const launch = (projectId: string, routeId: string) => request('start', {
 })
 
 it.each([0, 200])('archives a 7 MiB burst byte for byte with a %i ms engine pause', async stall => {
-  using dir = mkdtempDisposableSync('/tmp/cf-burst-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-burst-'))
   writeFileSync(join(dir.path, 'settings.json'), JSON.stringify({ providerPaths: { codex: process.execPath } }))
   const output = new OutputStore(join(dir.path, 'outputs'), 1024)
   const host = await connectHost(output, dir.path)
@@ -124,7 +125,7 @@ it.each([0, 200])('archives a 7 MiB burst byte for byte with a %i ms engine paus
 })
 
 it('masks injected secrets in stdout, stderr tail and the parser input', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-mask-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-mask-'))
   const root = dir.path
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ providerPaths: { codex: process.execPath } }))
   const key = randomBytes(24).toString('hex')
@@ -165,7 +166,7 @@ it('masks injected secrets in stdout, stderr tail and the parser input', async (
 })
 
 it.each(['codex', 'claude'])('answers unknown %s requests and continues to receive the result', async driver => {
-  using dir = mkdtempDisposableSync('/tmp/cf-rpc-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-rpc-'))
   await fixture(dir.path, driver, false, true)
   const registry = new ProcessRegistry('rpc-' + driver)
   const engine = await startEngine(join(dir.path, 'data'))
@@ -188,7 +189,7 @@ it.each(['codex', 'claude'])('answers unknown %s requests and continues to recei
 }, 10000)
 
 it.each(['stopped', 'archived'])('wakes an existing wait when a turn is %s', async status => {
-  using dir = mkdtempDisposableSync('/tmp/cf-wait-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-wait-'))
   await fixture(dir.path, 'claude')
   const registry = new ProcessRegistry('wait-' + status)
   const engine = await startEngine(join(dir.path, 'data'))
@@ -212,7 +213,7 @@ it.each(['stopped', 'archived'])('wakes an existing wait when a turn is %s', asy
 }, 10000)
 
 it('migrates old workspace policy once and keeps a later explicit choice', () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-policy-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-policy-'))
   const file = join(dir.path, 'settings.json')
   writeFileSync(file, JSON.stringify({ workspaceConflictPolicy: 'queue' }))
   const config = adminSettings(dir.path)
@@ -222,7 +223,7 @@ it('migrates old workspace policy once and keeps a later explicit choice', () =>
 })
 
 it('migrates the seeded Claude ask once and completes the tool replay without a human decision', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-claude-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-claude-'))
   await fixture(dir.path, 'claude')
   vi.stubEnv('CLAUDE_CONFIG_DIR', join(dir.path, '.claude'))
   const data = join(dir.path, 'data')
@@ -257,7 +258,7 @@ it('migrates the seeded Claude ask once and completes the tool replay without a 
 })
 
 it('replays the recorded Codex command approval through resolution and turn completion', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-approval-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-approve-'))
   await fixture(dir.path, 'codex')
   const registry = new ProcessRegistry('codex-approval')
   const engine = await startEngine(join(dir.path, 'data'))
@@ -285,7 +286,7 @@ it('replays the recorded Codex command approval through resolution and turn comp
 }, 15000)
 
 it('round-trips the recorded elicitation through MCP wait, full view and reply', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-form-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-form-'))
   await fixture(dir.path, 'codex', true)
   const registry = new ProcessRegistry('codex-form')
   const engine = await startEngine(join(dir.path, 'data'))
@@ -325,7 +326,7 @@ it('round-trips the recorded elicitation through MCP wait, full view and reply',
 }, 15000)
 
 it('arbitrates two wire clients, delivers one native approval and renews a stale merge decision', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-b-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-b-'))
   const root = dir.path
   await fixture(root, 'codex')
   const project = join(root, 'project')
@@ -405,7 +406,7 @@ it('arbitrates two wire clients, delivers one native approval and renews a stale
 }, 15000)
 
 it('retries Claude in place, rejects the old question and delivers the new answer', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-b-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-b-'))
   const root = dir.path
   await fixture(root, 'claude')
   const engine = await startEngine(join(root, 'data'))

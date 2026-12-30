@@ -10,6 +10,8 @@ const master = { title: '执行记录', id: 'external', source: 'Claude Code', r
 const run = { run: 'r', rows: [] }
 const navigate = route => { window.route = route }
 const noop = () => {}
+window.clef.onExternal = () => noop
+window.clef.watchExternal = () => noop
 const messages = []
 const tools = Array.from({length:500}, (_, i) => ({ name:'Read', summary:'file'+i+'.ts', status:'done' }))
 for (let i=0;i<500;i++) messages.push({role:'user',text:'检查第 '+i+' 组文件'}, {role:'assistant',text:'第 '+i+' 组文件已检查。',meta:{tools,durationMs:8000}})
@@ -54,7 +56,6 @@ const child = [user('检查路径匹配逻辑，确认当前目录在相同分�
   answer('当前目录的分数已正确计入。我正在检查相同文件名的结果顺序。'),
   answer('',{tools:[done('Bash','pnpm test search',2400,'running')]})]
 const main = {...master,title:'改进目录搜索',runs:[{...run,rows}]}
-window.clef.taskInfo = async id => ({info:{turns:rows.filter(r=>r.session===id).map(r=>({turnId:r.turnId,outcome:{summary:r.result}}))}})
 window.clef.turnActivity = () => noop
 window.clef.pageError = async name => { window.logged = name }
 function Broken() {
@@ -80,7 +81,11 @@ window.show = mode => {
     return {kind:'detail',session,messages:c.limit ? current : [],next:null,
       copyAt:mode==='copy'?now:undefined,clearedAt:mode==='copy'?[2]:undefined,tokens:23820,live:{active:!ended,tools:ended?[]:[activeTool],startedAt:now-216000,phase:'working'}}
   }
-  const data = ended ? {...main,runs:[{...run,rows:rows.slice(0,2).map(r=>({...r,state:'completed',providerEndedAt:now}))}]} : main
+  const data = ended ? {...main,runs:[{...run,rows:[
+    {...rows[0],state:'completed',providerEndedAt:now,failure:'commandExecution · exit 1',result:'已修正排序，复查通过'},
+    rows[1], rows[3]
+  ]}]} : main
+  window.clef.taskInfo = async id => ({info:{turns:data.runs[0].rows.filter(r=>r.session===id).map(r=>({turnId:r.turnId,outcome:{summary:r.result}}))}})
   root.render(<Boundary key={mode} home={()=>window.show('panel')}>{window.crash?<Broken/>:
     <ExternalChat master={data} run={data.runs[0]} navigate={route} records={[]} notices={[]} right={mode!=='running'}
       visible panel={noop} externalActivity={noop}/>}</Boundary>)
@@ -123,4 +128,78 @@ window.pictures = () => {
   parts.push({category:'image',name:'imageGeneration',status:'success'},
     {category:'internal',name:'update_steps',status:'success'},{text:'已生成结果',body:'已生成结果'})
   root.render(<div className="session" style={{width:820}}><Process parts={parts} completed/></div>)
+}
+
+import { fileResolver } from '../src/renderer/turn-files'
+import { Gallery } from '@clef/desktop-ui/messages'
+import { recordedTurns } from '@clef/provider-admin/turns'
+
+window.deliveryExample = (messages, workspace='/project', imageUrl) => {
+  const src=imageUrl || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+  window.clef.readLocalFile=typeof imageUrl==='function' ? imageUrl : async ({href})=>({kind:'image',src,path:href})
+  const turns=recordedTurns(messages,[],false,'claude',workspace)
+  const items=recordedItems({turns,id:'example',rows:[],workspace,navigate,
+    preview:async()=>src, resolveFile:fileResolver(workspace,workspace,[]), open:href=>{window.opened=href}})
+  if (typeof imageUrl==='function') {
+    // Give the virtual list enough space to unmount the delivery when scrolled away.
+    for (let i=0;i<12;i++) items.push({key:'space'+i,height:200,content:<div style={{height:200}}/>})
+    return root.render(<div className="session" style={{height:740,padding:12}}>
+      <Virtual key={crypto.randomUUID()} className="timeline" items={items} position={{}}/>
+    </div>)
+  }
+  root.render(<div className="session" style={{width:810,overflow:'auto',padding:12}}>
+    <div className="timeline" style={{display:'block',overflow:'auto'}}>{items.map(i=><div key={i.key}>{i.content}</div>)}</div>
+  </div>)
+}
+window.manyImages = sources => {
+  const images=Array.from({length:54},(_,i)=>({artifactId:String(i),ref:'design/preview-'+i+'.png',
+    src:sources?.[i] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}))
+  root.render(<div className="du du-messages" style={{width:740,margin:'auto'}}><Gallery images={images}/></div>)
+}
+
+import Live from '../src/renderer/home/live'
+import '../src/renderer/home/home.css'
+import { Overview } from '../src/renderer/model'
+import { liveSessions } from '../src/renderer/tree'
+import { SessionPage } from '../src/renderer/session'
+import { liveFixture, scrollText } from './live-fixture.mjs'
+
+window.liveExample = (mode, image) => {
+  const {session,rows,messages,live,tasks}=liveFixture(Date.now(),mode==='scrolled'?scrollText:'')
+  const model=new Overview()
+  const masterSessionId=session.nativeId
+  model.runs.set(JSON.stringify([masterSessionId,'batch']),{run:'batch',masterSessionId,masterTitle:session.title,source:'Claude Code'})
+  const tree=model.tree(rows)
+  const main=tree.masters.get(masterSessionId)
+  const panes=liveSessions(tree,rows,{},[],new Set([masterSessionId]))
+  window.watchers=[]
+  window.clef.watchExternal=id=>{window.watchers.push(id);return noop}
+  window.clef.previewExternalImage=async()=>image
+  window.clef.taskSetup=async()=>({routes:[{id:'codex',name:'Codex',route:{kind:'native',driver:'codex'},presets:[]}]})
+  window.clef.taskModels=async()=>[{id:'default',label:'Default',efforts:[]}]
+  window.clef.showSession=async ids=>{window.visibleIds=ids}
+  window.clef.providerAdmin=async c=>{
+    if (c.driver!==(mode==='agy'?'agy':'claude')) return {kind:'error',code:'unknown-native-session'}
+    return {kind:'detail',session:{...session,driver:c.driver,nativeId:c.nativeId},messages:c.limit?messages:[],live,next:null}
+  }
+  const common={navigate,records:rows,notices:[],panel:noop,externalActivity:noop}
+  if(mode==='chat') return root.render(<ExternalChat key={mode} master={main} {...common} visible/>)
+  if(mode==='agy') return root.render(<>{['a','b'].map(id=>
+    <ExternalChat key={id} master={{id,title:id,source:'Antigravity',runs:[]}} {...common} visible pane={{position:{},waiting:0}}/>)}</>)
+  for (const {row,turn,messages} of tasks) {
+    const view=model.view(row.session)
+    view.turns.set(row.turnId,turn)
+    for (const block of messages) view.blocks.set(block.messageId,block)
+  }
+  window.clef.turnActivity=(id,_,send)=>{
+    send(tasks.find(task=>task.turn.turnId===id).activity)
+    return noop
+  }
+  const child=(row,visible,pane)=><SessionPage pane={pane} row={row} visible={visible} view={model.view(row.session)}
+    open={noop} selection={{master:main,navigate}} detail={{info:tasks.find(task=>task.row===row).info}}/>
+  if(mode==='child') return root.render(child(rows[0],true,false))
+  document.querySelector('.crumbs b').textContent='实时会话'
+  root.render(<Live key={mode} rows={panes} subscriptions={{current:null}} position={{left:0,manualUntil:0}} render={({row,route,waiting},visible)=>
+    row ? child(row,visible,true) :
+    <ExternalChat master={main} {...common} visible={visible} pane={{position:model.view(main.id).pane,waiting,route}}/>}/>)
 }

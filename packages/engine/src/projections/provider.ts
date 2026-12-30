@@ -22,7 +22,7 @@ type Operation = {
   startedAtMs?: number; type: string; id: string; status?: string; tool?: string; exitCode?: number; command?: string
   changes?: { path: string }[]; summary?: string[]; text?: string; kind?: string; agentThreadId?: string
 }
-type Activity = (turnId: string, step?: string, failure?: string) => void
+type Activity = (turnId: string, step?: string) => void
 type Persist = (session: string, item: StoredItem) => Promise<void>
 
 export class ProviderOutput {
@@ -231,10 +231,8 @@ export class ProviderOutput {
       ops.set(key, { item: operation, done: final })
       if (ops.size > 80) ops.delete(ops.keys().next().value!)
       for (const notify of this.operations) notify(sessionId, turnId, operation, final)
-      const step = item.tool || item.type
-      const failure = item.status === 'failed' ? step + (item.exitCode != null ? ' · exit ' + item.exitCode : '') : undefined
       this.retries.delete(turnId)
-      this.activity(turnId, final ? undefined : step, failure)
+      this.activity(turnId, final ? undefined : item.tool || item.type)
       if (!final || item.type !== 'commandExecution' || !item.aggregatedOutput) return
       id = item.id
       text = item.aggregatedOutput

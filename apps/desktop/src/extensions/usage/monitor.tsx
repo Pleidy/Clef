@@ -4,7 +4,7 @@ import type { MeterQuota, MetricSnapshot, MetricSource, MetricCommand, MetricFla
 import { compactTokens as compact } from '../../renderer/home/usage-summary'
 import { windowLabel } from './quotas'
 import { t } from '../../renderer/language'
-import { gaugeDiameter, metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from './metric-sources'
+import { critical, gaugeDiameter, metricSources, sourceIds, pinnedQuota, quotaKey, quotaName, quotaPercent, runningCount, trafficRates, phaseLabel } from './metric-sources'
 import './monitor.css'
 import { manifest } from './manifest'
 
@@ -117,8 +117,8 @@ function MonitorPanel({s,cards}:{s:MetricSnapshot;cards:ReactNode}){
     </>}
     <QuotaGroups s={s}/>
     {cards}
-    <div className="mt-line mt-sys"><span>CPU <b>{s.cpu==null?'—':s.cpu+'%'}</b></span>
-      <span title={t('应用、系统常驻和压缩内存，不含可回收文件缓存','App, wired and compressed memory. Excludes file cache.')}>{t('内存','RAM')} <b>{s.memory==null?'—':s.memory+'%'}</b></span></div>
+    <div className="mt-line mt-sys"><span className={critical(s.cpu)?'critical':undefined}>CPU <b>{s.cpu==null?'—':s.cpu+'%'}</b></span>
+      <span className={critical(s.memory)?'critical':undefined} title={t('应用、系统常驻和压缩内存，不含可回收文件缓存','App, wired and compressed memory. Excludes file cache.')}>{t('内存','RAM')} <b>{s.memory==null?'—':s.memory+'%'}</b></span></div>
     {settings.network&&<div className="mt-list">
       <div className="mt-line mt-dim"><span>{t('应用流量','App traffic')}</span><TrafficStatus s={s}/></div>
       {s.traffic.map(a=>{

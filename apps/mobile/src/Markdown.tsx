@@ -123,8 +123,8 @@ function Table({ table, onLink }: { table: Tokens.Table; onLink?: Link }) {
         const rows = [table.header, ...(long && !full && !open ? table.rows.slice(0, 5) : table.rows)]
         return <ScrollView horizontal directionalLockEnabled>
           <View>{rows.map((row, r) => <View key={r} style={{ flexDirection: 'row', borderTopWidth: 0.5,
-            borderColor: colors.line, backgroundColor: r ? colors.surface : colors.rail }}>
-            {row.map((cell, i) => <View key={i} style={{ width: widths[i], borderLeftWidth: i ? 0.5 : 0,
+            borderColor: colors.line, backgroundColor: colors.surface }}>
+            {row.map((cell, i) => <View key={i} style={{ width: widths[i], borderLeftWidth: 0,
               borderColor: colors.line, paddingHorizontal: 10, paddingVertical: 8 }}>
               <Text selectable numberOfLines={r && dense && !open && !full ? 3 : undefined}
                 style={[s.table,{

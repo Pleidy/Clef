@@ -6,8 +6,8 @@ const record = (name, line) => appendFileSync(join(process.env.HOME, name), line
 record("pids", process.pid + " " + process.ppid);
 const send = value => console.log(JSON.stringify(value));
 const item = item => send({ method: "item/completed", params: { item } });
-const turn = status => send({ method: "turn/" + (status === "running" ? "started" : "completed"),
-  params: { turn: { id: "n", status } } });
+const turn = (status, error) => send({ method: "turn/" + (status === "running" ? "started" : "completed"),
+  params: { turn: { id: "n", status, error } } });
 function finish(text) {
   item({ type: "agentMessage", id: "m", text });
   turn("completed");
@@ -47,8 +47,8 @@ createInterface({ input: process.stdin }).on("line", line => {
   if (prompt === "批准") return send({ method: "item/commandExecution/requestApproval", id: 8,
     params: { command: "example", reason: "合成审批" } });
   if (prompt === "失败") {
-    item({ type: "commandExecution", status: "failed", aggregatedOutput: "开头🙂".repeat(200) + "失败尾部" });
-    return turn("failed");
+    item({ type: "commandExecution", status: "failed", aggregatedOutput: "命令输出" });
+    return turn("failed", { message: "开头🙂".repeat(200) + "失败尾部" });
   }
   if (prompt === "中断进程") return process.exit(1);
   if (prompt === "乙" || prompt === "丙") appendFileSync(prompt + ".txt", prompt + "\n");

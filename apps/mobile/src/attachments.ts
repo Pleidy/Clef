@@ -122,7 +122,7 @@ export async function fetchAttachment(client: Client, subscription: string, item
   try { return await job.result } finally { job.listeners.delete(listener) }
 }
 
-export type Picture = {name:string,path?:string,ratio?:number,manual?:boolean,load(small?:boolean):Promise<string>,invalidate?(small:boolean):void}
+export type Picture = {name:string,path?:string,ratio?:number,manual?:boolean,load(small?:boolean,progress?:(n:number)=>void):Promise<string>,invalidate?(small:boolean):void}
 export function remotePicture(client:Client,session:string,path:string,uploaded=false,asset?:Asset):Picture {
   let connection=client.device
   const cachedEntry=(value:Asset,small:boolean)=>entry(client.current!.deviceId,session,0,value,small)
@@ -131,13 +131,13 @@ export function remotePicture(client:Client,session:string,path:string,uploaded=
       if(asset)discard(cachedEntry(asset,small))
       asset=undefined
     },
-    async load(small=false){
+    async load(small=false,progress=()=>{}){
       try {
         if(!asset || connection!==client.device){
           connection=client.device
           asset=(await client.tool({kind:'preview',session,path,uploaded})).asset
         }
-        return await fetchAttachment(client,'preview',cachedEntry(asset!,small),()=>{})
+        return await fetchAttachment(client,'preview',cachedEntry(asset!,small),progress)
       } catch(error){
         asset=undefined
         throw error

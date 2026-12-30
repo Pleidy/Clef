@@ -1,6 +1,7 @@
 import { once } from 'node:events'
-import { existsSync, mkdtempDisposableSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdtempDisposableSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { cli } from '@clef/cli'
@@ -8,10 +9,23 @@ import { LocalEngine } from '@clef/client-runtime/local'
 import { localSocketPath } from '@clef/wire'
 import { expect, it } from 'vitest'
 import { workflowService } from './index.ts'
+import { readConfig } from './files.ts'
 import { builtins, controlSchema, workflowSchema } from './schema.ts'
 
-const step = { id: 'one', actor: 'cli', provider: 'codex', mode: 'review', title: '审查', prompt: '检查改动' }
+const step = { id: 'one', actor: 'cli', provider: 'codex', mode: 'review', title: '审查', prompt: '检查改动', readOnly:false }
 const preset = { id: 'my-review', name: '我的审查', steps: [step] }
+
+it('keeps legacy read-only choices on disk distinct from defaults for new steps', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'workflows-'))
+  const file = join(dir.path, 'config.json')
+  const steps = ['analysis', 'review', 'write'].map(mode => ({ ...step, mode, id: mode, readOnly: undefined }))
+  const saved = JSON.stringify([{ ...preset, steps: [...steps, step] }])
+  writeFileSync(file, saved)
+  const [loaded] = await readConfig(file)
+  expect(loaded.steps.map(s => s.actor === 'cli' && s.readOnly)).toEqual([true, true, false, false])
+  expect(readFileSync(file, 'utf8')).toBe(saved)
+  expect(workflowSchema.parse({ ...preset, steps }).steps.every(s => s.actor === 'cli' && !s.readOnly)).toBe(true)
+})
 
 it('validates preset fields, steps and read-only driver permissions', () => {
   for (const change of [{ id: 'A' }, { name: '' }, { name: '名'.repeat(65) }, { steps: [] },
@@ -20,7 +34,8 @@ it('validates preset fields, steps and read-only driver permissions', () => {
   }
   for (const provider of ['gemini', 'agy']) {
     for (const mode of ['analysis', 'review']) {
-      expect(() => workflowSchema.parse({ ...preset, steps: [{ ...step, mode, provider }] })).toThrow(provider + ' 不支持只读')
+      expect(workflowSchema.parse({ ...preset, steps: [{ ...step, mode, provider }] }).steps).toHaveLength(1)
+      expect(() => workflowSchema.parse({ ...preset, steps: [{ ...step, mode, provider,readOnly:true }] })).toThrow(provider + ' 不支持只读')
     }
     expect(workflowSchema.parse({ ...preset, steps: [{ ...step, mode: 'write', provider }] }).steps).toHaveLength(1)
   }
@@ -31,7 +46,7 @@ it('validates preset fields, steps and read-only driver permissions', () => {
 })
 
 it('serializes atomic writes, publishes changes and serves complete workflows to local clients', async () => {
-  using dir = mkdtempDisposableSync('/tmp/workflows-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'workflows-'))
   const path = join(dir.path, 'com.clef.workflows.v1.sock')
   const root = join(dir.path, 'workflows')
   const file = join(root, 'config.json')

@@ -1,4 +1,4 @@
-import { pinnedQuota, pinnedWindow, quotaKey, quotaPercent, runningCount, trafficRates } from './metric-sources'
+import { critical, pinnedQuota, pinnedWindow, quotaKey, quotaPercent, runningCount, trafficRates } from './metric-sources'
 import { windowMs, windowRate, type SpeedTrace } from './metric-speed'
 import type { UsageReport } from '@clef/contracts'
 import type { MeterQuota, MetricTotal, NativeStats, MetricSnapshot } from './types'
@@ -28,14 +28,17 @@ export function totals(report:UsageReport|undefined,data:NativeStats,now:number)
   for(const [day,timing] of Object.entries(data.nativeTiming??{}))accumulate(day,{...zero(),...timing})
   return {history,total,today:history[localDay(now)]??zero()}
 }
+export function quotaExpired(q:MeterQuota,now:number){
+  const maxAge=q.routeId==='Claude Desktop'?3600000:24*3600000
+  return q.resetsAt!==null&&q.resetsAt<=now||now-q.updatedAt>maxAge
+}
 export function freshWindows(rows:MeterQuota[],now:number){
   const latest=new Map<string,MeterQuota>()
   for(const q of rows){
     const key=quotaKey(q)
     if((latest.get(key)?.updatedAt??-1)>q.updatedAt)continue
     const remainingMs=q.resetsAt===null?null:Math.max(0,q.resetsAt-now)
-    const maxAge=q.routeId==='Claude Desktop'?3600000:24*3600000
-    latest.set(key,{...q,remainingMs,stale:q.stale||remainingMs===0||now-q.updatedAt>maxAge})
+    latest.set(key,{...q,remainingMs,stale:q.stale||quotaExpired(q,now)})
   }
   return [...latest.values()].sort((a,b)=>Number(a.stale)-Number(b.stale)||b.updatedAt-a.updatedAt)
 }
@@ -46,6 +49,10 @@ export function externalAgents(current:NativeStats['current'],now:number,speeds?
     return {sid:a.sid,start:a.start,title:a.name,provider:'',model:a.model,effort:a.effort,phase:a.phase??'generating',at:a.at,...rate}
   })
 }
+export function trayFlags(s:MetricSnapshot,alarm:boolean,dark:boolean) {
+  return [alarm?'1':'',dark?'1':'',s.settings.cpu&&critical(s.cpu)?'1':'',s.settings.memory&&critical(s.memory)?'1':''] as const
+}
+
 export function trayFields(snapshot:MetricSnapshot,english=false){
   const {settings:s,rate,quotas,cpu,memory}=snapshot
   const q=pinnedQuota(quotas,s.pin)

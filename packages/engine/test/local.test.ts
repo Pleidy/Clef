@@ -1,4 +1,5 @@
 import { mkdtempDisposableSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { localFrame, WireFrame } from '@clef/contracts'
@@ -11,7 +12,7 @@ import { localFields, localReply } from '../src/local-replies.ts'
 import { startEngine } from '../src/server.ts'
 
 it('negotiates the highest common local version on legacy names and rejects extra command fields', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-local-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-local-'))
   const engine = await startEngine(dir.path)
   try {
     for (const max of [25, 28, 31, 32]) {
@@ -27,7 +28,7 @@ it('negotiates the highest common local version on legacy names and rejects extr
 })
 
 it('keeps the same MCP client across engine replacement and distinguishes offline from incompatible', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-local-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-local-'))
   const path = localSocketPath(dir.path)
   vi.stubEnv('CLEF_CALLER', undefined)
   const server = createServer(new LocalEngine(path, 'mcp'))

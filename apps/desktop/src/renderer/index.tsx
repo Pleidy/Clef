@@ -1,22 +1,23 @@
 import './csp'
+import { alertModal, confirmModal, ConfirmDialogHost } from './confirm-dialog'
 import { canLeaveProfile } from './profile-guard'
 import { Alongside } from './alongside'
 import { reviewNotes } from './review-notes'
 import { Boundary } from './boundary'
 import { attentionFor } from '@clef/contracts'
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { X, forgetDraft } from '@clef/desktop-ui'
 import { queuedChats, externalDrafts, forgetChats, organize, useListSync, useNoted } from './list-sync'
 import { preloadModels, refreshModels } from './model-catalog'
 import type { DesktopNotice, QuickNotice, ServiceStatus } from '@clef/contracts'
-import type { Counts, DesktopApi, Route, TaskInfo } from '../ports'
-import { Overview, rowKey, status } from './model'
+import type { Counts, DesktopApi, Route } from '../ports'
+import { Overview, rowKey, sessionDetail, status, useSessionView } from './model'
 import type { SessionProps } from './session'
 import type { Flags, Tool } from './workspace'
 import { t } from './language'
 import './style.css'
-import { descendants, sessionRoute } from './tree'
+import { descendants, liveSessions, sessionRoute } from './tree'
 import { external } from './child-model'
 import { pruneReplies } from './reply-drafts'
 import { Shell, useCompact } from './shell'
@@ -40,6 +41,7 @@ const Workspace = lazy(() => import('./workspace'))
 document.documentElement.style.colorScheme = localStorage.theme || 'light dark'
 document.documentElement.lang = localStorage.language || 'zh-CN'
 const Settings = lazy(() => import('./settings'))
+const IntegrationPrompt = lazy(() => import('./integration-updates'))
 const Workflows = lazy(() => import('./workflows'))
 const NewTask = lazy(() => import('./dispatch'))
 const Palette = lazy(() => import('./commands'))
@@ -47,24 +49,28 @@ const GlobalSearch = lazy(() => import('./search'))
 const loadSession = () => import('./session')
 const api = window.clef
 const Tray = lazy(() => import('./onboarding').then(m => ({ default: m.TrayMenu })))
-function Session(props: SessionProps) {
+function Session({ model, ...props }: Omit<SessionProps, 'view'> & { model: Overview }) {
   const { row, visible, pane } = props
+  const view = useSessionView(model, row.session)
   const [page, setPage] = useState<typeof import('./session')>()
   useEffect(() => { void loadSession().then(setPage) }, [])
   const [refresh, reload] = useState(0)
-  const [detail, set] = useState<TaskInfo>()
+  const [{ detail, authorized }, set] = useState(() => sessionDetail(row.session))
   const [error, fail] = useState('')
-  const update = pane ? row.state : row
   useEffect(() => {
-    if (!visible || props.disconnected || row.origin === 'provider') return
+    if (!visible || props.disconnected || row.origin === 'provider') {
+      set(last => last.authorized ? { ...last, authorized: false } : last)
+      return
+    }
     let active = true
     void api.taskInfo(row.session).then(data => {
-      if (active) { set(data); fail('') }
+      if (active) { set(sessionDetail(row.session, data)); fail('') }
     }, () => { if (active) fail(t('无法读取会话详情，请检查引擎连接。', 'Cannot read session. Check the engine connection.')) })
     return () => { active = false }
-  }, [update, row.turnId, visible, refresh, props.disconnected])
+  }, [row.session, row.turnId, row.state, row.merge, row.checkpoint, row.pending, view.taskRevision,
+    visible, refresh, props.disconnected])
   if (!page) return pane ? null : <Loading selection={props.selection}/>
-  return <page.SessionPage {...props} detail={detail} error={error} reload={() => reload(n => n + 1)}/>
+  return <page.SessionPage {...props} view={view} cached={!authorized} detail={detail} error={error} reload={() => reload(n => n + 1)}/>
 }
 
 function showPage(node: HTMLDialogElement | null) {
@@ -122,6 +128,7 @@ function App() {
     if (reading.session) model.view(reading.session).scroll = reading.offset
     return model
   })
+  useSyncExternalStore(model.subscribeList, model.listSnapshot)
   const [, setRevision] = useState(0)
   const [counts, setCounts] = useState<Counts>({ running: 0, needsYou: 0 })
   const [service, setService] = useState<ServiceStatus>()
@@ -151,19 +158,11 @@ function App() {
       return next
     })
   }, [])
-  useEffect(() => {
-    const others = [...activeExternalIds].filter(id => route.panel !== 'master' || route.summary || route.masterSessionId !== id)
-    if (!visible || !others.length) return
-    let cancelled = false
-    const timer = window.setInterval(() => {
-      for (const nativeId of others) void api.providerAdmin({ kind: 'detail', driver: 'agy', nativeId, limit: 1 }).then(page => {
-        if (!cancelled && (page.kind !== 'detail' || !page.live?.active)) externalActivity(nativeId, false)
-      }).catch(() => {
-        if (!cancelled) externalActivity(nativeId, false)
-      })
-    }, 10000)
-    return () => { cancelled = true; window.clearInterval(timer) }
-  }, [visible, activeExternalIds, route, externalActivity])
+  const [externalRows,setExternalRows]=useState<import('../ports').ExternalFeed['rows']>([])
+  useLayoutEffect(()=>api.onExternal(({rows})=>{
+    setExternalRows(rows)
+    setActiveExternalIds(new Set(rows.filter(row=>row.running).map(row=>row.session)))
+  }),[])
   function show(tool?: Tool) {
     if (tool?.page === 'search') navigate({ panel: 'search', query: tool.query, sessionId: tool.searchSession })
     else setTool(tool)
@@ -171,8 +170,8 @@ function App() {
   function updatePage(next: Route) {
     changeHistory(({ entries, index }) => ({ entries: entries.with(index, next), index }))
   }
-  function navigate(route: Route) {
-    if (!canLeaveProfile()) return
+  async function navigate(route: Route) {
+    if (!await canLeaveProfile()) return
     show(undefined)
     setPalette(false)
     if (['settings','updates'].includes(route.panel)) return setPreferences(route)
@@ -210,11 +209,8 @@ function App() {
   const onPanel = useEffectEvent(navigate)
   useLayoutEffect(() => {
     const panels = api.onPanel(route => onPanel(route))
-    let frame = 0
     const sessions = api.onSessions(event => {
       if (model.apply(event) === 'gap' && event.kind === 'block') void api.showSession(subscriptions.current, event.session)
-      if (event.kind === 'projection' && event.session === null && event.reset) return setRevision(r => r + 1)
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; setRevision(r => r + 1) })
     })
     function changed() { setVisible(!document.hidden) }
     document.addEventListener('visibilitychange', changed)
@@ -222,7 +218,6 @@ function App() {
       panels()
       sessions()
       document.removeEventListener('visibilitychange', changed)
-      cancelAnimationFrame(frame)
     }
   }, [model])
   useEffect(() => {
@@ -310,15 +305,22 @@ function App() {
       for (const row of records) if (ids.has(row.parentSessionId??'') || ids.has(row.masterSessionId??'')) ids.add(row.session)
     } while (size!==ids.size)
     const tree = records.some(r=>ids.has(r.session) && r.branch)
-    if (!window.confirm(t('永久删除此聊天及关联子会话？正在执行的任务将停止，无法撤销。项目源码和外部原生历史保留。',
-      'Permanently delete this chat and its children? Active tasks will stop. Project sources and external history are kept.') +
-      (tree?t(' 将清理干净的独立工作树，保留有改动的工作树。',' Clean worktrees will be removed. Modified ones will remain.') : ''))) return
+    if (!await confirmModal({
+      title: t('永久删除此聊天及关联子会话？', 'Permanently delete this chat and its children?'),
+      message: t('正在执行的任务将停止，无法撤销。项目源码和外部原生历史保留。',
+        'Active tasks will stop. This cannot be undone. Project sources and external history are kept.') +
+        (tree ? t(' 将清理干净的独立工作树，保留有改动的工作树。', ' Clean worktrees will be removed. Modified ones will remain.') : ''),
+      confirmLabel: t('永久删除', 'Delete permanently'), tone: 'danger',
+    })) return
     try {
       const reply = await api.deleteSession(id,external)
       if (reply.status==='accepted') forget(ids)
-      else window.alert(reply.status==='rejected' && reply.reason==='has-dependents' ?
-        t('仍有其他任务依赖此会话。','Other tasks depend on this chat.') : t('删除失败','Delete failed'))
-    } catch { window.alert(t('删除未确认，请检查连接。','Deletion unconfirmed. Check the connection.')) }
+      else await alertModal({
+        title: t('删除失败', 'Delete failed'),
+        message: reply.status==='rejected' && reply.reason==='has-dependents' ?
+          t('仍有其他任务依赖此会话。', 'Other tasks depend on this chat.') : undefined,
+      })
+    } catch { await alertModal({ title: t('删除未确认，请检查连接。', 'Deletion unconfirmed. Check the connection.') }) }
   }
   const target = route.panel === 'session' ? route : undefined
   const current = target && records.findLast(row => row.session === target.sessionId &&
@@ -329,13 +331,20 @@ function App() {
       if (!item.decision && item.delivery.sessionId === current.session) void api.markRead(item.delivery.resultId)
     }
   }, [current?.session, notices, visible])
-  const tree = useMemo(() => model.tree(records.filter(row => {
+  const tree = useMemo(() => {
+    const result=model.tree(records.filter(row => {
     const f = flags[row.session]
     return showArchived || !f?.archived || attentionFor(row,noted).phase==='waiting' || row.session === current?.session
-  })), [model, records, flags, current?.session, noted, showArchived])
+    }))
+    for(const row of externalRows){
+      const master=result.masters.get(row.session)
+      if(master && !master.row && row.title)master.title=flags[row.session]?.name || row.title
+    }
+    return result
+  }, [model, records, flags, current?.session, noted, showArchived, externalRows])
   const children = current ? descendants(tree, current.session) : []
   const selectedMaster: import('./model').Master | undefined = tree.masters.get(route.masterSessionId ?? current?.masterSessionId ?? current?.session ?? '') ??
-    (route.externalTitle && route.masterSessionId ? { id:route.masterSessionId, title:route.externalTitle, runs:[] } : undefined)
+    (route.externalTitle && route.masterSessionId ? { id:route.masterSessionId, title:externalRows.find(r=>r.session===route.masterSessionId)?.title || route.externalTitle, runs:[] } : undefined)
   const master = selectedMaster && !selectedMaster.row && flags[selectedMaster.id]?.name ?
     { ...selectedMaster, title: flags[selectedMaster.id].name! } : selectedMaster
   const run = master?.runs.find(r => r.run === (route.runId ?? current?.run)) ?? (creating ? undefined : master?.runs[0])
@@ -357,12 +366,8 @@ function App() {
     return () => window.removeEventListener('pagehide', remember)
   }, [key, live, model, route])
   const managed = tool?.row && records.find(row => rowKey(row) === rowKey(tool.row!))
-  const panes = useMemo(() => {
-    const active = rows.filter(r => status(r.state) === 'running' || r.state === 'waiting')
-    const groups = [...Map.groupBy(active, r => r.masterSessionId).values()]
-    return groups.flatMap(group => group.map((row, index) => ({ row, index })))
-      .sort((a, b) => a.index - b.index).map(item => item.row)
-  }, [rows])
+  const panes = useMemo(() => liveSessions(model.tree(rows), rows, flags, externalRows, activeExternalIds),
+    [model, rows, flags, externalRows, activeExternalIds])
   // Occlusion is not navigation. showSession(null) also releases the main
   // process's turn roots, which active activity readers depend on.
   const active = !settings ? ((inbox || route.away) && right ? inspected : searching && right ? previewSession : current?.session) ?? null : null
@@ -376,7 +381,7 @@ function App() {
     navigate({ panel: 'session', sessionId: session, runId: run })
   }
   function home() { navigate({ panel: 'home' }) }
-  const last = current ?? master?.row ?? run?.rows[0] ?? rows.find(row => rowKey(row) === lastSelected.current) ?? panes[0] ?? rows[0]
+  const last = current ?? master?.row ?? run?.rows[0] ?? rows.find(row => rowKey(row) === lastSelected.current) ?? panes.find(p => p.row)?.row ?? rows[0]
   const title = workflows ? t('工作流', 'Workflows') : creating ? t('新聊天', 'New chat') : searching ? (route.sessionId ? t('搜索当前会话', 'Search this session') : t('全局搜索', 'Global search')) :
     route.away ? t('离开期间', 'While you were away') : route.panel === 'inbox' ? t('需要你', 'Needs you') : route.panel === 'terminal' ? t('终端', 'Terminal') :
     settings ? t('设置', 'Settings') : current?.title ?? master?.title ?? t('总览', 'Overview')
@@ -407,6 +412,7 @@ function App() {
   useEffect(() => { document.title = title + ' · ' + __PRODUCT_NAME__ }, [title])
   if (route.panel === 'tray') return <Suspense><Tray counts={counts} online={model.online}/></Suspense>
   return <>
+    <Suspense><IntegrationPrompt ready={visible && !!model.online && model.ready && !settings && !preferences && !palette && !tool}/></Suspense>
     {preferences && <Suspense><Settings key={settingsVersion} route={preferences} open={navigate} close={() => { setPreferences(undefined); syncProjects(); window.dispatchEvent(new Event('clef:settings-closed')) }}
       records={records} masters={tree.masters} visible={visible}
       online={model.online} service={service} languageChanged={() => setRevision(r => r + 1)}/></Suspense>}
@@ -415,7 +421,7 @@ function App() {
     {tool && <Suspense><Workspace remove={remove} key={tool.row?.session} tool={managed ? { ...tool, row: managed } : tool} rows={records}
       flags={rowFlags(tool.row?.session ?? '') ?? {}} change={f => change(tool.row!.session, f)}
       close={() => show(undefined)} openTask={openTask}/></Suspense>}
-    <Shell activeExternalIds={activeExternalIds} remove={remove} {...{ model, projects, tree, current, route, master, run, navigate, title, collapsed: collapsed || narrowPanel, right, notices, visible, flags, change, showArchived, setShowArchived }}
+    <Shell externalRows={externalRows} activeExternalIds={activeExternalIds} remove={remove} {...{ model, projects, tree, current, route, master, run, navigate, title, collapsed: collapsed || narrowPanel, right, notices, visible, flags, change, showArchived, setShowArchived }}
       needs={needs.count} sync={syncError ? syncProjects : undefined}
       back={history.index ? () => move(-1) : undefined} forward={history.index < history.entries.length - 1 ? () => move(1) : undefined}
       collapse={() => { if (narrowPanel) { setPanel(false); collapse(false) } else collapse(v => !v) }} toggleRight={live || workflows ? undefined : () => { if (right) setFile(undefined); setPanel(!right) }}
@@ -435,9 +441,9 @@ function App() {
       }}><Suspense>
         {creating ? <NewTask key={route.projectId} initialProject={route.projectId} worker={route.worker} example={route.query} clearExample={() => updatePage({...route,query:undefined,worker:undefined})} sessions={rows} visible={visible} open={openTask}/> :
           <GlobalSearch key={route.sessionId} {...{ route, title, model, projects, right, visible, navigate }} rows={records} change={updatePage}
-            preview={setPreviewSession} inspect={(row, hit) => {
+            preview={setPreviewSession} inspect={async (row, hit) => {
               if (!hit.path) return show({ page: 'manage', row, hit })
-              navigate({ ...sessionRoute(row), turnId: hit.turnId })
+              await navigate({ ...sessionRoute(row), turnId: hit.turnId })
               browse({ path: hit.path, line: hit.line, turnId: hit.turnId })
             }}/>}
       </Suspense></dialog> :
@@ -452,27 +458,29 @@ function App() {
       route.panel === 'master' && master && run ? MasterPage && <MasterPage key={JSON.stringify([master.id, run.run])}
         {...{ master, run, navigate, notices, right, visible }} showPanel={() => setPanel(true)} open={openTask}
         create={create}/> :
-      current ? <Session key={key} panel={setPanel} indexes={model.agents} sessions={rows} target={target} archived={flags[current.session]?.archived} open={openTask} row={current}
+      current ? <Session key={key} panel={setPanel} indexes={model} sessions={rows} target={target} archived={flags[current.session]?.archived} open={openTask} row={current}
         selection={{ master, run, navigate }} notices={notices} right={right} disconnected={model.online === false}
         terminal={terminal ? () => setTerminal(false) : undefined} file={file} browse={browse}
         tool={page => page === 'files' ? browse({}) : show({ page, row: current })}
         runningChildren={children.filter(r => status(r.state) === 'running').length}
         pendingChildren={children.filter(r => r.pending && r.state !== 'unknown' && r.state !== 'stopped' && attentionFor(r, noted).phase === 'waiting')}
-        view={model.view(current.session)} visible/> :
+        model={model} visible/> :
       live ? <Suspense><Live navigate={navigate} create={create} rows={panes} position={livePosition.current}
-        subscriptions={subscriptions} render={(row, onCurrentPage) =>
-          <Session row={row} view={model.view(row.session)} visible={onCurrentPage} pane open={openTask} disconnected={model.online === false}
-            selection={{ master: tree.masters.get(row.masterSessionId ?? ''), navigate }}
-            tool={page => show({ page, row })}/>}/></Suspense> :
+        subscriptions={subscriptions} render={({row, master, route, waiting}, inViewport) =>
+          row ? <Session row={row} model={model} key={row.session} visible={inViewport} pane open={openTask} disconnected={model.online === false}
+            selection={{ master: master ?? tree.masters.get(row.masterSessionId ?? ''), navigate }} runningChildren={waiting}
+            tool={page => show({ page, row })}/> :
+          <ExternalChat master={master!} pane={{route, waiting, position:model.view(master!.id).pane}} externalActivity={externalActivity}
+            {...{records, notices, navigate}} visible={inViewport} offline={model.online === false} right={false} panel={setPanel}/>}/></Suspense> :
       !hasSessions && !model.online ? <Empty online={model.online} create={create}/> :
-      <Workbench {...{ rows, needs, projects, navigate, away, create }} manage={row => show({ page: 'manage', row })}/>}
+      <Workbench running={panes} {...{ needs, projects, navigate, away, create }} manage={row => show({ page: 'manage', row })}/>}
       {route.panel === 'home' && !route.away && right && <Suspense><HomePanel {...homeData} records={rows} visible={visible} online={model.online}/></Suspense>}
       </Alongside.Provider>
       {child && <aside className="beside-session">
         <header className="flex"><button className="clip stretch" onClick={() => navigate(sessionRoute(child))}>{child.title}</button>
           <button aria-label={t('关闭子会话视图','Close side view')} onClick={() => setBeside(undefined)}><X size={16}/></button>
         </header>
-        <Session key={child.session} beside row={child} view={model.view(child.session)} visible={visible}
+        <Session key={child.session} beside row={child} model={model} visible={visible}
           sessions={rows} notices={notices} open={openTask} disconnected={model.online === false}/>
       </aside>}
       </Boundary>
@@ -481,4 +489,4 @@ function App() {
 }
 
 const root = createRoot(document.getElementById('root')!)
-root.render(<Boundary><App/></Boundary>)
+root.render(<><Boundary><App/></Boundary><ConfirmDialogHost/></>)

@@ -43,7 +43,8 @@ describe('手机会话列表', () => {
     local.chats = { pin: { pinned: true }, gone: { archived: true } }
     const data = [chat('pin'), chat('parent'), chat('child', { parentSessionId: 'parent', state: 'running', startedAt: day() }),
       chat('wait'), chat('gone'), chat('orphan', { parentSessionId: 'gone' })]
-    const result = show(local, data, '', false, [{ sessionId: 'wait' } as PhoneSummary['decisions'][number]])
+    const result = show(local, data, '', false, [{ sessionId:'wait', decision:{requestId:'q',attemptId:'attempt-wait',turnId:'t',revision:1,
+      prompt:{kind:'question',text:'选择范围',options:[]},state:{status:'pending'},impact:'',risk:'normal',requestedAt:1} }])
     expect(result.groups.map(g => g.name)).toEqual(['置顶', '进行中', '待处理'])
     expect(names(result)).toEqual([['pin'], ['parent'], ['wait']])
     expect(result.groups[1].rows[0].at).toBe(day())

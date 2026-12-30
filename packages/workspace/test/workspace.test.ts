@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { mergeReview, applyDecision, beginTurn, checkpoint, commitFiles, commitTurn, openWorktree, preview, removeWorktree, turnDiff } from '../src/index.ts'
+import { containsPreview, mergeReview, applyDecision, beginTurn, checkpoint, commitFiles, commitTurn, openWorktree, preview, removeWorktree, turnDiff } from '../src/index.ts'
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -23,7 +24,7 @@ function repository(root: string) {
 afterEach(() => vi.unstubAllEnvs())
 
 it('isolates the round diff from pre-existing edits and leaves HEAD, index and files intact', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-shared-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-shared-'))
   const { project } = repository(dir.path)
   const head = git(project, 'rev-parse', 'HEAD')
   writeFileSync(join(project, 'file'), 'staged\n')
@@ -44,7 +45,7 @@ it('isolates the round diff from pre-existing edits and leaves HEAD, index and f
 })
 
 it('takes concurrent bases and checkpoints with independent refs and untouched staging', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-parallel-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-parallel-'))
   const { project } = repository(dir.path)
   writeFileSync(join(project, 'file'), 'staged')
   git(project, 'add', 'file')
@@ -65,7 +66,7 @@ it('takes concurrent bases and checkpoints with independent refs and untouched s
 })
 
 it('reuses the dirty worktree, refreshes a moved target and merges only the reviewed head', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-merge-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-merge-'))
   const tree = repository(dir.path)
   await openWorktree(tree)
   writeFileSync(join(tree.path, 'prior'), 'incomplete')
@@ -94,8 +95,54 @@ it('reuses the dirty worktree, refreshes a moved target and merges only the revi
   expect(readFileSync(join(tree.project, 'new'), 'utf8')).toBe('change')
 })
 
+it('recognizes a complete replay after a rename and further edits only on the original target', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-replay-'))
+  const tree = repository(dir.path)
+  const { project, path } = tree
+  await openWorktree(tree)
+  writeFileSync(join(path, 'file'), 'base\nadded\n')
+  git(path, 'commit', '-qam', 'extend')
+  writeFileSync(join(path, 'more'), 'second change')
+  git(path, 'add', 'more')
+  git(path, 'commit', '-qm', 'add file')
+  const prior = await preview(tree, 'turn')
+  git(project, 'mv', 'file', 'renamed')
+  git(project, 'commit', '-qm', 'rename')
+  git(project, 'switch', '-qc', 'other')
+  git(project, 'cherry-pick', prior.head + '~', prior.head)
+  expect(await containsPreview(tree, prior, await preview(tree, 'turn'))).toBe(false)
+  git(project, 'switch', '-q', 'main')
+  git(project, 'cherry-pick', prior.head + '~')
+  expect(await containsPreview(tree, prior)).toBe(false)
+  git(project, 'cherry-pick', prior.head)
+  expect(await containsPreview(tree, prior)).toBe(true)
+  writeFileSync(join(project, 'renamed'), 'new version\n')
+  git(project, 'commit', '-qam', 'edit after replay')
+  git(project, 'switch', '-q', 'other')
+  writeFileSync(join(path, 'untracked'), 'keep')
+  expect(await containsPreview(tree, prior, await preview(tree, 'turn'))).toBe(true)
+  expect(git(project, 'branch', '--show-current')).toBe('other')
+  expect(readFileSync(join(path, 'untracked'), 'utf8')).toBe('keep')
+  git(path, 'commit', '--allow-empty', '-qm', 'new source')
+  expect(await containsPreview(tree, prior)).toBe(false)
+})
+
+it('keeps a request open for matching metadata with different contents or a removed target', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-partial-'))
+  const tree = repository(dir.path)
+  await openWorktree(tree)
+  writeFileSync(join(tree.path, 'file'), 'wanted\n')
+  git(tree.path, 'commit', '-qam', 'same title')
+  const prior = await preview(tree, 'turn')
+  writeFileSync(join(tree.project, 'file'), 'different\n')
+  git(tree.project, 'commit', '-qa', '-C', prior.head)
+  expect(await containsPreview(tree, prior)).toBe(false)
+  git(tree.project, 'branch', '-m', 'main', 'other')
+  expect(await containsPreview(tree, prior)).toBe(false)
+})
+
 it('leaves new key files in the checkout across checkpoints and merge but refuses removal', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-skip-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-skip-'))
   const tree = repository(dir.path)
   await openWorktree(tree)
   const base = (await beginTurn(tree.path, 'first'))!
@@ -116,7 +163,7 @@ it('leaves new key files in the checkout across checkpoints and merge but refuse
 })
 
 it('keeps tracked .env changes and excludes new credentials from the generated diff and commit', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-publish-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-publish-'))
   const { project } = repository(dir.path)
   writeFileSync(join(project, '.env'), 'tracked')
   git(project, 'add', '.env')
@@ -135,7 +182,7 @@ it('keeps tracked .env changes and excludes new credentials from the generated d
 })
 
 it('uses HEAD for a staged .env addition and removal, leaving the local file in place', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-index-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-index-'))
   const { project } = repository(dir.path)
   const base = (await beginTurn(project, 'add'))!
   writeFileSync(join(project, '.env'), 'local')
@@ -151,7 +198,7 @@ it('uses HEAD for a staged .env addition and removal, leaving the local file in 
 })
 
 it('retains the branch, worktree, merge state and conflict markers', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-conflict-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-conflict-'))
   const tree = repository(dir.path)
   await openWorktree(tree)
   const base = (await beginTurn(tree.path, 'conflict'))!
@@ -168,7 +215,7 @@ it('retains the branch, worktree, merge state and conflict markers', async () =>
 })
 
 it('discards without removing the tree or branch and keeps cleanup explicit', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-discard-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-discard-'))
   const tree = repository(dir.path)
   await openWorktree(tree)
   const inspected = await preview(tree, 't')

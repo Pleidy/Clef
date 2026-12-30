@@ -39,6 +39,8 @@ export class ProjectionStream {
   private recent: Delta[] = []
   private listeners = new Set<Listener>()
 
+  get active(): boolean { return this.listeners.size > 0 }
+
   publish(key: string, item: Projection['item']) {
     const projection = { revision: (this.current.get(key)?.revision ?? 0) + 1, item }
     this.current.set(key, projection)

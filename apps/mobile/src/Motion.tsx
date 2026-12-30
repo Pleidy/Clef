@@ -22,6 +22,12 @@ export function useDismissal() {
 
 const Effects = createContext({motion:false,glass:false})
 export const useEffects = () => useContext(Effects)
+export function useForeground(){
+  const [active,set]=useState(AppState.currentState==='active')
+  useEffect(()=>{const sub=AppState.addEventListener('change',s=>set(s==='active'));return ()=>sub.remove()},[])
+  return active
+}
+
 export function VisualEffects({children}:{children:ReactNode}) {
   const [motion,setMotion]=useState(false)
   const [glass,setGlass]=useState(false)

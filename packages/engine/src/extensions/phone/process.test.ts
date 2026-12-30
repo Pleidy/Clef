@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { PhoneFrame } from '@clef/contracts'
 import { toolUpdates } from '@clef/product'
 import { OutputStore } from '@clef/output'
-import type { TurnProcess } from '@clef/product/process'
+import { claudeUpdatePrefix, type TurnProcess } from '@clef/product/process'
 import type { TurnData } from '../../session-features/state.ts'
 import { TurnRecorder } from '../../projections/process.ts'
 import { activity } from './activity.ts'
@@ -19,6 +19,15 @@ const pi = (text:string) => [{type:'message_start',message:{role:'assistant'}},
   {type:'message_end',message:{role:'assistant',content:[{type:'text',text}]}}]
 const agy = (step_type:string,fields:object) => ({event:'step_update',step_update:{step_type,...fields}})
 const assistant = (id:string,...content:object[]) => ({type:'assistant',message:{id,content}})
+it('keeps Claude progress out of both the thinking list and the final reply',()=>{
+  const record=new TurnRecorder('turn')
+  record.observe({...assistant('m',{type:'thinking',thinking:'核对目录'}),thinking_display:'updates'},[])
+  record.observe(assistant('m',{type:'text',text:'完成'}),[])
+  expect(record.log.snapshot(true)).toMatchObject({finalStart:1,segments:[
+    {messageId:claudeUpdatePrefix+'m',text:'核对目录'},{messageId:'m',text:'完成'}]})
+  expect(record.log.details(0)).toEqual([])
+})
+
 const fixtures = {
   Claude: [
     {...assistant('a',{type:'text',text:'开始'},{type:'tool_use',name:'Read',id:'r',input:{file_path:'a.ts'}}),timestamp:'2026-01-01T00:00:00.000Z'},

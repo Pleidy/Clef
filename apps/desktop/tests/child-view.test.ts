@@ -103,3 +103,49 @@ it('resolves a unique Gemini CLI master and retains tool-only responses', async 
     { role: 'assistant', text: '', meta: { tools } },
   ])
 })
+
+it('uses native offsets when a delta follows hidden envelopes',async()=>{
+  const first=await dialogue(record,async()=>({kind:'detail',session:record,next:null,revision:'a',messages:[
+    {role:'user',text:'<environment_context>hidden'},{role:'user',text:'hello'},{role:'assistant',text:'partial'}]}))
+  const next=await dialogue(record,async()=>({kind:'detail',session:record,next:null,revision:'b',replaceFrom:2,
+    messages:[{role:'assistant',text:'complete'}]}),first)
+  expect(next.messages.map(m=>m.text)).toEqual(['hello','complete'])
+})
+
+it('retains first-page metadata and prepends complete tail pages at stable offsets',async()=>{
+  const result=await dialogue(record,async c=>c.kind==='detail' && !c.offset ?
+    {kind:'detail',session:record,messages:[{role:'user',text:'one'}],next:1,files:[],priorIds:['root'],tokens:22,clearedAt:[0]} :
+    {kind:'detail',session:record,messages:[{role:'assistant',text:'two'}],next:null})
+  expect(result).toMatchObject({files:[],tokens:22,priorIds:['root'],clearedAt:[0]})
+  const query=async(c:ProviderAdminCommand)=>({kind:'detail' as const,session:record,revision:'r',
+    ...(c.kind==='detail' && c.offset ? {next:null,messages:[{role:'user' as const,text:'one'}]} :
+      {next:1,files:[],clearedAt:[1],messages:[{role:'user' as const,text:'two'}]})})
+  const tail=await dialogue(record,query,undefined,undefined,true)
+  const full=await dialogue(record,query,tail,undefined,tail.base)
+  expect(full).toMatchObject({base:0,files:[],clearedAt:[1],messages:[{text:'one'},{text:'two'}]})
+  const files=[{path:'x',additions:1,deletions:0}]
+  const prior={...full,files}
+  expect((await dialogue(record,async c=>({...await query(c),files:undefined}),prior,undefined,true)).files).toBe(files)
+  expect((await dialogue(record,query,prior,undefined,true)).files).toEqual([])
+  const rewritten=await dialogue(record,async()=>({kind:'detail',session:record,revision:'new',next:1,
+    messages:[{role:'user',text:'changed'}]}),full,undefined,true)
+  expect(rewritten).toMatchObject({base:1,messages:[{text:'changed'}]})
+  const calls:string[]=[]
+  await findHistory(master,async c=>{
+    if(c.kind==='detail')calls.push(c.driver)
+    return detail(record)
+  },record.driver)
+  expect(calls).toEqual([record.driver])
+})
+
+it('keeps prepended Codex turns in place when a changed tail starts at a nonconsecutive byte position',async()=>{
+  const session={...record,driver:'codex' as const}
+  const read=(positions:number[],next:number|null,revision:string,replaceFrom?:number)=>async():Promise<AdminResult>=>({
+    kind:'detail',session,next,positions,revision,replaceFrom,messages:positions.map(n=>({role:'user',text:String(n)}))})
+  const latest=await dialogue(session,read([800,900],800,'a'),undefined,undefined,true)
+  const earlier=await dialogue(session,read([123,470],null,'a'),latest,undefined,800)
+  const appended=await dialogue(session,read([900,2000],900,'b',900),earlier,undefined,true)
+  expect(appended.positions).toEqual([123,470,800,900,2000])
+  expect(appended.messages[0]).toBe(earlier.messages[0])
+  expect(appended.base).toBe(0)
+})

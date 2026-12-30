@@ -70,3 +70,24 @@ it('pipelines sequential blocks and retries just the failed file with a fresh ha
   expect(frames.at(-1)?.part.kind).toBe('begin')
   t.cancel()
 })
+
+it('shows acknowledged bytes for just the active photo, resetting after retry and completion',async()=>{
+  await ready
+  const files={open:()=>({readBytes:async(n:number)=>new Uint8Array(n),close(){}}),remove(){}}
+  const t=new Transfer([{file:'first',extension:'jpg',size:100},{file:'second',extension:'png',size:25}],files,()=>{})
+  const progress={type:'phone.progress',id:t.ids[0],received:0,status:'uploading'} as const
+  t.begin()
+  expect(t.currentPercent).toBe(0)
+  await t.advance({...progress,received:64})
+  expect(t.currentPercent).toBe(64)
+  await t.advance({...progress,status:'ready',received:100})
+  expect(t.currentPercent).toBe(0)
+  await t.advance({...progress,id:t.ids[1],received:10})
+  expect(t.currentPercent).toBe(40)
+  t.retry(false)
+  expect(t.currentPercent).toBe(0)
+  await t.advance({...progress,id:t.ids[1],received:25})
+  expect(t.currentPercent).toBe(100)
+  expect(await t.advance({...progress,id:t.ids[1],received:25,status:'ready'})).toBe(true)
+  expect(t.current).toBeUndefined()
+})

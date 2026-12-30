@@ -1,6 +1,8 @@
 import { tokens as shellTokens } from './checks.ts'
 import { editTarget } from './tools.ts'
 
+export const claudeUpdatePrefix = 'claude-update/'
+
 const order = ['command', 'read', 'search', 'edit', 'agent', 'background', 'delete', 'push', 'publish', 'stop'] as const
 export type Category = typeof order[number]
 type Action = { category?: string; paths?: string[]; command?: string; status?: string }
@@ -129,15 +131,15 @@ export function tally(actions: Action[]): ProcessCount[] {
   })
 }
 
-export function formatCounts(counts: ProcessCount[], english = false) {
+export function formatCounts(counts: ProcessCount[], english = false, showFailures = true) {
   return counts.map(({ category, count, failed }) => {
-    const suffix = !failed ? '' : english ? ' (' + failed + ' failed)' : '（' + failed + (category === 'search' ? ' 次失败）' : ' 个失败）')
+    const suffix = !showFailures || !failed ? '' : english ? ' (' + failed + ' failed)' : '（' + failed + (category === 'search' ? ' 次失败）' : ' 个失败）')
     return { category, text: label(category, count, english) + suffix }
   })
 }
 
-export function summarize(actions: Action[], english = false) {
-  return formatCounts(tally(actions), english)
+export function summarize(actions: Action[], english = false, showFailures = true) {
+  return formatCounts(tally(actions), english, showFailures)
 }
 
 type Omission = { order: readonly (Category | 'failed')[]; ellipsis: boolean }
@@ -165,9 +167,9 @@ export function isOperation(category?: string) {
   return category !== 'thinking' && category !== 'plan' && category !== 'internal' && category !== 'planText'
 }
 
-type Part = { body: unknown; text?: string } | Action
+type Part = { body: unknown; text?: string; progress?: boolean } | Action
 export function resultStart(parts: Part[]) {
-  const last = parts.findLastIndex(p => !('body' in p) && isOperation(p.category))
+  const last = parts.findLastIndex(p => 'body' in p ? p.progress : isOperation(p.category))
   return last < 0 ? -1 : last + 1
 }
 
@@ -194,10 +196,17 @@ export function elapsed(ms: number, t: Translate = zh => zh) {
   return (s >= 60 ? Math.floor(s / 60) + t(' 分 ', 'm ') : '') + s % 60 + t(' 秒', 's')
 }
 
+export function checklistRange(length:number, current:number) {
+  if (length<=8) return [0,length]
+  const start=Math.max(0,Math.min(current-2,length-5))
+  return [start,start+5]
+}
+
 export function operationLabel(action: Action & { name: string }, t: Translate = zh => zh) {
-  switch (classify(action)) {
-    case 'read': return t('正在读取文件','Reading files')
-    case 'edit': return t('正在编辑文件','Editing files')
+  const file = action.paths?.length === 1 && action.paths[0].split('/').at(-1)
+  switch (action.category === 'read' || action.category === 'edit' ? action.category : classify(action)) {
+    case 'read': return file ? t('正在读取 ', 'Reading ') + file : t('正在读取文件','Reading files')
+    case 'edit': return file ? t('正在编辑 ', 'Editing ') + file : t('正在编辑文件','Editing files')
     case 'search': return /web/i.test(action.name) ? t('正在搜索网页','Searching the web') : t('正在搜索','Searching')
     case 'agent': return t('正在等待子代理','Waiting for subagents')
     case 'delete': return t('正在删除','Deleting')
@@ -224,6 +233,10 @@ export function description(a: Action & { name: string; value: string }, t: Tran
 
 export function processHeading(ms?: number | null, t: Translate = zh => zh) {
   return ms != null ? t('已处理 ', 'Processed in ') + elapsed(ms, t) : t('处理过程', 'Activity')
+}
+
+export function agentWait(name:string, command='') {
+  return /(?:^|__|[./])agent_wait$/i.test(name) || commandTool.test(name) && /\bclef\s+wait\b/.test(command)
 }
 
 export const commandTool = /^(Bash|exec_command|shell|shell_command|run_command|commandExecution)$/i

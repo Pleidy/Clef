@@ -1,3 +1,4 @@
+import { displayedVerification } from './checks.ts'
 import type { Verification } from '@clef/product'
 import { randomUUID } from 'node:crypto'
 import type { Execution, FeatureProgress } from '@clef/contracts'
@@ -43,6 +44,7 @@ export type Published = Pick<FeatureProgress, 'pushed' | 'prUrl'> & {
 export type TurnData = Turn & {
   verification?: Verification
   shadow?: string
+  baseOversized?: string[]
   nativeId?: string
   hidden?: boolean
   restored?: boolean
@@ -54,7 +56,7 @@ export function turnVerification(turn: TurnData): Verification | undefined {
   if (turn.outcome?.checks === 'not-run' && turn.changes?.files.length && !turn.verification?.reason) {
     return { checks: 'not-run', reason: 'untracked', evidence: turn.verification?.evidence ?? [] }
   }
-  return turn.verification
+  return displayedVerification(turn.verification)
 }
 
 export const sessionChange = (session: SessionData): Change => ({ type: 'sessionChanged', session })
@@ -132,7 +134,7 @@ export function journal(state: State, operationId: string, at: number, sessionId
   return { next, commit }
 }
 
-export type NativeEvidence = { verification?: Verification; nativeId?: string; commands?: string[]; shadow?: string }
+export type NativeEvidence = { verification?: Verification; nativeId?: string; commands?: string[]; shadow?: string; baseOversized?: string[] }
 
 // Fold the first queued message into the same commit that releases the previous turn.
 // Never release a queue for a stopped session, an approval or an interrupted turn.
@@ -148,7 +150,11 @@ export function afterProvider(next: Transition, action: ProviderAction & NativeE
         delete session.forkAt
         delete session.forkNative
       }
-      if (e.type === 'turnChanged' && e.turn.turnId === state.effects[action.effectId].turnId && action.shadow) (e.turn as TurnData).shadow = action.shadow
+      if (e.type === 'turnChanged' && e.turn.turnId === state.effects[action.effectId].turnId && action.shadow) {
+        const turn: TurnData = e.turn
+        turn.shadow = action.shadow
+        if (action.baseOversized?.length) turn.baseOversized = action.baseOversized
+      }
     }
   }
   if (action.type === 'finish' && action.commands) {

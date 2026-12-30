@@ -10,14 +10,10 @@ import { Icon, s } from './ui'
 import { FileChanges } from './FileChanges'
 import type { ConversationTurn } from './conversation'
 
-export function Truncated({length,text}:{length?:number,text?:string}) {
-  return length && length>(text?.length ?? 0) ? <Text style={s.caption}>已截断，共 {length} 个字符</Text> : null
-}
-
 type ProcessItem=ExternalTurn['process'][number]
 
-export function RecordedPrompt({text,images,length,client,session,steer}:{
-  text?:string,images?:ExternalImage[],length?:number,client:Client,session:string,steer?:boolean
+export function RecordedPrompt({text,images,client,session,steer}:{
+  text?:string,images?:ExternalImage[],client:Client,session:string,steer?:boolean
 }) {
   const pictures=useMemo(()=>images?.map(i=>({...remotePicture(client,session,i.file,true),name:i.name}))??[],[images,client,session])
   if(!text && !pictures.length)return null
@@ -25,7 +21,6 @@ export function RecordedPrompt({text,images,length,client,session,steer}:{
     {!!pictures.length && (client.contentEnabled ? <PictureRow pictures={pictures}/> :
       <Text style={s.caption}>{pictures.length} 张图片</Text>)}
     {!!text && <Prompt text={text}/>}
-    <Truncated text={text} length={length}/>
     {steer && <SteerLabel/>}
   </View>
 }
@@ -37,13 +32,9 @@ export function Exchange({item,session,client,details}:{
   const {title,answer,options}=item.question
   return <View style={{gap:8}}>
     <Entry name="checkmark.shield" label={title || '回答问题'} text={answer || '未回答'}/>
-    <Truncated length={item.titleLength} text={title}/>
-    <Truncated length={item.answerLength} text={answer}/>
     {details && options.map((option,i)=><View key={i}>
       <Text selectable style={s.caption}>{i+1} · {option}</Text>
-      <Truncated length={item.optionLengths?.[i]} text={option}/>
     </View>)}
-    {details && item.optionCount!=null && item.optionCount>options.length && <Text style={s.caption}>还有 {item.optionCount-options.length} 个选项未显示</Text>}
   </View>
 }
 

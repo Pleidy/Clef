@@ -1,0 +1,52 @@
+.du-messages .du-gallery { margin:10px 0; min-width:0; container-type:inline-size }
+.du-photo-heading,.du-caption,.du-photo-actions,.du-photo-heading>div,.du-gallery .du-photo-dialog header { display:flex; align-items:center; gap:6px }
+.du-photo-heading { margin-bottom:13px; height:28px }
+.du-photo-heading strong { font-weight:550 }
+.du-photo-heading>div { padding:2px; border-radius:8px; gap:1px; background:var(--wash) }
+.du .du-gallery button,.du-gallery .du-photo-dialog button { display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:0; border-radius:6px }
+.du .du-photo-heading>div button { width:31px; height:24px; color:var(--muted) }
+.du .du-photo-heading>div button[aria-pressed=true] { background:var(--paper); box-shadow:0 1px 3px #1010251c; color:var(--ink) }
+.du .du-photo-heading>button { color:var(--accent); margin-left:5px; font-size:13px; padding:3px 0 3px 4px }
+.du-photo-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
+.du-photo-grid[data-columns="2"] { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.du-photo-grid[data-columns="1"] { grid-template-columns:minmax(0,1fr); justify-items:start }
+.du-thumb { position:relative; min-width:0; max-width:100% }
+.du .du-thumb .du-photo { display:block; width:100%; overflow:hidden; border-radius:11px; background:var(--subtle); cursor:zoom-in }
+.du-photo img { width:100%; aspect-ratio:1.53; display:block; object-fit:contain }
+.du-photo-grid[data-single=true] .du-photo img { max-height:360px; max-width:min(100%,520px); width:auto; height:auto; aspect-ratio:auto }
+.du-photo-grid[data-single=true] .du-photo img:not([src]),.du-photo-grid[data-single=true] .du-photo-error { width:190px; max-width:100%; height:126px }
+.du-photo-error { color:var(--muted); font-size:12px }
+.du-photo .du-photo-error { display:grid; place-items:center; aspect-ratio:1.53 }
+.segment-images .du-photo-error { display:block; width:37px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.du-caption { height:24px; font-size:12.5px; margin-top:5px; color:var(--muted) }
+.du .du-caption button { width:25px; height:24px; color:inherit }
+.du-photo-actions { position:absolute; top:8px; right:8px; border-radius:8px; padding:2px; background:#fffffff2; color:#252530; gap:0; box-shadow:0 2px 9px #08092224,0 0 0 .5px #17172319 }
+.du .du-photo-actions button { width:28px; height:25px; color:inherit }
+.du .du-photo-actions button:hover { background:#e9e9ee }
+.du-thumb:not(:hover,:focus-within) :is(.du-photo-actions,.du-caption button) { opacity:0; pointer-events:none }
+.du-photo-menu { position:fixed; inset:auto; padding:5px; width:184px; margin:0; background:var(--paper); border:1px solid var(--line); color:var(--ink); border-radius:12px; box-shadow:0 8px 30px #17172526 }
+.du .du-photo-menu button { display:flex; justify-content:start; gap:9px; padding:7px 10px; width:100%; font-size:13px }
+.du-photo-toast { position:absolute; left:50%; bottom:34px; transform:translateX(-50%); background:#23232be8; white-space:nowrap; color:#fff; padding:4px 10px; border-radius:8px; pointer-events:none }
+.du-gallery .du-photo-dialog { margin:auto; background:var(--paper); color:var(--ink); padding:0; border:0; border-radius:15px; width:min(1640px,calc(100vw - 48px)); height:min(1120px,calc(100vh - 42px)); overflow:hidden; box-shadow:0 16px 80px #0809183b }
+.du-photo-dialog[open] { display:flex; flex-direction:column }
+.du-photo-dialog::backdrop { background:#12132170; backdrop-filter:blur(7px) }
+.du-gallery .du-photo-dialog header { flex:none; gap:3px; padding:0 14px 0 18px; min-height:54px; border-bottom:1px solid var(--line); font-size:13px }
+.du-photo-dialog header small { margin-left:10px; color:var(--muted); white-space:nowrap }
+.du-gallery .du-photo-dialog header button { min-width:31px; min-height:31px; padding:0 4px; flex:none }
+.du-photo-stage { position:relative; flex:1; min-height:0; background:var(--subtle) }
+.du-photo-window { position:absolute; inset:0; display:flex; overflow:auto; overscroll-behavior:contain }
+.du-photo-window img,.du-photo-window span { flex:none; margin:auto }
+.du-photo-window img { cursor:zoom-out }
+.du-photo-window img[data-fit=true] { max-height:calc(100% - 36px); max-width:calc(100% - 120px); cursor:zoom-in; object-fit:contain; border-radius:8px }
+.du-gallery .du-photo-stage>button { position:absolute; top:50%; transform:translateY(-50%); width:35px; height:35px; border-radius:50%; background:var(--paper); box-shadow:0 1px 5px #0b0d2214 }
+.du-photo-stage>button:first-of-type { left:14px }
+.du-photo-stage>button:last-of-type { right:14px }
+.du-gallery .du-photo-dialog footer { display:flex; gap:10px; flex:none; align-items:center; justify-content:safe center; padding:14px 20px; overflow:auto; border-top:1px solid var(--line); scrollbar-width:none }
+.du-gallery .du-photo-dialog footer button { flex:none; width:74px; height:49px; overflow:hidden; opacity:.74 }
+.du-photo-dialog footer img { display:block; width:100%; height:100%; object-fit:contain }
+.du-gallery .du-photo-dialog footer button[aria-current=true] { opacity:1; outline:2px solid var(--accent); outline-offset:2px }
+.du-all-images { overflow:auto; padding:20px 22px }
+.du-all-images .du-photo-grid { grid-template-columns:repeat(auto-fill,minmax(min(214px,100%),1fr)) }
+@container (max-width:490px) {
+  .du-photo-grid[data-columns="3"] { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+}

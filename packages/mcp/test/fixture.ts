@@ -1,6 +1,7 @@
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, copyFileSync, existsSync, mkdtempDisposableSync, readFileSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalEngine } from "@clef/client-runtime/local";
 import type { Args, ToolName } from "@clef/client-runtime/orchestration";
@@ -11,7 +12,7 @@ import { createServer } from "../src/server.ts";
 export async function fixture(realTimeouts = false) {
   const { ProcessRegistry } = await import(new URL("../../host/src/ownership.ts", import.meta.url).href);
   const registry = new ProcessRegistry("mcp-tools");
-  const dir = mkdtempDisposableSync("/tmp/cn-mcp-");
+  const dir = mkdtempDisposableSync(join(tmpdir(), "cn-mcp-"));
   const cwd = dir.path;
   const read = (name: string) => readFileSync(join(cwd, name), "utf8");
   symlinkSync(process.execPath, join(cwd, "node"));

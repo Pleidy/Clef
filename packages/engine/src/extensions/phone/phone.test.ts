@@ -1,9 +1,11 @@
 import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { hkdfSync } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { connectWebSocket, Pairing, taskLabel, versions, type Clock, type Json, type WireSession } from '@clef/wire'
 import { DirectInvite, PhoneFrame, PROTOCOL_VERSION, type PhoneAdmin, type PhoneNotice } from '@clef/contracts'
+import { buildNumber, productVersion } from '@clef/product'
 import { challenge, phoneAuth, verify } from '@clef/relay/auth'
 import { transition } from '@clef/orchestrator'
 import { openLedger } from '../../ledger.ts'
@@ -13,7 +15,7 @@ import * as transfers from './uploads.ts'
 import { phoneServer } from './index.ts'
 
 it.each([21, 23])('v%d binds both approvals, commits only after initial sync, rejects reused invites and persists revocation', async max => {
-  using dir = mkdtempDisposableSync('/tmp/clef-mobile-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-mobile-'))
   const ledger = await openLedger(dir.path)
   const secrets = new Map<string, string>()
   let now = Date.now()
@@ -193,7 +195,7 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
 })
 
 it('passes Antigravity activity and bounded changes through phone.external and expires unchanged activity', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-history-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-history-'))
   const session = '12345678-1234-1234-1234-123456789abc'
   const logs = join(dir.path, '.gemini', 'antigravity', 'brain', session, '.system_generated', 'logs')
   mkdirSync(logs, { recursive: true })
@@ -264,8 +266,8 @@ it('uses the original history cursor after filtering and keeps the latest output
   expect(Buffer.byteLength(JSON.stringify(page.messages.map((m:{outputs:unknown})=>m.outputs)))).toBeLessThanOrEqual(65536)
 })
 
-it('negotiates v21 through v33 per peer while keeping Gemini child sessions visible', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-phone-')
+it('negotiates v21 through v36 per peer while keeping Gemini child sessions visible', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-phone-'))
   const ledger = await openLedger(dir.path)
   const state = ledger.desktopState()
   const device = { deviceId: 'phone', generation: 1, host: 'host', status: 'active', name: 'Phone', access: 'control' } as const
@@ -288,11 +290,11 @@ it('negotiates v21 through v33 per peer while keeping Gemini child sessions visi
       activity:'commandExecution', stoppedBy:'master', repeatedCommand:{command:'pwd',times:8}, quotaPause:{auto:true,resetsAt:1000},
     })
     expect(versions).toEqual({ min: PROTOCOL_VERSION, max: PROTOCOL_VERSION })
-    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]) {
+    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
-        device, () => ({ ...device, role: 'phone', deploymentId: 'host', roomId: 'host', ticket: 't', deviceKey: 'k', expiresAt: 1 }),
+        device, () => ({ deviceId:device.deviceId, generation:device.generation, role: 'phone', deploymentId: 'host', roomId: 'host', ticket: 't', deviceKey: 'k', expiresAt: 1 }),
         closed.resolve, { projects: [
           { id: 'test', name: 'Test', path: dir.path, conflictPolicy: 'parallel' },
           { id: 'queued', name: 'Queued', path: dir.path, conflictPolicy: 'queue' },
@@ -303,6 +305,9 @@ it('negotiates v21 through v33 per peer while keeping Gemini child sessions visi
         { id: 'queued', name: 'Queued', conflictPolicy: 'queue' },
       ] }))
       expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: PROTOCOL_VERSION }, version: max })
+      const access=PhoneFrame.parse(sent[1])
+      if(access.type!=='phone.access')throw Error('missing access')
+      expect(access.hostVersion).toEqual(max>=36 ? {version:productVersion,build:buildNumber} : undefined)
       const summaries = sent.filter(frame => frame && typeof frame === 'object' && 'type' in frame && frame.type === 'phone.summary')
       for (const frame of summaries) {
         const summary = PhoneFrame.parse(frame)
@@ -338,7 +343,7 @@ it('negotiates v21 through v33 per peer while keeping Gemini child sessions visi
 })
 
 it('keeps a Claude call without a result readable on installed phones', async () => {
-  using dir = mkdtempDisposableSync('/tmp/clef-phone-claude-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-phone-claude-'))
   const root = join(dir.path, '.claude')
   vi.stubEnv('HOME', dir.path)
   vi.stubEnv('CLAUDE_CONFIG_DIR', root)
@@ -422,7 +427,7 @@ it('returns read-only Gemini history without a takeover ticket when session load
 })
 
 it('drops the client and completes shutdown when upload cleanup fails',async()=>{
-  using dir=mkdtempDisposableSync('/tmp/clef-close-')
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'clef-close-'))
   const device={deviceId:'test',status:'active',access:'control',generation:1}
   writeFileSync(join(dir.path,'phones.json'),JSON.stringify({host:'fixture',address:'127.0.0.1',port:0,devices:[device]}))
   const ledger=await openLedger(dir.path)
@@ -440,4 +445,40 @@ it('drops the client and completes shutdown when upload cleanup fails',async()=>
     expect(close).toHaveBeenCalledOnce()
     expect(server.connected()).toBe(0)
   }finally{await ledger.close()}
+})
+
+it('only returns enabled quota windows for the published binding selected by a v34 phone',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(), 'clef-quota-'))
+  const save=(name:string,value:unknown)=>writeFileSync(join(dir.path,name+'.json'),JSON.stringify(value))
+  const modelServices=['one','two'].map(id=>({id,baseUrl:'https://'+id+'.invalid/v1',protocol:'openai-responses',models:['same']}))
+  const bindings=modelServices.map(s=>({serviceId:s.id,routeId:'custom--'+s.id,models:['same']}))
+  save('settings',{settingsVersion:2,modelServices,customProviders:[{id:'custom',baseUrl:modelServices[0].baseUrl,
+    protocol:'openai-responses',driver:'codex',bindings}]})
+  save('extensions',{enabled:{usage:true}})
+  const updatedAt=Date.now()
+  save('quota-windows',bindings.map((b,i)=>({routeId:b.routeId,family:'codex',window:'weekly',
+    resetsAt:null,updatedAt,usedPercent:i?99:0})))
+  const ledger=await openLedger(dir.path)
+  const device={deviceId:'phone',generation:1,host:'host',status:'active',name:'Phone',access:'control'} as const
+  const closed=Promise.withResolvers<void>()
+  const replies=new Map<string,unknown>()
+  try{
+    const peer=mobilePeer(dir.path,ledger,{closed:closed.promise,close:closed.resolve,send:frame=>{
+      if(frame && typeof frame==='object' && 'type' in frame && frame.type==='phone.result')
+        replies.set(String(frame.request),JSON.parse(String(frame.data)))
+    }},device,()=>({...device,role:'phone',deploymentId:'host',roomId:'host',ticket:'t',deviceKey:'k',expiresAt:1}),
+      closed.resolve,{projects:[],profiles:[{routeId:'custom',serviceId:'one',model:'same'}]})
+    await peer({type:'hello',client:'mobile',versions:{min:21,max:34}})
+    const query=async(request:string,serviceId:string,routeId='custom')=>{
+      await peer({type:'phone.action',request,action:{kind:'quota',routeId,serviceId,model:'same'}})
+      await vi.waitFor(()=>expect(replies.has(request)).toBe(true))
+      return replies.get(request)
+    }
+    expect(await query('first','one')).toEqual([{window:'weekly',remaining:100,resetsAt:null,validUntil:updatedAt+86400000}])
+    expect(await query('second','two')).toMatchObject([{remaining:1}])
+    expect(await query('hidden','one','custom--one')).toEqual([])
+    expect(await query('missing','other')).toEqual([])
+    save('extensions',{enabled:{usage:false}})
+    expect(await query('disabled','one')).toEqual([])
+  }finally{closed.resolve();await ledger.close()}
 })

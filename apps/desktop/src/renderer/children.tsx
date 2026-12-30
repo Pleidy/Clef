@@ -2,10 +2,10 @@ import { Descendants } from './subagents'
 import { attentionFor } from '@clef/contracts'
 import { Acknowledgement } from './Acknowledgement'
 import { useNoted } from './list-sync'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useSyncExternalStore, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, CircleCheck, CircleX, Clock, displayModel, GitFork, MessageSquareText, useVisibleClock } from '@clef/desktop-ui'
 import type { SessionRow, TaskInfo, TurnActivity } from '../ports'
-import { checkLabel, turnStatus, retryLabel, type Master, type Overview, timing } from './model'
+import { retryLabel, type Master, type Overview, timing } from './model'
 import { t, summary } from './language'
 import { OpenBeside } from './alongside'
 import { sessionRoute } from './tree'
@@ -26,9 +26,14 @@ const positions = new Map<string, number>()
 
 // Only subscribe to the current conversation's agent indexes. Read the larger
 // activity archives only for turns that actually contain a native agent.
-export function useSessionAgents(row: SessionRow, detail: TaskInfo | undefined, indexes: Overview['agents'] | undefined, visible: boolean) {
+export function useSessionAgents(row: SessionRow, detail: TaskInfo | undefined, model: Overview | undefined, visible: boolean, authorized: boolean) {
   const turns = detail?.info.turns.map(item => item.turnId) ?? [row.turnId]
   const key = JSON.stringify(turns)
+  const indexes = model?.agents
+  useSyncExternalStore(useCallback((notify: () => void) => {
+    const stops = model ? turns.map(id => model.subscribeAgents(id)(notify)) : []
+    return () => stops.forEach(stop => stop())
+  }, [model, key]), () => model && turns.map(id => model.agentSnapshot(id)).join(','))
   const [steps, set] = useState(new Map<string, Step[]>())
   useEffect(() => {
     if (!visible || !indexes) return
@@ -38,11 +43,11 @@ export function useSessionAgents(row: SessionRow, detail: TaskInfo | undefined, 
   const active = turns.filter(id => indexes?.get(id)?.size)
   const loaded = JSON.stringify(active)
   useEffect(() => {
-    if (!visible || !detail) return
+    if (!visible || !authorized || !detail) return
     const stop = active.map(id => window.clef.turnActivity(id, id === row.turnId && timing(row), activity =>
       set(last => new Map(last).set(id, activity.steps.filter(step => step.kind === 'agent')))))
     return () => stop.forEach(cancel => cancel())
-  }, [visible, loaded, !!detail, row.turnId, row.state])
+  }, [visible, authorized, loaded, !!detail, row.turnId, row.state])
   const agents = new Map<string, AgentRow>()
   for (const id of active) for (const agent of indexes!.get(id)!.values()) {
     const step = steps.get(id)?.find(s => s.id === agent.agentId)
@@ -92,20 +97,21 @@ export function Child({ row, current, navigate, children, agents, agentId }: {
   const noted = useNoted()
   const stats = detail?.usage?.totals
   const execution = detail?.info.execution
-  const result = row.failure || retryLabel(row.activity) || detail?.info.turns.find(v => v.turnId === row.turnId)?.outcome?.summary ||
-    (row.checks && detail && checkLabel(turnStatus(row, detail).status, true))
+  const outcome = detail?.info.turns.find(v => v.turnId === row.turnId)?.outcome
+  const result = retryLabel(row.activity) || outcome?.summary ||
+    (row.state === 'failed' ? row.failure || t('执行失败', 'Execution failed') : row.state === 'unknown' ? row.failure : undefined)
   const seen = childNoted(row, noted)
   return <div className="child-line" data-noted={seen} ref={ref}>
     <Line title={summary(row.title)} state={childState(row)} result={!children && result ? summary(result) : undefined} provider={row.provider} model={row.model || execution?.model} effort={row.effort ?? execution?.effort}
       start={row.startedAt} end={row.providerEndedAt ?? (row.state === 'waiting' ? row.updatedAt : undefined)} live={timing(row) && row.state !== 'waiting'} ms={detail?.usage?.turns.find(v => v.turnId === row.turnId)?.durationMs}
       tokens={stats?.input != null && stats.output != null ? stats.input + stats.output : undefined}
-      hint={row.failure || (row.state === 'stopped' ? t('已中断', 'Stopped') : undefined)}
+      hint={row.state === 'stopped' ? t('已中断', 'Stopped') : undefined}
       current={row.session === current} onClick={() => navigate(sessionRoute(row))}>
       {children?.(visible, detail)}
     </Line>
     {row.session !== current && <OpenBeside row={row}/>}
     <Descendants {...{row,navigate,visible,agents,agentId}}/>
-    {!children && !seen && <Acknowledgement id={attentionFor(row, noted).key}/>}
+    {!children && !seen && row.state==='waiting' && <Acknowledgement id={attentionFor(row, noted).key}/>}
   </div>
 }
 

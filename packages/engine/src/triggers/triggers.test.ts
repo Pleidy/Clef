@@ -1,4 +1,5 @@
 import fs, { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createConnection } from 'node:net'
 import { createInterface } from 'node:readline'
@@ -14,7 +15,7 @@ import { triggerService } from './index.ts'
 const notify = (id: string) => ({ version: 1, id, source: 'test', createdAt: Date.now(), action: 'notify', payload: { title: 'A', body: 'B' } })
 
 it('rejects links, oversized requests and mismatched names', async () => {
-  using dir = mkdtempDisposableSync('/tmp/triggers-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'triggers-'))
   const file = join(dir.path, 'request1.json')
   writeFileSync(file, JSON.stringify(notify('request2')))
   const link = join(dir.path, 'request2.json')
@@ -26,7 +27,7 @@ it('rejects links, oversized requests and mismatched names', async () => {
 })
 
 it('forbids automatic installs and confines auto dispatch to read-only within canonical roots', async () => {
-  using dir = mkdtempDisposableSync('/tmp/triggers-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'triggers-'))
   const config: TriggerConfig = { ...defaults, enabled: true, actions: { ...defaults.actions, 'session.start': 'auto' },
     sessionStart: { ...defaults.sessionStart } }
   expect(configSchema.safeParse({ ...config, actions: { ...config.actions, 'app.install_local': 'auto' } }).success).toBe(false)
@@ -78,7 +79,7 @@ async function fixture(data: string) {
 }
 
 it('wakes for a delivery made during the initial scan', async () => {
-  using dir = mkdtempDisposableSync('/tmp/triggers-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'triggers-'))
   let scans = 0
   const watcher = inboxWatcher(dir.path, () => {
     if (++scans === 1) writeFileSync(join(dir.path, 'request1.json'), JSON.stringify(notify('request1')))
@@ -90,7 +91,7 @@ it('wakes for a delivery made during the initial scan', async () => {
 })
 
 it('picks up a delivery without watch notifications and stops polling on stop', async () => {
-  using dir = mkdtempDisposableSync('/tmp/triggers-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'triggers-'))
   const silent = fs.watch(dir.path, { persistent: false })
   using _watch = vi.spyOn(fs, 'watch').mockReturnValue(silent)
   const file = join(dir.path, 'request1.json')
@@ -118,7 +119,7 @@ it('picks up a delivery without watch notifications and stops polling on stop', 
 })
 
 it('debounces concurrent files, expires, deduplicates, limits and hot stops', async () => {
-  using dir = mkdtempDisposableSync('/tmp/triggers-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'triggers-'))
   await using test = await fixture(dir.path)
   await test.start()
   expect(statSync(test.socket).mode & 0o777).toBe(0o600)
@@ -147,7 +148,7 @@ it('debounces concurrent files, expires, deduplicates, limits and hot stops', as
 })
 
 it('rechecks policy on approval and only dispatches once with engine-owned IDs', async () => {
-  using dir = mkdtempDisposableSync('/tmp/triggers-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'triggers-'))
   await using test = await fixture(dir.path)
   await test.start()
   const config = { ...defaults, enabled: true, sessionStart: { ...defaults.sessionStart, allowedCwds: [dir.path] } }
@@ -170,7 +171,7 @@ it('rechecks policy on approval and only dispatches once with engine-owned IDs',
 })
 
 it('reconciles accepted dispatch, install handover and expired approvals without replay', async () => {
-  using dir = mkdtempDisposableSync('/tmp/triggers-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'triggers-'))
   await using test = await fixture(dir.path)
   const event: TriggerEvent = {
     id: 'session1', source: 'test', requestDigest: 'd', action: 'session.start', payload: {}, status: 'running',

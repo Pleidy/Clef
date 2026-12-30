@@ -1,9 +1,9 @@
 import { expect,it } from 'vitest'
-import type { AdminResult } from '@clef/contracts'
+import { parseDesktopAdminReply, type AdminResult } from '@clef/contracts'
 import { appendDialogue } from '../src/dialogue.ts'
 import { recordedTurns } from '../src/turns.ts'
-import { summary,userText } from '../src/content.ts'
-import { desktopContent, withContent } from '../src/history.ts'
+import { claudeUser,summary,userText } from '../src/content.ts'
+import { desktopContent, historyPage, withContent } from '../src/history.ts'
 
 function record(driver:'codex'|'claude') {
   const detail:Extract<AdminResult,{kind:'detail'}>={kind:'detail',next:null,messages:[],
@@ -31,6 +31,20 @@ it('uses native user markers before text and cleans mixed, pasted and answer con
   expect(userText('<in-app-browser-context>page</in-app-browser-context>hello<pasted_content> world</pasted_content>')).toBe('hello world')
   expect(userText('<send_user_message_question_reply>[{"answer":"yes"}]</send_user_message_question_reply>')).toBe('yes')
   for (const tag of ['skill','external_codex_apps_context','environment_context']) expect(userText('<'+tag+'>hidden</'+tag+'>')).toBe('')
+})
+
+it('hides only leading Claude artifact viewer state without losing the actual prompt',()=>{
+  const envelope='<artifact-view-context artifact="abc">\n{"context":{"tab":"editor","rev":17}}\n(The JSON line above is viewer state.)\n<artifact-content-authored-by-others/>\n</artifact-view-context>'
+  const human=(text:string)=>claude('user',text,{origin:{kind:'human'}})
+  const raw=human(envelope+'\n\n推送到远程')
+  expect(record('claude')(raw)).toMatchObject([{user:'推送到远程'}])
+  expect(raw.message.content).toBe(envelope+'\n\n推送到远程')
+  expect(claudeUser(human(envelope))).toBe('')
+  expect(claudeUser(human(envelope+'\n'+envelope+'\n正文'))).toBe('正文')
+  expect(claudeUser(claude('user',envelope+'\n正文'))).toBe('正文')
+  for(const value of ['请解释 '+envelope,'```xml\n'+envelope+'\n```',envelope.split('</artifact-view-context>')[0],envelope.replace('{"context"','{invalid')]){
+    expect(claudeUser(human(value))).toBe(value)
+  }
 })
 
 it('stops the original Claude turn without creating an interrupt prompt',()=>{
@@ -143,6 +157,67 @@ it('keeps steer messages between operations with one answer and one file total',
     process:[{kind:'tool'},{kind:'steer',text:'more'},{kind:'tool'},{kind:'steer',text:'again'}]}])
 })
 
+it('keeps Claude updates in order through end_turn until the actual reply arrives',()=>{
+  const detail:Extract<AdminResult,{kind:'detail'}>={kind:'detail',next:null,messages:[],
+    session:{driver:'claude',nativeId:'record',title:'',cwd:'/tmp',writer:null,origin:'tui',updatedAt:1}}
+  const append=appendDialogue(detail)
+  const view=()=>recordedTurns(detail.messages.map(desktopContent),[],detail.live?.active,'claude')[0]
+  const thought=(thinking:string)=>({type:'thinking',thinking})
+  const update=(...content:object[])=>({type:'assistant',thinkingDisplay:'updates',message:{role:'assistant',content,stop_reason:'end_turn'}})
+  const result=(tool_use_id:string)=>claude('user',[{type:'tool_result',tool_use_id,content:'ok'}])
+  append([claude('user','检查'),claude('assistant',[call('a','Bash',{command:'pwd'})]),result('a'),
+    update(thought('目录已确认'))])
+  expect(detail.live?.thinking).toBeUndefined()
+  expect(view()).toMatchObject({status:'running',process:[{kind:'tool'},{kind:'commentary',text:'目录已确认'}]})
+  expect(view().answer).toBeUndefined()
+  append([claude('assistant',[call('b','Bash',{command:'ls'})]),result('b'),update(thought('正在汇总'))])
+  expect(view().status).toBe('running')
+  append([{type:'assistant',message:{role:'assistant',content:'共两个文件',stop_reason:'end_turn'}}])
+  expect(view()).toMatchObject({status:'completed',answer:'共两个文件',process:[
+    {tool:{summary:'pwd'}},{kind:'commentary',text:'目录已确认'},{tool:{summary:'ls'}},{kind:'commentary',text:'正在汇总'}]})
+  expect(record('claude')(update(call('x','Bash'),thought('进展'),call('y','Bash'),{type:'text',text:'结果'})))
+    .toMatchObject([{answer:'结果',process:[{kind:'tool'},{kind:'commentary',text:'进展'},{kind:'tool'}]}])
+  const row=(text:string,thinkingDisplay?:string)=>claude('assistant',[thought(text)],{thinkingDisplay})
+  expect(record('claude')(claude('user','检查'),row('','updates'),row('甲'),row('乙','other')))
+    .toMatchObject([{process:[{kind:'thinking',text:'甲'},{kind:'thinking',text:'乙'}]}])
+})
+
+const pane=(cmd:string,out='',err='')=>claude('user','<bash-input>'+cmd+'</bash-input><bash-stdout>'+out+
+  '\n[Captured when the output went quiet; It was typed into the terminal pane (tab 0).]</bash-stdout><bash-stderr>'+err+'</bash-stderr>',{origin:{kind:'human'}})
+
+it.each(['list [\n 1\n 2\nend\n','[INFO] ready\n'])('preserves brackets in terminal output %j',out=>{
+  expect(record('claude')(pane('show',out))[0].process).toMatchObject([{output:out}])
+})
+
+it('waits for Claude after a terminal run without reporting a running command',()=>{
+  const detail:Extract<AdminResult,{kind:'detail'}>={kind:'detail',next:null,messages:[],
+    session:{driver:'claude',nativeId:'record',title:'',cwd:'/tmp',writer:null,origin:'tui',updatedAt:1}}
+  appendDialogue(detail)([pane('pwd','work')])
+  expect(detail.live).toMatchObject({active:true,phase:'thinking',tools:[]})
+  expect(recordedTurns(detail.messages.map(desktopContent),[],detail.live?.active,'claude'))
+    .toMatchObject([{status:'running',process:[{tool:{summary:'pwd',status:'done'},output:'work'}]}])
+})
+
+it('keeps the terminal row when Claude replies',()=>{
+  const read=record('claude')
+  read(pane('pwd','work'))
+  expect(read({type:'assistant',message:{role:'assistant',content:'目录已确认',stop_reason:'end_turn'}}))
+    .toMatchObject([{status:'completed',answer:'目录已确认',process:[{tool:{summary:'pwd',status:'done'},output:'work'}]}])
+})
+
+it('keeps terminal pane runs as separate promptless turns with just the captured output',()=>{
+  expect(claudeUser(pane('pwd'))).toBe('')
+  const read=record('claude')
+  const turns=read(claude('user','检查'),claude('assistant','建议运行'),pane('pwd','work'),pane('true'),pane('ls','a','warning'))
+  expect(turns).toMatchObject([{user:'检查',answer:'建议运行'},{process:[{tool:{name:'Bash',summary:'pwd',status:'done'},output:'work'}]},
+    {process:[{tool:{summary:'true'}}]},{process:[{tool:{summary:'ls'},output:'a\nwarning'}],status:'running'}])
+  expect(turns.slice(1).every(t=>t.user===undefined)).toBe(true)
+  expect(turns[2].process[0]).toMatchObject({output:undefined,exitCode:undefined})
+  expect(read(claude('assistant',[call('r','Read',{file_path:'a'})]),claude('user',[{type:'tool_result',tool_use_id:'r',content:'ok'}]),
+    {type:'assistant',message:{role:'assistant',content:'已核对',stop_reason:'end_turn'}}).at(-1))
+    .toMatchObject({answer:'已核对',process:[{tool:{summary:'ls'}},{tool:{name:'Read'},output:'ok'}]})
+})
+
 it('converts human command envelopes, joins bash output and removes leading reminders',()=>{
   const human=(content:string)=>claude('user',content,{origin:{kind:'human'}})
   const turns=record('claude')(human('<command-name>/review</command-name><command-message>review</command-message><command-args>main</command-args>'),
@@ -189,4 +264,69 @@ it('projects Codex structured reads and delayed process completion only for desk
   expect(read.meta?.tools).toMatchObject([{name:'read_file',summary:'a\nb'}])
   expect(read.outputs?.[0]).toBe('cat a b\ndata')
   expect(command.meta?.tools).toMatchObject([{name:'background_command',status:'done',summary:'npm test'}])
+})
+
+it('keeps delivered artifacts and a blocked Claude wrap-up distinct from progress, including after reload',()=>{
+  const detail:Extract<AdminResult,{kind:'detail'}>={kind:'detail',next:null,messages:[],
+    session:{driver:'claude',nativeId:'record',title:'',cwd:'/project',writer:null,origin:'tui',updatedAt:1}}
+  const append=appendDialogue(detail)
+  const at=(seconds:number)=>({timestamp:new Date(1000*seconds).toISOString()})
+  const end=(seconds:number,text:string)=>({type:'assistant',...at(seconds),message:{role:'assistant',content:[{type:'text',text}],stop_reason:'end_turn'}})
+  const receipt=(id:string,failed=false)=>claude('user',[{type:'tool_result',tool_use_id:id,content:'ok',is_error:failed}])
+  const view=()=>recordedTurns(detail.messages.map(desktopContent),[],false,'claude','/project')[0]
+  append([claude('user','请确认',at(1)),end(135,'初稿'),end(961,'快好了'),
+    claude('assistant',[call('write','Write',{file_path:'/project/docs/方案.md',content:'正文\n'}),
+      call('temp','Write',{file_path:'/private/tmp/claude-501/s/id/scratchpad/sheet.sh',content:'helper'}),
+      call('send','SendUserFile',{files:['/project/总览.png'],caption:'设计总览',display:'render'})])])
+  expect(view().deliveries).toBeUndefined()
+  append([receipt('write'),receipt('temp'),receipt('send'),
+    claude('assistant',[call('wrap','mcp__ccd_turn__wrap_up',{ask:'能定稿吗？',blocked:true,recap:'概览',actions:[{label:'确认'},{label:'调整'}]})]),
+    receipt('wrap'),end(1127,'[总览图](总览.png)')])
+  const reply=parseDesktopAdminReply(JSON.parse(JSON.stringify({type:'provider.admin.result',requestId:'r',
+    result:{...detail,messages:detail.messages.map(desktopContent)}})))
+  if (reply.result.kind!=='detail') throw Error()
+  const turn=recordedTurns(reply.result.messages,[],false,'claude','/project')[0]
+  expect(turn).toMatchObject({answer:'[总览图](总览.png)',durationMs:1126000,
+    files:[{path:'/project/docs/方案.md',additions:1}],fileCount:1,
+    followUp:{title:'能定稿吗？',recap:'概览',blocked:true,options:['确认','调整']},
+    deliveries:[{caption:'设计总览',files:['/project/总览.png'],display:'render'}]})
+  expect(turn.process[turn.deliveries![0].index]).toMatchObject({kind:'tool',tool:{name:'SendUserFile'}})
+  const archived=JSON.parse(JSON.stringify(detail.messages))
+  expect(recordedTurns(archived,[],false,'claude','/project')[0]).toMatchObject({followUp:turn.followUp,deliveries:turn.deliveries})
+  for(const m of archived) delete m.deliveries
+  expect(recordedTurns(archived,[],false,'claude','/project')[0].deliveries?.[0].files).toEqual(['/project/总览.png'])
+})
+
+it('retains delivery positioning when the last answer appeared before the file receipt',()=>{
+  const [turn]=recordedTurns([{role:'user',text:'图'}, {role:'assistant',text:'见附件'},
+    {role:'assistant',text:'',deliveries:[{slot:0,files:['a.png']}],
+      meta:{tools:[{name:'SendUserFile',summary:'',status:'done'}]}}],[],false,'claude','/project')
+  expect(turn.answer).toBe('见附件')
+  expect(turn.deliveries?.[0].index).toBe(0)
+  expect(turn.process[0]).toMatchObject({kind:'tool',tool:{name:'SendUserFile'}})
+})
+
+it('does not display failed deliveries or failed wrap-ups as actionable',()=>{
+  const run=record('claude')
+  const fail=(id:string)=>claude('user',[{type:'tool_result',tool_use_id:id,content:'failed',is_error:true}])
+  const [turn]=run(claude('user','go'),claude('assistant',[call('a','SendUserFile',{files:['secret.png']}),
+    call('b','mcp__ccd_turn__wrap_up',{ask:'continue?',blocked:true})]),fail('a'),fail('b'))
+  expect(turn.deliveries).toBeUndefined()
+  expect(turn.followUp).toBeUndefined()
+})
+
+it('sends metadata once, starts at a whole turn and preserves the clear and step positions',()=>{
+  const detail:Extract<AdminResult,{kind:'detail'}>={kind:'detail',next:null,files:[],tokens:17,priorIds:['old'],clearedAt:[2],
+    session:{driver:'codex',nativeId:'record',title:'',cwd:'/tmp',writer:null,origin:'tui',updatedAt:1},
+    messages:[{role:'user',text:'first'},{role:'assistant',text:'answer'},{role:'user',text:'next'},
+      {role:'user',steer:true,text:'also'},{role:'assistant',text:'',questions:[{title:'which',options:['one']}],
+        meta:{steps:[{title:'check',status:'in_progress'}]}}]}
+  const tail=historyPage(detail,0,1,'tail')
+  expect(tail.replaceFrom).toBeUndefined()
+  expect(tail).toMatchObject({next:2,tokens:17,priorIds:['old'],clearedAt:[2]})
+  expect(recordedTurns(tail.messages,[0],true,'codex',undefined,2)).toMatchObject([
+    {number:2,cleared:true,process:[{kind:'steer'},{kind:'question'},{kind:'steps'}]}])
+  for(const page of [historyPage(detail,2,1,'tail'),historyPage(detail,2,1)]) {
+    expect([page.files,page.tokens,page.clearedAt,page.priorIds]).toEqual([undefined,undefined,undefined,undefined])
+  }
 })

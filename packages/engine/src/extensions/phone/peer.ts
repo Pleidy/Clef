@@ -6,17 +6,18 @@ import { mobileActions } from './actions.ts'
 import { continuation, nativeParents, parentOf } from '../../delete.ts'
 import { sessionRows, queuedMessages } from '../../commands/queries.ts'
 import { temporary } from '../../projects/index.ts'
-import type { TurnData, SessionData } from '../../session-features/state.ts'
+import { displayedChecks } from '../../session-features/checks.ts'
+import { turnVerification, type TurnData, type SessionData } from '../../session-features/state.ts'
 import { preferences } from '../../preferences.ts'
 import { followBranch, repositoryLookup } from './repository.ts'
 import { externalReader } from './external.ts'
 import type { ListPatch } from '@clef/contracts'
 import { randomUUID } from 'node:crypto'
-import { normalizeAgyExecution } from '@clef/product'
+import { buildNumber, productVersion, checkFailure, normalizeAgyExecution } from '@clef/product'
 import { nativeDriver, owner, route, settings } from '../../provider-env/settings.ts'
 import { Decision, WireFrame, type Cursor, type MessageBlock } from '@clef/contracts'
 import { encodeFrame, localHost, readLabel, versions, type Json, type WireSession } from '@clef/wire'
-import { PHONE_BRANCH_VERSION, PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
+import { PHONE_DELIVERY_VERSION, PHONE_HOST_VERSION, PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_BRANCH_VERSION, PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
 import type { openLedger } from '../../ledger.ts'
 import { actor, decisionItem, isPending } from '../../decisions/wire.ts'
 import { relaySaved } from './relay-client/index.ts'
@@ -85,24 +86,29 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   const prefs = preferences(ledger, directory)
   const announceList = (value: ListPatch) => send({ type: 'phone.preferences', value })
   const external = new Map<string, string>()
+  let stopFeed:(()=>void)|undefined
+  const discovered=new Set<string>()
+  const accessible=(id:string)=>!discovered.has(id) || ledger.admin.feed.isDiscovered(id)
   const media = activity(directory,'preview',send,false,true,28)
-  const roots = new Map<string,{cwd:string,driver:string,images:Map<string,InlinePhoto|undefined>}>()
+  const roots = new Map<string,{cwd:string,driver:string,storage?:string,images:Map<string,InlinePhoto|undefined>}>()
   const checklists = () => version >= PHONE_CHECKLIST_VERSION
+  const deliveries = () => version >= PHONE_DELIVERY_VERSION
   const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles,
-    {media, root:id=>external.has(id) ? roots.get(id) : undefined},()=>version>=30,checklists)
-  const history = externalReader(ledger, id => external.get(id),
-    () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images,driver)=>{
+    {media, root:id=>external.has(id) && accessible(id) ? roots.get(id) : undefined},()=>version>=30,checklists,deliveries)
+  const history = externalReader(ledger, id => accessible(id) ? external.get(id) : undefined,
+    () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images,driver,storage)=>{
       const previous = roots.get(session)
-      const files = previous?.cwd===cwd ? previous.images : new Map<string,InlinePhoto|undefined>()
+      const files = previous?.cwd===cwd && previous.storage===storage ? previous.images : new Map<string,InlinePhoto|undefined>()
       for(const image of images) files.set(image.file,photoSource.get(image))
-      roots.set(session,{cwd,driver,images:files})
-    },()=>version>=30,checklists,()=>version>=PHONE_BRANCH_VERSION)
+      roots.set(session,{cwd:discovered.has(session)?'unresolved':cwd,driver,storage,images:files})
+    },()=>version>=30,checklists,()=>version>=PHONE_BRANCH_VERSION,id=>!discovered.has(id),deliveries)
   let scheduled:NodeJS.Timeout|undefined
   const repository = repositoryLookup(() => {
     if (scheduled || closed) return
     scheduled=setTimeout(() => { scheduled = undefined; if (!closed) update() }, 75)
   })
   const closedPeer=link.closed.then(async () => {
+    stopFeed?.()
     clearTimeout(announceTimer)
     clearTimeout(scheduled)
     prefs.listeners.delete(announceList)
@@ -136,7 +142,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       if (turn.hidden) continue
       const changes = decision.prompt.kind === 'worktree'
         ? JSON.parse((await ledger.item('changes/' + decision.turnId))!).changes : undefined
-      decisions.push({sessionId:turn.sessionId,decision,changes,checks:turn.outcome?.checks})
+      decisions.push({sessionId:turn.sessionId,decision,changes,checks:displayedChecks(turn)})
     }
     const pages: PhoneSummary[] = []
     sessions.clear()
@@ -213,13 +219,27 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       })
       pages.push({ type: 'phone.summary', sessions: rows, more, decisions: more ? [] : decisions })
     }
+    const sources=new Map((version>=PHONE_EXTERNAL_SYNC_VERSION ? ledger.admin.feed.snapshot().rows : []).map(row=>[row.session,row]))
+    discovered.clear()
+    for(const [id,row] of sources) {
+      if(!row.title || masters.has(id) || sessions.has(id) || parents.has(id) || ledger.aliases.has(id))continue
+      const provider=row.driver==='codex'?'Codex':row.driver==='agy'?'Antigravity':'Claude Code'
+      discovered.add(id)
+      external.set(id,provider)
+      masters.set(id,{session:id,provider,attempt:id,run:id,title:row.title,external:true,discovered:true,closed:true})
+    }
     if (masters.size) {
       const last = pages[pages.length - 1]
       last.more = true
       last.decisions = []
       const roots = [...masters.values()]
       if (version>=30) await Promise.all(roots.map(async row=>{
-        if (row.external) row.state=await ledger.admin.externalState(row.session)
+        if (!row.external)return
+        const source=sources.get(row.session)
+        if(source?.driver==='agy' && source.title)row.title=source.title
+        row.updatedAt=source?.updatedAt
+        row.state=source?.running ? 'running' : await ledger.admin.externalState(row.session)
+        if(source?.running===false && row.state==='running')row.state=undefined
       }))
       while (roots.length) {
         const rows = roots.splice(0, 64)
@@ -352,6 +372,16 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
         if (input != null && !(event.id in results) && input.length <= remaining) {
           results[event.id] = input
           remaining -= input.length
+        }
+      }
+      if (event.kind === 'check' && event.state === 'failed') {
+        const turn = state.turns[event.id.slice(6)]
+        if (turn) {
+          const text = checkFailure(turnVerification(turn), zh => zh)
+          if (text.length <= remaining) {
+            results[event.id] = text
+            remaining -= text.length
+          }
         }
       }
       if (!event.ref) continue
@@ -578,6 +608,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     if (version && typeof raw === 'object' && raw && 'type' in raw && String(raw.type).startsWith('phone.')) {
       const message = PhoneFrame.parse(raw)
       if (message.type === 'phone.action') {
+        if (message.action.kind === 'quota' && version < PHONE_QUOTA_VERSION) return
         if (version < 28 && (['queueDraft','preview','paths','subagents'].includes(message.action.kind) || message.action.kind==='diff' && message.action.path)) return
         void actions(message).catch(() => link.close())
         return
@@ -589,6 +620,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       }
       if (message.type === 'phone.history') {
         // Takeover re-enters the serialized ledger. Do not wait inside this writer.
+        if(message.fullTurn!=null && version<PHONE_EXTERNAL_SYNC_VERSION)return
         void history(message).catch(() => link.close())
         return
       }
@@ -694,11 +726,16 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       prefs.listeners.add(announceList)
       version = Math.min(frame.versions.max, supported.max)
       send({ type: 'welcome', host: device.host, versions: supported, version })
-      send({ type: 'phone.access', device: { ...device, name: frame.deviceName ?? device.name }, credential: credential() })
+      send({ type: 'phone.access', device: { ...device, name: frame.deviceName ?? device.name }, credential: credential(),
+        ...(version>=PHONE_HOST_VERSION && {hostVersion:{version:productVersion,build:buildNumber}}) })
       updateRemote()
       updateCatalog(catalog)
       paired?.(frame.deviceName)
       ledger.listeners.add(update)
+      if(version>=PHONE_EXTERNAL_SYNC_VERSION)stopFeed=ledger.admin.feed.subscribe(frame=>{
+        for(const session of frame.changed)if(external.has(session) && accessible(session))send({type:'phone.externalChanged',session})
+        scheduled??=setTimeout(()=>{scheduled=undefined;if(!closed)update()},500)
+      })
       return overview()
     }
     if (frame.type === 'receipt.get') return send(await lookup(frame.operationId)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Choice, MessageSquare, Folder, RefreshCw } from '@clef/desktop-ui'
 import type { AdminResult } from '@clef/contracts'
 import { admin, OperationError, useTask } from './actions'
@@ -7,13 +7,21 @@ import { Cell, Foot, Heading } from './setting-row'
 import { ownershipText } from './external-history'
 
 const api = window.clef
-type HistoryDriver = 'codex' | 'claude' | 'gemini'
+type HistoryDriver = 'agy' | 'codex' | 'claude' | 'gemini'
 
 export default function NativeHistory({ open, upgrade }: { upgrade(): void; open(run: string, session: string): void }) {
   const [driver, setDriver] = useState<HistoryDriver>('codex')
   const [roots, setRoots] = useState<string[]>([])
   const [history, setHistory] = useState<Extract<AdminResult, { kind: 'history' }>>()
   const [detail, setDetail] = useState<Extract<AdminResult, { kind: 'detail' }>>()
+  const preview=useRef<HTMLDivElement>(null)
+  const prepend=useRef<{node:HTMLDivElement,height:number}|undefined>(undefined)
+  useLayoutEffect(()=>{
+    const node=preview.current
+    const anchor=prepend.current
+    prepend.current=undefined
+    if(node)node.scrollTop=anchor?.node===node ? node.scrollTop+node.scrollHeight-anchor.height : node.scrollHeight
+  },[detail])
   const [prompt, setPrompt] = useState(t(
     '请只读核对中断前的进度和当前 Git 状态，汇报已完成、未完成和建议的下一步。不要改文件、重跑任务或派发子代理。',
     'Review progress and Git status. Report completed work, remaining work and next steps. Do not edit files, rerun tasks or delegate.'))
@@ -24,14 +32,35 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
     setHistory(await admin({ kind: 'history', driver }, 'history'))
   })
   useEffect(() => { void refresh() }, [driver])
+  useEffect(()=>{
+    if(driver!=='codex')return
+    const ids=history?.sessions.filter(row=>row.writer==='unknown' && !row.ownership).map(row=>row.nativeId) ?? []
+    if(detail?.session.writer==='unknown' && !detail.session.ownership)ids.push(detail.session.nativeId)
+    if(!ids.length)return
+    const timer=setTimeout(async()=>{
+      const rows=await Promise.all([...new Set(ids)].map(nativeId=>admin({kind:'detail',driver,nativeId,limit:0},'detail')))
+      const updated=(row:typeof rows[number]['session'])=>rows.find(r=>r.session.nativeId===row.nativeId)?.session ?? row
+      setHistory(last=>last && {...last,sessions:last.sessions.map(updated)})
+      setDetail(last=>last && {...last,session:updated(last.session)})
+    },500)
+    return ()=>clearTimeout(timer)
+  },[driver,history,detail])
   function read(nativeId: string, offset = 0) {
     return run(async () => {
-      const page = await admin({ kind: 'detail', driver, nativeId, offset }, 'detail')
-      if (offset && detail) page.messages.unshift(...detail.messages)
+      const page = await admin({ kind: 'detail', driver, nativeId, offset, fromEnd:true }, 'detail')
+      if (offset && detail) {
+        if(page.revision!==detail.revision || page.session.updatedAt!==detail.session.updatedAt) {
+          setDetail(await admin({kind:'detail',driver,nativeId,fromEnd:true},'detail'))
+          return
+        }
+        const node=preview.current
+        if(node)prepend.current={node,height:node.scrollHeight}
+        page.messages.push(...detail.messages)
+      }
       setDetail(page)
     })
   }
-  function takeover(nativeId: string, mode?: 'queue' | 'fork') {
+  function takeover(driver:Exclude<HistoryDriver,'agy'>,nativeId: string, mode?: 'queue' | 'fork') {
     return run(async () => {
       const runId = crypto.randomUUID()
       const { receipt } = await admin({ kind: 'takeover', driver, nativeId, runId, prompt, mode }, 'takeover')
@@ -48,7 +77,7 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
       <div className="setting-cells">
         <Cell label={t('执行端','Provider')}>
           <Choice disabled={busy} label={t('执行端','Provider')} value={driver} choices={[
-            {id:'codex',label:'Codex'},{id:'claude',label:'Claude Code'},{id:'gemini',label:'Gemini CLI'},
+            {id:'codex',label:'Codex'},{id:'claude',label:'Claude Code'},{id:'gemini',label:'Gemini CLI'},{id:'agy',label:'Antigravity'},
           ]} change={v=>{setHistory(undefined);setDriver(v as HistoryDriver)}}/>
         </Cell>
         {driver==='codex'&&<div>
@@ -62,10 +91,10 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
       {driver==='codex'&&<small>{t('接管额外目录的会话时，Clef 在本机分叉新线程，保留原记录。',
         'Taking over a session from another folder forks a local thread and preserves the original.')}</small>}
     </div>
-    <Heading title={t('接管后发送','Message on takeover')}>
+    {driver!=='agy' && <><Heading title={t('接管后发送','Message on takeover')}>
       <small>{t('在原工作目录运行，使用模型额度','Runs in the original folder and uses model credits')}</small>
     </Heading>
-    <div className="setting-card"><textarea rows={2} value={prompt} aria-label={t('接管后发送','Message on takeover')} onChange={e=>setPrompt(e.target.value)}/></div>
+    <div className="setting-card"><textarea rows={2} value={prompt} aria-label={t('接管后发送','Message on takeover')} onChange={e=>setPrompt(e.target.value)}/></div></>}
     {driver==='gemini' && history?.sessions.some(s => s.loadSession === false) && <Button onClick={upgrade}>
       {t('升级 Gemini CLI 以接管会话', 'Upgrade Gemini CLI to take over sessions')}</Button>}
     <Heading title={t('原生会话','Native sessions')}>
@@ -87,24 +116,27 @@ export default function NativeHistory({ open, upgrade }: { upgrade(): void; open
                 <strong className="clip" title={title}>{title || (driver === 'claude' ? row.origin === 'desktop' ? t('Claude 桌面端','Claude Desktop') : 'Claude Code' : nativeId)}</strong>
                   <code className="clip" title={cwd}>{cwd === 'unresolved' ? t('目录未解析，仅查看', 'Unresolved folder, read only') : cwd}</code>
               </button>
-              <time title={date.toLocaleString(document.documentElement.lang)}>
+              {updatedAt > 0 && <time title={date.toLocaleString(document.documentElement.lang)}>
                 {date.toDateString() === yesterday.toDateString() ? t('昨天', 'Yesterday') : (date.getMonth() + 1) + '/' + date.getDate()} {date.toTimeString().slice(0, 5)}
-              </time>
-              {held ? <>
-                <Button disabled={busy || !prompt.trim()} onClick={() => takeover(nativeId, 'queue')}>{t('排队', 'Queue')}</Button>
-                {ownership.fork && <Button disabled={busy || !prompt.trim()} onClick={() => takeover(nativeId, 'fork')}>
+              </time>}
+              {driver==='agy' ? null : held ? <>
+                <Button disabled={busy || !prompt.trim()} onClick={() => takeover(driver,nativeId, 'queue')}>{t('排队', 'Queue')}</Button>
+                {ownership.fork && <Button disabled={busy || !prompt.trim()} onClick={() => takeover(driver,nativeId, 'fork')}>
                   {t('分叉成新会话', 'Fork session')}</Button>}
-              </> : <Button tone="plain" disabled={busy || cwd==='unresolved' || loadSession === false || !!writer || !prompt.trim()} onClick={() => takeover(nativeId)}>
-                {cwd==='unresolved'||loadSession === false || writer ? t('仅查看', 'Read only') : t('接管', 'Take over')}</Button>}
+              </> : <Button tone="plain" disabled={busy || cwd==='unresolved' || loadSession === false || !!writer || !prompt.trim()} onClick={() => takeover(driver,nativeId)}>
+                {driver==='codex' && writer==='unknown' && !ownership ? t('检查中…','Checking…') : cwd==='unresolved'||loadSession === false || writer ? t('仅查看', 'Read only') : t('接管', 'Take over')}</Button>}
             </div>
             {ownershipText(ownership) && <div className="pref-hint">{ownershipText(ownership)}</div>}
-            {expanded && <div className="native-detail">
+            {expanded && <div className="native-detail" ref={preview} style={{overflowAnchor:'none'}}
+              onWheel={event=>{
+                if(!busy && detail.next!=null && event.deltaY<0 && event.currentTarget.scrollTop<80)void read(nativeId,detail.next)
+              }}>
+              {detail.next !== null && <Button disabled={busy} onClick={() => read(nativeId, detail.next!)}>{t('更早消息', 'Earlier messages')}</Button>}
               {detail.messages.map(({ role, text, meta }, i) => <div key={i}>
                 <span>{{ user: t('用户', 'You'), assistant: t('助手', 'Assistant'), tool: t('工具', 'Tool') }[role]}</span>
                 {meta?.thinking && <pre>{meta.thinking}</pre>}
                 {meta?.tools?.map((tool, index) => <pre key={index}>{tool.summary}</pre>)}
                 {text && <pre>{text}</pre>}</div>)}
-              {detail.next !== null && <Button disabled={busy} onClick={() => read(nativeId, detail.next!)}>{t('更多消息', 'More messages')}</Button>}
             </div>}
           </div>
         })}

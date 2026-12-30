@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cli } from '@clef/cli'
@@ -37,7 +38,7 @@ createInterface({ input: process.stdin }).on('line', line => {
 }
 
 it.each(['codex', 'claude'])('dispatches %s once and persists both the receipt and consumption across restart', async provider => {
-  using dir = mkdtempDisposableSync('/tmp/com.clef.app-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-cli-'))
   const cwd = dir.path
   const data = join(cwd, 'data')
   const path = localSocketPath(data)

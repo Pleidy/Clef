@@ -30,7 +30,7 @@ export const ProviderAdminRequest = z.strictObject({
     z.strictObject({ kind: z.literal("list") }),
     z.strictObject({ kind: z.literal("settingsPatch"), changes: z.array(z.strictObject({
       field: z.enum(["providers","providerKeys","customProviders","modelServices","providerPaths","project","phonePort",
-        "preventSleep","idleSleep","workspaceConflictPolicy","worktreeRoot","codexHistoryRoots","masterCopies","relay","shortcut","muted","onboarded","pairedPhones","remoteControl"]),
+        "preventSleep","idleSleep","workspaceConflictPolicy","worktreeRoot","codexHistoryRoots","externalDiscovery","masterCopies","relay","shortcut","muted","onboarded","pairedPhones","remoteControl"]),
       before: z.string(), value: z.json().optional(),
     })).max(20) }),
     z.strictObject({ kind: z.literal("configure"), driver: Driver, enabled: z.boolean().optional(), authMode: authMode.optional() }),
@@ -46,13 +46,15 @@ export const ProviderAdminRequest = z.strictObject({
     z.strictObject({ kind: z.literal("catalog"), ...route }),
     z.strictObject({ kind: z.literal("check"), ...route, model: id.optional() }),
     z.strictObject({ kind: z.literal("history"), driver: native, offset: count.optional(), limit: count.optional() }),
-    z.strictObject({ kind: z.literal("detail"), ...historyKey, dialogue:z.boolean().optional(), revision: id.optional(), offset: count.optional(), limit: count.optional() }),
+    z.strictObject({ kind: z.literal("detail"), ...historyKey, dialogue:z.boolean().optional(), fromEnd:z.boolean().optional(), fullTurn:count.optional(), revision: id.optional(), offset: count.optional(), limit: count.optional() }),
     z.strictObject({ kind: z.literal("subagents"), sessionId: id,
       watch: z.array(z.strictObject({ turns:z.boolean().optional(), nativeId: id, revision: id.optional(), offset: count.optional(), limit: count.optional() })).optional() }),
     z.strictObject({ kind: z.literal("takeover"), driver: native.exclude(["agy"]), nativeId: id, runId: id, prompt: id,
       mode: z.enum(["queue", "fork"]).optional() }),
     z.strictObject({ kind: z.literal("usage"), runId: id.optional(), attemptId: id.optional(), routeId: id.optional() }),
     z.strictObject({ kind: z.literal("integrations") }),
+    z.strictObject({ kind: z.literal("integrationUpdates") }),
+    z.strictObject({ kind: z.literal("updateIntegrations"), revision: id }),
     z.strictObject({ kind: z.literal("preview"), ...integration }),
     z.strictObject({ kind: z.literal("apply"), ...integration, revision: id }),
     z.strictObject({ kind: z.literal("undo"), transactionId: z.uuid() }),
@@ -126,7 +128,14 @@ const processItem = z.discriminatedUnion('kind', [
   z.strictObject({kind:z.literal('steps'), intro:z.string().optional(), current:count.optional(), steps:z.array(ExternalStep.extend({length:count.optional()})), total:count.optional()}),
   z.strictObject({kind:z.literal('question'), question, titleLength:count.optional(), answerLength:count.optional(), optionCount:count.optional(), optionLengths:z.array(count).optional()}),
 ])
+const delivery = z.strictObject({
+  files: z.array(id), caption: z.string().optional(), display: z.string().optional(),
+})
+const followUp = z.strictObject({
+  title: id, options: z.array(id), recap: z.string().optional(), blocked: z.boolean(),
+})
 export const ExternalTurn = z.strictObject({
+  deliveries: z.array(delivery.extend({ index:count })).optional(), followUp: followUp.optional(),
   number:count, cleared:z.boolean().optional(), startedAt:count.optional(), endedAt:count.optional(), durationMs:count.optional(),
   user:z.string().optional(), images:z.array(ExternalImage).optional(), answer:z.string().optional(),
   process:z.array(processItem), files:z.array(ExternalFileChange), status:turnStatus, error:z.string().optional(),
@@ -173,15 +182,18 @@ const adminReply = <T extends z.ZodObject>(detail: T) => z.strictObject({
     z.strictObject({ kind: z.literal("takeover"), receipt: z.union([Receipt, ReceiptError]) }),
     UsageReport,
     z.strictObject({ kind: z.literal("integrations"), targets: z.array(status) }),
+    z.strictObject({ kind: z.literal("integrationUpdates"), revision: id, fingerprint: id,
+      targets: z.array(z.strictObject({ driver: target, entries: z.array(id), skipped: z.array(id) })) }),
     z.strictObject({ kind: z.literal("preview"), revision: id, changes: z.array(change) }),
     z.strictObject({ kind: z.literal("applied"), transactionId: z.uuid().nullable(), changes: z.array(change) }),
   ]),
 })
 export const ProviderAdminResult = adminReply(detail)
-// Only the desktop admin socket carries checklist presentation metadata. The
-// shared WireFrame and strict phone schemas keep their original message shape.
-const desktopReply = adminReply(detail.extend({ messages: z.array(item.extend({
+// Raw checklist, delivery and follow-up metadata is desktop-admin only.
+// Phones negotiate the projected turn fields separately.
+const desktopReply = adminReply(detail.extend({ positions:z.array(count).optional(), messages: z.array(item.extend({
   plan: z.strictObject({ intro: z.string().optional(), current: count.optional() }).optional(),
+  deliveries: z.array(delivery.extend({slot:count})).optional(), followUp: followUp.optional(),
 })) }))
 export function parseDesktopAdminReply(value: unknown) {
   return desktopReply.parse(value)

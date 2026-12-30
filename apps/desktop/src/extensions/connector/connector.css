@@ -1,0 +1,15 @@
+.connector { display:grid; gap:16px; font-size:13px; line-height:1.5; font-variant-numeric:tabular-nums }
+.connector .md-card { display:grid; gap:12px; padding:16px 18px; overflow-wrap:anywhere }
+.connector .pref-row { gap:9px; min-width:0 }
+.connector .setting-cells { margin:0 -16px; padding:3px 0 0 }
+.connector .setting-cells .pref-row { font-weight:550 }
+.connector :is(small,p) { color:var(--clef-muted); font-size:12px; margin:0 }
+.connector .cf-input { flex:1; min-width:0 }
+.connector code { font:12px/1.6 ui-monospace,monospace; user-select:text }
+.connector-url { background:var(--inside); padding:9px 10px; border-radius:10px }
+.connector-divider { border-top:1px solid var(--clef-line); padding-top:12px }
+.connector-code { font:600 26px ui-monospace,monospace; color:var(--clef-primary); letter-spacing:.15em; margin-right:10px; user-select:all }
+.connector .connector-revoke,.connector [role=alert] { color:var(--clef-red) }
+.connector .connector-revoke:disabled { color:var(--clef-muted); opacity:.6 }
+.connector ol { padding-left:20px; margin:0; line-height:1.9 }
+.connector li::marker { color:var(--clef-primary); font-weight:600 }

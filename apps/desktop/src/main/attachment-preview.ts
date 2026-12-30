@@ -1,5 +1,6 @@
+import { createZstdDecompress } from 'node:zlib'
 import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, existsSync } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -37,6 +38,9 @@ export function registerToolImage(nativeId:string, image:{file:string;name:strin
   image.file=id
 }
 
+export function brainFor(brainRoot:string,id:string) {
+  return existsSync(join(brainRoot,id)) ? brainRoot : join(brainRoot,'../../antigravity-cli/brain')
+}
 export async function previewExternalImage(brainRoot: string, nativeId: string, file: string, original: boolean) {
   const range=ranges.get(file)
   if (range) return previewToolImage(file,original,async()=>{
@@ -44,11 +48,23 @@ export async function previewExternalImage(brainRoot: string, nativeId: string, 
     await using fd=await open(path,constants.O_RDONLY | constants.O_NOFOLLOW)
     if ((await fd.stat()).ino!==ino) throw Error('attachment-mismatch')
     const data=Buffer.alloc(size)
-    await fd.read(data,0,size,position)
+    if(path.endsWith('.zst')){
+      const input=fd.createReadStream({autoClose:false})
+      const stream=input.pipe(createZstdDecompress())
+      input.on('error',error=>stream.destroy(error))
+      let offset=0
+      try {
+        for await(const chunk of stream){
+          if(offset+chunk.length>position)chunk.copy(data,Math.max(0,offset-position),Math.max(0,position-offset))
+          offset+=chunk.length
+          if(offset>=position+size)break
+        }
+      }finally{input.destroy()}
+    }else await fd.read(data,0,size,position)
     return previewBuffer(Buffer.from(data.toString('ascii'),'base64'),original)
   })
   if (!attachmentRef.test(nativeId + '/' + file) || file.includes('..')) throw Error('invalid-attachment')
-  return readImage(join(await realpath(brainRoot), nativeId, '.user_uploaded', file), original)
+  return readImage(join(await realpath(brainFor(brainRoot,nativeId)), nativeId, '.user_uploaded', file), original)
 }
 
 async function readImage(path: string, original: boolean, digest?: string) {

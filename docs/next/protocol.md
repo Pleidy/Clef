@@ -1,6 +1,16 @@
-# Clef Wire v33
+# Clef Wire v38
 
-Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/contracts/src/index.ts)。`WireFrame` 是完整帧的联合类型，[v33 快照](../../packages/contracts/test/snapshots/v33.json)列出全部公开 JSON Schema。下文规定跨帧行为。引擎负责事务、授权和顺序，客户端负责缓存和归并，传输层负责分帧、加密和压缩。
+Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/contracts/src/index.ts)。`WireFrame` 是完整帧的联合类型，[v38 快照](../../packages/contracts/test/snapshots/v38.json)列出全部公开 JSON Schema。下文规定跨帧行为。引擎负责事务、授权和顺序，客户端负责缓存和归并，传输层负责分帧、加密和压缩。
+
+v38 起，外部会话按轮返回交付文件、图注和收尾确认信息。旧版手机继续使用原有轮次格式。确认信息按历史记录展示，不会代替外部客户端提交选择。
+
+v37 起，桌面端通过 `integrationUpdates` 检查已接入客户端的集成更新。用户确认后，`updateIntegrations` 携带预览的 `revision` 批量提交。配置有变化时需重新检查，成功后可用同一事务 ID 撤销。
+
+v36 起，电脑在配对验证后的 `phone.access` 中提供可选的 `hostVersion`，供手机显示 Mac 版本与构建号。协商至 v21–v35 时不发送该字段。
+
+v35 起，桌面通过 `desktop.external` 更新外部会话列表。手机通过 `phone.externalChanged` 收到已授权会话的变更提示，再按修订号请求 `phone.history`。用 `fullTurn`、`revision` 和 `before` 分页获取单轮文本，记录变化时需重新读取。Mac 默认关闭外部会话发现。开启后，近期未关联的 Codex 和 Claude 会话在手机列表带有 `discovered` 标记，手机只可查看。v21–v34 沿用原有轮询。
+
+手机与电脑协商到 v34 起，手机可用 `phone.action` 的 `quota` 查询当前选择的执行端、服务和模型。回包只包含匹配的剩余百分比、周期、重置和过期时间。没有有效数据时返回空数组。v21–v33 不发起查询。
 
 手机与电脑协商到 v33 起，电脑通过 `phone.branch` 为当前订阅同步工作目录的 Git 分支。切换分支时更新，缺少 `branch` 表示当前没有可显示的分支。外部会话通过 `phone.external.branch` 返回。
 
@@ -27,7 +37,7 @@ Clef 的桌面、手机、CLI 和 MCP 共用 [@clef/contracts](../../packages/co
 - **v5** 增加手机项目隔离策略、设备名、远程验证、中继换址确认和按页输出，补齐会话活动、通知轮次、合并文件及用量覆盖数。保留 [v4 快照](../../packages/contracts/test/snapshots/v4.json)。
 - **v4** 增加会话总览和轮次投影、队列管理、项目与 Git 操作、搜索和文件、执行端管理与用量。Execution 可指定 `transport: "exec"` 单轮执行。增加本机桌面外壳、终端、手机管理和中继控制的独立消息，管理操作只在本机接收。桌面通过 `phone.manage` 的 `catalog` 发布项目及配置，手机接收的 `phone.catalog` 不含项目绝对路径。手机会话支持权限、上传、摘要、时间线与审阅结果。保留 [v3 快照](../../packages/contracts/test/snapshots/v3.json)。传输加密握手和测试向量仍使用 v1。
 - **v3** 增加执行端健康查询、批量派发、会话续接与命名、结束运行、处置等待、工作树预览与确认、分页查询和批次订阅。投递可携带会话、选项、风险与影响。新增轮次变更结构 TurnChanges 和本机更新控制消息。保留 [v2](../../packages/contracts/test/snapshots/v2.json) 和 [v1](../../packages/contracts/test/snapshots/v1.json) 快照。Unix 与加密 WebSocket 握手沿用 [Wire 传输层 v1](../../packages/wire/README.md)。
-- 本机 LaunchAgent 仍按桌面版本命名为 `com.clef.clefd.v33`。业务套接字为 `com.clef.clefd.sock`，更新控制套接字为 `com.clef.update.sock`。两者同时发布 v25 至 v31 的旧名，提高 `LOCAL_MIN_VERSION` 后停止发布更低版本的旧名。
+- 本机 LaunchAgent 仍按桌面版本命名为 `com.clef.clefd.v36`。业务套接字为 `com.clef.clefd.sock`，更新控制套接字为 `com.clef.update.sock`。两者同时发布 v25 至 v31 的旧名，提高 `LOCAL_MIN_VERSION` 后停止发布更低版本的旧名。
 - CLI、MCP 和状态行按本机版本区间 v25–v32 协商最高共同版本。v32 起能忽略未知字段和消息，旧版按字段清单过滤回包。v25 至 v31 的派发回执、收件箱审批键、会话列表、队列、计数和更新查询回包结构不变。v31 的完整审批详情新增 `stepId`，低版本读取前移除该字段再分页。批量任务和派发的 `includeUpstream` 属于请求字段。
 
 ## 1. 帧和协商

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Paperclip, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Attachment } from './drafts.ts'
 import { labels } from './ui.tsx'
+import { useImageZoom } from './image-zoom.ts'
 import './attachments.css'
 
 export type Preview = (ref: string, original: boolean, digest?: string) => Promise<string>
@@ -36,6 +37,7 @@ function Viewer({ file, preview, count, index, select, dismiss }: {
   const t = labels(undefined)
   const dialog = useRef<HTMLDialogElement>(null)
   const [scale, zoom] = useState(1)
+  const image = useImageZoom(scale, 5, zoom)
   const src = useImage(file, preview, true)
   useEffect(() => { dialog.current?.showModal() }, [])
   function move(delta: number) { zoom(1); select((count + index + delta) % count) }
@@ -49,12 +51,12 @@ function Viewer({ file, preview, count, index, select, dismiss }: {
       <button disabled={count < 2} onClick={() => move(-1)} aria-label={t('上一张','Previous')}><ChevronLeft/></button>
       <span>{index+1} / {count}　{file.name}</span>
       <button disabled={count < 2} onClick={() => move(1)} aria-label={t('下一张','Next')}><ChevronRight/></button>
-      <button disabled={scale <= .5} onClick={() => zoom(scale-.5)} aria-label={t('缩小','Zoom out')}><ZoomOut/></button>
-      <button onClick={() => zoom(1)}>{scale*100}%</button>
-      <button disabled={scale >= 5} onClick={() => zoom(scale+.5)} aria-label={t('放大','Zoom in')}><ZoomIn/></button>
+      <button disabled={scale <= .5} onClick={() => zoom(Math.max(.5,scale-.5))} aria-label={t('缩小','Zoom out')}><ZoomOut/></button>
+      <button onClick={() => zoom(1)}>{Math.round(scale*100)}%</button>
+      <button disabled={scale >= 5} onClick={() => zoom(Math.min(5,scale+.5))} aria-label={t('放大','Zoom in')}><ZoomIn/></button>
       <button onClick={() => dialog.current?.close()} aria-label={t('关闭预览','Close preview')}><X/></button>
     </div>
-    <section>{src ? <img src={src} alt={file.name} style={{ width: scale*100+'%', height: scale*100+'%' }}/> :
+    <section>{src ? <img ref={image} src={src} alt={file.name} style={{ width: scale*100+'%', height: scale*100+'%' }}/> :
       src === null ? t('无法读取原图','Image unavailable') : '…'}</section>
   </dialog>
 }

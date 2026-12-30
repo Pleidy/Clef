@@ -9,6 +9,9 @@
   color: var(--clef-muted); font-size: 12.5px; font-weight: 500; border-radius: 7px;
 }
 .rail .list-heading { margin: 16px 0 0; position: sticky; top: 0; z-index: 1; background: var(--clef-rail); border-radius: 0 }
+html[data-vibrancy="true"] .rail .list-heading {
+  background: light-dark(rgba(245,245,248,.84), rgba(18,19,24,.84)); backdrop-filter: blur(12px);
+}
 .list-heading button { width: 27px; height: 26px; color: var(--clef-soft) }
 .list-heading .list-search[aria-expanded=false]:not(:focus-visible) { opacity: 0 }
 .list-heading:hover .list-search[aria-expanded=false], .list-heading:focus-within .list-search[aria-expanded=false] { opacity: 1 }

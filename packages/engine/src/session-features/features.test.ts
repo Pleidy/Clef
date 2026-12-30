@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { ProcessLog } from '@clef/product/process'
@@ -221,7 +222,7 @@ if (args[0] === 'pr') {
 }
 
 it('pushes quick questions to desktop and clears them on queue, steer, send-now and finish', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-quick-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-quick-'))
   await using f = await fixture(dir.path)
   let quick: QuickNotice[] | undefined
   const link = await connectUnix(f.desktopPath, {
@@ -270,7 +271,7 @@ it('pushes quick questions to desktop and clears them on queue, steer, send-now 
 }, 30000)
 
 it('moves an open session to a new run only after restart interrupts its active turn', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-run-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-run-'))
   await using f = await fixture(dir.path)
   const { sessionId, attemptId, turnId } = await f.start('hold')
   await f.running(sessionId)
@@ -289,7 +290,7 @@ it('moves an open session to a new run only after restart interrupts its active 
 }, 15000)
 
 it('resumes past a provider exit without a terminal event, including for a new consumer', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-resume-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-resume-'))
   await using f = await fixture(dir.path)
   const { sessionId, attemptId, turnId } = await f.start('interrupt')
   await f.ready(turnId)
@@ -308,7 +309,7 @@ it('resumes past a provider exit without a terminal event, including for a new c
 }, 15000)
 
 it('keeps a concurrent rename when project creation commits', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-project-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-project-'))
   await using f = await fixture(dir.path)
   await f.run({ kind: 'projectAdd', path: f.cwd })
   const added = join(dir.path, 'added')
@@ -329,18 +330,18 @@ it('keeps a concurrent rename when project creation commits', async () => {
   }
 })
 
-it('defaults reviews to read-only and checkpoints writable reviews before tightening', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-review-')
+it('inherits profile permissions for reviews and supports explicit read-only reviews and tightening', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-review-'))
   await using f = await fixture(dir.path)
   const review = (prompt: string, options = {}) => f.client.call('agent_review', {
     operationId:randomUUID(), prompt, provider:'codex', cwd:f.cwd, ...options
   }, AbortSignal.timeout(8000))
-  const writable = await review('write', { permission_mode:'full-access' })
+  const writable = await review('write')
   await f.ready(writable.turn!)
   expect(await review('cross', { session_id:writable.session, read_only:true, run_id:'other' })).toMatchObject({state:'rejected'})
   const tighter = await review('tighten', { session_id:writable.session, read_only:true })
   expect(tighter.session).toBe(writable.session)
-  for (const result of [tighter, await review('default')]) {
+  for (const result of [tighter, await review('inspect', {read_only:true})]) {
     await vi.waitFor(async () => expect((await f.info(result.session!)).turns.at(-1)).toMatchObject({
       status:'ended', checkpoint:'none'
     }), wait)
@@ -349,7 +350,7 @@ it('defaults reviews to read-only and checkpoints writable reviews before tighte
 }, 20000)
 
 it('withdraws a queued message when the session stops', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-withdraw-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-drop-'))
   await using f = await fixture(dir.path)
   const { sessionId } = await f.start('hold')
   await f.running(sessionId)
@@ -362,7 +363,7 @@ it('withdraws a queued message when the session stops', async () => {
 }, 10000)
 
 it('edits, retracts and steers on Wire, then drains the FIFO on the original thread after capture', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-q-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-q-'))
   await using f = await fixture(dir.path)
   const first = await f.start('hold')
   const { sessionId, attemptId } = first
@@ -394,7 +395,7 @@ it('edits, retracts and steers on Wire, then drains the FIFO on the original thr
 }, 30000)
 
 it('starts a second writer immediately by default, records and undoes each turn independently', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-writes-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-writes-'))
   await using f = await fixture(dir.path)
   const a = await f.start('hold')
   await f.running(a.sessionId)
@@ -422,7 +423,7 @@ it('starts a second writer immediately by default, records and undoes each turn 
 }, 20000)
 
 it('shows both writers the same file conflict even when the first has already finished', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-conflict-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-clash-'))
   await using f = await fixture(dir.path)
   const a = await f.start('hold', { label: '甲' })
   const b = await f.start('hold', { label: '乙' })
@@ -451,7 +452,7 @@ it('shows both writers the same file conflict even when the first has already fi
 }, 20000)
 
 it('waits for a Clef commit before starting a new write in the repository', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-git-lock-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-glock-'))
   await using f = await fixture(dir.path)
   const { sessionId, turnId } = await f.start('first')
   await f.ready(turnId)
@@ -477,7 +478,7 @@ it('waits for a Clef commit before starting a new write in the repository', asyn
 }, 20000)
 
 it('leaves unreported concurrent changes in place unless explicitly selected', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-mixed-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-mixed-'))
   await using f = await fixture(dir.path)
   const a = await f.start('hold')
   const b = await f.start('hold')
@@ -498,7 +499,7 @@ it('leaves unreported concurrent changes in place unless explicitly selected', a
 }, 20000)
 
 it('detects edits after the preview and requires a conflict choice before overwriting', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-overwrite-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-write-'))
   await using f = await fixture(dir.path)
   const { sessionId, turnId } = await f.start('change')
   await f.ready(turnId)
@@ -514,7 +515,7 @@ it('detects edits after the preview and requires a conflict choice before overwr
 }, 20000)
 
 it('previews a file-only undo and rewinds files plus context from the selected turn', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-r-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-r-'))
   await using f = await fixture(dir.path)
   const one = await f.start('one')
   const { sessionId } = one
@@ -543,7 +544,7 @@ it('previews a file-only undo and rewinds files plus context from the selected t
 }, 30000)
 
 it('binds previews to file policy and permits conversation-only rewind after a file conflict', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-conflict-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-clash-'))
   await using f = await fixture(dir.path)
   const { sessionId, turnId } = await f.start('change')
   await f.ready(turnId)
@@ -563,10 +564,10 @@ it('binds previews to file policy and permits conversation-only rewind after a f
 }, 20000)
 
 it('rewinds a pure conversation without a checkpoint and keeps undo file-only', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-chat-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-chat-'))
   await using f = await fixture(dir.path)
   const review = await f.client.call('agent_review', {
-    operationId: randomUUID(), prompt: '/status', provider: 'codex', cwd: f.cwd,
+    operationId: randomUUID(), prompt: '/status', provider: 'codex', cwd: f.cwd, read_only:true,
   }, AbortSignal.timeout(8000))
   const target = { sessionId: review.session!, turnId: review.turn! }
   await vi.waitFor(async () => expect((await f.info(target.sessionId)).turns[0]).toMatchObject({
@@ -580,7 +581,7 @@ it('rewinds a pure conversation without a checkpoint and keeps undo file-only', 
 }, 20000)
 
 it('reports a failed checkpoint and regenerates it from its retained base', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-failed-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-failed-'))
   await using f = await fixture(dir.path)
   const { sessionId, turnId } = await f.start('one')
   await f.ready(turnId)
@@ -599,7 +600,7 @@ it('reports a failed checkpoint and regenerates it from its retained base', asyn
 }, 20000)
 
 it('forks at a native turn, advertises handshake commands, waits for compaction completion', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-f-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-f-'))
   await using f = await fixture(dir.path)
   const { sessionId, turnId } = await f.start('first', { execution: { routeId: 'responses', model: 'test' } })
   await f.ready(turnId)
@@ -625,7 +626,7 @@ it('forks at a native turn, advertises handshake commands, waits for compaction 
 }, 30000)
 
 it('forks a Messages proxy at the assistant UUID and runs /compact on the child', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-messages-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-msg-'))
   await mockExit()
   await using f = await fixture(dir.path)
   const source = await f.start('first', { execution: { routeId: 'messages', model: 'test' } })
@@ -639,7 +640,7 @@ it('forks a Messages proxy at the assistant UUID and runs /compact on the child'
 }, 30000)
 
 it('serializes a Git root, subdirectory and symlink without changing the execution directory', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-lock-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-lock-'))
   await using f = await fixture(dir.path, true)
   const sub = join(f.cwd, 'sub')
   const link = join(dir.path, 'link')
@@ -657,7 +658,7 @@ it('serializes a Git root, subdirectory and symlink without changing the executi
 }, 15000)
 
 it('serializes queued writers, isolates a queued writer and reuses its dirty checkout for retry', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-i-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-i-'))
   await using f = await fixture(dir.path, true)
   const first = await f.start('hold')
   await f.running(first.sessionId)
@@ -680,7 +681,7 @@ it('serializes queued writers, isolates a queued writer and reuses its dirty che
 }, 30000)
 
 it('sends the completed upstream result and changed files to the dependent task by default', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-up-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-up-'))
   await using f = await fixture(dir.path)
   const parent = await f.start('parent', { taskId: 'base', label: '准备' })
   await f.ready(parent.turnId)
@@ -689,8 +690,24 @@ it('sends the completed upstream result and changed files to the dependent task 
   expect(read(join(f.cwd, 'file'))).toBe('上游任务 · 准备 · base\ndone\n改动文件：file\n\nchild\n')
 }, 30000)
 
+it('reconciles a cherry-picked worktree on startup without a preview or checkout removal', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-merge-'))
+  await using f = await fixture(dir.path)
+  const { sessionId, turnId } = await f.start('reapplied', { isolation: 'worktree' })
+  await f.ready(turnId, 'ready')
+  const tree = (await f.info(sessionId)).worktree!
+  git(f.cwd, 'commit', '--allow-empty', '-qm', 'advance target')
+  git(f.cwd, 'cherry-pick', tree.branch)
+  git(f.cwd, 'switch', '-qc', 'other')
+  writeFileSync(join(tree.path, 'local'), 'keep')
+  await f.restart()
+  await f.ready(turnId, 'merged')
+  expect(read(join(tree.path, 'local'))).toBe('keep')
+  expect(git(f.cwd, 'branch', '--show-current')).toBe('other')
+}, 20000)
+
 it('orders dependent previews, preserves a conflict and only removes a discarded checkout explicitly', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-m-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-m-'))
   await using f = await fixture(dir.path)
   const parent = await f.start('parent', { taskId: 'base', isolation: 'worktree' })
   await f.ready(parent.turnId, 'ready')
@@ -739,7 +756,7 @@ it('orders dependent previews, preserves a conflict and only removes a discarded
 }, 30000)
 
 it('generates on a fresh provider turn, commits only the captured patch and resumes a failed gh step after restart', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-g-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-g-'))
   await using f = await fixture(dir.path)
   const remote = join(dir.path, 'origin.git')
   git(f.cwd, 'init', '--bare', '-q', remote)
@@ -776,7 +793,7 @@ it('generates on a fresh provider turn, commits only the captured patch and resu
 }, 30000)
 
 it('moves a projectless session, preserves its non-Git checkpoint and continues in the converted project', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-p-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-p-'))
   await using f = await fixture(dir.path)
   const { sessionId, turnId } = await f.start('scratch', { projectId: undefined })
   await f.ready(turnId)
@@ -799,13 +816,14 @@ it('moves a projectless session, preserves its non-Git checkpoint and continues 
   const continued = await f.send({ kind: 'continue', sessionId, prompt: 'moved' })
   await f.ready(continued.turnId!)
   expect(read(join(path, 'file'))).toBe('moved\n')
+  expect(await f.run({ kind: 'rewind', sessionId, turnId })).toMatchObject({ state: 'completed', files: ['file'] })
   await f.send({ kind: 'projectRemove', projectId: path })
   expect(await list()).toEqual([])
   expect(existsSync(path)).toBe(true)
 }, 30000)
 
 it('switches a desktop chat on its next turn and isolates the new provider from the old thread', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-switch-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-switch-'))
   await mockExit()
   await using f = await fixture(dir.path, false, 'desktop')
   const taskId = 'existing-chat'
@@ -834,7 +852,7 @@ it('switches a desktop chat on its next turn and isolates the new provider from 
 }, 25000)
 
 it('switching providers clears only the selected chat’s quota pause', async () => {
-  using dir = mkdtempDisposableSync('/tmp/cf-quota-switch-')
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-qs-'))
   await using f = await fixture(dir.path, false, 'desktop')
   const first = await f.start('quota', {taskId:'one'})
   await f.ready(first.turnId)
@@ -850,3 +868,30 @@ it('switching providers clears only the selected chat’s quota pause', async ()
   const peer = await f.send({kind:'resume',sessionId:other.sessionId,attemptId:other.attemptId,prompt:'later'})
   expect(peer.state).toBe('queued')
 }, 15000)
+
+it('persists capacity eviction after capture and permits conversation-only rewind after restart', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-evict-'))
+  await using f = await fixture(dir.path)
+  const started = await f.start('hold-dirty', { projectId: undefined })
+  const { sessionId, turnId } = started
+  await f.running(sessionId)
+  const [shadow] = await workspace.shadowPaths(join(dir.path, 'data'))
+  const legacy = join(shadow, 'legacy')
+  writeFileSync(legacy, '')
+  truncateSync(legacy, 513 * 1024 * 1024)
+  await f.release(started)
+  const failed = { checkpoint: 'failed', checkpointError: '检查点已按容量策略清理', canUndo: false, canRetryCheckpoint: false }
+  await vi.waitFor(async () => expect((await f.info(sessionId)).turns[0]).toMatchObject(failed), wait)
+  expect(existsSync(shadow)).toBe(false)
+  await f.restart()
+  expect((await f.info(sessionId)).turns[0]).toMatchObject(failed)
+  expect(JSON.parse(await f.item('changes/' + turnId)).changes).toBeUndefined()
+  for (const kind of ['undo', 'rewind'] as const) {
+    expect(await f.request({ kind, sessionId, turnId })).toMatchObject({ reason: 'checkpoint-unavailable' })
+  }
+  const chat = { kind: 'rewind', sessionId, turnId, revertFiles: false } as const
+  const preview = await f.send(chat)
+  await f.progress(preview.ref!)
+  expect(await f.run({ ...chat, previewRef: preview.ref })).toMatchObject({ state: 'completed', files: [] })
+  expect((await f.info(sessionId)).turns).toEqual([])
+}, 30000)

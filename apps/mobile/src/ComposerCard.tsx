@@ -16,7 +16,9 @@ export function confirmStop(client:Client,session?:Session) {
 }
 
 export function ComposerCard({client,session,id,field,input,attachments,add,children,quick,external,connection,
-  disabled,send,steer,hint}:{
+  measureBar,importing,disabled,send,steer,hint}:{
+  measureBar?(height:number):void
+  importing?:boolean
   client:Client,session?:Session,id:string,field:TextInputProps,input?:Ref<React.ComponentRef<typeof TextInput>>,attachments?:ReactNode,
   add?:ReactNode,children:ReactNode,quick?:Quick,external?:ReactElement,connection():void,
   disabled:boolean,send():void,steer?():void,hint?:string
@@ -38,27 +40,30 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
   const card = useRef<React.ComponentRef<typeof View>>(null)
   const docked=!!session || !!external
   const [menu,position] = useState<number>()
-  const action = primaryAction(!!session && active(session) && client.canDecide, !disabled, !!session && client.stopping(session))
+  const action = importing ? 'disabled' : primaryAction(!!session && active(session) && client.canDecide, !disabled, !!session && client.stopping(session))
   const stopping = action==='stopping'
   const stop = () => confirmStop(client,session)
   const stopPrimary = action==='stop'
   const longPress = action==='queue'
+  const stopButton = (longPress || stopPrimary && voice.state) && <Tap accessibilityLabel="停止当前任务" style={s.tap} onPress={stop}>
+    <Icon name="stop.fill" size={16}/>
+  </Tap>
   const immediate = sendMode(!!quick, !!steer)==='steer'
   const caption = longPress && !immediate ? '将排队' : hint
+  const note = !voice.state && !stopping && !stopPrimary && !!caption &&
+    <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{color:colors.blue,maxWidth:'28%'},!docked && {marginBottom:12}]}>{caption}</Text>
   const label = stopping ? '停止中，等待电脑确认' : stopPrimary ? '停止当前任务' : caption || (immediate ? '插话回答' : '发送消息')
   function choose() {
     card.current?.measureInWindow((_x,y)=>position(y))
   }
   return <View style={{flexShrink:1}}>
-    <ComposerStatus client={client} session={session} id={id} quick={quick} external={external} connection={connection}
-      stop={longPress || (stopPrimary && voice.state) ? <Tap accessibilityLabel="停止当前任务" style={s.tap} onPress={stop}>
-        <Icon name="stop.fill" size={16}/>
-      </Tap> : undefined}/>
+    <ComposerStatus client={client} session={session} id={id} quick={quick} external={external} connection={connection}/>
     {attachments}
+    <View onLayout={measureBar && (event=>measureBar(event.nativeEvent.layout.height))}>
     <View ref={card} collapsable={false} style={docked && {zIndex:1}}>
     {docked && <Fade capsule/>}
-    <Glass style={[s.capsule,voice.state && {flexDirection:'column',alignItems:'stretch'}]} radius={sizes.capsule/2}>
-      {voice.state ? <DictationBar {...voice}/> : <>
+    <Glass style={[s.capsule,longPress && {gap:4},voice.state && {flexDirection:'column',alignItems:'stretch'}]} radius={sizes.capsule/2}>
+      {voice.state ? <DictationBar {...voice}>{stopButton}</DictationBar> : <>
       {add}
       <Animated.View style={{flex:1,height:fieldHeight,overflow:'hidden'}}>
         <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.muted} {...field}
@@ -71,10 +76,11 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
           scrollEnabled={lines===4}
           style={[s.field,!add && {left:8},{minHeight:line,maxHeight:line*4}]}/>
       </Animated.View>
-      {!stopping && !stopPrimary && !!caption && <Text numberOfLines={fontScale>1?2:1} style={[s.caption,{color:colors.blue,maxWidth:'28%',marginBottom:12}]}>{caption}</Text>}
+      {!docked && note}
       {voice.enabled && <Tap accessibilityLabel="语音输入" style={s.navButton} onPress={voice.start}>
         <Icon name="mic" size={21}/>
       </Tap>}
+      {stopButton}
       <Tap accessibilityLabel={label} style={s.tap} disabled={stopping || action==='disabled'}
         onPress={stopPrimary ? stop : immediate ? steer : send} onLongPress={longPress ? choose : undefined}
         accessibilityHint={longPress ? '长按选择发送方式' : undefined}
@@ -88,7 +94,11 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
       </>}
     </Glass>
     </View>
-    {docked ? <View style={s.modelBar}>{children}</View> : children}
+    {docked ? <View style={[s.modelBar,s.row]}>
+      <View style={{flex:1}}>{children}</View>
+      {note}
+    </View> : children}
+    </View>
     {menu != null && <Modal transparent animationType="fade" onRequestClose={()=>position(undefined)}>
       <View style={{flex:1}} onAccessibilityEscape={()=>position(undefined)}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起发送方式" onPress={()=>position(undefined)}/>

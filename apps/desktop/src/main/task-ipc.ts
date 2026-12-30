@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { hasGeminiRoute, normalizeAgyExecution } from '../resources'
 import { withEfforts } from './model-efforts'
 import { activity, activityImage } from './task-activity'
+import { replyImageLinks } from '../ports'
 import type { TurnActivity, SessionAction, SettingsStore, TaskAction, TaskProfile, TaskRoute } from '../ports'
 
 const actions: TaskAction['kind'][] = ['batch', 'dispatch', 'resume', 'quotaQueue', 'queueEdit', 'queueRemove', 'queueSendNow', 'isolate', 'retryCheckpoint',
@@ -158,7 +159,7 @@ export function checkoutRoot(workspace: string) {
 
 export function taskActions(store: SettingsStore, emit: (token: string, value: TurnActivity) => void,
   confirm?: (session: string, workspace: string, checkout: string) => void) {
-  const turns = new Map<string, { workspace: string; checkout: string; images?:string[] }>()
+  const turns = new Map<string, { workspace: string; checkout: string; linked: string[]; images?:string[] }>()
   const watchers = new Map<string, () => void>()
   const roots = new Set<string>()
   const attachmentRoot = join(dirname(desktopSocketPath()), 'attachments')
@@ -191,8 +192,9 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         watchers.set(call.token, () => { cancelled = true })
         const { changes, verification }: { changes?: TurnChanges; verification?: TurnActivity['verification'] } = await readItem('changes/' + call.turn)
         if (cancelled) return
-        const images = changes?.files.filter(file => /\.(png|jpe?g|webp|gif)$/i.test(file.path))
-          .map(file => resolve(roots.checkout, file.path))
+        const changed = changes?.files.filter(file => /\.(png|jpe?g|webp|gif)$/i.test(file.path))
+          .map(file => resolve(roots.checkout, file.path)) ?? []
+        const images = [...new Set([...roots.linked, ...changed])]
         roots.images = images
         watchers.set(call.token, activity(roots.workspace, call.turn, call.live, value => emit(call.token, { ...value, verification }), images))
         return
@@ -249,7 +251,10 @@ export function taskActions(store: SettingsStore, emit: (token: string, value: T
         confirm?.(call.sessionId, info.workspaceId, checkout)
         roots.add(info.workspaceId)
         for (const turn of info.turns) {
-          turns.set(turn.turnId, { workspace: info.workspaceId, checkout })
+          const linked = [...replyImageLinks(turn.outcome?.summary ?? '').values()].map(path => resolve(info.workspaceId, path))
+          const previous = turns.get(turn.turnId)
+          turns.set(turn.turnId, { workspace: info.workspaceId, checkout, linked,
+            images: previous?.workspace === info.workspaceId ? previous.images : undefined })
           const prefix = '附件 · ' + attachmentRoot + '/'
           const refs = [turn.input, ...turn.steers?.map(v => v.prompt) ?? []].flatMap(text =>
             text.split('\n').filter(line => line.startsWith(prefix)).map(line => line.slice(prefix.length)))

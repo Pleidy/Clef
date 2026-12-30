@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Text, View } from 'react-native'
 import { nativeRemote } from '../modules/clef-remote'
 import { useEffects } from './Motion'
@@ -41,7 +41,7 @@ function Timer({ started, running }: { started: number, running: boolean }) {
   </Text>
 }
 
-export function DictationBar({ state, preview, cancel, finish }: ReturnType<typeof useDictation>) {
+export function DictationBar({ state, preview, cancel, finish, children }: ReturnType<typeof useDictation> & { children?:ReactNode }) {
   if (!state || !preview) return null
   const listening = state.phase === 'listening'
   const status = state.phase === 'preparing' ? '准备听写…' : listening ? '请开始说话…' : '正在整理文字…'
@@ -56,6 +56,7 @@ export function DictationBar({ state, preview, cancel, finish }: ReturnType<type
       <Tap accessibilityLabel="取消听写" onPress={cancel} style={s.tap}><Icon name="xmark" size={17}/></Tap>
       <Meter id={state.id}/>
       {state.started != null && <Timer started={state.started} running={listening}/>}
+      {children}
       <Tap accessibilityLabel={listening ? '完成听写' : status} accessibilityHint="保留文字，不发送"
         style={s.tap} disabled={!listening} onPress={finish}>
         <View style={[s.send, { backgroundColor: listening ? colors.send : colors.disabled }]}>

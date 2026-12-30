@@ -3,7 +3,7 @@
 .du .du-md strong { font-weight:600 }
 .du .du-md :is(h1,h2,h3,h4,h5,h6) { margin-top:11px; font-weight:600; font-size:1.08em; line-height:1.38; letter-spacing:-.015em }
 .du .du-md h1 { font-size:1.36em; margin-top:16px }
-.du .du-md h2 { font-size:1.18em; margin-top:14px }
+.du .du-md h2 { font-size:1.08em; margin-top:14px }
 .du .du-md h3 { font-size:1.06em; margin-top:12px }
 .du .du-md > :first-child, .du .du-md li > p:first-child { margin-top:0 }
 .du .du-md > :last-child, .du .du-md :is(li,blockquote) > :last-child { margin-bottom:0 }
@@ -23,17 +23,17 @@
 .du .du-md button.du-file { display:inline-flex; align-items:baseline; gap:4px; padding:0 2px; max-width:100% }
 .du .du-md button.du-file b { color:var(--accent); background:var(--tint); font:600 10px/14px var(--mono); padding:0 3px; border-radius:3px }
 .du .du-md button.du-file:hover { background:var(--subtle) }
-.du .du-md .du-scroll { border:1px solid var(--line); border-radius:10px }
-.du .du-md tbody tr:nth-child(even) { background:var(--subtle) }
+.du .du-md button.du-local { text-decoration:underline; text-underline-offset:3px; text-decoration-color:color-mix(in srgb,currentColor 45%,transparent); overflow-wrap:anywhere; white-space:normal; text-align:start }
+.du .du-md .du-scroll { border:0; border-radius:0 }
 .du .du-md tbody tr:hover { background:var(--tint) }
 .du .du-md :is(ol,ul) { padding-left: 19px }
 .du .du-md li::marker { color: var(--muted) }
 .du .du-md li:has(>input[type=checkbox]) { list-style: none; margin-left: -19px }
 .du .du-md input[type=checkbox] { margin-right: 8px; opacity: 1; accent-color: var(--ok) }
 .du .du-md a { color: var(--accent); text-underline-offset: 3px }
-.du .du-md :is(td,th) { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: start }
-.du .du-md th { background: var(--wash) }
-.du .du-md table { border-collapse: collapse; width: 100%; font-size: 13px }
+.du .du-md :is(td,th) { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); text-align: start }
+.du .du-md th { font-weight:600 }
+.du .du-md table { border-collapse: collapse; width: 100%; font-size: .96em }
 .du .du-md hr { height: 1px; border: 0; background: var(--line) }
 .du .du-md code:not(.du-code code) { border:0; background:light-dark(rgb(0 0 0 / .048),rgb(255 255 255 / .08)); font:.85em var(--mono); padding:1px 4.5px; border-radius:4px; color:inherit }
 .du .du-code { background: var(--subtle); border: 1px solid var(--line); border-radius: 10px; overflow: hidden }

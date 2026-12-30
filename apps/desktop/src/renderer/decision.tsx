@@ -61,13 +61,14 @@ export function DecisionHistory({items}: {items: Decision[]}) {
     superseded:t('已被新请求替代','Replaced by a new request'), stopped:t('任务已停止','Task stopped'),
     archived:t('会话已归档','Session archived'), interrupted:t('执行中断','Interrupted')
   }
-  return <div className="decision-history">
+  const history = <div className="decision-history">
     <b className={expired ? 'amber' : choice?.kind === 'reject' ? 'failed' : 'completed'}>
       {expired ? t('请求已失效','Request expired') + ' · ' + (reasons[state.reason] ?? state.reason) :
         choice?.kind === 'reject' ? t('已拒绝','Denied') : t('已回答','Answered')}
     </b>　{requestText(first)}
     {state.result && <Result result={state.result}/>}
   </div>
+  return expired ? <details><summary>{t('请求记录','Request history')}</summary>{history}</details> : history
 }
 
 export function deliveryLabel(result: DecisionResult, now: number) {

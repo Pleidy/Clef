@@ -9,7 +9,7 @@ import { commitBatch, receipt } from './commands.ts'
 import { readDecision } from './decisions.ts'
 import type { Commit, Decision, OperationId } from './ports.ts'
 import { queries } from './queries.ts'
-import { retention } from './retention.ts'
+import { internalReceipts, retention } from './retention.ts'
 import { migrate } from './schema.ts'
 import { triggers } from './triggers.ts'
 import { categories } from './storage.ts'
@@ -33,11 +33,18 @@ function open(directory: string, now: number) {
     ...triggers(writer),
     ...queries(reader, writer),
     writeIndex: index.write,
-    reclaim(at: number) {
+    checkpoint() {
+      writer.exec('PRAGMA wal_checkpoint(PASSIVE)')
+    },
+    reclaim(at: number, options?: Parameters<typeof files.usage>[1]) {
       index.close()
       files.clearSearch()
       files.collect(at)
-      return files.usage(at)
+      const { changes } = writer.prepare(`DELETE FROM receipts WHERE ${internalReceipts}`).run()
+      writer.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      const free = Number(writer.prepare('PRAGMA freelist_count').get()!.freelist_count)
+      if (free > 0 || changes) writer.exec('VACUUM; PRAGMA wal_checkpoint(TRUNCATE)')
+      return files.usage(at, options)
     },
 
     batch(commands: Commit[], at: number) {

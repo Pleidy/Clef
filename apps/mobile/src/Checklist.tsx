@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Animated, Easing, Pressable, Text, useColorScheme, View } from 'react-native'
 import type { Checklist } from '../../../packages/provider-admin/src/turns.ts'
+import { checklistRange } from '@clef/product/process'
+import { currentStep } from './conversation'
+import { useReadingModal } from './Reader'
 import { useEffects } from './Motion'
 import { Sheet } from './Sheet'
 import { colors, sizes } from './theme'
-import { Fade, Icon, s } from './ui'
+import { Icon, s } from './ui'
 
 function ProgressRing() {
   const {motion}=useEffects()
@@ -21,10 +24,10 @@ function ProgressRing() {
   </View>
 }
 
-export function ChecklistRows({plan,still=false}:{plan:Checklist,still?:boolean}) {
+export function ChecklistRows({plan,still=false,start=0,end=plan.steps.length}:{plan:Checklist,still?:boolean,start?:number,end?:number}) {
   return <View>
     {!!plan.intro && <Text style={[s.summary,{color:colors.soft,marginBottom:12}]}>{plan.intro}</Text>}
-    {plan.steps.map(({title,status},i)=>{
+    {plan.steps.slice(start,end).map(({title,status},i)=>{
       const active=!still && status==='in_progress'
       const done=status==='done', skipped=status==='failed' || status==='skipped'
       return <View key={i} style={[s.row,{minHeight:38,gap:12,paddingVertical:6.5,alignItems:'flex-start'}]}>
@@ -38,23 +41,20 @@ export function ChecklistRows({plan,still=false}:{plan:Checklist,still?:boolean}
   </View>
 }
 
-export function ChecklistLine({plan,index,title,ms,busy,stop}:{
-  plan:Checklist,index:number,title:string,ms?:number,busy?:boolean,stop?:ReactNode
-}) {
+export function ChecklistCard({plan}:{plan:Checklist}) {
   const [open,show]=useState(false)
   const dark=useColorScheme()==='dark'
+  useReadingModal(open)
+  const index=currentStep(plan)
+  const current=index<0 ? plan.steps.findIndex(s=>s.status==='pending') : index
+  const [start,end]=checklistRange(plan.steps.length,current<0 ? plan.steps.length-1 : current)
   return <>
-    {index>=0 && <View style={[s.row,{height:44}]}>
-      {!busy && <Fade running/>}
-      <Pressable accessibilityRole="button" style={[s.row,{minHeight:44,flex:1,gap:0,paddingLeft:busy?25:sizes.modelInset,paddingTop:busy?0:10}]} onPress={()=>show(true)}>
-        <Text style={[s.caption,{flexShrink:0}]} numberOfLines={1}>{index+1}/{plan.steps.length} ·&nbsp;</Text>
-        <Text style={[s.caption,{flexShrink:1}]} numberOfLines={1}>{plan.steps[index].title}</Text>
-        {ms!=null && <Text style={[s.caption,{flexShrink:0}]} numberOfLines={1}>&nbsp;· {ms<60000?Math.floor(ms/1000)+' 秒':Math.floor(ms/60000)+' 分'}</Text>}
-        <View style={{marginLeft:5,flexShrink:0}}><Icon name="chevron.right" color={colors.muted} size={12}/></View>
-      </Pressable>
-      {stop}
-    </View>}
-    {open && <Sheet title={title} close={()=>show(false)} backgroundColor={dark ? colors.surface : undefined}>
+    <Pressable accessibilityRole="button" accessibilityHint="查看全部步骤" onPress={()=>show(true)}
+      style={{borderWidth:0.5,borderColor:colors.line,borderRadius:sizes.file,padding:14,marginVertical:6}}>
+      <ChecklistRows plan={plan} start={start} end={end}/>
+      {plan.steps.length>end-start && <Text style={s.caption}>查看全部 {plan.steps.length} 步</Text>}
+    </Pressable>
+    {open && <Sheet title="任务清单" close={()=>show(false)} backgroundColor={dark ? colors.surface : undefined}>
       <ChecklistRows plan={plan}/>
     </Sheet>}
   </>

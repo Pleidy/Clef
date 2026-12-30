@@ -16,16 +16,18 @@ export function ownershipText(info?: SessionOwnership) {
 
 // CLI and MCP are launch sources, not model providers. Never guess from a
 // child's driver, the folder or the title. Ambiguous IDs remain read-only.
-export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: Query) {
-  const results = await Promise.all((['codex', 'claude', 'agy', 'gemini'] as const).map(driver =>
-    query({ kind: 'detail', driver, nativeId: master.id, limit: 0 })))
+export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: Query, known?:NativeHistorySession['driver'], original=false,fresh=false):Promise<NativeHistorySession & {revision?:string}> {
+  const drivers=known ? [known] : ['codex', 'claude', 'agy', 'gemini'] as const
+  const results = await Promise.all(drivers.map(driver =>
+    query({ kind: 'detail', driver, nativeId: master.id, limit: 0, ...(fresh && driver==='codex' && {dialogue:true}), ...(original && {dialogue:false}) })))
   const hits = results.flatMap(result => {
     if (result.kind === 'error' && result.code === 'unknown-native-session') return []
     if (result.kind === 'error' && result.code === 'empty-native-session') throw Error('empty')
     if (result.kind === 'error' && result.code === 'ambiguous-native-session') throw Error('ambiguous')
-    if (result.kind !== 'detail' || result.session.nativeId !== master.id) throw Error('unverified')
+    if (result.kind !== 'detail' || result.session.nativeId !== master.id || known && result.session.driver!==known) throw Error('unverified')
     return [{...result.session, revision:result.revision}]
   })
+  if (!hits.length && known) return findHistory(master,query,undefined,original,fresh)
   if (hits.length !== 1) throw Error(hits.length ? 'ambiguous' : 'missing')
   const [session] = hits
   if ((master.source === 'Antigravity' && session.driver !== 'agy') || (master.source === 'Codex' && session.driver !== 'codex') ||
@@ -34,7 +36,7 @@ export async function findHistory(master: Pick<Master, 'id' | 'source'>, query: 
 }
 
 export async function sendExternal(master: Pick<Master, 'id' | 'source'>, expected: NativeHistorySession & {revision?:string}, prompt: string, query: Query, mode?: 'queue' | 'fork') {
-  const current = await findHistory(master, query)
+  const current = await findHistory(master, query,undefined,false,true)
   if (current.driver === 'agy' || current.writer && !mode || current.revision !== expected.revision || current.updatedAt !== expected.updatedAt || current.driver !== expected.driver || current.cwd !== expected.cwd) throw Error('busy')
   const runId = (mode ? '' : chatRun(master.id)) + crypto.randomUUID()
   const response = await query({ kind: 'takeover', driver: current.driver, nativeId: master.id, runId, prompt, mode })

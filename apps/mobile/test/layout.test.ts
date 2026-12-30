@@ -1,7 +1,62 @@
 import { expect, it, vi } from 'vitest'
-import { foldPosition, shouldFold, anchorOffset, draftRow, fileReference, fileSections, imageRow, modelWidth, readingSpace, titleWidth } from '../src/layout'
+import { foldPosition, shouldFold, anchorOffset, uploadDiameter, draftRow, fileReference, fileSections, imageGrid, chatRegion, menuPlacement, composerInset, modelWidth, readingSpace, titleWidth } from '../src/layout'
 
 vi.mock('react-native', () => ({ DynamicColorIOS: ({light}:{light:string})=>light }))
+
+it('anchors the attachment menu above the settled input on a 13 Pro after keyboard dismissal',()=>{
+  const safe={left:0,right:0,top:47,bottom:34}
+  const layout=menuPlacement({barHeight:54+44},390,844,safe)
+  expect(layout).toEqual({left:18,width:354,bottom:136,maxHeight:653})
+  // The pre-dismissal tap at y=442 used to leave the menu ending at y=414.
+  expect(844-layout.bottom!).toBe(708)
+  expect(844-layout.bottom!-190).toBeGreaterThan(440)
+})
+
+it('keeps multiline and landscape attachment menus scrollable inside the safe area',()=>{
+  const safe={left:47,right:47,top:0,bottom:21}
+  const layout=menuPlacement({barHeight:126+44},844,390,safe)
+  expect(layout).toEqual({left:65,width:420,bottom:195,maxHeight:187})
+  expect(composerInset(0)).toBe(8)
+  expect(menuPlacement({barHeight:98},260,568,{...safe,left:0,right:0}).width).toBe(224)
+})
+
+it('aligns the menu with the bubble edge and keeps the selected message outside the blur',()=>{
+  const safe={left:0,right:0,top:47,bottom:34}
+  const bubble={x:266,y:291,width:106,height:45}
+  const anchor={message:{x:275,y:313},bubble}
+  expect(chatRegion(anchor,844,safe)).toEqual({top:99,end:716,before:291,after:336})
+  expect(menuPlacement(anchor,390,844,safe)).toEqual({left:128,width:244,top:344,maxHeight:364})
+  expect(menuPlacement({...anchor,message:{x:360,y:314}},390,844,safe)).toEqual(menuPlacement(anchor,390,844,safe))
+  expect(menuPlacement({...anchor,bubble:{...bubble,y:650}},390,844,safe))
+    .toEqual({left:128,width:244,bottom:202,maxHeight:535})
+})
+
+it('reserves measured bars, the keyboard and a scrollable area by the press in an expanded bubble',()=>{
+  const safe={left:0,right:0,top:47,bottom:34}
+  const anchor={message:{x:301,y:320},bubble:{x:56,y:-300,width:316,height:1278},bars:{top:112,bottom:410}}
+  expect(menuPlacement(anchor,390,844,safe,1.5)).toEqual({left:52,width:320,bottom:552,maxHeight:172})
+  expect(chatRegion({barHeight:170},844,safe)).toMatchObject({top:99,end:644})
+})
+
+it('clamps text menus inside landscape cutouts and small displays at accessibility sizes',()=>{
+  const safe={left:47,right:47,top:0,bottom:21}
+  const first=menuPlacement({message:{x:8,y:45}},844,390,safe,2)
+  const last=menuPlacement({message:{x:830,y:240}},844,390,safe,2)
+  expect(first.left).toBe(65)
+  expect(first.top).toBe(73)
+  expect(last.left+last.width).toBe(844-65)
+  expect(last.bottom).toBe(178)
+  const small=menuPlacement({message:{x:258,y:12}},260,568,{...safe,left:0,right:0},1.8)
+  expect(small.width).toBe(224)
+  expect(small.left).toBe(18)
+  expect(small.maxHeight).toBeGreaterThan(44)
+})
+
+it('keeps ordinary file context menus relative to the press',()=>{
+  const safe={left:0,right:0,top:47,bottom:34}
+  expect(menuPlacement({x:15,y:58},390,844,safe)).toEqual({left:12,width:236,top:86,maxHeight:716})
+  expect(menuPlacement({x:380,y:740},390,844,safe)).toEqual({left:142,width:236,bottom:132,maxHeight:657})
+})
 
 it('reserves the measured header, keyboard and composer without moving a held viewport',()=>{
   expect(readingSpace(99,128)).toEqual({start:124,end:140,arrow:140})
@@ -23,9 +78,10 @@ it('centers a single line using the wider action group on both sides',()=>{
   expect(titleWidth(390,true)).toBe(154)
 })
 
-it.each([[1,168,0],[2,120,0],[3,98,0],[4,74,0],[5,74,1],[7,74,3],[12,74,8]])(
-  'keeps %i images in one row with the count on the fourth thumbnail',(count,side,extra)=>{
-    expect(imageRow(count,354)).toEqual({side,visible:count-extra,extra})
+it.each([[1,168,0,1],[2,120,0,2],[3,98,0,3],[4,120,0,2],[5,98,0,3],[7,98,0,3],[12,98,3,3]])(
+  'lays out %i images in a compact grid with overflow on the ninth thumbnail',(count,side,extra,columns)=>{
+    expect(imageGrid(count,354)).toEqual({side,visible:count-extra,extra,columns})
+    expect(imageGrid(count,252).side*columns+6*(columns-1)).toBeLessThanOrEqual(252)
   })
 
 it('reserves a count tile when a mixed draft runs out of space or exceeds four tiles',()=>{
@@ -58,4 +114,12 @@ it('keeps the final line fixed on collapse, adding top space only when scrolling
     const next=foldPosition(offset,400,100)
     expect(100+next.padding+offset-next.offset).toBe(400)
   }
+})
+
+it('keeps upload progress compact on screenshots and multi-photo tiles',()=>{
+  expect(uploadDiameter(168,168)).toBe(42)
+  expect(uploadDiameter(77,168)).toBe(34)
+  expect(uploadDiameter(74,74)).toBe(34)
+  expect(uploadDiameter(168,74)).toBe(34)
+  expect(uploadDiameter(120,120)).toBe(42)
 })

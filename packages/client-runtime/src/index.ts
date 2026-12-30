@@ -44,6 +44,7 @@ export class ConnectionCoordinator<C extends Link> {
   private sync: (link: C, route: Route, current: () => boolean) => Promise<void>;
   private offline: (failures?: ReadonlyMap<Route, unknown>) => void;
   private failures = 0;
+  private timing: { meshTimeoutMs: number; maxRetryMs: number };
   private cancelRetry?: () => void;
   private cancelStable?: () => void;
   private round?: Set<Candidate<C>>;
@@ -55,7 +56,8 @@ export class ConnectionCoordinator<C extends Link> {
   private synced = false;
   constructor(routes: () => Route[], prepare: (route: Route, signal: AbortSignal) => Promise<C>,
     sync: (link: C, route: Route, current: () => boolean) => Promise<void>, offline: (failures?: ReadonlyMap<Route, unknown>) => void,
-    clock: Clock = systemClock) {
+    clock: Clock = systemClock, timing = { meshTimeoutMs: 1_500, maxRetryMs: 30_000 }) {
+    this.timing = timing;
     this.routes = routes;
     this.prepare = prepare;
     this.sync = sync;
@@ -83,6 +85,7 @@ export class ConnectionCoordinator<C extends Link> {
   }
 
   foreground() {
+    if (this.sleeping) this.failures = 0;
     this.sleeping = false;
     return this.networkChanged();
   }
@@ -143,7 +146,7 @@ export class ConnectionCoordinator<C extends Link> {
     for (const route of routes) {
       const candidate: Candidate<C> = { route, controller: new AbortController() };
       round.add(candidate);
-      const cancelTimeout = this.clock.after(route === "mesh" ? 1_500 : 6_000, () => failed(candidate));
+      const cancelTimeout = this.clock.after(route === "mesh" ? this.timing.meshTimeoutMs : 6_000, () => failed(candidate));
       candidate.controller.signal.addEventListener("abort", cancelTimeout);
       void this.prepare(route, candidate.controller.signal).then(link => {
         cancelTimeout();
@@ -195,7 +198,7 @@ export class ConnectionCoordinator<C extends Link> {
 
   private retry() {
     if (this.sleeping) return;
-    const ceiling = Math.min(30_000, 1000 * 2 ** this.failures++);
+    const ceiling = Math.min(this.timing.maxRetryMs, 1000 * 2 ** this.failures++);
     const ms = Math.round(ceiling * (0.5 + this.clock.random() / 2));
     this.cancelRetry = this.clock.after(ms, () => {
       this.cancelRetry = undefined;

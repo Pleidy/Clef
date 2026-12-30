@@ -100,6 +100,10 @@ export class Timeline {
       }
     }
     this.activityVersion++
+    if (ref!=='process/') {
+      const id=ref.slice(8)
+      return this.processes.get(id)?.segments.flatMap((s,i)=>s.truncated ? ['body/'+i+'/'+id] : [])
+    }
   }
   process(turnId: string) {
     const process = this.processes.get(turnId)

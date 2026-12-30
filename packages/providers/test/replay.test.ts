@@ -1,6 +1,25 @@
 import { readFileSync } from "node:fs";
+import { claudeUpdatePrefix } from "@clef/product/process";
 import { describe, expect, it } from "vitest";
 import { claude, codex, createAcpParser, parseNdjson, type MessageBlock, type ProviderEvent } from "../src/index.js";
+
+it("streams Claude updates separately from a reply with the same message id", () => {
+  const parse = claude.createParser({ attemptId: "a", turnId: "t" });
+  const thinking_display = "updates";
+  const events = [
+    ...parse({ type: "stream_event", thinking_display, api_message_id: "m", event: {
+      type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "核对" } } }),
+    ...parse({ type: "assistant", thinking_display, message: { id: "m", content: [{ type: "thinking", thinking: "核对目录" }] } }),
+    ...parse({ type: "assistant", message: { id: "m", content: [{ type: "text", text: "完成" }] } }),
+    ...parse({ type: "result", uuid: "r", subtype: "success", is_error: false, result: "完成" }),
+  ];
+  expect(events).toMatchObject([
+    { type: "message.delta", kind: "commentary", messageId: claudeUpdatePrefix + "m", version: 1 },
+    { type: "message.final", kind: "commentary", messageId: claudeUpdatePrefix + "m", version: 2, text: "核对目录" },
+    { type: "message.final", kind: "text", messageId: "m", blockId: "1", text: "完成" },
+    { type: "turn.completed" },
+  ]);
+});
 
 it("reports Claude retries and preserves the final assistant error text", () => {
   const parse = claude.createParser({ attemptId: "a", turnId: "t" });

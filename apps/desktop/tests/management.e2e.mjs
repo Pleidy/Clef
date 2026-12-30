@@ -12,6 +12,7 @@ import { LocalEngine } from '@clef/client-runtime/local'
 import { ProcessRegistry } from '@clef/host/ownership'
 import { dataVariable } from '@clef/product'
 import { supervise } from '@clef/updater'
+import { integrations } from '../../../packages/integrations/src/index.ts'
 import product from '../../../package.json' with { type: 'json' }
 
 assert.equal(process.versions.node, product.engines.node)
@@ -125,8 +126,8 @@ const tests = {
     await page.locator('.rail-chat').getByText('已归档').waitFor({ state: 'hidden' })
     await toggleArchive()
     await manage()
-    page.once('dialog', dialog => dialog.dismiss())
     await click('删除')
+    await click('取消', page.locator('.clef-modal:modal'))
     await page.locator('dialog.management button[aria-label=关闭]').click()
     await page.locator('.rail-chat').waitFor()
   },
@@ -249,8 +250,8 @@ const tests = {
     assert.deepEqual((await strengths.allInnerTexts()).map(s => s.trim()).sort(), ['低','中','高','极高','最高','ultra','persistent'].sort())
     await page.getByRole('menuitemradio', { name: '高', exact: true }).click()
     await capture('edit')
-    page.once('dialog', dialog => dialog.dismiss())
     await click('关闭设置')
+    await click('取消', page.locator('.clef-modal:modal'))
     assert.equal(await page.getByLabel('别名').inputValue(), '63A')
     await click('保存配置')
     await page.getByText('63A', { exact: true }).waitFor()
@@ -355,6 +356,51 @@ const tests = {
       await page.getByText('未配置', { exact: true }).waitFor()
     }
     await click('关闭设置')
+  },
+  async integrationUpdates() {
+    const oldSkill = '---\nname: clef-orchestration\n---\nlegacy dispatch instructions\n'
+    const manager = integrations({ home, directory: data, node: process.execPath, skill: oldSkill,
+      mcp: resolve(import.meta.dirname, '../../../packages/engine/dist/mcp.js'),
+      status: resolve(import.meta.dirname, '../../../packages/engine/dist/status.js') })
+    const files = ['codex', 'claude'].map(driver => {
+      const preview = manager.preview(driver, true)
+      manager.apply(driver, true, preview.revision)
+      return preview.changes.find(c => c.entry === 'skill').path
+    })
+    const contents = () => files.map(path => readFileSync(path, 'utf8'))
+    const before = contents()
+    const prompt = page.locator('dialog.integration-prompt')
+    await page.reload()
+    await prompt.waitFor()
+    assert.equal(await prompt.locator('li').count(), 2)
+    await prompt.getByText(/沿用执行端的权限/).waitFor()
+    await capture('integration-update')
+    await click('稍后', prompt)
+    const title = await page.locator('.rail-chat .clip').innerText()
+    await page.reload()
+    await click('总览', page.locator('.rail-nav'))
+    await page.locator('.delivery').getByText(title, { exact: true }).waitFor()
+    await pause(1300)
+    assert.equal(await prompt.count(), 0)
+    assert.deepEqual(contents(), before)
+    await click('设置')
+    await click('集成')
+    const panel = page.locator('.integration-panel')
+    await button('一键更新', panel).waitFor()
+    await capture('integration-settings')
+    await click('一键更新', panel)
+    await panel.getByText('暂无可用更新').waitFor()
+    const current = contents()
+    assert.ok(current.every(text => text.includes('permission_mode') && !text.includes('legacy dispatch')))
+    await click('撤销上次更新', panel)
+    await button('一键更新', panel).waitFor()
+    assert.deepEqual(contents(), before)
+    await click('关闭设置')
+    await page.evaluate(() => localStorage.removeItem('integrationDeferred'))
+    await page.reload()
+    await click('立即更新', prompt)
+    await page.locator('.integration-saved').waitFor()
+    assert.deepEqual(contents(), current)
   },
 }
 try {

@@ -22,6 +22,17 @@ export function masterCopies(directory: string, read: () => State, enabled: () =
   history: (driver: Driver) => ReturnType<typeof nativeHistory>) {
   const viewed = new Map<string, { at: number, active: boolean }>()
   const pending = new Map<string, Promise<void>>()
+  const idle=new Map<string,NodeJS.Timeout>()
+  function defer(id:string){
+    clearTimeout(idle.get(id))
+    idle.set(id,setTimeout(()=>{idle.delete(id);schedule(id)},1000).unref())
+  }
+  function flush(id:string){
+    if(!idle.has(id))return
+    clearTimeout(idle.get(id))
+    idle.delete(id)
+    schedule(id)
+  }
 
   function source(id: string) {
     const state = read()
@@ -51,9 +62,9 @@ export function masterCopies(directory: string, read: () => State, enabled: () =
     }
     page ??= await history(driver).detail(id, 0, Infinity)
     if (page.session.driver !== driver) return
-    const { messages, files, tokens, clearedAt, priorIds, session: { cwd, title, origin } } = page
+    const { messages, files, tokens, clearedAt, priorIds, session: { cwd, title, origin, updatedAt } } = page
     const bytes = await compress(JSON.stringify({ kind: 'detail', messages, files, tokens, clearedAt, priorIds, next: null,
-      session: { nativeId: id, driver: page.session.driver, cwd, title, origin, writer: null, loadSession: false } }))
+      session: { nativeId: id, driver: page.session.driver, cwd, title, origin, updatedAt, writer: null, loadSession: false } }))
     const path = copyPath(directory, id)
     const old = await readFile(path).catch(() => undefined)
     if (old?.equals(bytes) || !enabled() || !source(id)) return
@@ -82,29 +93,38 @@ export function masterCopies(directory: string, read: () => State, enabled: () =
       }
       for (const id of masters) schedule(id)
     },
-    async detail(driver: Driver, id: string, offset = 0, limit = 100, recent: boolean | 'content' = false, revision?: string) {
+    async detail(driver: Driver, id: string, offset = 0, limit = 100, recent: boolean | 'content' | 'tail' | 'turns' = false, revision?: string, original=false,target?:number) {
       try {
-        const opening = limit && !offset && enabled() && source(id)
-        const page = await history(driver).detail(id, offset, opening && !recent ? Infinity : limit, recent, revision)
+        const opening = !original && limit && !offset && target==null && enabled() && source(id)
+        const stream=driver==='codex' && (recent==='tail' || recent==='turns')
+        const page = await history(driver).detail(id, offset, opening && !stream && (!recent || recent==='tail') ? Infinity : limit, recent, revision,undefined,original,false,target)
+        if (stream && idle.has(id))defer(id)
         if (!opening) return page
         const last = viewed.get(id)
         const active = !!page.live?.active
         const save = !last || Date.now() - last.at >= 60000 || last.active && !active
         viewed.set(id, { at: save ? Date.now() : last.at, active })
-        if (save) schedule(id, recent ? undefined : page)
+        if(stream){
+          if(save)defer(id)
+          return page
+        }
+        if (save) schedule(id, recent && recent!=='tail' ? undefined : page)
+        if (recent==='tail') return historyPage(page, offset, limit, recent, revision)
         return recent ? page : historyPage(page, page.replaceFrom ?? offset, limit)
       } catch (error) {
         if (!(error instanceof AdminError && error.message === 'unknown-native-session')) throw error
+        flush(id)
         await pending.get(id)
         const path = copyPath(directory, id)
         const info = await stat(path).catch(() => undefined)
         if (!info) throw error
         const copy: Detail = JSON.parse((await decompress(await readFile(path))).toString())
         if (copy.session.driver !== driver) throw error
-        copy.copyAt = copy.session.updatedAt = Math.floor(info.mtimeMs)
-        return historyPage(copy, offset, limit, recent)
+        copy.copyAt = Math.floor(info.mtimeMs)
+        copy.session.updatedAt ??= copy.messages.findLast(message => message.at != null)?.at ?? 0
+        return recent==='turns' ? copy : historyPage(copy, offset, limit, recent, revision)
       }
     },
-    async drain() { await Promise.all(pending.values()) },
+    async drain() { for(const id of idle.keys())flush(id);await Promise.all(pending.values()) },
   }
 }

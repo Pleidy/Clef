@@ -41,7 +41,7 @@ export function windowSpeed(trace:SpeedTrace,now:number,total=false){
       if(trace.inferred)estimated+=value
       else measured+=value
     }
-    if(generating&&used<3&&at<=start&&at>=now-referenceMs){
+    if(generating&&ms>=1000&&used<3&&at<=start&&at>=now-referenceMs){
       tokens+=out
       elapsed+=ms
       used++

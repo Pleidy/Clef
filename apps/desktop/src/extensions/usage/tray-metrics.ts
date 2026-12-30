@@ -2,7 +2,7 @@ import { app, nativeImage } from 'electron'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import type { MetricSnapshot } from './types'
-import { trayFields } from './meter'
+import { trayFields, type trayFlags } from './meter'
 
 interface NativeMeter { memory():number|null; draw(...values:string[]):Buffer }
 function loadNative():NativeMeter|undefined {
@@ -21,12 +21,12 @@ export function systemMemory(){
   if(!total||fileBacked==null)return null
   return Math.max(0,Math.round(100*(1-(free+fileBacked+(purgeable??0))/total)))
 }
-export function trayImage(s:MetricSnapshot,english:boolean,alarm=false){
+export function trayImage(s:MetricSnapshot,english:boolean,flags:ReturnType<typeof trayFlags>){
   if(!native)return
-  const buffer=native.draw(...trayFields(s,english),alarm?'1':'')
+  const buffer=native.draw(...trayFields(s,english),...flags)
   if(!buffer?.length)return
   const icon=nativeImage.createFromBuffer(buffer,{scaleFactor:2})
   if(icon.isEmpty())return
-  icon.setTemplateImage(true)
+  if(!flags[2]&&!flags[3])icon.setTemplateImage(true)
   return icon
 }

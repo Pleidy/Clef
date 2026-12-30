@@ -114,8 +114,10 @@ export async function openStore(directory: string, clock: Clock = systemClock) {
     registerCache: (file: CacheFile, owners: string[]) => call('registerCache', file, owners),
     reference: (id: string, owner: string, active: boolean) => call('reference', id, owner, active),
     collect: () => call('collect', clock.now()),
-    usage: () => call('usage', clock.now()),
-    reclaim: () => call('reclaim', clock.now()),
+    usage: (options?: Parameters<Operations['usage']>[1]) => call('usage', clock.now(), options),
+    pruneInternalReceipts: (limit?: number) => call('pruneInternalReceipts', limit),
+    checkpoint: () => call('checkpoint'),
+    reclaim: (options?: Parameters<Operations['usage']>[1]) => call('reclaim', clock.now(), options),
     writeIndex: (update?: Update) => call('writeIndex', update),
 
     snapshot() {

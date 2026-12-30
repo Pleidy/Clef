@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdtempDisposableSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { fileSettings } from '../../main/settings'
@@ -16,7 +17,7 @@ vi.mock('./relay',()=>({relaySettings:()=>({
   testRelay,reloadRelay:vi.fn(),watchRelay:async()=>({closed:new Promise(()=>{}),close(){}}),
 })}))
 async function shell(){
-  const dir=mkdtempDisposableSync('/tmp/sh-settings-')
+  const dir=mkdtempDisposableSync(join(tmpdir(), 'sh-settings-'))
   const directory=dir.path
   const store=fileSettings(directory)
   const secrets=new Map<string,string>()

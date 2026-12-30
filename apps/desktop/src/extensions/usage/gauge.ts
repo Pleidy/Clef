@@ -1,9 +1,10 @@
 import type { Route } from '../../ports'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
+import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import type { MetricSnapshot } from './types'
 import type { GaugeFeed } from './gauge-feed'
-import { gaugeBounds, gaugeModel, gaugeSize, panelContains, panelLayout, panelUsage, panelQuotas, type PanelModel } from './gauge-model'
+import { cardUpdates, gaugeBounds, gaugeModel, gaugeSize, panelContains, panelLayout, panelUsage, panelQuotas, type PanelMode, type PanelModel } from './gauge-model'
 import markup from './gauge.html?raw'
 
 function surface(mainDirectory:string,bounds:Rectangle, panel:boolean) {
@@ -25,14 +26,16 @@ function fit(w:BrowserWindow,b:Rectangle) {
   if (old.width!==b.width || old.height!==b.height || old.x!==b.x || old.y!==b.y) w.setBounds(b)
 }
 
-export function floating(mainDirectory:string,feed:GaugeFeed, navigate:(route:Route)=>void, save:(key:'floating'|'gaugeDetail',value:boolean)=>void,
-  usage:()=>import('@clef/contracts').UsageReport|undefined) {
+export function floating(mainDirectory:string,feed:GaugeFeed, navigate:(route:Route)=>void, save:(key:'floating',value:boolean)=>void,
+  usage:()=>import('@clef/contracts').UsageReport|undefined, bind:(ipc:Electron.IpcMain)=>void) {
   let dial:BrowserWindow|undefined, panel:BrowserWindow|undefined
   let ready=false, loaded=false, hidden=false, disposed=false
   let latest:MetricSnapshot, en=false, alarm=false
-  let first=0, end=0, pinned=false, expanded=false
+  let panelMode:PanelMode|null=null
+  let first=0, end=0, pinned=false
   let history:MetricSnapshot['history']|undefined, totals:ReturnType<typeof panelUsage>|undefined
-  let page=0, lastDial='', lastPanel=''
+  let lastDial='', lastPanel=''
+  const sent=new Map<number,number>()
   let pending:ReturnType<typeof setTimeout>|undefined
   const url='data:text/html;charset=UTF-8,'+encodeURIComponent(markup)
 
@@ -51,33 +54,36 @@ export function floating(mainDirectory:string,feed:GaugeFeed, navigate:(route:Ro
       lastDial=text
     }
     if (!dial.isVisible()) dial.showInactive()
-    if (!panel) return
+    if (!panel || !panelMode) return
     const now=Date.now()
     const pointer=screen.getCursorScreenPoint()
-    const hover=panel.isVisible() && panelContains(panel.getBounds(),pointer)
+    const live=panelMode==='live'
+    const hover=live && panel.isVisible() && panelContains(panel.getBounds(),pointer)
     const count=feed.update(latest,hover,now)
-    const sections=feed.sections(en,now,expanded)
+    const sections=feed.sections(en,now,!live)
     const {requests,more,finished}=sections
-    if (!count || !finished.length) expanded=false
-    const quotas=panelQuotas(latest,!!count)
-    if (!count && history!==latest.history) {
+    const quotas=live?[]:panelQuotas(latest)
+    if (!live && history!==latest.history) {
       history=latest.history
       totals=panelUsage(latest,usage(),now)
     }
-    const {bounds:frame,...layout}=panelLayout(area,fixed,count,latest.settings.gaugeDetail,page,{
-      quotas:quotas.length,expanded,lines:finished.length,results:finished.filter(r=>r.result).length,
+    const {bounds:frame,...layout}=panelLayout(area,fixed,count,panelMode,{
+      quotas:quotas.length,lines:finished.length,results:finished.filter(r=>r.result).length,
       requests:requests.length+more,providers:totals?.providers.length ?? 0,week:!!totals?.days.length,
     })
-    page=layout.columns ? layout.start/layout.columns : 0
-    if (layout.columns) feed.select(layout.start,layout.end,true)
-    else feed.select(first,end,false)
+    if (live) {
+      first=Math.min(first,count-layout.columns)
+      end=Math.min(count,Math.max(first+layout.columns,end))
+      feed.select(first,end,true)
+    }
     fit(panel,frame)
     if (hover && !panelContains(frame,pointer)) changed()
     if (!loaded) return
-    const view:PanelModel={...layout,...sections,stats:model,cards:feed.cards(en,now),quotas,pinned,expanded,
-      usage:layout.week || layout.distribution ? totals : undefined}
-    const key=JSON.stringify(view)
+    const view:PanelModel={...layout,...sections,stats:model,cards:live?feed.cards(en,now):[],quotas,pinned,
+      usage:live?undefined:totals}
+    const key=JSON.stringify({...view,cards:view.cards.map(c=>[c.key,c.rev,c.bodyRev])})
     if (lastPanel!==key) {
+      view.cards=cardUpdates(view.cards,sent)
       panel.webContents.send('panel',view)
       lastPanel=key
     }
@@ -90,18 +96,27 @@ export function floating(mainDirectory:string,feed:GaugeFeed, navigate:(route:Ro
     if (!panel) return
     const w=panel
     panel=undefined
-    loaded=pinned=expanded=false
+    loaded=pinned=false
+    panelMode=null
     totals=history=undefined
     first=end=0
     lastPanel=''
-    page=0
+    sent.clear()
     feed.close()
     if (!w.isDestroyed()) w.destroy()
     present()
   }
-  function toggle() {
-    if (panel) return collapse()
+  function toggle(mode:PanelMode) {
+    if (panelMode===mode) return collapse()
     if (!dial || hidden) return
+    panelMode=mode
+    first=end=0
+    if (mode==='info') feed.close()
+    if (panel) {
+      present()
+      panel.focus()
+      return
+    }
     const w=panel=surface(mainDirectory,dial.getBounds(),true)
     const face=dial
     const blur=()=>setImmediate(()=>{
@@ -110,27 +125,19 @@ export function floating(mainDirectory:string,feed:GaugeFeed, navigate:(route:Ro
     w.on('blur',blur)
     face.on('blur',blur)
     const ipc=w.webContents.ipc
+    bind(ipc)
     ipc.on('pin',()=>{pinned=!pinned;present()})
-    ipc.on('finished',()=>{expanded=!expanded;present()})
+    ipc.on('mode',()=>toggle(panelMode==='live'?'info':'live'))
     ipc.on('collapse',collapse)
     ipc.on('leave',changed)
-    ipc.on('briefRows',(_,from:number,to:number)=>{
+    ipc.on('visible',(_,from:number,to:number)=>{
+      if (panelMode!=='live') return
       first=from
       end=to
-      changed()
-    })
-    ipc.on('mode',(_,detail)=>{
-      if (typeof detail!=='boolean' || detail===latest.settings.gaugeDetail) return
-      page=0
-      save('gaugeDetail',detail)
       present()
     })
-    ipc.on('page',(_,forward)=>{
-      page=Math.max(0,page+(forward===true?1:-1))
-      present()
-    })
-    ipc.on('openSession',(_,key)=>{
-      const route=feed.route(key)
+    ipc.on('openSession',(_,key,child)=>{
+      const route=feed.route(key,child)
       if (route) { collapse(); navigate(route) }
     })
     w.on('closed',()=>{face.off('blur',blur);if (panel===w) collapse()})
@@ -139,7 +146,9 @@ export function floating(mainDirectory:string,feed:GaugeFeed, navigate:(route:Ro
     w.webContents.on('before-input-event',(_,input)=>{
       if (!loaded && input.key==='Escape') collapse()
     })
-    void w.loadURL(url+'#panel').catch(()=>{if (panel===w) collapse()})
+    const url=import.meta.env.DEV && process.env.ELECTRON_RENDERER_URL ?
+      new URL('gauge.html',process.env.ELECTRON_RENDERER_URL) : pathToFileURL(join(mainDirectory,'../renderer/gauge.html'))
+    void w.loadURL(url.href+'#panel').catch(()=>{if (panel===w) collapse()})
     present()
     w.showInactive()
     w.focus()
@@ -174,7 +183,7 @@ export function floating(mainDirectory:string,feed:GaugeFeed, navigate:(route:Ro
     screen.on('display-removed',present)
     screen.on('display-added',present)
     w.webContents.ipc.on('hideGauge',()=>save('floating',false))
-    w.webContents.ipc.on('toggleGauge',toggle)
+    w.webContents.ipc.on('toggleGauge',(_,mode:PanelMode)=>toggle(mode))
     w.webContents.ipc.on('collapse',collapse)
     w.webContents.ipc.on('moveGauge',(_,x:number,y:number)=>{
       if (w!==dial || hidden || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return

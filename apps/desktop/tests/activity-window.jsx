@@ -2,7 +2,8 @@ import Live from '../src/renderer/home/live'
 import '../src/renderer/home/home.css'
 import { createRoot } from 'react-dom/client'
 import { SessionPage } from '../src/renderer/session'
-import { View } from '../src/renderer/model'
+import { SessionTree } from '../src/renderer/session-tree'
+import { rowKey, View } from '../src/renderer/model'
 import { verification } from '@clef/product/checks'
 import '../src/renderer/style.css'
 import '../src/renderer/panel.css'
@@ -36,7 +37,7 @@ window.show = (name, index = 0) => {
     name === 'actions' ? actions : name === 'stream' ? [success('pnpm lint',{command:'pnpm lint',output:'OK'}), success('pnpm test', { command: 'pnpm test', status: 'running', output: 'Pass\n'.repeat(20) })] : []
   const session = name + index
   const provider = error && !result.includes('agy') ? 'claude' : ['actions', 'stream', 'handoff'].includes(name) ? 'codex' : 'agy'
-  const row = { session, attempt: 'a', turnId: 't', run: 'run', projectId: 'Atlas', title: '搜索结果', state, provider,
+  const row = { session, startedAt:Date.now()-64000, attempt: 'a', turnId: 't', run: 'run', projectId: 'Atlas', title: '搜索结果', state, provider,
     checks: report?.checks, origin: handoff ? 'delegated' : 'main', agentCount: 2, stalled: name === 'stuck', repeatedCommand: name === 'stuck' ? { times:8, command:'pnpm test' } : undefined,
     activity: name === 'command' ? 'commandExecution' :
       name === 'waiting' ? 'waitingForAgents' : undefined }
@@ -46,7 +47,9 @@ window.show = (name, index = 0) => {
     usage: { turns: [], quotas: [{ routeId: provider, resetsAt: Date.now() + 7200000 }] } }
   view.turns.set('t', { sessionId: session, turnId: 't', attemptId: 'a', progress: [state], result, checks: row.checks })
   window.calls = []
+  window.activityReads = 0
   window.clef.turnActivity = (_, __, send) => {
+    window.activityReads++
     const update = () => send({ steps: steps.map((step, i) => ({ ...step, id: String(i) })), images: [], verification: report,
       messages: [{ id: 'start', index: 0 }] })
     window.complete = () => { steps[1].status = 'success'; update() }
@@ -55,7 +58,20 @@ window.show = (name, index = 0) => {
   }
   const selection = handoff ? { master, run, navigate } : { navigate }
   let target
-  const render = () => root.render(<SessionPage key={session} target={target} row={row} view={view} detail={detail} visible open={()=>{}} selection={selection}/>)
+  let cached = name === 'stream' && !index
+  window.authorize = () => { cached = false; render() }
+  const render = () => root.render(<SessionPage key={session} cached={cached} target={target} row={row} view={view} detail={detail} visible open={()=>{}} selection={selection}/>)
+  window.endTurn = () => {
+    row.state = 'completed'
+    detail.info.turns[0].status = 'ended'
+    view.turns.get('t').progress.push('completed')
+    render()
+  }
+  window.ask = () => {
+    view.requests.set('q',{requestId:'q',turnId:'t',attemptId:'a',revision:1,requestedAt:Date.now(),
+      prompt:{kind:'approval',text:'pnpm test',sessionApproval:false},state:{status:'pending'}})
+    render()
+  }
   window.jumpStep = stepId => { target = { turnId:'t',stepId }; render() }
   window.append = (messageId, count, kind = 'text') => {
     const prior = view.blocks.get(messageId)
@@ -111,9 +127,19 @@ window.liveGrid = () => {
   }
   window.resizeGrid = (count,lines) => {
     if (lines) views[0].blocks.get('m').text = '检查排序。\n\n'.repeat(lines)
-    root.render(<Live rows={rows.slice(0,count)} position={position} subscriptions={{current:null}} render={(row,visible) =>
+    root.render(<Live rows={rows.slice(0,count).map(row=>({id:row.session,key:rowKey(row),row}))} position={position} subscriptions={{current:null}} render={({row},visible) =>
       <SessionPage pane visible={visible} row={row} view={views[rows.indexOf(row)]} open={()=>{}} selection={{navigate}}
         detail={{info:{turns:[{turnId:row.turnId,status:'running',input:'核对目录排序。'}],queue:[],artifacts:[],capabilities:{commands:[]},status:'open',workspaceId:'Atlas'}}}/>}/>)
   }
   window.resizeGrid(1)
+}
+
+window.historyRail = () => {
+  window.clef.showTree = async () => {}
+  localStorage.sessionList = JSON.stringify({mode:'none',sort:'title'})
+  const standalone = Array.from({length:120}, (_,i) => ({session:'s'+i,run:'r'+i,title:'历史 '+i,projectId:'Atlas',origin:'main',state:'completed'}))
+  const tree = {standalone,masters:new Map(),creation:new Map()}
+  root.render(<div className="rail" style={{display:'flex',flexDirection:'column',height:480}}>
+    <SessionTree tree={tree} flags={{}} projects={new Map()} route={{}} visible navigate={navigate}/>
+  </div>)
 }

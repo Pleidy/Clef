@@ -1,15 +1,18 @@
 import { missingStart, missingHistory } from '../../../packages/provider-admin/src/turns.ts'
-import { Component, memo, useRef, useState, type ReactNode } from 'react'
-import { Text } from 'react-native'
+import { Component, memo, useMemo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Text, View } from 'react-native'
+import { PictureRow, remotePicture } from './Pictures'
+import { FileLinks, FileText } from './FileLinks'
+import { colors } from './theme'
 import type { ExternalLive, ExternalTurn } from '@clef/contracts'
 import type { Client } from './client'
 import { externalTurn, timeDivider, withEarlierSteps } from './conversation'
-import { Running } from './ComposerStatus'
+import { Running } from './Running'
 import { Turn } from './MessageTools'
 import { Process } from './Process'
 import { Reader, type Bars } from './Reader'
 import { type ReadingPosition, type TurnPage } from './reading'
-import { RecordedPrompt, Truncated } from './Steps'
+import { RecordedPrompt } from './Steps'
 import { Button, s } from './ui'
 
 export class MessageBoundary extends Component<{text:string,children:ReactNode}> {
@@ -19,38 +22,77 @@ export class MessageBoundary extends Component<{text:string,children:ReactNode}>
 }
 
 type Props={
-  title?:string, agent?(id:string):void, tasks?:ReactNode, bars?:Bars,position?:ReadingPosition,client:Client,session:string,turns:ExternalTurn[],live?:ExternalLive,children?:ReactNode,note?:string,
+  revision?:string
+  loadingHistory?:boolean, pending?:boolean, title?:string, agent?(id:string):void, tasks?:ReactNode, bars?:Bars,position?:ReadingPosition,client:Client,session:string,turns:ExternalTurn[],live?:ExternalLive,children?:ReactNode,note?:string,
   more?():Promise<void>,process(turn:number,before:number):Promise<TurnPage|undefined>,
   replace(turn:ExternalTurn):void,onLink?(id:string,turn?:string):void
 }
 
-type RecordedProps=Pick<Props,'client'|'session'|'agent'|'tasks'|'onLink'|'process'|'replace'> & {
-  turn:ExternalTurn, divider?:string|false, spaced:boolean, reply:boolean
+function Delivery({client,session,item}:{client:Client;session:string;item:NonNullable<ExternalTurn['deliveries']>[number]}) {
+  const {pictures,links}=useMemo(()=>{
+    const images=item.files.filter(path=>item.display!=='download' && /\.(png|jpe?g|gif|webp|heic)$/i.test(path))
+    return {pictures:images.map(path=>remotePicture(client,session,path)),links:item.files.filter(p=>!images.includes(p))}
+  },[client,session,item])
+  return <View style={{gap:8}}>
+    {!!item.caption && <Text selectable style={s.text}>{item.caption}</Text>}
+    {!!pictures.length && <PictureRow left pictures={pictures}/>}
+    {!!links.length && <FileLinks text=""><View style={{gap:8}}>{links.map((path,i)=>
+      <Text style={s.text} key={i}><FileText explicit href={path.split('/').map(encodeURIComponent).join('/')}>{path.split('/').at(-1)}</FileText></Text>)}</View></FileLinks>}
+  </View>
 }
-const RecordedCell=memo(function RecordedCell({turn,client,session,agent,tasks,process,replace,onLink,divider,spaced,reply}:RecordedProps){
+
+type RecordedProps=Pick<Props,'client'|'session'|'agent'|'tasks'|'onLink'|'process'|'replace'|'revision'> & {
+  running:boolean, startedAt?:number, turn:ExternalTurn, divider?:string|false, spaced:boolean, reply:boolean, latest:boolean
+}
+const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,session,agent,tasks,process,replace,onLink,divider,spaced,reply,latest}:RecordedProps){
   async function earlier(indices:number[],display:Parameters<typeof withEarlierSteps>[3]){
     const {turn:loaded,missing}=await withEarlierSteps(turn,indices,process,display)
     if(loaded!==turn)replace(loaded)
     return missing
   }
   const missing=missingStart(turn)
+  const follow=turn.followUp
   return <MessageBoundary text={turn.answer || turn.user || ''}>
     <Turn divider={divider} spaced={spaced}>
       {missing && <Text style={s.caption}>{missingHistory}</Text>}
       {turn.cleared && <Text style={s.caption}>对话已清空</Text>}
-      <RecordedPrompt text={turn.user} images={turn.images} length={turn.userLength} client={client} session={session}/>
-      <Process client={client} session={session} turn={externalTurn(turn)} onLink={onLink} agent={agent}
+      <RecordedPrompt text={turn.user} images={turn.images} client={client} session={session}/>
+      <Process client={client} session={session} turn={externalTurn(turn)} running={running && !follow?.blocked} startedAt={startedAt} onLink={onLink} agent={agent}
+        deliveries={turn.deliveries?.map(item=><Delivery key={item.index} client={client} session={session} item={item}/>)}
         earlier={turn.omittedProcess?earlier:undefined} reply={reply} tasks={tasks}/>
-      <Truncated length={turn.answerLength} text={turn.answer}/>
+      {follow && <View style={{gap:10,borderWidth:0.5,borderColor:colors.line,borderRadius:14,padding:14}}>
+        {!!follow.recap && <Text selectable style={s.caption}>{follow.recap}</Text>}
+        <Text selectable style={[s.text,{fontWeight:'600'}]}>{follow.title}</Text>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{follow.options.map((label,i)=>
+          <View key={i} style={{paddingHorizontal:10,paddingVertical:6,borderRadius:8,backgroundColor:colors.rail}}>
+            <Text selectable style={s.text}>{label}</Text></View>)}</View>
+        <Text style={s.caption}>{latest && follow.blocked && turn.status==='completed' ? '待确认 · 请在 Claude 中选择' : 'Claude 中的提问记录'}</Text>
+      </View>}
     </Turn>
   </MessageBoundary>
-},(a,b)=>a.turn===b.turn && a.tasks===b.tasks && a.divider===b.divider && a.spaced===b.spaced &&
-  a.reply===b.reply && a.session===b.session && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
+},(a,b)=>a.turn===b.turn && a.running===b.running && a.startedAt===b.startedAt && a.revision===b.revision && a.tasks===b.tasks && a.divider===b.divider && a.spaced===b.spaced &&
+  a.latest===b.latest && a.reply===b.reply && a.session===b.session && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
 
-export function Recorded({client,title,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink}:Props) {
+export function Recorded({client,loadingHistory,revision,pending,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink}:Props) {
   const position=useRef<ReadingPosition>({}).current
   const [loading,load]=useState(false)
+  const fetching=useRef(false)
+  async function older(){
+    if(!more || fetching.current || !client.online)return
+    fetching.current=true
+    load(true)
+    try{await more()}finally{fetching.current=false;load(false)}
+  }
+  // Restore an older anchor without walking the entire archive on slow links.
+  const restorePages=useRef(0)
+  const needsPage=!!more && !!turns.length && Number(saved?.anchor)<turns[0].number && restorePages.current<4
+  useEffect(()=>{
+    if(!needsPage || !client.online || fetching.current)return
+    restorePages.current++
+    void older()
+  },[needsPage,turns[0]?.number,client.online])
   const last=turns.at(-1)
+  const running=!pending && (last?.status==='running' || !!live?.active)
   const reply=turns.findLast(t=>!!t.answer) ?? last
   const latest=[last?.number,last?.answer?.length,last?.processCount,last?.status].join('/')
   let previous:number|undefined
@@ -58,16 +100,17 @@ export function Recorded({client,title,agent,tasks,session,bars,position:saved,t
     const at=turn.startedAt ?? turn.endedAt
     const divider=at!=null && timeDivider(at,previous)
     previous=turn.endedAt ?? at ?? previous
-    return <RecordedCell key={turn.number} turn={turn} divider={divider} spaced={!!i} reply={turn===reply}
-      tasks={turn===reply?tasks:undefined} client={client} session={session} agent={agent} onLink={onLink}
+    return <RecordedCell revision={revision} key={turn.number} turn={turn} divider={divider} spaced={!!i} reply={turn===reply} latest={turn===last}
+      running={turn===last && running} startedAt={turn===last ? live?.startedAt : undefined}
+      tasks={turn===last && !pending?tasks:undefined} client={client} session={session} agent={agent} onLink={onLink}
       process={process} replace={replace}/>
   })
-  return <><Reader activeId={last?.status==='running'?String(last.number):undefined} bars={bars} position={saved ?? position} latest={latest}>
+  return <Reader loading={loadingHistory || needsPage || loading} earlier={more?older:undefined} activeId={last?.status==='running'?String(last.number):undefined} bars={bars} position={saved ?? position} latest={latest}>
     {children}
     {more && <Button key="older" quiet title={loading?'加载中…':'加载更早对话'} disabled={loading||!client.online}
-      onPress={async()=>{load(true);await more();load(false)}}/>}
+      onPress={older}/>}
     {cells}
     {!!note && <Text key="note" style={s.caption}>{note}</Text>}
+    {running && !last && <Running key="running" label="正在处理" startedAt={live?.startedAt}/>}
   </Reader>
-  {!bars && last?.status==='running' && <Running key={last.number} title={title} plan={externalTurn(last).checklist} label={externalTurn(last).running} startedAt={last.startedAt ?? live?.startedAt}/>}</>
 }

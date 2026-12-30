@@ -71,6 +71,10 @@ export const ShellMessage = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('desktop.storage'), requestId: id, usage: StorageUsage }),
   z.strictObject({ type: z.literal('desktop.activity'), requestId: id, items: z.array(DesktopActivity) }),
   z.strictObject({ type: z.literal('desktop.preferences'), value: ListPatch }),
+  z.strictObject({ type: z.literal('desktop.external'), changed:z.array(id), rows:z.array(z.strictObject({
+    session:id, driver:z.enum(['codex','claude','agy','gemini']), updatedAt:count,
+    running:z.boolean().optional(), title:id.optional(),
+  })) }),
   z.strictObject({ type: z.literal('desktop.settings') }),
   z.strictObject({ type: z.literal('desktop.notices'), items: z.array(DesktopNotice), quickReplies: z.array(QuickNotice).optional() }),
 ])

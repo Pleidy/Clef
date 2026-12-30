@@ -11,8 +11,9 @@ import { migrateLegacy } from '../packages/engine/src/lifecycle/migrate.ts'
 import { macKeychain, keychainServices } from '../packages/keychain/src/index.ts'
 import { migrate } from '../packages/store/src/schema.ts'
 import { dataDirectory } from '../packages/product/src/index.ts'
-import { activationJob } from './activate.mjs'
-import { domain, identity, install, label, resources, run, newer } from './install.mjs'
+import manifest from '../package.json' with { type: 'json' }
+import { activationJob, scheduleActivation } from './activate.mjs'
+import { activate, domain, identity, install, label, resources, run, newer } from './install.mjs'
 import { legacyServices, switchFromLegacy } from './switch-from-legacy.mjs'
 
 it.runIf(process.platform === 'darwin')('rehearses a failed switch, restart, online WAL and private keychain migration, then preview removal', async () => {
@@ -359,10 +360,79 @@ it.runIf(process.platform === 'darwin')('runs activation once and does not resta
   expect(readFileSync(join(snapshots, record.id, 'settings.json'), 'utf8')).toBe('{}')
   await install(paths, system)
   expect(existsSync(pending)).toBe(false)
+  expect(existsSync(source)).toBe(true)
   expect(readdirSync(snapshots).sort()).toEqual([link, 'other', 'rollback.sqlite'])
   expect(existsSync(record.previousBundle)).toBe(false)
   await install(paths, system)
   expect(calls).toEqual(['idle', 'quit', 'kill', 'print', 'kickstart', 'idle', 'quit', 'kill', 'print', 'kickstart', 'open'])
+})
+
+it.runIf(process.platform === 'darwin').each(['rename', 'EXDEV'])('stages once, retries from disk and removes only the activated bundle (%s)', async mode => {
+  using home = mkdtempDisposableSync(join(realpathSync(tmpdir()), 'stage-'))
+  const data = dataDirectory(home.path)
+  const applications = join(home.path, 'Applications')
+  const app = join(applications, 'Clef.app')
+  const release = join(home.path, 'release')
+  const source = join(release, 'Clef.app')
+  const job = activationJob(undefined, data)
+  const directory = dirname(job.StandardOutPath)
+  const staged = join(directory, 'Clef.app')
+  const paths = { data, applications, agents: join(home.path, 'Library/LaunchAgents'), source: staged }
+  mkdirSync(applications)
+  mkdirSync(join(resources(source), 'clefd'), { recursive: true })
+  writeFileSync(join(source, 'Contents/Info.plist'), JSON.stringify({
+    CFBundleIdentifier: 'com.clef.app', CFBundleShortVersionString: manifest.version,
+    ClefReleaseSeries: manifest.series, CFBundleVersion: String(manifest.buildNumber),
+  }))
+  writeFileSync(join(resources(source), 'clefd/launchd.plist'), clefdPlist('@RESOURCES@', '@DATA@'))
+  const artifacts = mode === 'rename' ? ['Clef.app.sig', 'Clef.zip', 'SHA256SUMS'] : []
+  for (const file of artifacts) writeFileSync(join(release, file), file)
+  mkdirSync(staged, { recursive: true })
+  writeFileSync(join(staged, 'obsolete'), '')
+  const jobs = new Set()
+  const system = {
+    locations: () => ({ ...paths, source }),
+    loaded: name => jobs.has(name),
+    verify(bundle) { expect(identity(bundle)).toBe('com.clef.app') },
+    renameSync(from, to) {
+      if (mode === 'EXDEV') throw Object.assign(Error('cross-device'), { code: 'EXDEV' })
+      renameSync(from, to)
+    },
+    waitForIdle(root, limit, confirmations) {
+      expect([root, limit, confirmations]).toEqual([data, 43_200_000, 2])
+    },
+    run(exe, args) {
+      if (exe === '/usr/bin/open') return
+      if (exe !== '/bin/launchctl') return run(exe, args)
+      if (args[0] === 'bootout') jobs.delete(args[1].split('/').at(-1))
+      else if (args[2] === join(directory, job.Label + '.plist')) jobs.add(job.Label)
+      else writeFileSync(join(data, socketName), '')
+    },
+  }
+  const schedule = () => {
+    scheduleActivation(undefined, system)
+    expect(jobs.has(job.Label)).toBe(true)
+    expect(existsSync(source)).toBe(false)
+    expect(existsSync(join(staged, 'obsolete'))).toBe(false)
+    expect(job.ProgramArguments[1]).toBe(join(resources(staged), 'clefd/install.mjs'))
+  }
+  schedule()
+  if (artifacts.length) expect(readdirSync(release).sort()).toEqual(artifacts)
+  else expect(existsSync(release)).toBe(false)
+  for (const step of ['waitForIdle', 'verifyRuntime']) {
+    await expect(activate(paths, job.Label, { ...system, [step]() { throw Error(step) } })).rejects.toThrow(step)
+    expect(jobs.has(job.Label)).toBe(false)
+    expect(identity(staged)).toBe('com.clef.app')
+    schedule()
+  }
+  writeFileSync(job.StandardOutPath, 'log')
+  await activate(paths, job.Label, system)
+  expect(jobs.has(job.Label)).toBe(false)
+  expect(readdirSync(directory).sort()).toEqual(['activation.log', job.Label + '.plist'])
+  for (const file of artifacts) expect(readFileSync(join(release, file), 'utf8')).toBe(file)
+  expect(() => scheduleActivation(undefined, { ...system, locations: () => ({ ...paths, source: app }) })).toThrow('不能移动')
+  await activate({ ...paths, source: app }, job.Label, { ...system, loaded: name => name === label })
+  expect(identity(app)).toBe('com.clef.app')
 })
 
 it('distinguishes legacy 1.x from the reset series and refuses regressions', () => {

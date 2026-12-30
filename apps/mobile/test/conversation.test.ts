@@ -292,3 +292,20 @@ it('updates the checklist without replacing earlier message segments and clears 
     expect(turn.segments).toEqual(before.segments)
   }
 })
+
+it('fills truncated Clef segments once and restores external exchanges outside the step page',()=>{
+  const h=history()
+  const frame={type:'phone.item' as const,subscriptionId:'n',ref:'process/t'}
+  const part={messageId:'m',counts:[],text:'节',truncated:true}
+  expect(h.processItem({...frame,text:JSON.stringify({segments:[part],finalStart:0,collapsible:false})})).toEqual(['body/0/t'])
+  h.item('body/0/t','完整内容')
+  expect(h.processItem({...frame,text:JSON.stringify({from:1,segments:[],finalStart:0,collapsible:false})})).toEqual([])
+  expect(h.process('t')?.segments[0]).toMatchObject({text:'完整内容',truncated:false})
+  const turn:import('@clef/contracts').ExternalTurn={number:2,status:'completed',user:'短',answer:'短',processCount:1,
+    files:[],operations:0,fileCount:0,omittedOperations:0,omittedFiles:0,omittedProcess:1,process:[]}
+  attachProcesses([turn],{bodies:{2:{user:'完整问题',answer:'完整回答',exchanges:{0:{kind:'steer',text:'补充'}}}},
+    processes:{2:{segments:[{steerId:'0',counts:[]},{messageId:'1',text:'完整回答',counts:[]}],finalStart:1,collapsible:false}}})
+  expect(turn.user).toBe('完整问题')
+  expect(externalTurn(turn).segments[0].exchange).toMatchObject({kind:'steer',text:'补充'})
+  expect(externalTurn(turn).result).toEqual(['完整回答'])
+})

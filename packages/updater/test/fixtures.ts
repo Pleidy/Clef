@@ -91,11 +91,11 @@ createInterface({ input: process.stdin }).on('line', line => {
 `, { mode: 0o700 })
 }
 
-export async function launch(dir: string, app: string, registry: ProcessRegistry) {
+export async function launch(dir: string, app: string, registry: ProcessRegistry, TMPDIR = dir) {
   const data = join(dir, 'data')
   const child = spawn(join(resources(app), 'node-runtime/bin/node'), [join(resources(app), 'clefd/index.js')], {
     cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'inherit'],
-    env: { PATH: dir, HOME: dir, TMPDIR: dir, CLEF_DATA_DIR: data, GEMINI_API_KEY: 'fixture', GEMINI_CLI_HOME: dir },
+    env: { PATH: dir, HOME: dir, TMPDIR, CLEF_DATA_DIR: data, GEMINI_API_KEY: 'fixture', GEMINI_CLI_HOME: dir },
   })
   registry.registerGroup(child.pid!)
   const exited = once(child, 'exit')

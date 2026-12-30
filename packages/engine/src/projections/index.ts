@@ -1,3 +1,4 @@
+import { displayedChecks } from '../session-features/checks.ts'
 import { continuation, parentOf, nativeParents } from '../delete.ts'
 import { readLabel, systemClock, type Clock } from '@clef/wire'
 import { realpathSync, statSync } from 'node:fs'
@@ -27,6 +28,7 @@ export function displayTopic(input: string) {
   return line && Array.from(line.replace(/\s+/g,' ')).slice(0,48).join('')
 }
 
+const MAX_CACHED_SESSIONS = 16
 const silenceMs = 5 * 60_000
 
 export function recentAgentLog(logs: Iterable<string | undefined>, now: number, home = process.env.HOME ?? homedir()) {
@@ -63,7 +65,7 @@ export function projections(store: Store, directory: string, read: () => State, 
       if (logs && !output.activeStep(turnId) && recentAgentLog(logs.values(), clock.now())) return resetSilence(turnId)
       silence.set(turnId, null)
       const state = read()
-      summarize(state, state.turns[turnId], clock.now())
+      summarize(state, state.turns[turnId], undefined)
     }))
     if (cancel === null) {
       const state = read()
@@ -104,21 +106,21 @@ export function projections(store: Store, directory: string, read: () => State, 
     const { attemptId } = state.turns[item.value.turnId!]
     const { runId } = state.tasks[state.attempts[attemptId].taskId]
     await store.commit({
-      operationId: 'projection/' + randomUUID(), target: sessionId, content: item,
+      ephemeral: true, operationId: 'projection/' + randomUUID(), target: sessionId, content: item,
       events: [{ runId, parentId: state.sessions[sessionId].parentSessionId ?? null,
         sessionId, type: 'desktopOutput', payload: item }],
     })
     const stream = sessions.get(sessionId)
     if (stream) publish(stream, item)
-  }, (turnId, step, failure) => {
+  }, (turnId, step) => {
     const state = read()
     const turn = state.turns[turnId]
-    summarize(state, turn, Date.now(), { step, failure })
+    summarize(state, turn, Date.now(), { step })
   }, async (turnId, { id: agentId, title, status }) => {
     const prior = agents.get(turnId)?.current.get(agentId)?.item
     const value: NativeAgent = { turnId, agentId, title: title || (prior?.kind === 'nativeAgent' ? prior.value.title : agentId),
       state: status === 'started' ? 'running' : status }
-    await store.commit({ operationId: 'agent/' + randomUUID(), target: turnId, events: [], content: value,
+    await store.commit({ ephemeral: true, operationId: 'agent/' + randomUUID(), target: turnId, events: [], content: value,
       projections: [{ key: 'nativeAgent/' + JSON.stringify([turnId, agentId]), state: value }] })
     publishAgent(value)
     if (!prior) {
@@ -138,7 +140,7 @@ export function projections(store: Store, directory: string, read: () => State, 
   }
 
   const created = new Map<string, number>()
-  function summarize(state: State, turn: Turn, updatedAt: number | undefined, tool?: { step?: string; failure?: string }) {
+  function summarize(state: State, turn: Turn, updatedAt: number | undefined, tool?: { step?: string }) {
     const { sessionId, attemptId, turnId, startedAt, endedAt, workspaceId, checkpoint } = turn
     if (startedAt) created.set(sessionId,Math.min(startedAt,created.get(sessionId) ?? Infinity))
     const { name, parentSessionId, execution, access } = state.sessions[sessionId]
@@ -171,6 +173,11 @@ export function projections(store: Store, directory: string, read: () => State, 
     }
     const prior = overview.current.get(key)?.item
     const last = prior?.kind === 'sessionSummary' && prior.value.turnId === turnId ? prior.value : undefined
+    // A rename, idle warning or a later merge decision must not reorder a chat.
+    // Checkpoint completion is still part of the original task.
+    if (last?.providerEndedAt !== undefined && endedAt === last.providerEndedAt && checkpoint === last.checkpoint)
+      updatedAt = last.updatedAt
+    updatedAt ??= last?.updatedAt ?? endedAt ?? startedAt
     const active = output.activeStep(turnId)
     const activity = active ? active.command ? 'commandExecution' : active.tool ?? active.type : output.agentLogs.has(turnId) ? 'waitingForAgents'
       : tool ? tool.step : last?.activity
@@ -180,8 +187,7 @@ export function projections(store: Store, directory: string, read: () => State, 
     const repeatedCommand = watching ? output.repeatedCommand(turnId) : undefined
     const holder = turn.status === 'queued' && turn.workspaceOwnerTurnId && state.turns[turn.workspaceOwnerTurnId]
     const owner = holder && sessionSummary(holder.sessionId)
-    const failure = turn.interruptionReason || (turn.outcome?.work === 'failed' ? turn.outcome.summary :
-      tool?.failure ?? last?.failure)
+    const failure = turn.interruptionReason || (turn.outcome?.work === 'failed' ? turn.outcome.summary : undefined)
     const value: SessionSummary = {
       createdAt:created.get(sessionId), stoppedBy: turn.stoppedBy, quotaPause: state.sessions[sessionId].quotaPause,
       permissionMode: access === 'read-only' ? 'read-only' : execution.permissionMode,
@@ -192,7 +198,7 @@ export function projections(store: Store, directory: string, read: () => State, 
         state: owner.state, stalled: owner.stalled, startedAt: owner.startedAt } : undefined,
       provider: execution.routeId, model: execution.model || undefined, effort: execution.effort || undefined, parentSessionId,
       origin: masterSessionId ? 'delegated' : 'main', projectId: workspaceId,
-      projectRoot: worktree?.project, branch: worktree?.branch, checks: turn.outcome?.checks, updatedAt,
+      projectRoot: worktree?.project, branch: worktree?.branch, checks: displayedChecks(turn), updatedAt,
       activity: turn.status === 'running' ? activity || label.workflow_stage : undefined,
       failure: failure?.slice(0, 240) || undefined,
       state: phase(turn), startedAt, providerEndedAt: endedAt, checkpoint, merge: mergeState(turn),
@@ -250,7 +256,7 @@ export function projections(store: Store, directory: string, read: () => State, 
     const value: SessionTurn = {
       sessionId, turnId, attemptId, checkpoint, fileConflicts: turn.fileConflicts, checkpointError: turn.checkpointError, merge: mergeState(turn), changes, startedAt: turn.startedAt, providerEndedAt: turn.endedAt,
       progress: steps.at(-1) === status ? steps : [...steps, status],
-      checks: outcome?.checks, result: outcome?.summary ?? turn.interruptionReason,
+      checks: displayedChecks(turn), result: outcome?.summary ?? turn.interruptionReason,
     }
     stream.publish(key, { kind: 'sessionTurn', value })
   }
@@ -261,7 +267,7 @@ export function projections(store: Store, directory: string, read: () => State, 
     } else if (event.type === 'sessionChanged') {
       const attempt = state.attempts[event.session.attemptId]
       const turn = attempt && state.turns[attempt.currentTurnId]
-      if (turn) summarize(state, turn, event.at)
+      if (turn) summarize(state, turn, undefined)
     } else if (event.type === 'decisionChanged') {
       const { decision } = event
       const turn = state.turns[decision.turnId]
@@ -291,6 +297,25 @@ export function projections(store: Store, directory: string, read: () => State, 
       if (stream) publishTurn(stream, event.turn)
       summarize(state, event.turn, event.at)
     }
+  }
+
+  function evictSessions() {
+    if (sessions.size <= MAX_CACHED_SESSIONS) return
+    const state = read()
+    for (const [id, stream] of sessions) {
+      if (stream.active) continue
+      const session = state.sessions[id]
+      if (session && state.turns[state.attempts[session.attemptId].currentTurnId].endedAt == null) continue
+      if (!output.partial(id)[Symbol.iterator]().next().done) continue
+      sessions.delete(id)
+      if (sessions.size <= MAX_CACHED_SESSIONS) break
+    }
+  }
+
+  function touch(id: string, stream: ProjectionStream) {
+    sessions.delete(id)
+    sessions.set(id, stream)
+    evictSessions()
   }
 
   async function watch(request: Subscription, send: (frame: WireFrame) => void) {
@@ -326,11 +351,19 @@ export function projections(store: Store, directory: string, read: () => State, 
         detail.publish('decision/' + key, { kind: 'decision', value: decisionItem(decision) })
       }
       for (const row of await store.events({ sessionId: id, type: 'desktopOutput' })) publish(detail, row.payload as StoredItem)
-      sessions.set(id, detail)
+      detail = sessions.get(id) ?? detail
     }
-    const subscription = detail.watch(request, send)
+    const channel = detail
+    const subscription = channel.watch(request, send)
+    touch(id, channel)
     for (const block of output.partial(id)) subscription.live({ type: 'block', block })
-    return subscription
+    return {
+      ...subscription,
+      close() {
+        subscription.close()
+        if (sessions.get(id) === channel) touch(id, channel)
+      },
+    }
   }
 
   function owns(sessionId: string, commandId: string) {

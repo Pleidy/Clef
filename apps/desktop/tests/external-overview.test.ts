@@ -18,11 +18,14 @@ const row: SessionRow = {
 
 it('counts execution independently of acknowledged failures, failed checks and pending merges', () => {
   expect(childPhase(row)).toBe('failed')
+  const reviewed = { ...row, state: 'completed', checks: 'failed', merge: 'ready', pending: 1 } as const
+  expect(childPhase(reviewed)).toBe('completed')
+  expect(childPhase({ ...reviewed, state: 'waiting' })).toBe('waiting')
   expect(executionCounts([
-    row, { ...row, state: 'completed', checks: 'failed', merge: 'ready', pending: 1 },
+    row, reviewed,
     { ...row, state: 'waiting', pending: 1 }, { ...row, state: 'queued' }, { ...row, state: 'starting' },
     { ...row, state: 'responding' }, { ...row, state: 'running' }, { ...row, state: 'stopped' }, { ...row, state: 'unknown' },
-  ])).toEqual({ running: 4, waiting: 2, completed: 0, failed: 1, stopped: 2 })
+  ])).toEqual({ running: 4, waiting: 1, completed: 1, failed: 1, stopped: 2 })
 })
 
 it('orders cards newest first, shows pending approvals and leaves unread file counts unknown', () => {

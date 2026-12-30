@@ -3,12 +3,13 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { Animated, useWindowDimensions, View } from 'react-native'
 import type { ReadingPosition } from './reading'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { anchorOffset, readingSpace, foldPosition, shouldFold } from './layout'
+import { anchorOffset, composerInset, readingSpace, foldPosition, shouldFold } from './layout'
 import { useEffects, useKeyboardInset } from './Motion'
 import { colors, sizes } from './theme'
 import { Fade, Glass, Icon, s, Tap } from './ui'
 
 export type Bars = {top:number,bottom:number}
+export const ReadingBars=createContext<Bars|undefined>(undefined)
 
 export function Dock({children,top,measure,readOnly=false}:{
   children:ReactNode,top:number,measure(height:number):void,readOnly?:boolean
@@ -16,7 +17,7 @@ export function Dock({children,top,measure,readOnly=false}:{
   const safe=useSafeAreaInsets()
   const {height}=useWindowDimensions()
   const {keyboard,inset}=useKeyboardInset()
-  const paddingBottom=Math.max(8,safe.bottom-4)+(readOnly?12:0)
+  const paddingBottom=composerInset(safe.bottom)+(readOnly?12:0)
   const lift=Math.max(0,keyboard-paddingBottom)
   const bottom=inset.interpolate({
     inputRange:[paddingBottom,height],outputRange:[0,height-paddingBottom],extrapolateLeft:'clamp'
@@ -33,12 +34,30 @@ export function Dock({children,top,measure,readOnly=false}:{
 type Reading = {
   choices:Map<string,boolean>
   busy:number
+  checkStatus?():void
   following():boolean
   hold():void
   before():void
   correct(before:number,after:number):void
 }
 const ReadingContext=createContext<Reading|null>(null)
+export function useStatusVisibility() {
+  const reader=useContext(ReadingContext)!
+  const bars=useContext(ReadingBars)
+  const {height}=useWindowDimensions()
+  const ref=useRef<React.ComponentRef<typeof View>>(null)
+  const [visible,set]=useState(false)
+  useLayoutEffect(()=>{
+    reader.checkStatus=()=>{
+      const rect=ref.current!.getBoundingClientRect()
+      set(rect.bottom>(bars?.top ?? 0) && rect.top<height-(bars?.bottom ?? 0))
+    }
+    reader.checkStatus()
+    return ()=>{ delete reader.checkStatus }
+  },[reader,height,bars?.top,bars?.bottom])
+  return {ref,visible}
+}
+
 export function useReadingModal(open:boolean) {
   const reader=useContext(ReadingContext)
   useLayoutEffect(()=>{
@@ -97,7 +116,9 @@ function cellBody({item}:{item:Cell}) {
   // Recycled cells must not carry local disclosure, media or selection state across messages.
   return <View key={item.id} style={{paddingBottom:12}}>{item.node}</View>
 }
-export function Reader({ children, position, latest, jump, stream, bars, activeId }: {
+export function Reader({ children, position, latest, jump, stream, bars, activeId, earlier, loading }: {
+  loading?:boolean
+  earlier?:()=>void
   activeId?:string
   bars?:Bars
   stream?:import('./timeline').Timeline
@@ -125,6 +146,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
   const scroll = useRef<FlashListRef<Cell>>(null)
   const destination=jump??position.anchor
   const target=destination==null?-1:data.findIndex(cell=>cell.id===destination)
+  const scrollingUp=useRef(false)
   const following=useRef(!jump && position.offset==null)
   const restoring=useRef(!!jump || position.offset!=null)
   const ready=useRef(false)
@@ -172,6 +194,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
     let i=list?.getFirstVisibleIndex()??-1
     let layout=i>=0?list?.getLayout(i):undefined
     while(layout && layout.y+layout.height<=y && i+1<data.length) layout=list?.getLayout(++i)
+    if(data[i]?.id==='older' && i+1<data.length)layout=list?.getLayout(++i)
     if(layout&&data[i]){
       position.anchor=data[i].id
       position.inset=y-layout.y
@@ -179,6 +202,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
     setAway(end.current-y>48)
   }
   function follow(animated?:boolean){
+    scrollingUp.current=false
     required.current=0
     retain(0)
     following.current=true
@@ -190,6 +214,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
     if(animated!=null)scroll.current?.scrollToEnd({animated:animated && motion})
   }
   function resize(){
+    reader.checkStatus?.()
     if(following.current) return layout()
     // Keep the same top cell and inset as the keyboard or composer resizes.
     if(folding.current || restoring.current || !position.anchor) return
@@ -211,7 +236,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
   useEffect(()=>{
     if(!loaded||!data.length)return
     if(restoring.current){
-      if(target<0 && jump)return
+      if(target<0 && (jump || loading))return
       restoring.current=false
       if(target>=0) {
         position.anchor=data[target].id
@@ -232,13 +257,13 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
       setSeen(latest)
       layout()
     }
-  },[loaded,latest,target,jump,position,data.length])
+  },[loaded,latest,target,jump,position,data.length,loading])
   useLayoutEffect(()=>{if(!following.current)resize()},[data])
   useEffect(()=>stream?.subscribe(()=>{
     if(!following.current)setSeen('')
   }),[stream])
   const unread=seen!==latest
-  return <ReadingContext.Provider value={reader}><Hold.Provider value={hold}>
+  return <ReadingContext.Provider value={reader}><Hold.Provider value={hold}><ReadingBars.Provider value={bars}>
     <View style={{ flex: 1 }}>
       <FlashList ref={scroll} data={data} keyExtractor={cellKey} renderItem={cellBody}
         contentContainerStyle={{paddingHorizontal:sizes.margin}}
@@ -251,9 +276,14 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
         initialScrollIndexParams={{viewOffset:anchorOffset(space.start,jump?0:position.inset)}}
         maintainVisibleContentPosition={{animateAutoScrollToBottom:false}}
         onLoad={()=>{ready.current=true;markLoaded(true)}}
-        onScrollBeginDrag={hold}
+        onScrollBeginDrag={()=>{scrollingUp.current=true;hold()}}
         onScroll={({nativeEvent:e})=>{
+          reader.checkStatus?.()
           end.current=e.contentSize.height-e.layoutMeasurement.height
+          if(scrollingUp.current && e.contentOffset.y<=100 && e.contentOffset.y<offset.current){
+            scrollingUp.current=false
+            earlier?.()
+          }
           remember(Math.max(0,e.contentOffset.y))
         }}
         onScrollEndDrag={({ nativeEvent: e }) => {
@@ -264,13 +294,13 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
           if(e.contentSize.height-e.layoutMeasurement.height-e.contentOffset.y<28)follow()
         }}
         onLayout={resize} onContentSizeChange={resize}/>
-      {away && <BottomArrow bottom={space.arrow} unread={unread} onPress={()=>follow(true)}/>}
     </View>
-  </Hold.Provider></ReadingContext.Provider>
+    {away && <BottomArrow bottom={space.arrow} unread={unread} onPress={()=>follow(true)}/>}
+  </ReadingBars.Provider></Hold.Provider></ReadingContext.Provider>
 }
 
 export function BottomArrow({unread,onPress,bottom=12}:{bottom?:number,unread:boolean,onPress():void}) {
-  return <Glass style={{position:'absolute',right:sizes.margin,bottom}}>
+  return <Glass style={{position:'absolute',right:sizes.margin,bottom,zIndex:3}}>
     <Tap accessibilityLabel={unread?'有新消息，回到底部':'回到底部'}
         onPress={onPress} style={s.navButton}>
         <Icon name="arrow.down" size={17}/>

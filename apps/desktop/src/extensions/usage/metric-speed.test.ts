@@ -1,7 +1,7 @@
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { LocalIndex, localDay } from './metrics-index'
 import { speedChart, windowRate, type SpeedTrace } from './metric-speed'
 import { totals, trayFields } from './meter'
@@ -20,7 +20,7 @@ const usage=(ms:number,id:string,out:number)=>event(ms,'token_usage_record',{
 const duplicate=event(10000,'event_msg',{type:'token_count',info:{total_token_usage:{total_tokens:9999},
   last_token_usage:{input_tokens:91,output_tokens:200}},rate_limits:{secondary:{used_percent:10,window_minutes:10080}}})
 
-function fixture(source:'codex'|'claude'|'desktop'='codex'){
+function fixture(source:'codex'|'claude'|'desktop'|'agy'='codex'){
   const dir=mkdtempSync(join(tmpdir(),'clef-rate-'))
   const index=new LocalIndex(join(dir,'test.sqlite')),path=join(dir,'test.jsonl')
   index.select(new Map([[path,new Set([source])]]))
@@ -148,4 +148,37 @@ it('upgrades legacy cursors once and keeps a second copy of a transcript from do
   expect(data.speeds.size).toBe(1)
   expect([...data.speeds.values()][0].samples).toHaveLength(1)
   expect(totals(undefined,data,now).total).toMatchObject({count:1,timed:180,ms:3000})
+})
+
+it('rebuilds legacy Antigravity samples and books only the interval ending on the next event',()=>{
+  using f=fixture('agy')
+  const midnight=new Date().setHours(0,0,0,0)
+  const line=(type:string,at:number,step_index=0)=>JSON.stringify({type,created_at:at,step_index,output_tokens:400,model:'m'})+'\n'
+  const record=vi.fn()
+  f.index.ledger={since:0,record,has:()=>false,exclude:vi.fn(),snapshot:()=>[]}
+  const before=f.read(line('USER_INPUT',midnight-2000)+line('PLANNER_RESPONSE',midnight-2000,1),0)
+  expect(before.daily[localDay(midnight-1)].Antigravity).toMatchObject({ms:0,timed:0})
+  expect(record.mock.calls[0][0]).toMatchObject({ms:0,start:undefined})
+  f.index.db.exec("UPDATE cursor SET state=json_remove(state,'$.agyTimed'); UPDATE samples SET ms=500")
+  expect(f.index.read(f.path,'agy').changed).toBe(true)
+  expect(f.index.db.prepare('SELECT ms FROM samples').get()?.ms).toBe(0)
+  const after=f.read(line('GENERIC',midnight+2000),midnight+2000-now)
+  expect(Object.keys(after.daily)).toEqual([localDay(midnight)])
+  expect([...after.speeds.values()][0].samples).toMatchObject([{at:midnight+2000,ms:4000,out:400}])
+  expect(record.mock.lastCall![0]).toMatchObject({key:record.mock.calls[0][0].key,ms:4000,at:midnight+2000})
+  f.read(line('PLANNER_RESPONSE',midnight+3000,2)+line('GENERIC',midnight+3000),0)
+  expect(f.index.db.prepare('SELECT ms FROM samples ORDER BY at DESC').get()?.ms).toBe(0)
+})
+
+it('does not extrapolate sub-second samples',()=>{
+  const samples=[{at:now-5000,out:50,ms:1000},{at:now-4000,out:500,ms:500}]
+  expect(windowRate({samples,start:now},now+3000)).toEqual({rate:50,estimated:true})
+})
+
+it('suppresses native wait tools until a result resumes the turn',()=>{
+  using f=fixture()
+  expect(f.read(start+item(1000,'function_call','mcp__clef__agent_wait'),1000).current).toEqual([])
+  expect(f.read(item(2000,'function_call_output'),2000).current[0].phase).toBe('generating')
+  const wait=event(3000,'response_item',{type:'function_call',name:'exec_command',arguments:'{"cmd":"cd repo && clef wait"}'})
+  expect(f.read(wait,3000).current).toEqual([])
 })

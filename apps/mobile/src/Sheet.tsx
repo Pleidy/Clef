@@ -2,8 +2,10 @@ import { useEffects, KeyboardPadding } from './Motion'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, AppState, PanResponder, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ColorValue, type GestureResponderEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, sizes } from './theme'
-import { Icon, s, type SymbolName } from './ui'
+import { BlurView } from 'expo-blur'
+import { chatRegion, menuPlacement, type MenuAnchor } from './layout'
+import { colors, sizes, shadow } from './theme'
+import { Glass, Icon, s, type SymbolName } from './ui'
 
 export type Anchor = { x: number, y: number }
 export function anchorAt(e: GestureResponderEvent): Anchor {
@@ -17,19 +19,14 @@ export function Sheet({ backgroundColor, title, detail, multiline, close, childr
   multiline?: boolean
   detail?: ReactNode
   title: string, close(): void, children: ReactNode, back?: () => void, done?: () => void,
-  anchor?: Anchor, full?: boolean, disabled?: boolean
+  anchor?: MenuAnchor, full?: boolean, disabled?: boolean
 }) {
-  const {motion}=useEffects()
+  const {motion,glass}=useEffects()
   const heading = useRef<React.ComponentRef<typeof Text>>(null)
-  const { width, height } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
   const safe = useSafeAreaInsets()
-  const menuWidth = Math.min(236, width - safe.left - safe.right - 24)
-  const x = anchor ? Math.min(width - safe.right - menuWidth - 12, Math.max(safe.left + 12,
-    anchor.x > width / 2 ? anchor.x - menuWidth + 18 : anchor.x - 22)) : 0
-  const y = Math.min(height - safe.bottom, Math.max(safe.top, anchor?.y ?? 0))
-  const above = y > (height + safe.top - safe.bottom) / 2
-  const placement = above ? { bottom: height - y + 28, maxHeight: y - safe.top - 36 } :
-    { top: y + 28, maxHeight: height - safe.bottom - y - 36 }
+  const placement=anchor && menuPlacement(anchor,width,height,safe,fontScale)
+  const chat=anchor && !('x' in anchor) ? chatRegion(anchor,height,safe) : undefined
   const shift=useRef(new Animated.Value(0)).current
   useEffect(()=>{
     const app=AppState.addEventListener('change',state=>{if(state!=='active')shift.setValue(0)})
@@ -50,14 +47,16 @@ export function Sheet({ backgroundColor, title, detail, multiline, close, childr
     onMoveShouldSetPanResponderCapture:(_,g)=>!!actions.current.back&&(g.moveX-g.dx)<30&&g.dx>12&&g.dx>Math.abs(g.dy)*1.5,
     onPanResponderRelease:(_,g)=>{if(g.dx>55||g.vx>.5){actions.current.back?.()}}
   })).current
+  const menuBody=anchor && <ScrollView style={{flexShrink:1,borderRadius:chat?24:sizes.card,overflow:'hidden'}}
+    bounces={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
   return <Modal {...modal} onShow={()=>{if(heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current,'focus')}} transparent animationType={anchor ? 'fade' : motion ? 'slide' : 'none'} onRequestClose={back ?? close}>
-    {anchor ? <View style={{ flex: 1, backgroundColor: 'rgba(12,20,32,.12)' }} onAccessibilityEscape={close}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="收起菜单"/>
-      <View style={[s.menu,{ position: 'absolute', left: x, width: menuWidth }, placement]}>
-        <ScrollView style={{ borderRadius: sizes.card, overflow: 'hidden' }} bounces={false} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
-      </View>
+    {anchor ? <View style={{flex:1,backgroundColor:chat?'rgba(12,20,32,.045)':'rgba(12,20,32,.12)'}} onAccessibilityEscape={close}>
+      {chat && glass && [[chat.top,Math.min(chat.before,chat.end)],[Math.max(chat.top,chat.after),chat.end]].map(([top,end],i)=>
+        end>top && <BlurView key={i} pointerEvents="none" tint="systemUltraThinMaterial" intensity={10}
+          style={{position:'absolute',left:0,right:0,top,height:end-top}}/>)}
+      <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="收起菜单"/>
+      {chat ? <Glass frosted radius={24} style={[{position:'absolute',boxShadow:shadow.menu},placement]}>{menuBody}</Glass> :
+        <View style={[s.menu,{position:'absolute'},placement]}>{menuBody}</View>}
     </View> :
     <KeyboardPadding {...edge.panHandlers} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(12,20,32,.20)' }}
       onAccessibilityEscape={back ?? close}>

@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import type { NativeAgent, OrchestrationRun, Decision, MessageBlock, SessionTurn } from '@clef/contracts'
 import { checkLabel as label, handoffStatus } from '../ports'
 import type { TaskInfo } from '../ports'
@@ -45,12 +46,14 @@ export function quotaRecovery(resetsAt: number, now: number) {
   return t(time + ' 恢复', 'Resets at ' + time)
 }
 
-export function timing(row: SessionRow) {
+export type SessionTiming = Pick<SessionRow, 'startedAt' | 'providerEndedAt' | 'state'>
+
+export function timing(row: SessionTiming) {
   return row.startedAt !== undefined && row.providerEndedAt === undefined &&
     (status(row.state) === 'running' || row.state === 'waiting')
 }
 
-export function elapsed(row: SessionRow, now: number) {
+export function elapsed(row: SessionTiming, now: number) {
   const end = timing(row) ? now : row.providerEndedAt
   if (row.startedAt === undefined || end === undefined || end < row.startedAt) return '—'
   const ms = end - row.startedAt
@@ -111,7 +114,8 @@ export function activityLabel(row: Pick<SessionRow, 'state' | 'activity' | 'agen
   if (row.checkpoint === 'failed') return t('检查点失败', 'Checkpoint failed')
   if (row.state === 'unknown') return sessionStateLabel(row)
   if (row.activity) return steps[row.activity] ?? steps[row.state] ?? stateLabel(status(row.state), states[status(row.state)])
-  return row.failure && summary(row.failure) || steps[row.state] || mergeLabel(row.merge ?? '') || '—'
+  if (row.state === 'failed') return row.failure && summary(row.failure) || t('执行失败', 'Execution failed')
+  return steps[row.state] || mergeLabel(row.merge ?? '') || '—'
 }
 
 export function isLive(row: SessionRow) {
@@ -119,7 +123,7 @@ export function isLive(row: SessionRow) {
 }
 
 export function pending(row: SessionRow) {
-  return row.pending
+  return row.merge === 'ready' && row.state !== 'waiting' ? 0 : row.pending
 }
 
 export function matches(row: SessionRow, filter: string) {
@@ -152,7 +156,47 @@ export function rowKey(row: SessionRow) {
   return JSON.stringify([row.run, row.session])
 }
 
+const tasks = new Map<string, TaskInfo>()
+
+// Only a fresh taskInfo response registers the turn roots for this visit.
+export function sessionDetail(id: string, fresh?: TaskInfo) {
+  const detail = fresh ?? tasks.get(id)
+  if (detail) {
+    tasks.delete(id)
+    tasks.set(id, detail)
+    if (tasks.size > 30) tasks.delete(tasks.keys().next().value!)
+  }
+  return { detail, authorized: !!fresh }
+}
+
+class Channel {
+  private listeners = new Set<() => void>()
+  private pending = false
+  private revision = 0
+
+  snapshot = () => this.revision
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  change() {
+    this.revision++
+    if (!this.listeners.size || this.pending) return
+    const notify = () => {
+      this.pending = false
+      for (const listener of this.listeners) listener()
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      this.pending = true
+      requestAnimationFrame(notify)
+    } else notify()
+  }
+}
+
 export class View {
+  readonly changes = new Channel()
+  taskRevision = 0
   earlier?: string
   syncedAt?: number
   turns = new Map<string, SessionTurn>()
@@ -170,8 +214,10 @@ export class View {
 
   block(update: MessageBlock) {
     const id = blockId(update)
-    const next = mergeBlock(this.blocks.get(id), update)
+    const prior = this.blocks.get(id)
+    const next = mergeBlock(prior, update)
     if (!next) return false
+    if (next === prior) return
     this.blocks.set(id, next)
     return true
   }
@@ -214,6 +260,22 @@ export class Overview {
     return { masters, standalone, creation }
   }
 
+  private listChanges = new Channel()
+  private agentChanges = new Map<string, Channel>()
+  subscribeList = this.listChanges.subscribe
+  listSnapshot = this.listChanges.snapshot
+
+  subscribeSession(id: string) { return this.view(id).changes.subscribe }
+  sessionSnapshot(id: string) { return this.view(id).changes.snapshot() }
+
+  private agentChannel(id: string) {
+    if (!this.agentChanges.has(id)) this.agentChanges.set(id, new Channel())
+    return this.agentChanges.get(id)!
+  }
+
+  subscribeAgents(id: string) { return this.agentChannel(id).subscribe }
+  agentSnapshot(id: string) { return this.agentChannel(id).snapshot() }
+
   private rows = new Map<string, SessionRow>()
   private records?: SessionRow[]
   private views = new Map<string, View>()
@@ -231,16 +293,30 @@ export class Overview {
 
   apply(event: SessionEvent) {
     if (event.kind === 'offline' || event.kind === 'online') {
-      this.online = event.kind === 'online'
+      const online = event.kind === 'online'
+      if (this.online === online) return
+      this.online = online
+      this.listChanges.change()
       return
     }
     if (event.kind === 'projection' && !event.session) {
+      const wasOnline = this.online
       this.online = true
       if (event.agentTurn) {
         const agents = this.agents.get(event.agentTurn) ?? new Map<string, NativeAgent>()
+        let changed = event.reset && agents.size > 0
         if (event.reset) agents.clear()
-        for (const { item } of event.items) if (item.kind === 'nativeAgent') agents.set(item.value.agentId, item.value)
+        for (const { item } of event.items) if (item.kind === 'nativeAgent') {
+          agents.set(item.value.agentId, item.value)
+          changed = true
+        }
         this.agents.set(event.agentTurn, agents)
+        if (changed) this.agentChannel(event.agentTurn).change()
+        if (!wasOnline) this.listChanges.change()
+        return
+      }
+      if (!event.reset && !event.items.some(({item}) => item.kind === 'sessionSummary' || item.kind === 'orchestrationRun')) {
+        if (!wasOnline) this.listChanges.change()
         return
       }
       if (event.reset) {
@@ -253,7 +329,11 @@ export class Overview {
         if (item.kind === 'sessionSummary') {
           const row = item.value
           const provider = row.provider.replace(/--svc-[0-9a-f]{12}$/, '')
-          this.rows.set(rowKey(row), provider === row.provider ? row : {
+          const key = rowKey(row)
+          // Queue edits republish the summary without advancing its activity timestamp.
+          const view = this.views.get(row.session)
+          if (view && this.rows.get(key)?.updatedAt === row.updatedAt) view.taskRevision++
+          this.rows.set(key, provider === row.provider ? row : {
             ...row, provider, bindingRoute:row.provider,
             title:row.title.endsWith(' · ' + row.provider) ? row.title.slice(0,-row.provider.length) + provider : row.title,
           })
@@ -264,18 +344,26 @@ export class Overview {
         for (const id of this.views.keys()) if (!ids.has(id)) this.views.delete(id)
       }
       this.records = undefined
+      this.listChanges.change()
       return
     }
     const view = this.view(event.session!)
     view.syncedAt = Date.now()
-    if (event.kind === 'block' && !view.block(event.block)) return 'gap'
+    if (event.kind === 'block') {
+      const changed = view.block(event.block)
+      if (changed === false) return 'gap'
+      if (!changed) return
+    }
     if (event.kind === 'output') {
       const { commandId } = event.chunk
       const output = view.outputs.get(commandId) ?? new CommandOutput()
+      const offset = output.offset
       output.append(event.chunk)
+      if (offset === output.offset && view.outputs.has(commandId)) return
       view.outputs.set(commandId, output)
     }
     if (event.kind === 'projection') {
+      let changed = event.reset
       if (event.reset) {
         view.earlier = event.earlier
         view.turns.clear()
@@ -284,13 +372,32 @@ export class Overview {
         view.blocks.clear()
       }
       for (const { item } of event.items) {
-        if (item.kind === 'sessionTurn') view.turns.set(item.value.turnId, item.value)
-        if (item.kind === 'artifact' && item.value.kind === 'output' && item.value.turnId) {
-          view.commands.set(item.value.ref, item.value.turnId)
+        if (item.kind === 'sessionTurn') {
+          view.turns.set(item.value.turnId, item.value)
+          view.taskRevision++
+          changed = true
         }
-        if (item.kind === 'block') view.block(item.value)
-        if (item.kind === 'decision') view.requests.set(decisionId(item.value), item.value)
+        if (item.kind === 'artifact') {
+          changed = true
+          if (item.value.kind === 'output' && item.value.turnId) view.commands.set(item.value.ref, item.value.turnId)
+        }
+        if (item.kind === 'block' && view.block(item.value)) changed = true
+        if (item.kind === 'decision') {
+          view.requests.set(decisionId(item.value), item.value)
+          changed = true
+        }
       }
+      if (!changed) return
     }
+    view.changes.change()
   }
+}
+
+const idle = () => () => {}
+
+export function useSessionView(model: Overview, id: string): View
+export function useSessionView(model: Overview, id?: string): View | undefined
+export function useSessionView(model: Overview, id?: string) {
+  useSyncExternalStore(id ? model.subscribeSession(id) : idle, () => id ? model.sessionSnapshot(id) : 0)
+  return id ? model.view(id) : undefined
 }

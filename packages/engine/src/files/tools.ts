@@ -9,10 +9,11 @@ function describe(value: unknown) {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
-export async function* frames(directory: string, turnId: string, cursor?: {offset: number; length: number}) {
+export async function* frames(directory: string, turnId: string, cursor?: {offset: number; length: number}, maxBytes = Infinity) {
   const folder = join(directory, 'outputs')
   const name = createHash('sha256').update(turnId).digest('hex') + '.blocks'
-  if (!await stat(join(folder, name)).catch(() => null)) return
+  const file = await stat(join(folder, name)).catch(() => null)
+  if (!file || file.size > maxBytes) return
   const output = new OutputStore(folder, 0)
   await output.open(turnId, true)
   try {

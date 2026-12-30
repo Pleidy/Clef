@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import QuickLook
 import Photos
+import AVFoundation
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
@@ -123,6 +124,31 @@ public class ClefPreviewModule: Module {
           PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL:url)
         }) { success, _ in promise.resolve(success) }
       }
+    }
+    AsyncFunction("importVideo") { (uri: String, name: String, compress: Bool) async throws -> [String:Any] in
+      guard let url = URL(string:uri), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+      let base = (name as NSString).deletingPathExtension
+      if !compress {
+        return try importFile(url, name:base + "." + url.pathExtension.lowercased(), photo:false)
+      }
+      let asset = AVURLAsset(url:url)
+      // Short screen recordings benefit from a higher-resolution first pass.
+      let duration = try await asset.load(.duration)
+      var presets = [AVAssetExportPresetMediumQuality, AVAssetExportPresetLowQuality]
+      if duration.seconds < 50 { presets.insert(AVAssetExportPreset1280x720, at:0) }
+      for preset in presets {
+        guard let exporter = AVAssetExportSession(asset:asset, presetName:preset),
+              exporter.supportedFileTypes.contains(.mp4) else { continue }
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at:output) }
+        exporter.outputURL = output
+        exporter.outputFileType = .mp4
+        await exporter.export()
+        guard exporter.status == .completed else { continue }
+        let item = try importFile(output, name:base + ".mp4", photo:false)
+        if (item["size"] as? Int ?? 0) <= 32 * 1024 * 1024 || preset == AVAssetExportPresetLowQuality { return item }
+      }
+      throw CocoaError(.fileReadCorruptFile)
     }
     AsyncFunction("importPhoto") { (uri: String, name: String) throws -> [String:Any] in
       guard let url = URL(string:uri), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }

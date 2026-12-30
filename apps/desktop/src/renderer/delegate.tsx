@@ -5,7 +5,7 @@ import type { TaskRoute, SessionRow, TaskSetup } from '../ports'
 import { admin } from './actions'
 import { resolveDelegation } from './delegation'
 import { stateLabel, t } from './language'
-import { activityLabel, checkLabel, states, status, turnStatus } from './model'
+import { activityLabel, states, status } from './model'
 import { useInfo } from './master-run'
 import { act, type OpenTask } from './task'
 
@@ -102,9 +102,9 @@ export function useDelegation(sessions?: SessionRow[]) {
 
 export function ChildResult({ row, open }: { row: SessionRow; open: OpenTask }) {
   const [expanded, expand] = useState(false)
-  const { detail, error } = useInfo(row, expanded || !!row.checks)
+  const { detail, error } = useInfo(row, expanded)
   const phase = status(row.state)
-  return <details className="child-result" onToggle={e => expand(e.currentTarget.open)}><summary>{row.provider} · {row.title} · {row.checks && detail ? checkLabel(turnStatus(row, detail).status, true) : stateLabel(phase, states[phase])}</summary>
+  return <details className="child-result" onToggle={e => expand(e.currentTarget.open)}><summary>{row.provider} · {row.title} · {stateLabel(phase, states[phase])}</summary>
     {detail ? detail.info.turns.map(entry =>
       <div key={entry.turnId} style={{ whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>
         {!!entry.input && <p>{entry.input}</p>}

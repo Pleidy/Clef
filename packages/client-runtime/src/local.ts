@@ -11,6 +11,8 @@ import {
 import { type TaskLabel, inboxStream, readLabel, taskLabel, connectUnix, localHost, localSocketPath, localVersions, versions as desktopVersions } from "@clef/wire";
 import type { Args, Engine, EngineReply, WaitFrame } from "./ports.ts";
 
+export { connectUnix };
+
 function cursor(stream: string): Cursor {
   return { host: localHost, stream, generation: 0, seq: 0 };
 }
@@ -41,8 +43,7 @@ function body(name: string, args: Args) {
     case "agent_start": {
       if (sessionId) return { kind: "continue", sessionId, prompt, runId: args.run_title ? run : runId, runTitle: args.run_title };
       const review = name === "agent_review";
-      const options = review ? { ...args, provider: args.provider ?? "claude",
-        read_only: args.read_only ?? (args.permission_mode === undefined), task_intent: "review" } : args;
+      const options = review ? { ...args, provider: args.provider ?? "claude", task_intent: "review" } : args;
       return { kind: "dispatch", runId: run, taskId: args.task_id ?? operationId, ...task(options) };
     }
     case "agent_batch":

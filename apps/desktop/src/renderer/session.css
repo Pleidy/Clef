@@ -15,6 +15,7 @@
   .session-title h1 { font-size: 20px; line-height: 26px }
 }
 .timeline { padding: 14px 0 18px; scrollbar-width: none }
+.session:not(.pane) .timeline:has(+ .latest-anchor) { mask-image:linear-gradient(black calc(100% - 32px),transparent) }
 .step { padding: var(--clef-space-md) 0; font-size: var(--clef-font-small) }
 .step strong { font-weight: 540 }
 .step:not(.failed) .flex { color: var(--clef-soft) }
@@ -235,9 +236,18 @@
 .rewind footer button:last-child:enabled:hover { filter:brightness(1.1) }
 .rewind footer button:disabled { opacity:.5 }
 .stall-hint { min-width:0; overflow-wrap:anywhere }
-.latest-anchor { display:flex; justify-content:center; padding:4px 0 }
-.latest-anchor button { display:flex; align-items:center; gap:7px; padding:7px 13px; font-size:13px; line-height:20px; border-radius:20px; background:var(--clef-surface); border:1px solid var(--clef-line); box-shadow:0 2px 10px #0002 }
-.latest-anchor b { background:var(--clef-accent); color:var(--clef-surface); min-width:20px; padding-inline:5px; text-align:center; border-radius:10px }
+.latest-anchor { position:relative; flex:none; height:0; pointer-events:none; z-index:1 }
+.latest-anchor button {
+  position:absolute; bottom:8px; left:50%; transform:translateX(-50%); pointer-events:auto;
+  display:grid; place-items:center; width:34px; height:34px; border-radius:50%; background:var(--clef-surface);
+  border:1px solid var(--clef-line); box-shadow:0 2px 10px #0002
+}
+.latest-anchor button:is(:hover,:focus-visible) { color:var(--clef-accent); border-color:currentColor }
+.latest-anchor svg { transform:rotate(180deg) }
+.latest-anchor b {
+  position:absolute; top:-5px; right:-6px; background:var(--clef-accent); color:var(--clef-surface);
+  min-width:17px; padding-inline:4px; font-size:11px; line-height:17px; text-align:center; border-radius:10px
+}
 .execution-failure > div { flex:1; min-width:0 }
 .execution-failure .turn-menu { justify-content:start; gap:6px 14px; margin-top:10px }
 .execution-failure .turn-menu :is(button, .note-action) { margin:0; white-space:nowrap }

@@ -1,3 +1,4 @@
+import { confirmModal } from './confirm-dialog'
 import { useEffect, useState } from 'react'
 import type { AdminResult, InstallJob, ProviderInspection } from '@clef/contracts'
 import { Button, Choice, History, Box, RefreshCw, SquareTerminal } from '@clef/desktop-ui'
@@ -129,9 +130,13 @@ export function Providers({providers,visible,open,models,save}:Required<PageProp
       {endpoint&&<>
         <Bindings endpoint={endpoint} data={models} save={save} close={close} network={network}/>
         <Foot note={t('移除执行端会删除其配置，保留模型服务。','Removing this provider deletes its profiles but keeps model services.')}>
-          <button className="quiet" onClick={()=>{
-            if(canLeaveProfile()&&confirm(t('移除此执行端及配置？已接入的模型服务会保留。','Remove this provider and profiles? Model services will be kept.')))
-              void run(async()=>{await save({kind:'endpoint',id});close()})
+          <button className="quiet" onClick={async ()=>{
+            if (!await canLeaveProfile()) return
+            if (await confirmModal({
+              title: t('移除此执行端及配置？', 'Remove this provider and its profiles?'),
+              message: t('已接入的模型服务会保留。', 'Model services will be kept.'),
+              confirmLabel: t('移除', 'Remove'), tone: 'danger',
+            })) void run(async()=>{await save({kind:'endpoint',id});close()})
           }}>{t('移除执行端','Remove provider')}</button>
         </Foot>
       </>}

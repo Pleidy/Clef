@@ -13,6 +13,18 @@ import { turnPage } from './turns.ts'
 
 const session={nativeId:'root',origin:'tui',cwd:'/project',title:'',updatedAt:1,writer:null} as const
 
+it('sends terminal pane input as a command and output without a phone prompt',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'terminal-'))
+  const file=join(dir.path,'sample.jsonl')
+  const content='<bash-input>pwd</bash-input><bash-stdout>work\n[Captured when the output went quiet; It was typed into the terminal pane (tab 0).]</bash-stdout><bash-stderr></bash-stderr>'
+  writeFileSync(file,JSON.stringify({type:'user',origin:{kind:'human'},message:{role:'user',content}})+'\n')
+  const {detail}=await dialogueCache()(file,{...session,driver:'claude'})
+  const {turns}=await turnPage(detail,0,undefined,undefined,()=>{},true,true)
+  PhoneFrame.parse({type:'phone.external',request:'process/new',session:'root',messages:[],state:'readonly',next:null,turns})
+  expect(turns[0].user).toBeUndefined()
+  expect(recordedProcess(turns[0]).details(0)).toMatchObject([{command:'pwd',output:'work'}])
+})
+
 it('uses Claude text order and opaque image references only for opted-in history and agent pages',async()=>{
   using dir=mkdtempDisposableSync(join(tmpdir(),'external-process-'))
   const folder=join(dir.path,'projects','test',session.nativeId,'subagents')
@@ -111,7 +123,7 @@ it('keeps checklist-only messages and sends one strict phone checklist per turn'
 })
 
 it('targets the current Claude record when a phone continues an old ID', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-continue-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-continue-'))
   const directory = join(home.path, 'data')
   mkdirSync(directory)
   vi.stubEnv('HOME', home.path)
@@ -142,4 +154,43 @@ it('targets the current Claude record when a phone continues an old ID', async (
   await phone(request)
   expect(send.mock.lastCall![0].state).toBe('busy')
   await admin.close()
+})
+
+it('delivers the file list and closing question only to supported phones, outside the bounded process page',async()=>{
+  const detail:Parameters<typeof turnPage>[0]={kind:'detail',next:null,session:{...session,driver:'claude'},
+    messages:[{role:'user',text:'go'},
+      {role:'assistant',text:'',deliveries:[{slot:0,caption:'总览',files:['design/图.png']}],
+        meta:{tools:[{name:'SendUserFile',summary:'file',status:'done'}]}},
+      ...Array.from({length:81},()=>({role:'assistant' as const,text:'progress',commentary:true})),
+      {role:'assistant',text:'',followUp:{title:'确认吗？',options:['是','否'],blocked:true}},
+      {role:'assistant',text:'final'}]}
+  const legacy=await turnPage(detail)
+  expect(legacy.turns[0]).not.toHaveProperty('deliveries')
+  expect(legacy.turns[0]).not.toHaveProperty('followUp')
+  const {turns}=await turnPage(detail,0,undefined,undefined,()=>{},true,true)
+  expect(turns[0].omittedProcess).toBeGreaterThan(0)
+  PhoneFrame.parse({type:'phone.external',request:'process/new',session:'root',messages:[],state:'readonly',next:null,turns})
+  expect(turns[0]).toMatchObject({answer:'final',deliveries:[{caption:'总览',files:['design/图.png']}],
+    followUp:{title:'确认吗？',options:['是','否'],blocked:true}})
+  const paths=Array.from({length:200},(_,i)=>i+'-'+'x'.repeat(1000)+'.png')
+  const first={...detail.messages[1],deliveries:[{slot:0,files:paths}]}
+  const page=await turnPage({...detail,messages:[detail.messages[0],first]},0,undefined,undefined,()=>{},true,true)
+  const sent=page.turns[0].deliveries![0].files
+  expect(sent.length).toBeGreaterThan(0)
+  expect(sent.length).toBeLessThan(paths.length)
+  expect(sent).toEqual(paths.slice(0,sent.length))
+})
+
+it('sends complete external prose and omitted exchanges via the process chunks without expanding tool output',async()=>{
+  const text='段落'.repeat(140000)
+  const detail:Parameters<typeof turnPage>[0]={kind:'detail',session:{...session,driver:'codex'},next:null,messages:[
+    {role:'user',text},{role:'assistant',text:'',questions:[{title:'选择',options:['第一项'],answer:'第一项'}]},
+    {role:'user',text:'补充',steer:true},{role:'assistant',text:'说明'.repeat(5000),commentary:true},
+    {role:'assistant',text:'',meta:{tools:Array.from({length:84},()=>({name:'Read',status:'done',summary:'a'}))},outputs:{83:text}},
+    {role:'assistant',text}]}
+  const {turns,extra}=await turnPage(detail,0,undefined,undefined,()=>{},true,true,true)
+  expect(extra?.bodies?.[0]).toMatchObject({user:text,answer:text,exchanges:{0:{kind:'question'},1:{kind:'steer',text:'补充'}}})
+  expect(extra?.processes[0].segments.some(s=>s.text==='说明'.repeat(5000))).toBe(true)
+  expect(turns[0].process.some(i=>i.kind==='tool' && i.outputLength && i.output!==text)).toBe(true)
+  expect((await turnPage(detail)).extra).toBeUndefined()
 })

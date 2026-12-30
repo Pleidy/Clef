@@ -1,10 +1,11 @@
 import { mkdirSync, mkdtempDisposableSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { fillMaster } from '../src/server.ts'
 
 it('prefers the current Claude parent across clear and keeps an explicit master', async () => {
-  using home = mkdtempDisposableSync('/tmp/clef-parent-')
+  using home = mkdtempDisposableSync(join(tmpdir(), 'clef-parent-'))
   vi.stubEnv('CLEF_PARENT_ATTEMPT', undefined)
   vi.stubEnv('HOME', home.path)
   vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'stale')

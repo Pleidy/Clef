@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Copy, ExternalLink, FolderOpen, Markdown, RefreshCw, X } from '@clef/desktop-ui'
+import { Copy, ExternalLink, FolderOpen, Markdown, RefreshCw, useImageZoom, X } from '@clef/desktop-ui'
 import type { LocalFile } from '../ports'
 import { ensureRightWidth } from './layout'
 import { fileUrl } from './turn-files'
@@ -7,6 +7,7 @@ import { t } from './language'
 import './file-viewer.css'
 
 const CodePreview = lazy(() => import('./files').then(m => ({ default: m.CodePreview })))
+const zoomSteps = [50, 75, 100, 125, 150, 200, 250, 300]
 
 export function imageHref(dir: string, src: string) {
   const url = new URL(src, fileUrl(dir + '/'))
@@ -19,7 +20,7 @@ export function viewKind(file: LocalFile, source: boolean) {
 
 type Position = { top: number; left: number }
 type TabState = { source?: boolean; zoom?: number; preview?: Position; code?: Position }
-type Snapshot = { file: LocalFile; readAt: number }
+type Snapshot = { file: Exclude<LocalFile, { kind: 'missing' }>; readAt: number }
 
 export function useFileViewer(panel?: (show: boolean) => void, externalId?: string) {
   const [positions] = useState(() => new Map<string, TabState>())
@@ -108,8 +109,13 @@ function Document({ href, viewer, onReadError }: { href: string; viewer: Viewer;
   const [source, toggle] = useState(tab.source ?? false)
   const [revision, refresh] = useState(0)
   const [zoom, scale] = useState(tab.zoom ?? 0)
+  const percent = Math.round(zoom)
   const [message, report] = useState('')
-  const image = useRef<HTMLImageElement>(null)
+  function setZoom(value: number) {
+    tab.zoom = value
+    scale(value)
+  }
+  const image = useImageZoom(zoom, 300, setZoom, (view, img) => 100 * (view.clientWidth - 36) / img.naturalWidth)
   const restore = useCallback((el: HTMLElement | null) => {
     if (el && tab.preview) el.scrollTo(tab.preview.left, tab.preview.top)
   }, [tab])
@@ -123,6 +129,11 @@ function Document({ href, viewer, onReadError }: { href: string; viewer: Viewer;
     let active = true
     void window.clef.readLocalFile({ href, externalId }).then(result => {
       if (!active) return
+      if (result.kind === 'missing') {
+        recent.delete(href)
+        set(undefined)
+        return report(t('文件已被清理', 'No longer available'))
+      }
       set(result)
       // Keep lightweight view state for every open tab but bound file contents.
       recent.delete(href)
@@ -166,9 +177,10 @@ function Document({ href, viewer, onReadError }: { href: string; viewer: Viewer;
         <button aria-pressed={source} onClick={() => mode(true)}>{t('源码', 'Source')}</button>
       </>}
       {file.kind === 'image' && <>
-        <select value={zoom} aria-label={t('缩放', 'Zoom')} onChange={e => { tab.zoom = Number(e.target.value); scale(tab.zoom) }}>
+        <select value={percent} aria-label={t('缩放', 'Zoom')} onChange={e => setZoom(Number(e.target.value))}>
           <option value={0}>{t('适应宽度', 'Fit width')}</option>
-          {[50, 75, 100, 125, 150, 200, 250, 300].map(n => <option key={n} value={n}>{n}%</option>)}
+          {zoom !== 0 && !zoomSteps.includes(percent) && <option hidden value={percent}>{percent}%</option>}
+          {zoomSteps.map(n => <option key={n} value={n}>{n}%</option>)}
         </select>
         <button title={t('复制图片', 'Copy image')} onClick={copy}><Copy size={15}/></button>
       </>}

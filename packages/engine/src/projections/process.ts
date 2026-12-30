@@ -1,7 +1,7 @@
 import { planSteps, type Checklist } from '@clef/provider-admin/turns'
 import { parseSystemNotification } from '@clef/contracts'
 import { shellBody, type toolUpdates } from '@clef/product'
-import { ProcessLog, operation, toolCategory, dispatchIds, type ProcessStep } from '@clef/product/process'
+import { claudeUpdatePrefix, ProcessLog, operation, toolCategory, dispatchIds, type ProcessStep } from '@clef/product/process'
 import { operationDetails } from './operation.ts'
 
 type Update = ReturnType<ReturnType<typeof toolUpdates>>[number]
@@ -146,7 +146,11 @@ export class TurnRecorder {
     if (Array.isArray(blocks) && (frame.type === 'assistant' || frame.type === 'message_end' && frame.message.role === 'assistant')) {
       for (const b of blocks) {
         if (b.type === 'text') this.body(frame.type === 'message_end' ? 'pi-' + this.pi : frame.message.id, b.text)
-        if (b.type === 'thinking') this.note('thinking', b.thinking)
+        if (b.type === 'thinking') {
+          if (frame.type === 'assistant' && frame.thinking_display === 'updates' && b.thinking?.trim())
+            this.body(claudeUpdatePrefix + frame.message.id, b.thinking)
+          else this.note('thinking', b.thinking)
+        }
         if (b.type === 'tool_use' && b.name === 'TodoWrite' && Array.isArray(b.input?.todos))
           this.plan(b.input.todos)
         if (b.type === 'tool_use') {

@@ -112,8 +112,9 @@ export function refreshTurns<T extends TurnPage>(last:T|undefined,page:T):T {
   const prefix=page.next && start>0 ? last.turns.slice(0,start) : []
   const turns=page.turns.map((t,i)=>{
     const old=last.turns![start+i]
-    if(old?.status==='completed' && t.status==='completed' && old.number===t.number && old.endedAt===t.endedAt &&
-      old.processCount===t.processCount && old.answer===t.answer && old.fileCount===t.fileCount && old.user===t.user && old.omittedProcess<=t.omittedProcess)return old
+    // Counts alone cannot distinguish a pending tool from a late result or changed images.
+    if(old?.status==='completed' && t.status==='completed' && JSON.stringify(old)===JSON.stringify(t))return old
+    if(old?.user!==t.user || old?.startedAt!==t.startedAt)return t
     if(old?.number!==t.number || !t.omittedProcess || old.omittedProcess>=t.omittedProcess || old.processCount<t.omittedProcess)return t
     const earlier=old.process.slice(0,t.omittedProcess-old.omittedProcess)
     return prependProcess(t,earlier,old.omittedProcess)
@@ -122,9 +123,9 @@ export function refreshTurns<T extends TurnPage>(last:T|undefined,page:T):T {
 }
 
 export function externalStatus(page: PhoneExternal | undefined, online: boolean, control: boolean,
-  processing: boolean, stopping: boolean, error: string) {
+  processing: boolean, stopping: boolean, error: string, connection = '连接中断', connecting = false) {
   const view = '仅可查看'
-  if (!online) return {icon:'wifi.slash' as const, label:'连接中断', action:'connect', title:'查看连接'}
+  if (!online) return {icon:connecting ? 'clock' as const : 'wifi.slash' as const, label:connection, action:'connect', title:'查看连接'}
   if (error) return {icon:'exclamationmark.circle' as const, label:'读取失败', reason:error, action:'retry', title:'重试'}
   if (stopping) return {icon:'stop.circle' as const, label:'正在停止', reason:'请稍候'}
   if (processing || page?.state==='running') return {icon:'waveform' as const, label:'Clef 处理中', action:'stop', title:'停止'}
@@ -141,7 +142,7 @@ export function externalStatus(page: PhoneExternal | undefined, online: boolean,
 // Only retain the previous prefix if the overlap proves this was an append.
 export function mergeLatest(last:PhoneExternal|undefined,page:PhoneExternal):PhoneExternal {
   if (!last) return page
-  if (page.unchanged) return {...page,...(page.state==='readonly' && last.error && {error:last.error}),fileCount:page.fileCount??last.fileCount,copyAt:page.copyAt??last.copyAt,messages:last.messages,turns:last.turns,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
+  if (page.unchanged) return {...page,...('fork' in last && {fork:last.fork}),...(page.state==='readonly' && last.error && {error:last.error}),fileCount:page.fileCount??last.fileCount,copyAt:page.copyAt??last.copyAt,messages:last.messages,turns:last.turns,next:last.next,live:page.live ?? last.live,files:page.files ?? last.files}
   if (page.turns) return refreshTurns(last,page)
   if (!page.revision || !last.revision || !page.next) return page
   const start=page.next-(last.next??0)

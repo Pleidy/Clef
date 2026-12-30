@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempDisposableSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { reminderId, type DesktopNotice, type QuickNotice } from '@clef/contracts'
@@ -7,7 +8,7 @@ import { collectNeeds } from '../src/needs'
 import type { SessionRow } from '../src/ports'
 import { projectRepositories } from '../src/main/repositories'
 import { Overview } from '../src/renderer/model'
-import { navigationRoots } from '../src/renderer/tree'
+import { liveSessions, navigationRoots } from '../src/renderer/tree'
 import { heldSections, effectiveSort, moveBeforeOrAfter, readView, sections, stamp, type Mode, type Sort } from '../src/renderer/session-list'
 
 const now = new Date(2026, 11, 13, 0, 15)
@@ -65,7 +66,7 @@ it('keeps manual order and sort preference across fixed groups, and creation ord
 })
 
 it('finds a common repository for subprojects and linked worktrees without grouping non-repositories', async () => {
-  using temp = mkdtempDisposableSync('/tmp/clef-list-')
+  using temp = mkdtempDisposableSync(join(tmpdir(), 'clef-list-'))
   const root = realpathSync(temp.path)
   for (const path of ['repo/.git', 'repo/sub', 'linked', 'other']) mkdirSync(join(root,path), { recursive:true })
   writeFileSync(join(root,'linked/.git'), 'gitdir: ../repo/.git/worktrees/linked\n')
@@ -118,4 +119,30 @@ it('keeps the hovered row in place while refreshing status and appending new cha
   expect(held.groups[0][1].map(r => [r.id, r.running])).toEqual([['one',false],['two',true]])
   expect(held.added.map(r => r.id)).toEqual(['new'])
   expect(next.groups[0][1][0].id).toBe('two')
+})
+
+it('keeps active children while hiding idle masters and gives manual names priority', () => {
+  const model = new Overview()
+  const children = ['one', 'two', 'three'].map((id, i) => {
+    const masterSessionId = i === 2 ? 'local' : 'external'
+    model.runs.set(JSON.stringify([masterSessionId,id]), { masterSessionId, run:id, total:1, completed:0,
+      source: i === 2 ? 'Clef' : 'Claude Code' })
+    return row(id, 0, { masterSessionId, state:'running' })
+  })
+  const rows = [...children, row('local')]
+  const feed = [{session:'external',driver:'claude' as const,updatedAt:1,running:false},
+    {session:'discovered',driver:'codex' as const,updatedAt:2,title:'发现的会话',running:true}]
+  const ids=()=>liveSessions(model.tree(rows),rows,{},feed,new Set()).map(item=>item.id)
+  expect(ids()).toEqual(['one','three','two'])
+  Object.assign(rows.at(-1)!,{state:'running',activity:'waitingForAgents'})
+  expect(ids()).toEqual(['one','three','two'])
+  rows.at(-1)!.state='waiting'
+  Object.assign(feed[0],{title:'原生标题',running:true})
+  expect(liveSessions(model.tree(rows),rows,{},feed,new Set(['external']))[0].title).toBe('原生标题')
+  const live = liveSessions(model.tree(rows), rows, { external:{name:'自定标题'} }, feed, new Set(['external','discovered']))
+  expect(live.map(item => item.id)).toEqual(['external','local','discovered','one','three','two'])
+  expect(live[0]).toMatchObject({title:'自定标题',waiting:0,route:{panel:'master',masterSessionId:'external'}})
+  expect(live[1]).toMatchObject({waiting:1,route:{panel:'session',sessionId:'local'}})
+  expect(live[2].route.externalTitle).toBe('发现的会话')
+  expect(liveSessions(model.tree([]), [], { discovered:{archived:true} }, feed, new Set(['discovered']))).toEqual([])
 })

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Modal, Pressable, Text, View } from 'react-native'
+import { Modal, Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ExternalAgent, ExternalTool } from '@clef/contracts'
 import { pollAgents, runningChildren, turnChildren, type Dispatch, type AgentTree, type TurnChild } from './dispatch'
 import type { Client } from './client'
 import { Sheet } from './Sheet'
-import { useDismissal } from './Motion'
+import { Running } from './Running'
+import { useForeground, useDismissal } from './Motion'
 import { NativeChat } from './DispatchPanel'
 import { Recorded } from './Recorded'
 import { refreshTurns, type TurnPage } from './reading'
@@ -16,12 +17,6 @@ import { Icon, s } from './ui'
 type Props={client:Client,session:string}
 type Page=AgentTree & TurnPage & {messages?:{role:'assistant'|'user'|'tool',text:string,steer?:boolean,tools?:ExternalTool[]}[]}
 const labels={running:'进行中',completed:'已完成',stopped:'已停止',failed:'失败',missing:'没有留下记录'}
-
-function useForeground(){
-  const [active,set]=useState(AppState.currentState==='active')
-  useEffect(()=>{const sub=AppState.addEventListener('change',s=>set(s==='active'));return ()=>sub.remove()},[])
-  return active
-}
 
 function useAgents(client:Client,session:string,running:boolean,count:number) {
   const foreground=useForeground()
@@ -132,8 +127,8 @@ export function useTurnTasks(client:Client,session:string,active:boolean,tasks:D
   const task=current?.task && tasks.find(t=>t.key===current.task?.key) || current?.task
   const indicator=!active && running.length>0 && <Pressable accessibilityRole="button"
     accessibilityLabel={label} accessibilityState={{expanded:list}} onPress={()=>show(true)}
-    style={[s.row,{marginLeft:'auto',gap:4,minHeight:44,flexShrink:1}]}>
-    <Text style={[s.summary,{flexShrink:1}]}>{label}</Text><Icon name="chevron.right" size={12} color={colors.muted}/>
+    style={[s.row,{minHeight:44}]}>
+    <Running label="等待子会话"/>
   </Pressable>
   const panel=<>
     {list && <Sheet title="进行中的任务" modal={modal} close={()=>show(false)}>

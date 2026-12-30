@@ -7,10 +7,10 @@ export const stepSchema = z.discriminatedUnion('actor', [
   z.strictObject({ ...fields, actor: z.literal('master') }),
   z.strictObject({
     ...fields, actor: z.literal('cli'), provider: Driver, mode: z.enum(['analysis', 'review', 'write']),
-    modelProfile: z.string().optional(), model: z.string().optional(), effort: z.string().optional(),
+    modelProfile: z.string().optional(), model: z.string().optional(), effort: z.string().optional(), readOnly: z.boolean().default(false),
   }).superRefine((step, ctx) => {
-    if (step.mode !== 'write' && !supportsPermission({}, { routeId: step.provider, permissionMode: 'read-only' })) {
-      ctx.addIssue({ code: 'custom', message: step.provider + ' 不支持只读审查或分析，请选择可写执行' })
+    if (step.readOnly && !supportsPermission({}, { routeId: step.provider, permissionMode: 'read-only' })) {
+      ctx.addIssue({ code: 'custom', message: step.provider + ' 不支持只读权限，请更换执行端或选择跟随配置' })
     }
   }),
 ])
@@ -25,7 +25,7 @@ export const workflowSchema = z.strictObject({
 export type WorkflowPreset = z.infer<typeof workflowSchema>
 export type WorkflowSummary = Pick<WorkflowPreset, 'id' | 'name' | 'builtin' | 'updatedAt'>
 
-const review: WorkflowStep = { id: 'review', title: '只读审查', actor: 'cli', provider: 'codex', mode: 'review',
+const review: WorkflowStep = { id: 'review', title: '只读审查', actor: 'cli', provider: 'codex', mode: 'review', readOnly:true,
   prompt: '只读审查本次改动，按位置、问题和修复建议列出阻塞问题。' }
 const summary: WorkflowStep = { id: 'summary', title: '总结', actor: 'master', prompt: '汇总前面步骤的结果，说明结论和遗留问题。' }
 export const builtins: WorkflowPreset[] = [
@@ -33,7 +33,7 @@ export const builtins: WorkflowPreset[] = [
   { id: 'review-then-fix', name: '审查后修复', builtin: true, steps: [
     review,
     { id: 'audit', title: '审计', actor: 'master', prompt: '逐项核实审查发现，明确需要修复的问题和范围。' },
-    { id: 'fix', title: '可写执行', actor: 'cli', provider: 'codex', mode: 'write', prompt: '仅修复主会话确认的问题，验证改动并报告结果。' },
+    { id: 'fix', title: '执行', actor: 'cli', provider: 'codex', mode: 'write', readOnly:false, prompt: '仅修复主会话确认的问题，验证改动并报告结果。' },
     summary,
   ] },
 ]

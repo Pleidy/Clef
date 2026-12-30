@@ -34,7 +34,7 @@ export interface MessageBlock extends Turn {
   messageId: string;
   blockId: string;
   version: number;
-  kind: "text" | "thinking";
+  kind: "text" | "thinking" | "commentary";
   text: string;
 }
 
