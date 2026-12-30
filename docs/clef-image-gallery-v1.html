@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>Clef · 会话图片预览设计</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* Generated from @clef/design-tokens. */
+:root {
+  color-scheme: light dark;
+  --clef-surface: light-dark(#ffffff, #1b1b1e);
+  --clef-rail: light-dark(#f7f7f9, #151518);
+  --clef-panel: light-dark(#f2f2f5, #26262b);
+  --clef-line: light-dark(#e5e5ea, #35353c);
+  --clef-dim: light-dark(#d9d9e1, #484850);
+  --clef-muted: light-dark(#70707c, #9d9daa);
+  --clef-soft: light-dark(#575760, #bdbdc6);
+  --clef-ink: light-dark(#202025, #f2f2f5);
+  --clef-active: light-dark(#eceafd, #34304f);
+  --clef-accent: light-dark(#5d50d4, #b0a6ff);
+  --clef-green: light-dark(#168361, #5dceaa);
+  --clef-amber: light-dark(#af6606, #f6b960);
+  --clef-red: light-dark(#c83d50, #ff8794);
+  --clef-stopped: light-dark(#747480, #aaaaaf);
+  --clef-queued: light-dark(#92929f, #8c8c99);
+  --clef-add: light-dark(#eaf8f1, #19352d);
+  --clef-remove: light-dark(#fef0f0, #3b2429);
+  --clef-blue: light-dark(#5d50d4, #b0a6ff);
+  --clef-brand: #6359de;
+  --clef-primary: #5d50d4;
+  --clef-on-primary: #ffffff;
+  --clef-terminal: #20232d;
+  --clef-terminal-text: #e7ecfa;
+  --clef-terminal-label: #b8bfd3;
+  --clef-provider: light-dark(#3b4153, #454a59);
+  --clef-claude: #d97550;
+  --clef-danger: light-dark(#c83d50, #ff8794);
+  --clef-scrim: #12142152;
+  --clef-shadow: light-dark(#1414261f, #00000066);
+  --clef-low-shadow: light-dark(#1414260a, #00000033);
+  --clef-font-tag: 10px;
+  --clef-font-micro: 11px;
+  --clef-font-caption: 12px;
+  --clef-font-small: 13px;
+  --clef-font-body: 14px;
+  --clef-font-label: 16px;
+  --clef-font-heading: 17px;
+  --clef-font-subtitle: 19px;
+  --clef-font-title: 24px;
+  --clef-font-display: 24px;
+  --clef-leading-caption: 18px;
+  --clef-leading-small: 20px;
+  --clef-leading-body: 22px;
+  --clef-leading-conversation: 24px;
+  --clef-leading-heading: 24px;
+  --clef-leading-title: 32px;
+  --clef-space-xs: 4px;
+  --clef-space-sm: 8px;
+  --clef-space-md: 12px;
+  --clef-space-lg: 16px;
+  --clef-space-xl: 20px;
+  --clef-space-xxl: 24px;
+  --clef-space-section: 32px;
+  --clef-radius-xs: 4px;
+  --clef-radius-sm: 6px;
+  --clef-radius-md: 8px;
+  --clef-radius-lg: 12px;
+  --clef-radius-xl: 16px;
+  --clef-radius-composer: 18px;
+  --clef-layout-sidebar: 272px;
+  --clef-layout-toolbar: 56px;
+  --clef-layout-inspector: 304px;
+  --clef-layout-reading: 720px;
+  --clef-layout-compact-sidebar: 248px;
+  --clef-layout-compact-toolbar: 48px;
+  --clef-shadow-composer: 0 2px 8px var(--clef-low-shadow);
+  --clef-shadow-overlay: 0 8px 24px var(--clef-shadow);
+}
+
+*{box-sizing:border-box}body{margin:0;color:var(--clef-ink);background:var(--clef-surface);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+button,a{outline:none}button,a.link{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;color:inherit;font:inherit;position:relative;cursor:pointer;background:transparent;border:none;text-decoration:none;padding:0;border-radius:7px}
+button:focus-visible,a:focus-visible{outline:2px solid var(--clef-accent);outline-offset:3px}
+button:disabled{opacity:.32;cursor:default}
+svg{width:16px;height:16px;flex:none}
+button:not(:disabled):hover{background:var(--clef-panel);color:var(--clef-ink)}
+.row{display:flex;align-items:center} .stretch{flex:1;min-width:0}
+.ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{max-width:830px;margin:0 auto;padding:34px 48px 30px}
+p{margin:0;font-size:15px;line-height:1.7}
+a.link{color:var(--clef-accent);white-space:nowrap;margin-top:8px;gap:7px;font-size:14px}
+a.link:hover{text-decoration:underline;text-underline-offset:3px}
+a.link b{font-size:10px;line-height:16px;font-weight:700;border-radius:4px;background:var(--clef-active);padding:0 4px}
+a.link svg{width:14px;height:14px}
+.bar{margin:23px 0 13px;gap:9px;height:28px}
+h2{font-size:14px;letter-spacing:.05px;gap:7px;font-weight:550;margin:0}
+h2 svg{color:var(--clef-soft);width:17px;height:17px}
+.views{border-radius:8px;background:var(--clef-panel);padding:2px;gap:1px}
+.views button{width:31px;height:24px;border-radius:6px;color:var(--clef-muted)}
+.views button svg{width:15px;height:15px}
+.views button[aria-pressed=true]{background:light-dark(white,#49494f);color:var(--clef-ink);box-shadow:0 1px 3px #1010251c,0 0 0 .5px #1010250b}
+.divider{height:14px;width:1px;background:var(--clef-line);margin:0 4px}
+#show{font-size:13px;color:var(--clef-accent);gap:2px;margin-right:-4px;padding:4px 1px 4px 3px}
+#show:hover{background:var(--clef-active)}
+#show svg{width:14px;height:14px}
+.grid{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:14px 14px}
+.tile{min-width:0;position:relative}
+.photo{width:100%;position:relative;display:block;overflow:hidden;aspect-ratio:2608/1700;background:var(--clef-rail);border-radius:11px;cursor:zoom-in}
+.photo:after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid light-dark(#0d0d2812,#ffffff15);pointer-events:none}
+.photo img,.frame img{width:100%;height:100%;object-fit:contain;display:block}
+.cap{margin-top:5px;height:24px;gap:5px;padding:0 1px;color:var(--clef-soft);font-size:12.5px;line-height:18px}
+.cap .more{height:24px;width:25px;color:var(--clef-muted);opacity:0;transition:opacity .1s;margin-right:-3px}
+.cap .more svg{width:17px;height:17px}
+.tile:hover .more,.tile:focus-within .more,.more[aria-expanded=true],.tile:hover .tools,.tile:focus-within .tools{opacity:1}
+.more[aria-expanded=true]{background:var(--clef-panel);color:var(--clef-ink)}
+.tools{position:absolute;z-index:1;display:flex;opacity:0;align-items:center;right:8px;top:8px;border-radius:8px;overflow:hidden;padding:2px;height:29px;background:#fffffff2;color:#252530;box-shadow:0 2px 9px #08092224,0 0 0 .5px #17172319;backdrop-filter:blur(12px);transition:opacity .12s}
+.tools button{width:28px;height:25px;border-radius:6px}
+.tools svg{width:15px;height:15px}
+.tools button:hover{background:#e9e9ee;color:#202025}
+.tools i{width:1px;height:13px;background:#16162822}
+.tools[hidden], [hidden]{display:none!important}
+#menu{position:fixed;inset:auto;right:auto;width:184px;background:var(--clef-surface);margin:0;color:inherit;border:1px solid var(--clef-line);box-shadow:0 9px 32px #1616271f,0 2px 5px #16162709;border-radius:12px;padding:5px;z-index:11}
+#menu button{justify-content:flex-start;width:100%;font-size:13px;gap:10px;padding:7px 10px}
+#menu button:hover{background:var(--clef-active)}
+#menu svg{color:var(--clef-soft);width:15px;height:15px}
+#menu hr{border:none;border-top:1px solid var(--clef-line);margin:4px 7px}
+@media(max-width:670px){main{padding:24px 22px}.grid{gap:12px}.cap{font-size:12px}.bar{margin-top:16px}}
+@media(max-width:490px){main{padding:20px 16px}.views,.bar .divider{display:none}.grid{--cols:2!important;column-gap:10px;row-gap:8px}.photo{border-radius:8px}.cap{font-size:11.5px}.cap .more{width:18px}}
+@media(hover:none){.cap .more{opacity:1}.tile:hover .tools{display:none}}
+body:has(dialog[open]){overflow:hidden}
+.dialog{margin:auto;padding:0;overflow:hidden;background:var(--clef-surface);color:var(--clef-ink);border:none;box-shadow:0 16px 80px #0809183b;border-radius:18px;outline:none}
+.dialog::backdrop{background:#13142061;backdrop-filter:blur(7px)}
+#browser{width:calc(100% - 68px);max-width:1200px;max-height:calc(100% - 70px);height:840px}
+.dialog[open]{display:flex;flex-direction:column}
+.dialog .top{flex:none;height:57px;padding:0 17px 0 22px;border-bottom:1px solid var(--clef-line);gap:6px}
+.top h2{margin-right:10px}.top>button{flex:none;width:32px;height:32px;color:var(--clef-soft)}
+.top>button svg{width:17px;height:17px}
+#browserGrid{overflow:auto;overscroll-behavior:contain;padding:19px 22px 24px;grid-template-columns:repeat(auto-fill,minmax(min(212px,100%),1fr));align-content:start;gap:15px}
+#view{height:calc(100dvh - 42px);max-height:1120px;width:calc(100vw - 48px);max-width:1640px;border-radius:15px}
+#view::backdrop{background:#1415227a}
+#view .top{gap:3px;height:54px;padding:0 13px 0 18px;}
+#view .top b{font-weight:550;font-size:13px}
+#view .top .num{font-size:12.5px;color:var(--clef-muted);margin-left:10px;font-variant-numeric:tabular-nums}
+#view .top .divider{margin:0 8px}
+#view button.fit{font-size:13px;padding:0 6px;min-width:58px;color:var(--clef-soft);font-variant-numeric:tabular-nums}
+#view .top button svg{width:16px;height:16px}
+.stage{position:relative;min-height:0;flex:1;background:light-dark(#f5f5f8,#141417);display:flex}
+.window{display:flex;overflow:auto;overscroll-behavior:contain;position:absolute;inset:0}
+#focus{display:block;flex:none;margin:auto;cursor:zoom-in;border-radius:8px;box-shadow:0 3px 16px #0001,0 0 0 .5px #14152820}
+#focus.large{cursor:zoom-out;border-radius:0}
+.turn{z-index:2;position:absolute;top:50%;left:15px;transform:translateY(-50%);width:35px;height:35px;border-radius:50%;background:light-dark(#ffffffee,#313137eb);box-shadow:0 1px 5px #0b0d2214,0 0 0 1px #0b0d220b}
+#next{right:15px;left:auto}.turn svg{width:19px;height:19px}
+#view .turn:hover{background:var(--clef-surface)}
+.strip{display:flex;align-items:center;justify-content:safe center;flex:none;gap:10px;height:83px;padding:8px 20px;overflow:auto;border-top:1px solid var(--clef-line);scrollbar-width:none}
+.frame{width:74px;flex:none;aspect-ratio:2608/1700;border-radius:5px;overflow:hidden;opacity:.7}
+.frame:hover{opacity:1}
+.frame[aria-current=true]{opacity:1;outline:2px solid var(--clef-accent);outline-offset:2px}
+#toast{position:fixed;bottom:36px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;background:#272731ed;color:white;border-radius:10px;padding:8px 15px;font-size:13px;z-index:66;pointer-events:none}
+@media(max-width:720px){#browser,#view{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}#view .top{padding:0 8px 0 12px}#view .top .wide,#view .top .num{display:none}#view .top b{font-size:12px}#view .top button{width:28px}.turn{width:29px;height:29px;left:7px}#next{right:7px}#browserGrid{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px}.frame{width:64px}.strip{height:72px}}
+</style></head>
+<body>
+<main>
+<p>设置页设计稿已整理好，共 27 组，每组都包含深色和浅色两版。</p>
+<a class="link" href="clef-settings-review-v4/Clef-Settings-V4.pdf" target="_blank" rel="noopener"><b>PDF</b>完整 PDF · 54 页<span data-i="ArrowUpRight"></span></a>
+<section aria-label="会话图片">
+<div class="bar row"><h2 class="row"><span data-i="Images"></span>54 张图片</h2><span class="stretch"></span>
+<div class="views row" aria-label="排列方式">
+<button id="large" title="大图 · 两列" aria-label="大图" aria-pressed="false" data-i="Grid2X2"></button>
+<button id="small" title="网格 · 三列" aria-label="网格" aria-pressed="true" data-i="Grid3X3"></button></div>
+<i class="divider"></i>
+<button id="show">查看全部<span data-i="ChevronRight"></span></button></div>
+<div id="preview" class="grid"></div>
+</section></main>
+<dialog id="browser" class="dialog" aria-label="全部图片">
+<div class="top row"><h2 class="row"><span data-i="Images"></span>全部图片</h2><span style="color:var(--clef-muted);font-size:13px">54 张</span><span class="stretch"></span><button data-i="X" title="关闭" aria-label="关闭" onclick="this.closest('dialog').close()"></button></div>
+<div class="grid" id="browserGrid"></div>
+</dialog>
+<dialog id="view" class="dialog" aria-label="查看原图">
+<div class="top row">
+<b id="name" class="ellipsis"></b><span class="num"></span><div class="stretch"></div>
+<button id="less" data-i="Minus" title="缩小" aria-label="缩小"></button><button id="fit" class="fit" title="适应窗口">适应</button><button id="plus" data-i="Plus" title="放大" aria-label="放大"></button>
+<i class="divider"></i>
+<button id="copy" data-i="Copy" aria-label="复制图片" title="复制图片"></button><button id="save" data-i="Download" aria-label="下载图片" title="下载图片"></button>
+<button class="wide" id="more" data-i="Ellipsis" title="更多操作" aria-label="更多操作"></button>
+<i class="divider"></i><button data-i="X" title="关闭 (Esc)" aria-label="关闭预览" onclick="this.closest('dialog').close()"></button>
+</div>
+<div class="stage">
+<div class="window"><img id="focus" alt=""></div>
+<button class="turn" id="prev" data-i="ChevronLeft" title="上一张 (←)" aria-label="上一张"></button>
+<button class="turn" id="next" data-i="ChevronRight" title="下一张 (→)" aria-label="下一张"></button>
+</div><div class="strip"></div>
+</dialog>
+<div id="menu" hidden role="menu"></div><div hidden id="toast" role="status"></div>
+<script>
+const icons={"Images":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16\"></path><path d=\"M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2\"></path><circle cx=\"13\" cy=\"7\" r=\"1\" fill=\"currentColor\"></circle><rect x=\"8\" y=\"2\" width=\"14\" height=\"14\" rx=\"2\"></rect></svg>","Grid2X2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3v18\"></path><path d=\"M3 12h18\"></path><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"></rect></svg>","Grid3X3":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"></rect><path d=\"M3 9h18\"></path><path d=\"M3 15h18\"></path><path d=\"M9 3v18\"></path><path d=\"M15 3v18\"></path></svg>","ChevronRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg>","ChevronLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m15 18-6-6 6-6\"></path></svg>","Ellipsis":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"1\"></circle><circle cx=\"19\" cy=\"12\" r=\"1\"></circle><circle cx=\"5\" cy=\"12\" r=\"1\"></circle></svg>","ArrowUpRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 7h10v10\"></path><path d=\"M7 17 17 7\"></path></svg>","ExternalLink":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 3h6v6\"></path><path d=\"M10 14 21 3\"></path><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"></path></svg>","Copy":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"></rect><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"></path></svg>","Maximize2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 3h6v6\"></path><path d=\"m21 3-7 7\"></path><path d=\"m3 21 7-7\"></path><path d=\"M9 21H3v-6\"></path></svg>","Download":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 15V3\"></path><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"></path><path d=\"m7 10 5 5 5-5\"></path></svg>","FolderOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"></path></svg>","X":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path></svg>","Check":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg>","Minus":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path></svg>","Plus":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"M12 5v14\"></path></svg>","Scan":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 7V5a2 2 0 0 1 2-2h2\"></path><path d=\"M17 3h2a2 2 0 0 1 2 2v2\"></path><path d=\"M21 17v2a2 2 0 0 1-2 2h-2\"></path><path d=\"M7 21H5a2 2 0 0 1-2-2v-2\"></path></svg>","Columns2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"></rect><path d=\"M12 3v18\"></path></svg>","ZoomIn":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"></circle><line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\"></line><line x1=\"11\" x2=\"11\" y1=\"8\" y2=\"14\"></line><line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\"></line></svg>","ZoomOut":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"></circle><line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\"></line><line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\"></line></svg>","CheckCheck":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 6 7 17l-5-5\"></path><path d=\"m22 10-7.5 7.5L13 16\"></path></svg>","PanelTop":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"></rect><path d=\"M3 9h18\"></path></svg>","Files":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\"></path><path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\"></path><path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\"></path></svg>","LayoutGrid":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"></rect><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"></rect></svg>","Expand":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m15 15 6 6\"></path><path d=\"m15 9 6-6\"></path><path d=\"M21 16v5h-5\"></path><path d=\"M21 8V3h-5\"></path><path d=\"M3 16v5h5\"></path><path d=\"m3 21 6-6\"></path><path d=\"M3 8V3h5\"></path><path d=\"M9 9 3 3\"></path></svg>"},pics=[["01-general-dark.png","通用 · 深色"],["01-general-light.png","通用 · 浅色"],["02-providers-dark.png","执行端 · 深色"],["02-providers-light.png","执行端 · 浅色"],["03-services-dark.png","模型服务 · 深色"],["03-services-light.png","模型服务 · 浅色"],["04-projects-dark.png","项目 · 深色"],["04-projects-light.png","项目 · 浅色"],["05-integrations-dark.png","集成 · 深色"],["05-integrations-light.png","集成 · 浅色"],["06-maintenance-dark.png","维护 · 深色"],["06-maintenance-light.png","维护 · 浅色"],["07-evaluations-dark.png","模型评测 · 深色"],["07-evaluations-light.png","模型评测 · 浅色"],["08-reporting-dark.png","实时上报 · 深色"],["08-reporting-light.png","实时上报 · 浅色"],["09-phone-dark.png","手机与中继 · 深色"],["09-phone-light.png","手机与中继 · 浅色"],["10-remote-dark.png","远程控制 · 深色"],["10-remote-light.png","远程控制 · 浅色"],["11-usage-dark.png","用量与额度 · 深色"],["11-usage-light.png","用量与额度 · 浅色"],["12-profile-dark.png","执行端 · 配置与网络 · 深色"],["12-profile-light.png","执行端 · 配置与网络 · 浅色"],["13-bindings-dark.png","执行端 · 绑定服务 · 深色"],["13-bindings-light.png","执行端 · 绑定服务 · 浅色"],["14-history-dark.png","执行端 · 原生历史 · 深色"],["14-history-light.png","执行端 · 原生历史 · 浅色"],["15-project-menu-dark.png","项目 · 默认项目菜单 · 深色"],["15-project-menu-light.png","项目 · 默认项目菜单 · 浅色"],["16-setup-dark.png","集成 · 接入预览 · 深色"],["16-setup-light.png","集成 · 接入预览 · 浅色"],["17-triggers-dark.png","集成 · 事件监听 · 深色"],["17-triggers-light.png","集成 · 事件监听 · 浅色"],["18-storage-dark.png","维护 · 存储明细 · 深色"],["18-storage-light.png","维护 · 存储明细 · 浅色"],["19-compare-dark.png","模型评测 · 模型对比 · 深色"],["19-compare-light.png","模型评测 · 模型对比 · 浅色"],["20-stability-dark.png","模型评测 · 稳定监测 · 深色"],["20-stability-light.png","模型评测 · 稳定监测 · 浅色"],["21-advice-dark.png","模型评测 · 编排推荐 · 深色"],["21-advice-light.png","模型评测 · 编排推荐 · 浅色"],["22-consent-dark.png","实时上报 · 更换服务 · 深色"],["22-consent-light.png","实时上报 · 更换服务 · 浅色"],["23-verify-dark.png","手机与中继 · 配对确认 · 深色"],["23-verify-light.png","手机与中继 · 配对确认 · 浅色"],["24-read-only-dark.png","手机与中继 · 设为只读 · 深色"],["24-read-only-light.png","手机与中继 · 设为只读 · 浅色"],["25-dependency-dark.png","扩展 · 联动停用 · 深色"],["25-dependency-light.png","扩展 · 联动停用 · 浅色"],["26-gauge-dark.png","用量与额度 · 显示设置 · 深色"],["26-gauge-light.png","用量与额度 · 显示设置 · 浅色"],["27-sources-dark.png","用量与额度 · 来源目录 · 深色"],["27-sources-light.png","用量与额度 · 来源目录 · 浅色"]]
+const $=s=>document.querySelector(s), source=i=>'clef-settings-review-v4/'+pics[i][0]
+const preview=$('#preview'),sheet=$('#browser'),viewer=$('#view'),focusImage=$('#focus'),strip=$('.strip'),menu=$('#menu')
+const parent=()=>viewer.open?viewer:sheet.open?sheet:document.body
+document.querySelectorAll('[data-i]').forEach(el=>{if(el.tagName==='SPAN')el.outerHTML=icons[el.dataset.i];else el.innerHTML=icons[el.dataset.i]})
+function button(icon,title,fn,cls=''){
+  let b=document.createElement('button');b.title=title;b.setAttribute('aria-label',title);b.className=cls;b.innerHTML=icons[icon]||'';b.onclick=fn;return b
+}
+function list(grid,count){
+ grid.replaceChildren()
+ for(let i=0;i<count;i++){
+   let [name,title]=pics[i],el=document.createElement('div');el.className='tile'
+   const photo=button(null,'查看原图 · '+title,()=>openPhoto(i),'photo')
+   photo.innerHTML='<img loading="lazy" alt="'+title+'" src="'+source(i)+'">'
+   const caption=document.createElement('div');caption.className='cap row'
+   caption.innerHTML='<span class="ellipsis stretch" title="docs/clef-settings-review-v4/'+name+'">'+name+'</span>'
+   const tools=document.createElement('div');tools.className='tools'
+   tools.append(button('Copy','复制图片',()=>copy(i)),document.createElement('i'),button('Download','下载图片',()=>download(i)))
+   const more=button('Ellipsis','更多操作',e=>popup(e.currentTarget,i),'more')
+   more.setAttribute('aria-haspopup','menu')
+   caption.append(more)
+   el.append(photo,tools,caption)
+   el.oncontextmenu=e=>{e.preventDefault();popup(more,i)}
+   grid.append(el)
+ }
+}
+let columns=3
+function layout(n){
+ columns=n;preview.style.setProperty('--cols',n)
+ $('#large').setAttribute('aria-pressed',n===2);$('#small').setAttribute('aria-pressed',n===3)
+ list(preview,2*(innerWidth<=490?2:n))
+}
+$('#large').onclick=()=>layout(2);$('#small').onclick=()=>layout(3)
+$('#show').onclick=()=>{if(!$('#browserGrid').children.length)list($('#browserGrid'),pics.length);sheet.showModal()}
+layout(3)
+let index=0,zoom=0,anchor,timer
+function notify(text){
+ const note=$('#toast');parent().append(note);note.textContent=text;note.hidden=false
+ clearTimeout(timer);timer=setTimeout(()=>{note.hidden=true},2000)
+}
+function download(i){
+ const a=document.createElement('a');a.download=pics[i][0];a.href=source(i);a.click()
+}
+async function copy(i){
+ try {
+   const image=new Image();image.src=source(i);await image.decode()
+   const canvas=document.createElement('canvas')
+   canvas.width=image.naturalWidth;canvas.height=image.naturalHeight
+   canvas.getContext('2d').drawImage(image,0,0)
+   const blob=await new Promise(done=>canvas.toBlob(done))
+   await navigator.clipboard.write([new ClipboardItem({'image/png':blob})])
+   notify('已复制图片')
+ }catch{notify('预览环境限制了复制，请打开原图后复制')}
+}
+function closeMenu(){
+ if(anchor)anchor.setAttribute('aria-expanded','false')
+ menu.hidden=true;anchor=null
+}
+function popup(b,i){
+ const same=b===anchor;closeMenu();if(same)return
+ anchor=b;anchor.setAttribute('aria-expanded','true');parent().append(menu)
+ menu.replaceChildren()
+ function item(icon,name,fn){
+   const el=button(icon,name,()=>{closeMenu();fn()});el.append(name);el.setAttribute('role','menuitem');menu.append(el)
+ }
+ if(!viewer.open)item('Maximize2','查看原图',()=>openPhoto(i))
+ item('ExternalLink','在新窗口打开',()=>window.open(source(i),'_blank','noopener'))
+ item('FolderOpen','在访达中显示',()=>notify('设计演示 · 在访达中定位当前图片'))
+ if(!viewer.open){
+   menu.append(document.createElement('hr'))
+   item('Copy','复制图片',()=>copy(i))
+   item('Download','下载图片',()=>download(i))
+ }
+ menu.hidden=false
+ const rect=b.getBoundingClientRect()
+ menu.style.left=Math.max(9,Math.min(innerWidth-menu.offsetWidth-9,rect.right-menu.offsetWidth))+'px'
+ menu.style.top=(rect.bottom+menu.offsetHeight+10>innerHeight?Math.max(8,rect.top-menu.offsetHeight-5):rect.bottom+5)+'px'
+ if(b.matches(':focus-visible'))menu.firstChild.focus()
+}
+document.addEventListener('pointerdown',e=>{if(anchor&&!anchor.contains(e.target)&&!menu.contains(e.target))closeMenu()},true)
+document.addEventListener('scroll',e=>{if(anchor)closeMenu()},true)
+for(const d of [viewer,sheet]){
+  d.addEventListener('close',closeMenu)
+  d.addEventListener('cancel',e=>{if(anchor){e.preventDefault();closeMenu()}})
+  d.addEventListener('click',e=>{if(e.target!==d)return;const r=d.getBoundingClientRect();if(e.clientX<r.x||e.clientX>r.right||e.clientY<r.y||e.clientY>r.bottom)d.close()})
+}
+function scale(n){
+ zoom=n
+ const win=$('.window'), ratio=focusImage.naturalWidth/focusImage.naturalHeight||2608/1700
+ const available=Math.min(win.clientWidth-(innerWidth>720?136:24),(win.clientHeight-36)*ratio)
+ const width=zoom?(focusImage.naturalWidth||2608)*zoom/100:available
+ focusImage.style.width=width+'px';focusImage.style.height=width/ratio+'px'
+ focusImage.classList.toggle('large',!!zoom)
+ win.scrollTo((width-win.clientWidth)/2,(width/ratio-win.clientHeight)/2)
+ $('#fit').textContent=zoom?zoom+'%':'适应'
+ $('#less').disabled=zoom===10;$('#plus').disabled=zoom===200
+}
+function adjust(add){
+ const percent=zoom||Math.round(focusImage.width*100/(focusImage.naturalWidth||2608))
+ const levels=[10,20,25,33,50,67,75,100,125,150,200]
+ scale((add?levels.find(n=>n>percent):levels.reverse().find(n=>n<percent))||percent)
+}
+function openPhoto(i){
+ if(i<0||i>=pics.length)return
+ closeMenu();index=i;zoom=0
+ if(!viewer.open)viewer.showModal()
+ $('#name').textContent=pics[i][0];$('.num').textContent=(i+1)+' / '+pics.length
+ focusImage.alt=pics[i][1];focusImage.src=source(i);scale(0)
+ $('#prev').disabled=!i;$('#next').disabled=i===pics.length-1
+ const a=Math.max(0,Math.min(i-7,pics.length-15))
+ strip.replaceChildren()
+ for(let k=a;k<Math.min(a+15,pics.length);k++){
+   const f=button(null,pics[k][1],()=>openPhoto(k),'frame')
+   f.innerHTML='<img alt="'+pics[k][1]+'" src="'+source(k)+'">'
+   f.setAttribute('aria-current',k===i);strip.append(f)
+ }
+ const selected=strip.querySelector('[aria-current=true]')
+ strip.scrollLeft=selected.offsetLeft-strip.offsetLeft-strip.clientWidth/2+selected.offsetWidth/2
+}
+focusImage.onload=()=>scale(zoom)
+focusImage.onclick=()=>scale(zoom?0:100)
+$('#prev').onclick=()=>openPhoto(index-1);$('#next').onclick=()=>openPhoto(index+1)
+$('#less').onclick=()=>adjust(false);$('#plus').onclick=()=>adjust(true);$('#fit').onclick=()=>scale(0)
+$('#copy').onclick=()=>copy(index);$('#save').onclick=()=>download(index);$('#more').onclick=e=>popup(e.currentTarget,index)
+window.addEventListener('resize',()=>{closeMenu();if(viewer.open)scale(zoom);if(preview.children.length!==2*(innerWidth<=490?2:columns))layout(columns)})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&anchor){e.preventDefault();const a=anchor;closeMenu();a.focus();return}
+ if(!viewer.open||anchor)return
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();openPhoto(index+(e.key==='ArrowLeft'?-1:1))}
+ if(e.key==='+'||e.key==='=')adjust(true)
+ if(e.key==='-')adjust(false)
+ if(e.key==='0')scale(0)
+})
+</script></body></html>
