@@ -7,7 +7,8 @@ import { settings } from './provider-env/settings.ts'
 import { readLabel } from '@clef/wire'
 import type { State } from '@clef/orchestrator'
 import type { Purge, Store } from '@clef/store'
-import { isShadowPath, removeCheckpoints, removeWorktree, type Worktree } from '@clef/workspace'
+import { isShadowPath, removeCheckpoints, removeGitCheckpoints, removeWorktree, type Worktree } from '@clef/workspace'
+import { checkpointProject, checkpointTurns } from './checkpoints/index.ts'
 import { projectNames, scratch, temporary } from './projects/index.ts'
 import type { SessionData, TurnData } from './session-features/state.ts'
 import type { BatchTurn } from './commands/queries.ts'
@@ -53,9 +54,9 @@ export function targets(state: State, id: string, external = false, aliases?: Ma
 }
 
 type Cleanup = { sessions:string[], attempts:string[], turns:string[], commands:string[], attachments:string[],
-  trees:Worktree[], scratch:string[], checkpoints?: Record<string,string[]> }
+  trees:Worktree[], scratch:string[], checkpoints?: Record<string,string[]>, git?: Record<string,string[]> }
 
-export function deletion(state: State, ids: Set<string>, directory:string, root:string): Purge | undefined {
+export function deletion(state: State, ids: Set<string>, directory:string, root:string, gitCheckpointCleanup = false): Purge | undefined {
   const all = Object.values(state.attempts)
   const removed = all.filter(a=>ids.has(a.sessionId))
   const attempts = removed.map(a=>a.attemptId)
@@ -68,11 +69,16 @@ export function deletion(state: State, ids: Set<string>, directory:string, root:
   }
   const turns = new Set<string>()
   const batches: Record<string,string[]> = {}
-  const checkpoints: Record<string,string[]> = {}
+  const checkpoints: Record<string,string[]> = {}, git: Record<string,string[]> = {}
+  const live = gitCheckpointCleanup && checkpointTurns(state)
   for (const id of ids) for (const m of (state.sessions[id] as SessionData).messages ?? []) turns.add(m.messageId)
   for (const t of Object.values(state.turns) as (TurnData & BatchTurn)[]) if (ids.has(t.sessionId)) {
     turns.add(t.turnId)
     if (t.shadow && isShadowPath(directory,t.shadow)) (checkpoints[resolve(t.shadow)] ??= []).push(t.turnId)
+    if (live && live.get(t.turnId) !== undefined) {
+      const project = checkpointProject(state,t)
+      if (project) (git[project] ??= []).push(t.turnId)
+    }
     for (const m of t.steers ?? []) turns.add(m.messageId)
     if (t.batchId) batches[t.batchId] = []
   }
@@ -86,7 +92,7 @@ export function deletion(state: State, ids: Set<string>, directory:string, root:
     effects:Object.keys(state.effects).filter(id=>ids.has(state.effects[id].sessionId)),
     decisions:Object.keys(state.decisions).filter(id=>turns.has(state.decisions[id].turnId)),
     deliveries:state.deliveries.filter(d=>ids.has(d.sessionId)).map(d=>d.deliveryId),
-    cleanup:'cleanup/delete-'+randomUUID(), files:{ sessions:[...new Set([...ids,root])], turns:[...turns], attempts, trees, scratch:paths, checkpoints } }
+    cleanup:'cleanup/delete-'+randomUUID(), files:{ sessions:[...new Set([...ids,root])], turns:[...turns], attempts, trees, scratch:paths, checkpoints, git } }
 }
 
 export function without(state:State, p:Purge, removedOperations:string[]) {
@@ -120,7 +126,7 @@ export async function protectedPaths(directory: string, store: Store, state: Sta
 }
 
 export async function clean(directory:string,store:Store,state:State,prefs:ReturnType<typeof preferences>,
-  track: (job: Promise<void>, shadow: string) => void) {
+  track: (job: Promise<void>, shadow: string) => void, gitCheckpointCleanup = false) {
   for (const {key,state:raw} of await store.cleanup()) {
     const files = raw as unknown as Cleanup
     const {sessions,turns,attempts} = files
@@ -159,6 +165,13 @@ export async function clean(directory:string,store:Store,state:State,prefs:Retur
     for (const [shadow, ids] of Object.entries(files.checkpoints ?? {})) {
       if (isShadowPath(directory,shadow)) track(removeCheckpoints(shadow,ids),shadow)
     }
-    await store.cleaned(key)
+    const retry: Record<string,string[]> = {}
+    if (gitCheckpointCleanup) for (const [project, ids] of Object.entries(files.git ?? {})) {
+      try { await removeGitCheckpoints(project, ids) } catch { retry[project] = ids }
+    }
+    if (Object.keys(retry).length) {
+      await store.commit({ operationId:randomUUID(), ephemeral:true, target:key, content:null, events:[],
+        projections:[{ key, state:{ sessions:[], turns:[], attempts:[], commands:[], attachments:[], trees:[], scratch:[], git:retry } }] }, 'control')
+    } else await store.cleaned(key)
   }
 }

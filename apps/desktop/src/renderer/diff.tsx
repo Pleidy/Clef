@@ -70,7 +70,9 @@ export function Restore({ action, close, restoredTurn }: { action: TurnAction; c
         setPreview(undefined)
         const errors: Record<string, string> = {
           'context-unavailable': t('执行端无法回到此轮之前。', 'The provider cannot restore this conversation.'),
-          'checkpoint-unavailable': t('缺少可恢复的检查点。', 'A restorable checkpoint is missing.'),
+          'checkpoint-unavailable': turn.checkpointError === '检查点超过 7 天，已清理'
+            ? t('检查点超过 7 天，已清理。', 'This checkpoint was over 7 days old and was removed.')
+            : t('缺少可恢复的检查点。', 'A restorable checkpoint is missing.'),
           'rewind-failed': t('回退失败，请检查文件冲突或取消撤销文件改动。', 'Undo failed. Check for conflicts or uncheck Revert file changes.'),
           'workspace-busy': t('工作区正在使用中。', 'Workspace busy.'),
           'stale-preview': t('预览已失效，请重新预览。', 'Preview expired. Reopen to review.')

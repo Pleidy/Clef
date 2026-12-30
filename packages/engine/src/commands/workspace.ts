@@ -56,6 +56,7 @@ export function gitWorkspace(directory: string): Workspace {
 
 export interface CommandServices {
   workspace?: Workspace
+  gitCheckpointCleanup?: boolean
   clock?: Clock
   checkUpdate?: (force: boolean) => Promise<string | undefined>
 }

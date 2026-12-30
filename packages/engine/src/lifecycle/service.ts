@@ -1,10 +1,11 @@
 import { ServiceDrained } from '@clef/contracts'
 import { mkdtempDisposable, copyFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { OutputStore } from '@clef/output'
 import { openStore } from '@clef/store'
-import { releaseSeries, buildNumber } from '@clef/product'
+import { releaseSeries, buildNumber, dataDirectory } from '@clef/product'
 import { watchService } from '@clef/updater/client'
 import { runtimeVersion, supervise, type RuntimeStatus } from '@clef/updater'
 import { connectUnix, listenUnix, localSocketPath } from '@clef/wire'
@@ -41,8 +42,11 @@ async function trial(data: string, snapshot: string) {
 async function writer(data: string, version: string) {
   // Git and other children must not inherit the gateway key during recovery.
   delete process.env.AGY_LLM_GATEWAY_API_KEY
+  delete process.env.MallocSpaceEfficient
   isolateGemini()
-  const engine = await startEngine(data, undefined, providerKeys(data), { workspace: gitWorkspace(data) }, true)
+  const engine = await startEngine(data, undefined, providerKeys(data), {
+    workspace: gitWorkspace(data), gitCheckpointCleanup: data === dataDirectory(homedir()),
+  }, true)
   const report = () => process.send!({ version, series: releaseSeries, buildNumber, ...engine.status() } satisfies RuntimeStatus)
   async function close(drain: boolean) {
     process.off('disconnect', disconnected)

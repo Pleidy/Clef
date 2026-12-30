@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { actor } from '../decisions/wire.ts'
@@ -13,7 +13,7 @@ import { expect, it, vi } from 'vitest'
 import { frames } from '../files/tools.ts'
 import { openLedger } from '../ledger.ts'
 
-async function fixture(root: string) {
+async function fixture(root: string, gitCheckpointCleanup?: boolean) {
   const file = (name: string) => join(root, name)
   const configure = (idleSleep?: boolean) => writeFileSync(file('settings.json'), JSON.stringify({
     idleSleep, settingsVersion: 2, workspaceConflictPolicy: 'queue', providerPaths: { codex: file('codex'), agy: file('agy') },
@@ -95,7 +95,7 @@ if (process.argv[2] === 'exec') {
   const clock = {
     now: () => now,
     schedule(ms: number, action: () => void) {
-      if (ms === 60_000 || ms === 300_000) {
+      if (ms === 3000 || ms === 60_000 || ms === 300_000) {
         deadlines.set(action, now + ms)
         return () => { deadlines.delete(action) }
       }
@@ -107,7 +107,7 @@ if (process.argv[2] === 'exec') {
       return () => clearTimeout(timer)
     },
   }
-  const ledger = await openLedger(root, undefined, { clock })
+  const ledger = await openLedger(root, undefined, { clock, gitCheckpointCleanup })
   const command = async (body: Command['body']) => {
     const r = await ledger.serial(() => ledger.command({ type: 'command', body, operationId: randomUUID() }))
     if (r.type !== 'receipt' || r.result.status !== 'accepted') throw new Error('rejected')
@@ -644,3 +644,74 @@ it('measures orphan checkpoints outside the store worker and refreshes usage aft
   expect(existsSync(shadow!)).toBe(false)
   expect((await ledger.files.storage(false)).checkpoints).toBe(0)
 })
+
+it('keeps Git checkpoints by default during scheduled maintenance, capture, storage reclaim and deletion', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-git-off-'))
+  await using f = await fixture(dir.path)
+  const cwd = join(dir.path, 'workspace')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+  git('init', '-q')
+  const old = await f.writer('checkpoint-only')
+  await f.done(old.turnId!)
+  const refs = () => git('for-each-ref', 'refs/clef')
+  const before = refs()
+  expect(before).toContain('checkpoints/' + old.turnId)
+  const turn = f.ledger.desktopState().turns[old.turnId!]
+  expect(turn.checkpoint).toBe('committed')
+  using maintain = vi.spyOn(f.ledger.files, 'maintain')
+  f.advance(7 * 86400000 + 1)
+  await maintain.mock.results[0].value
+  expect(refs()).toBe(before)
+  const usage = await f.ledger.files.storage(false)
+  expect(usage.checkpoints).toBeGreaterThan(0)
+  expect(usage.reclaimable).toBe((await f.ledger.store.usage({ includeCheckpoints: false })).reclaimable)
+  await f.ledger.files.storage(true)
+  expect(refs()).toBe(before)
+  const next = await f.writer('next')
+  await f.done(next.turnId!)
+  const both = refs()
+  await f.command({ kind: 'deleteSession', sessionId: next.sessionId! })
+  expect(refs()).toBe(both)
+  expect(refs()).toContain('bases/' + old.turnId)
+  expect(f.ledger.desktopState().turns[old.turnId!]).toEqual(turn)
+  expect(await f.ledger.store.cleanup()).toEqual([])
+}, 20000)
+
+it('skips locked and missing repositories, expires Git diffs and removes only the deleted session’s refs', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-git-expire-'))
+  await using f = await fixture(dir.path, true)
+  const cwd = join(dir.path, 'workspace')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+  git('init', '-q')
+  const old = await f.writer('checkpoint-only')
+  await f.done(old.turnId!)
+  const refs = () => git('for-each-ref', '--format=%(refname)', 'refs/clef')
+  expect(refs()).toContain('checkpoints/' + old.turnId)
+  const lock = join(cwd, '.git/index.lock')
+  writeFileSync(lock, '')
+  using maintain = vi.spyOn(f.ledger.files, 'maintain')
+  f.advance(7 * 86400000 + 1)
+  await maintain.mock.results[0].value
+  expect(refs()).toContain('bases/' + old.turnId)
+  rmSync(lock)
+  await f.ledger.store.commit({ operationId: 'missing', content: {}, target: 'projects', events: [],
+    projections: [{ key: 'projects', state: { [join(dir.path, 'missing')]: 'missing' } }] }, 'control')
+  const usage = await f.ledger.files.storage(false)
+  expect(usage.checkpoints).toBeGreaterThan(0)
+  expect(usage.reclaimable).toBeGreaterThanOrEqual(usage.checkpoints)
+  await f.ledger.files.maintain()
+  expect(refs()).toBe('')
+  expect(await f.ledger.item('diff/' + old.turnId)).toBe('检查点超过 7 天，已清理')
+  expect(JSON.parse((await f.ledger.item('changes/' + old.turnId))!)).toMatchObject({
+    checkpoint: 'failed', checkpointError: '检查点超过 7 天，已清理',
+  })
+  expect(await f.ledger.serial(() => f.ledger.command({ type: 'command', operationId: randomUUID(),
+    body: { kind: 'undo', turnId: old.turnId!, sessionId: old.sessionId! } })))
+    .toMatchObject({ result: { reason: 'checkpoint-unavailable' } })
+  const first = await f.writer('first')
+  await f.done(first.turnId!)
+  const second = await f.writer('second')
+  await f.done(second.turnId!)
+  await f.command({ kind: 'deleteSession', sessionId: first.sessionId! })
+  expect(refs().trim().split('\n')).toEqual(['refs/clef/bases/' + second.turnId, 'refs/clef/checkpoints/' + second.turnId])
+}, 20000)

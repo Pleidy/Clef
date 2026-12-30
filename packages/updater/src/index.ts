@@ -42,8 +42,8 @@ async function start(data: string, program: ReturnType<typeof runtime>,
   report: (value: RuntimeStatus) => void, crashed: () => void) {
   const { AGY_LLM_GATEWAY_URL, AGY_LLM_GATEWAY_API_KEY, AGY_LLM_GATEWAY_MODELS, AGY_LLM_GATEWAY_WIRE_PROTOCOL } = process.env
   const child = fork(program.entry, ['--writer'], {
-    execPath: program.node, execArgv: [],
-    env: { ...environment(data), ...Object.fromEntries(geminiEnvironment.map(key => [key, process.env[key]])),
+    execPath: program.node, execArgv: ['--max-semi-space-size=2'],
+    env: { ...environment(data), MallocSpaceEfficient: '1', ...Object.fromEntries(geminiEnvironment.map(key => [key, process.env[key]])),
       AGY_LLM_GATEWAY_URL, AGY_LLM_GATEWAY_API_KEY, AGY_LLM_GATEWAY_MODELS, AGY_LLM_GATEWAY_WIRE_PROTOCOL },
   })
   const ready = Promise.withResolvers<RuntimeStatus>()

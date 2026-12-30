@@ -4,6 +4,7 @@ import { turnVerification, type TurnData } from '../session-features/state.ts'
 import type { WorktreeDecision } from '@clef/contracts'
 import type { Action, Dispatch, Effect, State, Turn } from '@clef/orchestrator'
 import { beginTurn, checkpoint, mergeReview, openWorktree, preview, turnDiff, withRepository } from '@clef/workspace'
+import { busy } from '../commands/queries.ts'
 import type { Workspace } from '../commands/workspace.ts'
 
 type Submit = (action: Action) => Promise<boolean>
@@ -11,6 +12,21 @@ type Submit = (action: Action) => Promise<boolean>
 function tree(state: State, turn: Pick<Turn, 'attemptId' | 'workspaceId'>): Dispatch['worktree'] {
   const task = state.tasks[state.attempts[turn.attemptId].taskId]
   return turn.workspaceId === task.workspaceId ? task.worktree : undefined
+}
+
+export function checkpointProject(state: State, turn: TurnData) {
+  if (turn.shadow) return
+  const task = state.tasks[state.attempts[turn.attemptId].taskId]
+  return task.checkoutRoot ?? task.worktree?.project ?? (turn.base ? turn.workspaceId : undefined)
+}
+
+export function checkpointTurns(state: State) {
+  const pending = new Set(Object.values(state.decisions)
+    .filter(d => d.status === 'pending' || d.status === 'decided').map(d => d.turnId))
+  return new Map(Object.values(state.turns).map(t => {
+    const unmerged = t.merge === 'ready' || t.merge === 'conflict' || t.merge === 'unavailable' && tree(state, t)
+    return [t.turnId, busy(t) || pending.has(t.turnId) || unmerged ? undefined : t.endedAt]
+  }))
 }
 
 export async function prepare(state: State, effect: Effect, directory: string) {
@@ -82,6 +98,7 @@ export function changeItem(state: State, ref: string) {
   if (kind === 'changes') {
     return JSON.stringify({ verification: turnVerification(turn), checkpoint: turn.checkpoint, fileConflicts: turn.fileConflicts, checkpointError: turn.checkpointError, merge: turn.merge, providerEndedAt: turn.endedAt, changes: turn.changes })
   }
+  if (kind === 'diff' && turn.checkpointError === '检查点超过 7 天，已清理') return turn.checkpointError
   if (kind === 'diff' && turn.changes) return turnDiff(tree(state, turn)?.project ?? turn.workspaceId, turn.changes, turn.shadow)
   if (kind === 'merge-review') {
     const detail = Object.values(state.decisions).findLast(d => d.turnId === id && d.request.detail?.kind === 'worktree' &&

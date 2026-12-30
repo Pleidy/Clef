@@ -16,6 +16,7 @@ import {
   type Delivery as DeliveryRecord, type Event, type State, type Transition,
 } from '@clef/orchestrator'
 import type { ProviderKeys } from '@clef/providers'
+import { checkpointMaxAge } from '@clef/workspace'
 import { openStore, type Commit } from '@clef/store'
 import { localHost, readLabel, systemClock } from '@clef/wire'
 import { localReply } from './local-replies.ts'
@@ -222,21 +223,22 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
 
   const scoped = (id: string, by: ReturnType<typeof actor>) =>
     by.source === 'mac' && by.name === 'cli' ? 'local/' + id : JSON.stringify([by.source, by.name, id])
-  const files = fileService(directory, store, () => state, scoped, now, deletingSessions, track, evict)
-  await clean(directory,store,state,prefs,files.removed)
+  const files = fileService(directory, store, () => state, scoped, now, deletingSessions, track, evict, services.gitCheckpointCleanup)
+  await clean(directory,store,state,prefs,files.removed,services.gitCheckpointCleanup)
   await groupMasters(state)
   await restoreChecks(directory, Object.values(state.turns))
   desktop.restore(state, recovery.nativeAgents as NativeAgent[])
 
-  function evict(shadow: string, ids: string[]) {
+  function evict(shadow: string | undefined, ids: string[]) {
     return serial(async () => {
       const operationId = randomUUID(), at = now()
       const turns = { ...state.turns }
       const events = []
       for (const id of ids) {
         const previous: TurnData = turns[id]
-        if (!previous?.shadow || resolve(previous.shadow) !== shadow) continue
-        const turn: TurnData = { ...previous, checkpoint: 'failed', checkpointError: '检查点已按容量策略清理' }
+        if (!previous || (previous.shadow && resolve(previous.shadow)) !== shadow) continue
+        const checkpointError = previous.endedAt! < at - checkpointMaxAge ? '检查点超过 7 天，已清理' : '检查点已按容量策略清理'
+        const turn: TurnData = { ...previous, checkpoint: 'failed', checkpointError }
         delete turn.base
         delete turn.baseOversized
         delete turn.changes
@@ -250,7 +252,10 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
       await store.commit({ operationId, ephemeral: true, target: 'checkpoints', content: ids, events,
         projections: events.map(({ payload }) => ({ key: projectionKey(payload), state: payload })) }, 'control')
       state = { ...state, turns }
-      for (const { payload } of events) desktop.append(payload, state)
+      for (const { payload } of events) {
+        const updatedAt = desktop.sessionSummary(payload.turn.sessionId)?.updatedAt
+        desktop.append({ ...payload, at: updatedAt ?? payload.turn.endedAt! }, state)
+      }
       for (const listener of listeners) listener()
     })
   }
@@ -264,7 +269,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
     const accepted = await submitProvider(action)
     if (accepted && action.type === 'confirmed' && action.changes) {
       const turn: TurnData = state.turns[action.changes.turnId]
-      if (turn?.shadow) files.captured(turn.shadow)
+      if (turn) files.captured(turn)
     }
     return accepted
   }
@@ -492,7 +497,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
               await Promise.allSettled(pending)
             }
           } finally { lease.release = await acquire() }
-          const purge = deletion(state,ids,directory,root)
+          const purge = deletion(state,ids,directory,root,services.gitCheckpointCleanup)
           if (!purge) throw Error('has-dependents')
           const wire:Receipt = {type:'receipt',operationId,digest:hash,recordedAt,result:{status:'accepted'}}
           try {
@@ -508,7 +513,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
             desktop.reset(state,purge)
             for (const listener of listeners) listener()
             await admin.copies.drain()
-            await clean(directory,store,state,prefs,files.removed)
+            await clean(directory,store,state,prefs,files.removed,services.gitCheckpointCleanup)
           } finally { files.resume() }
           return wire
         } finally { deletingSessions.clear() }

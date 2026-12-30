@@ -1,11 +1,11 @@
 import { lstat, readdir, rm } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { git } from './git.ts'
-import { withShadow } from './index.ts'
+import { git, rev } from './git.ts'
+import { withRepository, withShadow } from './index.ts'
 
 const maxBytes = 512 * 1024 * 1024
-const maxAge = 14 * 24 * 60 * 60 * 1000
-const minKeep = 20
+export const checkpointMaxAge = 7 * 24 * 60 * 60 * 1000
+const batchSize = 32
 
 // All live ids are present. Only completed, unprotected turns have an eviction time.
 type ReadLiveTurns = () => Map<string, number | undefined>
@@ -51,7 +51,9 @@ async function refsOf(shadow: string) {
   async function remove(ids: string[]) {
     const names = ids.flatMap(id => refs.get(id) ?? [])
     if (names.length) {
-      await run(['update-ref', '--stdin'], names.map(name => 'delete ' + name + '\n').join(''))
+      for (let i = 0; i < names.length; i += batchSize) {
+        await run(['update-ref', '--stdin'], names.slice(i, i + batchSize).map(name => 'delete ' + name + '\n').join(''))
+      }
       for (const name of names) all.delete(name)
     }
     if (!all.size) await rm(shadow, { recursive: true })
@@ -71,31 +73,30 @@ export function removeCheckpoints(shadow: string, turnIds: string[]) {
 function candidates(ids: Iterable<string>, live: ReturnType<ReadLiveTurns>, now: number) {
   const expired: string[] = [], completed: string[] = []
   for (const id of ids) {
-    if (!live.has(id)) expired.push(id)
-    else if (live.get(id) !== undefined) completed.push(id)
+    const ended = live.get(id)
+    if (!live.has(id) || ended !== undefined && ended < now - checkpointMaxAge) expired.push(id)
+    else if (ended !== undefined) completed.push(id)
   }
   completed.sort((a, b) => live.get(a)! - live.get(b)!)
-  let start = 0
-  while (start < completed.length - minKeep && live.get(completed[start])! < now - maxAge) {
-    expired.push(completed[start++])
-  }
-  return { expired, completed: completed.slice(start) }
+  return { expired, completed }
 }
 
 export function inspectShadowRepo(shadow: string, readLiveTurns: ReadLiveTurns, now: number) {
   return withShadow(shadow, async () => {
     const repo = await refsOf(shadow)
     if (!repo) return { bytes: 0, reclaimable: 0 }
-    const { expired } = candidates(repo.refs.keys(), readLiveTurns(), now)
+    const { expired, completed } = candidates(repo.refs.keys(), readLiveTurns(), now)
     const bytes = await directoryBytes(shadow)
-    let reclaimable = Math.max(0, bytes - maxBytes)
-    if (!repo.all.size) reclaimable = bytes
-    else if (expired.length) {
-      // Only count objects unreachable from every retained ref.
-      const discard = new Set(expired.flatMap(id => repo.refs.get(id)!))
-      const revisions = [...repo.all].map(ref => discard.has(ref) ? ref : '^' + ref)
-      const size = await repo.run(['rev-list', '--objects', '--disk-usage', '--stdin'], revisions.join('\n') + '\n')
-      reclaimable = Math.max(reclaimable, Number(size), discard.size * 41)
+    let reclaimable = completed.length ? Math.max(0, bytes - maxBytes) : 0
+    const discard = new Set(expired.flatMap(id => repo.refs.get(id)!))
+    if (discard.size === repo.all.size) reclaimable = bytes
+    else if (discard.size) {
+      // Independent snapshot commits can still share trees and blobs.
+      const size = async (refs: string[]) => Number(await repo.run(
+        ['rev-list', '--objects', '--disk-usage', '--stdin'], refs.join('\n') + '\n'))
+      const all = [...repo.all]
+      const released = await size(all) - await size(all.filter(ref => !discard.has(ref)))
+      reclaimable = Math.max(reclaimable, released, discard.size * 41)
     }
     return { bytes, reclaimable }
   })
@@ -118,6 +119,70 @@ export function maintainShadowRepo(shadow: string, readLiveTurns: ReadLiveTurns,
       if (repo.all.size) await repo.gc()
       bytes = repo.all.size ? await directoryBytes(shadow) : 0
     }
-    return { bytes, reclaimable: Math.max(0, bytes - maxBytes), evictedTurnIds }
+    return { bytes, reclaimable: 0, evictedTurnIds }
   })
+}
+
+// Linked checkouts share these refs. Never include the user's other refs in a deletion.
+async function gitRefs(cwd: string, seen?: Set<string>) {
+  const common = await rev(cwd, '--path-format=absolute', '--git-common-dir')
+  if (seen?.has(common)) return
+  seen?.add(common)
+  const run = (args: string[], input?: string) => git(cwd, [
+    '--no-lazy-fetch', '-c', 'core.hooksPath=/dev/null', ...args,
+  ], undefined, undefined, input)
+  const lines = await run(['for-each-ref', '--format=%(refname) %(objectname) %(committerdate:unix) %(symref)',
+    'refs/clef/bases/', 'refs/clef/checkpoints/'])
+  const refs = lines.split('\n').flatMap(line => {
+    const [name, oid, time, symref] = line.split(' ')
+    const id = /^refs\/clef\/(?:bases|checkpoints)\/(.+)$/.exec(name)?.[1]
+    return id && !symref ? [{ id, name, oid, at: time ? Number(time) * 1000 : undefined }] : []
+  })
+  async function remove(batch: typeof refs) {
+    const files = await readdir(common)
+    if (files.includes('index.lock') || files.includes('packed-refs.lock')) throw Error('repository-locked')
+    await run(['update-ref', '--no-deref', '--stdin'], batch.map(r => 'delete ' + r.name + ' ' + r.oid + '\n').join(''))
+  }
+  async function size(included: typeof refs) {
+    if (!included.length) return 0
+    const revisions = included.map(r => r.oid)
+    return Number(await run(['rev-list', '--objects', '--disk-usage', '--not', '--exclude=refs/clef/bases/*',
+      '--exclude=refs/clef/checkpoints/*', '--all', '--reflog', '--stdin'], revisions.join('\n') + '\n'))
+  }
+  return { refs, remove, size }
+}
+
+export function removeGitCheckpoints(cwd: string, ids: string[]) {
+  return withRepository(cwd, async () => {
+    const repo = (await gitRefs(cwd))!
+    const turns = new Set(ids)
+    const refs = repo.refs.filter(r => turns.has(r.id))
+    for (let i = 0; i < refs.length; i += batchSize) await repo.remove(refs.slice(i, i + batchSize))
+  })
+}
+
+export async function gitCheckpoints(cwd: string, seen: Set<string>, readLiveTurns: ReadLiveTurns, now: number,
+  mode: 'inspect' | 'maintain' | 'reclaim', evict: (ids: string[]) => Promise<void>) {
+  const repo = await withRepository(cwd, () => gitRefs(cwd, seen))
+  if (!repo?.refs.length) return { bytes: 0, reclaimable: 0 }
+  const live = readLiveTurns()
+  const expired = repo.refs.filter(r => {
+    const at = live.has(r.id) ? live.get(r.id) : r.at
+    return at !== undefined && at < now - checkpointMaxAge
+  })
+  const discard = new Set(expired)
+  const keep = repo.refs.filter(r => !discard.has(r))
+  if (mode === 'inspect') {
+    const bytes = await repo.size(repo.refs)
+    return { bytes, reclaimable: expired.length ? bytes - await repo.size(keep) : 0 }
+  }
+  const byTurn = Map.groupBy(expired, r => r.id)
+  const ids = [...byTurn.keys()]
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const batch = ids.slice(i, i + batchSize)
+    await withRepository(cwd, () => repo.remove(batch.flatMap(id => byTurn.get(id)!)))
+    const removed = batch.filter(id => live.has(id))
+    if (removed.length) await evict(removed)
+  }
+  return { bytes: mode === 'reclaim' ? await repo.size(keep) : 0, reclaimable: 0 }
 }

@@ -73,29 +73,30 @@ it('checks deletions, renames and oversized conflicts only on paths affected by 
   expect(Math.max(...git(shadow!, 'cat-file', '--batch-all-objects', '--batch-check=%(objectsize)').split('\n').map(Number))).toBeLessThan(MiB)
 })
 
-it('reads live ids after acquiring the normalized shadow lock and retains the newest twenty completed turns', async () => {
+it('expires even a small history strictly after seven days and reads live ids under the shadow lock', async () => {
   using f = fixture()
   const { shadow, base } = await f.begin('starting')
   const live = new Map<string, number | undefined>()
-  for (let i = 0; i < 21; i++) {
+  for (let i = 0; i < 3; i++) {
     live.set(String(i), i)
     git(shadow!, 'update-ref', 'refs/clef/bases/' + i, base)
   }
   git(shadow!, 'update-ref', 'refs/clef/checkpoints/orphan', base)
+  const now = 7 * 86400000 + 1
   const order: string[] = []
   const hold = withShadow(shadow! + '/.', async () => {
     await new Promise<void>(resolve => setImmediate(resolve))
     live.set('starting', undefined)
     order.push('released')
   })
-  const maintain = maintainShadowRepo(shadow!, () => { order.push('read'); return live }, Date.now())
+  const maintain = maintainShadowRepo(shadow!, () => { order.push('read'); return live }, now)
   await hold
   expect((await maintain).evictedTurnIds).toEqual(['0'])
   expect(order).toEqual(['released', 'read'])
   const refs = git(shadow!, 'show-ref')
   expect(refs).toContain('bases/starting')
   expect(refs).not.toContain('orphan')
-  expect(refs.split('\n')).toHaveLength(21)
+  expect(refs.split('\n')).toHaveLength(3)
   await removeCheckpoints(shadow!, [...live.keys()])
   expect(existsSync(shadow!)).toBe(false)
 })

@@ -290,7 +290,11 @@ export const TurnContent = memo(function TurnContent({ currentActivity, pending,
       {diff}
       {turn.checkpoint === 'failed' && turn.checkpointError && <details>
         <summary>{t('检查点记录', 'Checkpoint history')}</summary>
-        <small>{t('检查点生成失败', 'Checkpoint failed')} · {turn.checkpointError}</small>
+        <small>{turn.checkpointError === '检查点超过 7 天，已清理'
+          ? t('检查点超过 7 天，已清理。无法撤销或对比改动。', 'This checkpoint was over 7 days old and was removed. Undo and comparison are unavailable.')
+          : turn.checkpointError === '检查点已按容量策略清理'
+            ? t('检查点已按容量策略清理。无法撤销或对比改动。', 'This checkpoint was removed to free up space. Undo and comparison are unavailable.')
+            : <>{t('检查点生成失败', 'Checkpoint failed')} · {turn.checkpointError}</>}</small>
         {open && entry?.canRetryCheckpoint && <button disabled={reveal.busy} onClick={() => reveal.run(async () => {
           const result = await window.clef.taskAction({ kind: 'retryCheckpoint', sessionId, turnId })
           if (result.status === 'rejected') return result.reason

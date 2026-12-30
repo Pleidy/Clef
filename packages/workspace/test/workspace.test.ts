@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { containsPreview, mergeReview, applyDecision, beginTurn, checkpoint, commitFiles, commitTurn, openWorktree, preview, removeWorktree, turnDiff } from '../src/index.ts'
+import { gitCheckpoints, containsPreview, mergeReview, applyDecision, beginTurn, checkpoint, commitFiles, commitTurn, openWorktree, preview, removeWorktree, turnDiff } from '../src/index.ts'
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -227,4 +227,44 @@ it('discards without removing the tree or branch and keeps cleanup explicit', as
   await removeWorktree(tree)
   expect(existsSync(tree.path)).toBe(false)
   expect(git(tree.project, 'rev-parse', tree.branch)).toBe(inspected.head)
+})
+
+it('expires orphan refs by their own commit dates and only deletes direct Clef snapshot refs', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-refs-'))
+  const { project } = repository(dir.path)
+  const run = (...args: string[]) => git(project, ...args)
+  const file = join(project, 'file')
+  run('tag', 'keep')
+  writeFileSync(file, 'stash')
+  run('stash', 'push', '-q')
+  writeFileSync(file, 'staged')
+  run('add', 'file')
+  writeFileSync(file, 'worktree')
+  run('update-ref', 'refs/clef/other/old', 'HEAD')
+  run('symbolic-ref', 'refs/clef/bases/link', 'refs/heads/main')
+  const now = Date.UTC(2026, 11, 30)
+  vi.stubEnv('GIT_COMMITTER_DATE', new Date(now - 8 * 86400000).toISOString())
+  const base = (await beginTurn(project, 'foreign'))!
+  vi.stubEnv('GIT_COMMITTER_DATE', new Date(now - 7 * 86400000).toISOString())
+  await checkpoint(project, { turnId: 'foreign', attemptId: 'a', base })
+  for (const id of ['old', 'protected']) run('update-ref', 'refs/clef/bases/' + id, base)
+  const userState = () => [
+    run('rev-parse', 'HEAD'), run('symbolic-ref', 'HEAD'), run('show-ref', '--heads', '--tags'),
+    run('stash', 'list'), run('reflog', '--all'), run('show', ':file'), readFileSync(file, 'utf8'),
+    readFileSync(join(project, '.git/index')), readFileSync(join(project, '.git/config')),
+  ]
+  const before = userState()
+  const live = new Map<string, number | undefined>([['old', 1], ['link', 1], ['protected', undefined]])
+  const removed: string[] = []
+  const clean = (mode: 'inspect' | 'reclaim') =>
+    gitCheckpoints(project, new Set(), () => live, now, mode, async ids => { removed.push(...ids) })
+  const usage = await clean('inspect')
+  expect(usage.bytes).toBeGreaterThan(0)
+  expect(usage.reclaimable).toBe(0) // The protected base shares the same objects.
+  expect(await clean('reclaim')).toEqual(usage)
+  expect(removed).toEqual(['old'])
+  expect(run('for-each-ref', '--format=%(refname)', 'refs/clef').split('\n')).toEqual([
+    'refs/clef/bases/link', 'refs/clef/bases/protected', 'refs/clef/checkpoints/foreign', 'refs/clef/other/old',
+  ])
+  expect(userState()).toEqual(before)
 })

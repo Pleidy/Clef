@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, fork, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +9,9 @@ import { LocalEngine } from '@clef/client-runtime/local'
 import type { Command } from '@clef/contracts'
 import { ProcessRegistry } from '@clef/host/ownership'
 import { createServer } from '@clef/mcp'
+import { dataDirectory } from '@clef/product'
+import { openStore } from '@clef/store'
+import { beginTurn } from '@clef/workspace'
 import { localSocketPath } from '@clef/wire'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -21,6 +24,7 @@ function fixture(dir: string, provider: string) {
   writeFileSync(join(dir, provider), `#!/usr/bin/env node
 const { createInterface } = require('node:readline')
 const { appendFileSync } = require('node:fs')
+if (process.env.MallocSpaceEfficient || process.execArgv.length) throw Error('writer options leaked')
 const reply = ${JSON.stringify(tape.reply)}
 const send = value => console.log(JSON.stringify(value))
 createInterface({ input: process.stdin }).on('line', line => {
@@ -50,13 +54,20 @@ it.each(['codex', 'claude'])('dispatches %s once and persists both the receipt a
     const { url } = await mockExit()
     mkdirSync(data)
     writeFileSync(join(data, 'settings.json'), JSON.stringify({ providers: { claude: { network: exitNetwork } } }))
-    // The supervisor forks this same entry with an empty execArgv for the writer.
+    // The supervisor forks this same entry for the writer.
     entry = join(cwd, 'engine.ts')
     writeFileSync(entry, `import https from 'node:https'
 import http from 'node:http'
 import { runService } from '${new URL('../src/lifecycle/service.ts', import.meta.url)}'
 https.request = (_, options, cb) => http.request('${url}', { signal: options.signal }, cb)
-await runService(process.env.CLEF_DATA_DIR, import.meta.filename)`)
+const writer = process.argv[2] === '--writer'
+if (writer) {
+  const { deepStrictEqual } = await import('node:assert')
+  deepStrictEqual(process.execArgv, ['--max-semi-space-size=2'])
+  deepStrictEqual(process.env.MallocSpaceEfficient, '1')
+}
+await runService(process.env.CLEF_DATA_DIR, import.meta.filename)
+if (writer && process.env.MallocSpaceEfficient) throw Error('writer environment leaked')`)
   }
   async function launch() {
     const child = spawn(process.execPath, [entry], {
@@ -140,4 +151,28 @@ await runService(process.env.CLEF_DATA_DIR, import.meta.filename)`)
     console.log(JSON.stringify(report))
     expect(report).toMatchObject({ residualProcesses: 0, unknown: [] })
   }
+}, 15000)
+
+it.each([false, true])('only retries Git ref deletion in the default writer directory (default=%s)', async useDefault => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'cf-writer-'))
+  const data = useDefault ? dataDirectory(dir.path) : join(dir.path, 'copy')
+  const cwd = join(dir.path, 'repo')
+  mkdirSync(cwd)
+  execFileSync('git', ['init', '-q'], { cwd })
+  const base = await beginTurn(cwd, 'deleted')
+  const store = await openStore(data)
+  await store.commit({ operationId: 'retry', target: 'cleanup', content: null, events: [],
+    projections: [{ key: 'cleanup/delete-retry', state: { sessions: [], turns: [], attempts: [], commands: [],
+      attachments: [], trees: [], scratch: [], git: { [cwd]: ['deleted'] } } }] }, 'control')
+  await store.close()
+  const child = fork(new URL('../src/index.ts', import.meta.url), ['--writer'], {
+    cwd: dir.path, execArgv: [], env: { HOME: dir.path, CLEF_DATA_DIR: data, TMPDIR: tmpdir(), PATH: '/usr/bin:/bin' },
+  })
+  child.once('message', () => child.send('activate'))
+  child.on('message', value => { if (value === 'active') child.send('close') })
+  expect(await once(child, 'exit')).toEqual([0, null])
+  expect(execFileSync('git', ['for-each-ref', '--format=%(objectname)', 'refs/clef'], { cwd, encoding: 'utf8' }).trim())
+    .toBe(useDefault ? '' : base)
+  const reopened = await openStore(data)
+  try { expect(await reopened.cleanup()).toEqual([]) } finally { await reopened.close() }
 }, 15000)

@@ -74,7 +74,7 @@ function Storage() {
             <span title={size.toLocaleString()+' B'}>{bytes(size)}</span>
           </div>)}</div>
       </div>
-      <Foot note={t('清理搜索索引、无引用的临时文件、过期回放缓存以及过期或超限检查点。','Clears search indexes, unused temporary files, expired replays and expired or over-limit checkpoints.')}>
+      <Foot note={t('清理搜索索引、无引用的临时文件、过期回放缓存以及超过 7 天或超限的检查点。Git 对象由 Git 自行回收。','Clears search indexes, unused temporary files, expired replays and checkpoints older than 7 days or over the size limit. Git reclaims its own objects.')}>
         <button className="quiet" disabled={busy} onClick={()=>measure()}>{t('重新统计','Measure again')}</button>
         <button className="pref-link" disabled={busy||!usage?.reclaimable} onClick={()=>measure(true)}>{t('回收 ','Clear ')}{bytes(usage?.reclaimable??0)}</button>
       </Foot>

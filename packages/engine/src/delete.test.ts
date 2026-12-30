@@ -9,6 +9,7 @@ import { openStore } from '@clef/store'
 import { taskLabel } from '@clef/wire'
 import { clean, deletion, targets, nativeParents } from './delete.ts'
 import { preferences } from './preferences.ts'
+import { checkpointTurns } from './checkpoints/index.ts'
 
 it('normalizes interrupted reminders without hiding a new decision',()=>{
   const decision = reminderId({requestId:'request',attemptId:'a',revision:1})
@@ -91,4 +92,27 @@ it('purges by payload, retains FK anchors and shared attachments, resumes cleanu
     expect(existsSync(join(dir.path,'attachments',attachment))).toBe(false)
     expect(await reopened.cleanup()).toEqual([])
   } finally { await reopened.close() }
+})
+
+it('protects active turns, pending decisions and unresolved worktree baselines', () => {
+  const state = transition(initialState(), { type: 'dispatch', operationId: 'op', sessionId: 's', attemptId: 'a',
+    turnId: 't', taskId: 'task', runId: 'run', workspaceId: 'cwd', name: 'task', input: 'go', execution: { routeId: 'codex' } }, 1).state
+  const turn = state.turns.t
+  const ended = () => checkpointTurns(state).get('t')
+  expect(ended()).toBeUndefined()
+  turn.endedAt = 2
+  turn.status = 'ended'
+  turn.checkpoint = 'pending'
+  expect(ended()).toBeUndefined()
+  turn.checkpoint = 'committed'
+  state.decisions.d = { turnId: 't', status: 'pending', requestedAt: 1,
+    request: { attemptId: 'a', requestId: 'r', revision: 1, prompt: 'approve', kind: 'approval' } }
+  expect(ended()).toBeUndefined()
+  state.decisions.d.status = 'delivered'
+  expect(ended()).toBe(2)
+  state.tasks.task.worktree = { project: 'repo', path: 'cwd', branch: 'task' }
+  for (const merge of ['unavailable', 'ready', 'conflict', 'merged', 'discarded'] as const) {
+    turn.merge = merge
+    expect(ended()).toBe(merge === 'merged' || merge === 'discarded' ? 2 : undefined)
+  }
 })
