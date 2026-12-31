@@ -55,10 +55,11 @@ export async function requestDirect(config:PhoneService, messages:Pick<DirectMes
 export class Direct {
   private configs=new File(Paths.document,'direct-models.json')
   private history=new File(Paths.document,'direct-chats.json')
+  private temporaryFile=new File(Paths.document,'direct-temporary.json')
   models:DirectModel[]=[]
   chats:LocalChat[]=this.history.exists?JSON.parse(this.history.textSync()):[]
   active?:LocalChat
-  temporary?:LocalChat
+  temporary?:LocalChat=this.temporaryFile.exists?JSON.parse(this.temporaryFile.textSync()):undefined
   requests=new Map<string,AbortController>()
   constructor(private changed:()=>void){
     if(!this.configs.exists)return
@@ -117,29 +118,22 @@ export class Direct {
     this.store(models)
   }
   open(chat?:LocalChat){
-    if(this.temporary){
-      this.requests.get(this.temporary.id)?.abort()
-      this.temporary=undefined
-    }
     this.active=chat
     this.changed()
   }
   create(modelId:string,temporary=false){
     const chat:LocalChat={id:randomId(),modelId,title:'新建聊天',updatedAt:Date.now(),pinned:false,archived:false,messages:[]}
-    if(temporary)this.temporary=chat
-    else this.chats=[chat,...this.chats]
-    this.active=chat
-    this.changed()
+    if(temporary){
+      if(this.temporary)this.requests.get(this.temporary.id)?.abort()
+      this.temporary=chat
+      this.temporaryFile.writeSync(JSON.stringify(chat))
+    } else this.chats=[chat,...this.chats]
+    this.open(chat)
     return chat
   }
-  keep(){
-    const chat=this.temporary!
-    this.temporary=undefined
-    this.chats=[chat,...this.chats]
-    this.save(chat)
-  }
   save(chat:LocalChat){
-    if(this.chats.includes(chat)){
+    if(chat===this.temporary)this.temporaryFile.writeSync(JSON.stringify(chat))
+    else if(this.chats.includes(chat)){
       this.chats=[...this.chats]
       this.history.writeSync(JSON.stringify(this.chats))
     }

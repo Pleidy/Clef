@@ -114,15 +114,19 @@ it('renews an inline image handle after a failed download and on reconnect for t
     write(btoa('hello'),5)
   })
   const device={deviceId:'photo'}
-  const client={current:device,device,tool,download,subscribed:()=>true}
-  for(const id of ['stale','ok','new'])tool.mockResolvedValueOnce({asset:{...base,id,name:'x.png',
+  const client={current:device,mediaKey:device.deviceId,device,tool,download,subscribed:()=>true}
+  for(const id of ['stale','ok','original','new'])tool.mockResolvedValueOnce({asset:{...base,id,name:'x.png',revision:id==='new'?'d'.repeat(64):base.revision,
     image:{width:1,height:1,preview:{size:5,id:id==='stale'?id:'small'}}}})
-  const picture=remotePicture(client as unknown as Client,'s','x.png')
+  const path='f'.repeat(64)+'.png'
+  const picture=remotePicture(client as unknown as Client,'s',path)
   await expect(picture.load(true)).rejects.toThrow('断开')
   await picture.load(true)
+  await picture.load()
+  expect(tool).toHaveBeenCalledWith({kind:'preview',path,session:'s',uploaded:true},true)
+  expect(tool).toHaveBeenLastCalledWith({kind:'preview',path,session:'s',uploaded:true},false)
   client.device={...device}
   await picture.load()
-  expect(download.mock.calls.map(c=>c[1])).toEqual(['stale','small','new'])
+  expect(download.mock.calls.map(c=>c[1])).toEqual(['stale','small','original','new'])
 })
 
 it('starts both neighbouring originals while the current gallery image is still downloading',async()=>{

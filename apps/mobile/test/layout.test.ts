@@ -20,42 +20,41 @@ it('keeps multiline and landscape attachment menus scrollable inside the safe ar
   expect(menuPlacement({barHeight:98},260,568,{...safe,left:0,right:0}).width).toBe(224)
 })
 
-it('aligns the menu with the bubble edge and keeps the selected message outside the blur',()=>{
+it('centers the measured capsule above the bubble or below it when near the header',()=>{
   const safe={left:0,right:0,top:47,bottom:34}
   const bubble={x:266,y:291,width:106,height:45}
   const anchor={message:{x:275,y:313},bubble}
   expect(chatRegion(anchor,844,safe)).toEqual({top:99,end:716,before:291,after:336})
-  expect(menuPlacement(anchor,390,844,safe)).toEqual({left:128,width:244,top:344,maxHeight:364})
-  expect(menuPlacement({...anchor,message:{x:360,y:314}},390,844,safe)).toEqual(menuPlacement(anchor,390,844,safe))
-  expect(menuPlacement({...anchor,bubble:{...bubble,y:650}},390,844,safe))
-    .toEqual({left:128,width:244,bottom:202,maxHeight:535})
+  expect(menuPlacement(anchor,390,844,safe,164)).toEqual({left:208,width:164,top:239,height:44})
+  expect(menuPlacement({...anchor,bubble:{...bubble,y:112}},390,844,safe,164))
+    .toEqual({left:208,width:164,top:165,height:44})
 })
 
-it('reserves measured bars, the keyboard and a scrollable area by the press in an expanded bubble',()=>{
+it('reserves measured bars and uses the press in a viewport-filling bubble',()=>{
   const safe={left:0,right:0,top:47,bottom:34}
   const anchor={message:{x:301,y:320},bubble:{x:56,y:-300,width:316,height:1278},bars:{top:112,bottom:410}}
-  expect(menuPlacement(anchor,390,844,safe,1.5)).toEqual({left:52,width:320,bottom:552,maxHeight:172})
+  expect(menuPlacement(anchor,390,844,safe,480)).toEqual({left:18,width:354,top:248,height:44})
   expect(chatRegion({barHeight:170},844,safe)).toMatchObject({top:99,end:644})
 })
 
-it('clamps text menus inside landscape cutouts and small displays at accessibility sizes',()=>{
+it('clamps text menus inside landscape cutouts and small displays',()=>{
   const safe={left:47,right:47,top:0,bottom:21}
-  const first=menuPlacement({message:{x:8,y:45}},844,390,safe,2)
-  const last=menuPlacement({message:{x:830,y:240}},844,390,safe,2)
+  const first=menuPlacement({message:{x:8,y:45}},844,390,safe,180)
+  const last=menuPlacement({message:{x:830,y:240}},844,390,safe,180)
   expect(first.left).toBe(65)
   expect(first.top).toBe(73)
   expect(last.left+last.width).toBe(844-65)
-  expect(last.bottom).toBe(178)
-  const small=menuPlacement({message:{x:258,y:12}},260,568,{...safe,left:0,right:0},1.8)
+  expect(last.top).toBe(168)
+  const small=menuPlacement({message:{x:258,y:12}},260,568,{...safe,left:0,right:0},340)
   expect(small.width).toBe(224)
   expect(small.left).toBe(18)
-  expect(small.maxHeight).toBeGreaterThan(44)
+  expect(small.height).toBe(44)
 })
 
-it('keeps ordinary file context menus relative to the press',()=>{
+it('positions file menus by the press and chat options above the entire row',()=>{
   const safe={left:0,right:0,top:47,bottom:34}
-  expect(menuPlacement({x:15,y:58},390,844,safe)).toEqual({left:12,width:236,top:86,maxHeight:716})
-  expect(menuPlacement({x:380,y:740},390,844,safe)).toEqual({left:142,width:236,bottom:132,maxHeight:657})
+  expect(menuPlacement({x:15,y:58},390,844,safe,148)).toEqual({left:12,width:148,top:86,height:44})
+  expect(menuPlacement({x:380,y:740,before:690,after:760},390,844,safe,236)).toEqual({left:142,width:236,top:638,height:44})
 })
 
 it('reserves the measured header, keyboard and composer without moving a held viewport',()=>{

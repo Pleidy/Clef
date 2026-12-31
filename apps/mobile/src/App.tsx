@@ -16,7 +16,7 @@ import { ChatList } from './ChatList'
 import { TabBar, type Tab } from './TabBar'
 import { QuotaScreen } from './Quota'
 import { MeTab } from './MeTab'
-import { EphemeralChat, leaveEphemeral } from './EphemeralChat'
+import { EphemeralChat } from './EphemeralChat'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import Constants from 'expo-constants'
 import { modelName } from 'expo-device'
@@ -114,12 +114,9 @@ function Screens() {
     const open = async ({ url }: { url: string }) => {
       await loaded
       if (!alive) return
-      if(client.ephemeral){
-        leaveEphemeral(client,()=>void open({url}))
-        return
-      }
       const target=messageLink(url)
       if(target?.session || url.startsWith('clef://pair#') || url.startsWith('clef://web#')){
+        if(client.ephemeralOpen)client.closeEphemeral()
         if(direct.active)direct.open()
         showSettings(false)
         showQuota(false)
@@ -178,14 +175,14 @@ function Screens() {
     setPanel(undefined)
     setTrail([])
     openTools(undefined)
-    client.view()
+    if(client.ephemeralOpen)client.closeEphemeral()
+    else client.view()
   }
   const back = () => {
     if(direct.active)return direct.open()
-    if (!parent) return client.ephemeral ? leaveEphemeral(client,leave) : leave()
-    const prior = trail.at(-1)
-    setTrail(stack => stack.slice(0, -1))
-    setPanel(prior?.parent === parent.session ? prior : openList(parent.session,dispatches(parent,client.summary,client.local.catalog)))
+    if (!parent) return leave()
+    setPanel(undefined)
+    setTrail([])
     client.view(parent.session)
   }
   const [focusRequest, focusComposer] = useReducer(x => x + 1, 0)
@@ -199,7 +196,7 @@ function Screens() {
   const own = selected?.external ? client.summary.sessions.find(row=>row.continuation && row.parentSessionId===selected.session &&
     (active(row)||client.stopping(row))) : undefined
   const closedChild = selected?.closed && parent && !selected.canContinue && !client.stopping(selected) && !pairing
-  const alert=!client.ephemeral && !direct.active && client.alerts[0]
+  const alert=!client.ephemeralOpen && !direct.active && client.alerts[0]
   useEffect(()=>{
     if(!alert)return
     const timeout=setTimeout(()=>client.dismissAlert(),4500)
@@ -209,7 +206,7 @@ function Screens() {
   const edge=useMemo(()=>PanResponder.create({
     onMoveShouldSetPanResponderCapture:(_,g)=>(g.moveX-g.dx)<24 && g.dx>12 && g.dx>Math.abs(g.dy)*1.7,
     onPanResponderRelease:(_,g)=>{if(g.dx>54||g.vx>.48)back()}
-  }),[parent,trail,client.ephemeral])
+  }),[parent,trail,client.ephemeralOpen])
   const path = client.route.kind === 'relay' ? '中继' : (client.route.address ?? client.current?.address)?.startsWith('ws://100.') ? 'Tailscale' : '局域网'
   const [tools,openTools]=useState<ToolsPage>()
   const needs=client.needs
@@ -218,9 +215,8 @@ function Screens() {
     openTools(undefined)
     setPanel(undefined)
     setTrail([])
-    const open=()=>client.view(id,turn)
-    if(client.ephemeral && !client.local.ephemeralIds?.includes(id))leaveEphemeral(client,open)
-    else open()
+    if(client.ephemeralOpen && !client.local.ephemeralIds?.includes(id))client.closeEphemeral()
+    client.view(id,turn)
   },[client])
   const create=(project?:string)=>{
     if(!client.current){setTab('聊天');return}
@@ -232,13 +228,14 @@ function Screens() {
   const configure=()=>showSettings(true)
   const ephemeral=useCallback(()=>{
     if(client.current)return client.beginEphemeral()
+    if(direct.temporary)return direct.open(direct.temporary)
     if(direct.defaultModel)return direct.create(direct.defaultModel.id,true)
     Alert.alert('临时会话','请先配置模型服务或配对电脑。',[
       {text:'去配置模型服务',onPress:configure},{text:'去配对电脑',onPress:pair},{text:'取消',style:'cancel'},
     ])
   },[client,direct])
   const previewChat=client.coldPreview
-  const chatting=!pairing && (!!direct.active || !!client.selected || client.newChat || !!client.ephemeral || !!previewChat)
+  const chatting=!pairing && (!!direct.active || !!client.selected || client.newChat || client.ephemeralOpen || !!previewChat)
   const projectName = selected && (client.local.catalog.projects.find(p=>p.id===selected.projectId)?.name ??
     (selected.temporary ? '临时工作区' : selected.repoName ?? (selected.external ? selected.provider : undefined)))
   const workspace = [projectName, (!client.online || client.computers.length>1 || !projectName) && client.current?.name].filter(Boolean).join(' · ')
@@ -250,17 +247,17 @@ function Screens() {
   const [bottom,measureBottom]=useState(0)
   const grouped=!!selected && tasks.length>0 && !parent
   const childrenButton=grouped?<DispatchButton tasks={tasks} open={()=>setPanel(openList(selected.session,tasks))}/>:undefined
-  const side=parent?88:sizes.tap
+  const side=sizes.tap
   const parentButton=closedChild && parent ? <Button title="回到主会话" quiet onPress={() => onLink(parent.session)}/> : null
   const composer=parentButton ??
-    <Composer childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools} key={selected?.session ?? client.ephemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
+    <Composer childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools} key={selected?.session ?? client.activeEphemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
   return <PictureConnection.Provider value={client.online?client.device:undefined}><ContentClient.Provider value={client}><View style={{flex:1}}>
   <SafeAreaView edges={['left','right']} {...(chatting && !settings?edge.panHandlers:{})} style={s.root}>
     <StatusBar barStyle={useColorScheme() === 'dark' ? 'light-content' : 'dark-content'}/>
     {remote && <RemoteControl computer={client.computers.find(c=>c.deviceId===remote)} close={()=>control(undefined)}
       settings={()=>{control(undefined);leave();setTab('我')}}/>}
     <View onLayout={floating?e=>measureTop(e.nativeEvent.layout.height):undefined}
-      style={[{paddingTop:safe.top,backgroundColor:client.ephemeral || direct.temporary?colors.ephemeral:
+      style={[{paddingTop:safe.top,backgroundColor:client.ephemeralOpen || direct.active && direct.active===direct.temporary?colors.ephemeral:
         tab==='我' && !chatting && !pairing ? colors.surface : colors.page},
         floating && [s.floatingTop,{left:safe.left,right:safe.right,borderBottomWidth:.5,borderColor:colors.line}]]}>
       {pairing ? <View style={s.top}>
@@ -268,10 +265,10 @@ function Screens() {
           client.disconnect()
           setPairMode(false)
         }}><Icon name="chevron.left"/></Tap>
-      </View> : chatting && !direct.active && (client.ephemeral && !parent ? <EphemeralChat keep={()=>client.keepEphemeral()} back={back}/> :
+      </View> : chatting && !direct.active && (client.ephemeralOpen && !parent ? <EphemeralChat reset={()=>client.resetEphemeral()} back={back}/> :
         <View style={[s.top,{paddingHorizontal:6},selected && !parent && {height:48}]}>
           <View style={{width:side}}>
-            <Tap style={s.navButton} accessibilityLabel={parent?'返回子会话列表':'返回'} onPress={back}><Icon name="chevron.left"/></Tap>
+            <Tap style={s.navButton} accessibilityLabel={parent?'回到主会话':'返回'} onPress={back}><Icon name="chevron.left"/></Tap>
           </View>
           <Pressable accessibilityRole="button" accessibilityHint="会话详情" disabled={!selected}
             onPress={()=>selected && openTools({kind:'details',session:selected})}
@@ -280,7 +277,6 @@ function Screens() {
             {selected && !parent && <Text numberOfLines={1} style={s.project}>{subtitle.filter(Boolean).join(' · ')}</Text>}
           </Pressable>
           <View style={{width:side,flexDirection:'row',justifyContent:'flex-end'}}>
-            {parent && <Tap style={s.navButton} accessibilityLabel="回到主会话" onPress={()=>onLink(parent.session)}><Icon name="arrow.turn.up.left"/></Tap>}
             {selected && <Tap accessibilityLabel="会话详情" style={s.navButton} onPress={()=>openTools({kind:'details',session:selected})}><Icon name="ellipsis"/></Tap>}
           </View>
         </View>)}
@@ -299,7 +295,7 @@ function Screens() {
     </View>
     <View key={client.current?.deviceId} style={{flex:1,display:pairing || chatting?'none':'flex'}}>
       <View style={{flex:1,display:tab==='会话'?'flex':'none'}}>
-        <ChatList client={client} direct={direct} path={path} go={onLink} create={create} pending={pending}
+        <ChatList client={client} direct={direct} go={onLink} create={create} pending={pending}
           todo={()=>showTodo(true)} ephemeral={ephemeral} connection={()=>client.current?showConnection(true):pair()}/>
       </View>
       <ChatTab active={tab==='聊天' && !chatting && !pairing} client={client} direct={direct} settings={configure}

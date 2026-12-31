@@ -5,13 +5,17 @@ import { Receipt, ReceiptError } from "./command.ts"
 import { UsageReport } from "./provider-usage.ts"
 
 const endpoint = z.url({ protocol: /^https?$/ }).refine(value => {
-  const url = new URL(value)
-  return !url.username && !url.password && !url.search && !url.hash
+  try {
+    const url = new URL(value)
+    return !url.username && !url.password && !url.search && !url.hash
+  } catch { return false }
 })
 const regions = z.array(z.string().regex(/^[A-Za-z]{2}$/))
 export const ProviderNetwork = z.strictObject({
   mode: z.enum(["direct", "system", "proxy"]),
-  proxyUrl: endpoint.refine(value => new URL(value).pathname === "/").optional(),
+  proxyUrl: endpoint.refine(value => {
+    try { return new URL(value).pathname === "/" } catch { return false }
+  }).optional(),
   exitCheck: z.strictObject({ enabled: z.boolean(), allowedRegions: regions, blockedRegions: regions, allowedIps: z.array(z.union([z.ipv4(), z.ipv6()])).optional() }).optional(),
 }).refine(n => n.mode !== "proxy" || n.proxyUrl !== undefined)
 export type ProviderNetwork = z.infer<typeof ProviderNetwork>

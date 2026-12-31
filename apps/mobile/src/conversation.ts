@@ -36,7 +36,7 @@ export function turnOptions(client:Client,row:Session|undefined,focus?:string,ha
   const rewind=editable && (index===0||native) && turns.slice(index).every(item=>item.checkpoint==='committed'&&item.status==='ended')
   const insert=row && client.device?.access==='control' && !row.closed && !row.external && !row.continuation &&
     !client.summary.decisions.some(d=>d.sessionId===row.session && d.decision.prompt.kind==='worktree') ? (text:string)=>{
-      const draft=(client.ephemeral?.drafts ?? client.local.drafts)[row.session] ?? {text:''}
+      const draft=(client.activeEphemeral?.drafts ?? client.local.drafts)[row.session] ?? {text:''}
       client.draft(row.session,{...draft,text:[draft.text,text].filter(Boolean).join('\n')})
     } : undefined
   return {t,routeId,insert,availableDiff:files && connected,fork:editable && native,undo,rewind}

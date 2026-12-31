@@ -91,9 +91,8 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
         </View>
         <View style={[s.row,{flex:1,gap:6}]}>
           <Text style={[s.text,{flexShrink:1}]} numberOfLines={1}>{name(id)}{folders[id]?.pinned?' · 置顶':''}</Text>
-          <Text accessibilityLabel={policy(project)} style={[s.badge,styles.policy]} numberOfLines={1}>
-            {project.isolation && project.isolation!=='auto'?policy(project):'自动'}
-          </Text>
+          {project.isolation && project.isolation!=='auto' &&
+            <Text style={[s.badge,styles.policy]} numberOfLines={1}>{policy(project)}</Text>}
         </View>
         <Text style={styles.detail}>{counts.get(id)??0} 个会话{collapsed?' · 已收缩':''}</Text>
       </Pressable>

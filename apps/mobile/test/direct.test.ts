@@ -84,7 +84,7 @@ it('stores the key only in SecureStore and removes it with its model',async()=>{
   expect(new Direct(()=>{}).models).toEqual([])
 })
 
-it('discards temporary history on exit and persists it only when kept',async()=>{
+it('resumes a separate temporary chat and aborts its old request on reset',async()=>{
   const direct=new Direct(()=>{})
   await direct.saveModel(config,'secret')
   respond({choices:[{message:{content:'pong'}}]})
@@ -92,11 +92,20 @@ it('discards temporary history on exit and persists it only when kept',async()=>
   direct.open()
   expect(direct.chats).toEqual([])
   expect(files.has('direct-chats.json')).toBe(false)
-  await direct.send(direct.create(config.id,true),config,'ping')
-  direct.keep()
-  const saved=new Direct(()=>{}).chats
-  expect(saved).toHaveLength(1)
-  expect(saved[0].messages.map(m=>m.text)).toEqual(['ping','pong'])
+  const restored=new Direct(()=>{})
+  restored.open(restored.temporary)
+  expect(restored.active!.messages.map(m=>m.text)).toEqual(['private','pong'])
+  const previous=restored.active!
+  const normal=restored.create(config.id)
+  expect(restored.active).toBe(normal)
+  expect(restored.temporary).toBe(previous)
+  const request=new AbortController()
+  restored.requests.set(previous.id,request)
+  const fresh=restored.create(config.id,true)
+  expect(request.signal.aborted).toBe(true)
+  expect(restored.active).toBe(fresh)
+  expect(restored.chats).toEqual([normal])
+  expect(new Direct(()=>{}).temporary!.messages).toEqual([])
 })
 
 it('merges phone history by activity, searches locally and keeps it out of Mac preferences',()=>{

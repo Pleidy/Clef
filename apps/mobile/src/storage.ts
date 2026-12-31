@@ -19,12 +19,6 @@ export const storage = {
     image(photo).moveSync(new File(dir,photo.file))
     photo.file=dir.name+'/'+photo.file
   },
-  keep(photo:Photo) {
-    const file=image(photo)
-    const name=file.name
-    file.moveSync(new File(Paths.document,name))
-    photo.file=name
-  },
   clearTemporary(device:string) {
     clearAttachments('ephemeral:'+device)
     const dir=imports(device)
@@ -52,7 +46,7 @@ export const storage = {
     const item = entry(client.mediaKey, turn, index, asset)
     const uri = await fetchAttachment(client, subscription, item, () => {})
     const photo:Photo=await preview().importPhoto(uri, asset.name)
-    if(client.ephemeral)this.temporary(photo,client.current!.deviceId)
+    if(client.ephemeralOpen)this.temporary(photo,client.current!.deviceId)
     return photo
   },
   open(photo: Photo) { return image(photo).open(FileMode.ReadOnly) },

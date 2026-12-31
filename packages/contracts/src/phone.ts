@@ -76,8 +76,10 @@ export const PhoneService = z.strictObject({
   id: z.string().regex(/^svc-[a-f0-9-]{36}$/), name: z.string().trim().min(1),
   protocol: z.enum(['openai-responses','openai-chat','anthropic-messages']),
   baseUrl: z.url({protocol:/^https?$/}).refine(value=>{
-    const url=new URL(value)
-    return !url.username && !url.password && !url.search && !url.hash
+    try {
+      const url=new URL(value)
+      return !url.username && !url.password && !url.search && !url.hash
+    } catch { return false }
   }),
   credentialType: z.enum(['api-key','bearer']), models: z.array(z.string().trim().min(1)),
 })

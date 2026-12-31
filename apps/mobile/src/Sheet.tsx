@@ -1,13 +1,13 @@
 import { useEffects, KeyboardPadding } from './Motion'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, Animated, AppState, PanResponder, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ColorValue, type GestureResponderEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { BlurView } from 'expo-blur'
-import { chatRegion, menuPlacement, type MenuAnchor } from './layout'
+import { menuPlacement, type MenuAnchor } from './layout'
 import { colors, sizes, shadow } from './theme'
 import { Glass, Icon, s, type SymbolName } from './ui'
 
-export type Anchor = { x: number, y: number }
+const Floating=createContext(false)
+export type Anchor = { x: number, y: number, before?:number, after?:number }
 export function anchorAt(e: GestureResponderEvent): Anchor {
   return { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }
 }
@@ -22,12 +22,14 @@ export function Sheet({ height:sheetHeight, backgroundColor, title, detail, mult
   title: string, close(): void, children: ReactNode, back?: () => void, done?: () => void,
   anchor?: MenuAnchor, full?: boolean, disabled?: boolean
 }) {
-  const {motion,glass}=useEffects()
+  const {motion}=useEffects()
   const heading = useRef<React.ComponentRef<typeof Text>>(null)
-  const { width, height, fontScale } = useWindowDimensions()
+  const { width, height } = useWindowDimensions()
   const safe = useSafeAreaInsets()
-  const placement=anchor && menuPlacement(anchor,width,height,safe,fontScale)
-  const chat=anchor && !('x' in anchor) ? chatRegion(anchor,height,safe) : undefined
+  const [contentWidth,measure]=useState(0)
+  const [end,atEnd]=useState(false)
+  const placement=anchor && menuPlacement(anchor,width,height,safe,contentWidth || width)
+  const more=placement && contentWidth>placement.width && !end
   const shift=useRef(new Animated.Value(0)).current
   useEffect(()=>{
     const app=AppState.addEventListener('change',state=>{if(state!=='active')shift.setValue(0)})
@@ -48,16 +50,22 @@ export function Sheet({ height:sheetHeight, backgroundColor, title, detail, mult
     onMoveShouldSetPanResponderCapture:(_,g)=>!!actions.current.back&&(g.moveX-g.dx)<30&&g.dx>12&&g.dx>Math.abs(g.dy)*1.5,
     onPanResponderRelease:(_,g)=>{if(g.dx>55||g.vx>.5){actions.current.back?.()}}
   })).current
-  const menuBody=anchor && <ScrollView style={{flexShrink:1,borderRadius:chat?24:sizes.card,overflow:'hidden'}}
-    bounces={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
   return <Modal {...modal} onShow={()=>{if(heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current,'focus')}} transparent animationType={anchor ? 'fade' : motion ? 'slide' : 'none'} onRequestClose={back ?? close}>
-    {anchor ? <View style={{flex:1,backgroundColor:chat?'rgba(12,20,32,.045)':'rgba(12,20,32,.12)'}} onAccessibilityEscape={close}>
-      {chat && glass && [[chat.top,Math.min(chat.before,chat.end)],[Math.max(chat.top,chat.after),chat.end]].map(([top,end],i)=>
-        end>top && <BlurView key={i} pointerEvents="none" tint="systemUltraThinMaterial" intensity={10}
-          style={{position:'absolute',left:0,right:0,top,height:end-top}}/>)}
+    {placement ? <View style={{flex:1}} onAccessibilityEscape={close}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="收起菜单"/>
-      {chat ? <Glass frosted radius={24} style={[{position:'absolute',boxShadow:shadow.menu},placement]}>{menuBody}</Glass> :
-        <View style={[s.menu,{position:'absolute'},placement]}>{menuBody}</View>}
+      <Glass frosted radius={22} style={[{position:'absolute',boxShadow:shadow.menu,opacity:contentWidth?1:0},placement]}>
+        <View style={{borderRadius:22,overflow:'hidden',height:sizes.tap}}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} bounces={false} keyboardShouldPersistTaps="handled"
+            onContentSizeChange={w=>measure(w)} onScroll={({nativeEvent:e})=>atEnd(e.contentOffset.x+e.layoutMeasurement.width>=e.contentSize.width-1)}
+            contentContainerStyle={{alignItems:'center'}}>
+            <Floating.Provider value>{children}</Floating.Provider>
+          </ScrollView>
+          {more && <View pointerEvents="none" style={{position:'absolute',right:0,top:0,bottom:0,width:24,
+            alignItems:'center',justifyContent:'center',backgroundColor:colors.glass}}>
+            <Icon name="chevron.right" size={12} color={colors.soft}/>
+          </View>}
+        </View>
+      </Glass>
     </View> :
     <KeyboardPadding {...edge.panHandlers} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(12,20,32,.20)' }}
       onAccessibilityEscape={back ?? close}>
@@ -88,17 +96,21 @@ export function Sheet({ height:sheetHeight, backgroundColor, title, detail, mult
   </Modal>
 }
 
-export function MenuItem({ title, icon, onPress, danger, disabled }: {
-  title: string, icon: SymbolName, onPress(): void, danger?: boolean, disabled?: boolean
+export function MenuItem({ title, short, icon, onPress, danger, disabled }: {
+  title: string, short?:string, icon: SymbolName, onPress(): void, danger?: boolean, disabled?: boolean
 }) {
   const color = disabled ? colors.muted : danger ? colors.red : colors.ink
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+  if(useContext(Floating))return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress}
+    style={({pressed})=>({height:sizes.tap,justifyContent:'center',paddingHorizontal:16,backgroundColor:pressed?colors.active:undefined})}>
+    <Text numberOfLines={1} style={{fontSize:14,fontWeight:'500',color}}>{short ?? title}</Text>
+    <View style={{position:'absolute',right:0,width:.5,height:18,backgroundColor:colors.line}}/>
+  </Pressable>
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress}
     style={({pressed}) => [s.row, { minHeight:46, paddingHorizontal:16,
       borderBottomWidth:StyleSheet.hairlineWidth, borderColor:colors.line, backgroundColor:pressed ? colors.rail : undefined }]}>
     <Text style={[s.text,{flex:1,color}]}>{title}</Text><Icon name={icon} size={16} color={color}/>
   </Pressable>
 }
-export function MenuBreak() { return <View style={{height:6,backgroundColor:colors.rail}}/> }
 
 export function Option({ icon, title, detail, selected, onPress, compact, next }: {
   icon?: SymbolName, title: string, detail?: string, selected?: boolean, compact?: boolean, next?: boolean, onPress(): void

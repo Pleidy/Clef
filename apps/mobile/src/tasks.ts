@@ -15,7 +15,8 @@ export type SavedChat = {
 }
 export type Local = {
   autoCollapse?: boolean
-  ephemeralIds?: string[]
+  ephemeralIds?: string[] // Retained parent first, then its children.
+  ephemeralOp?: string
   pendingDeletes?: string[]
   pendingDeleteOps?: string[]
   lastChat?: SavedChat
@@ -52,11 +53,11 @@ export function persistentState(local: Local): Local {
   const hidden = (key:string) => hiddenSession(local,key)
   const visible = <T,>(entries:Record<string,T>, exclude:(key:string,value:T)=>boolean) =>
     Object.fromEntries(Object.entries(entries).filter(([key,value])=>!exclude(key,value)))
-  // A killed app cannot resume a temporary dispatch. Recover its receipt only to delete it.
-  const sent = local.messages.filter(m=>m.sent && !m.attempt && hidden(m.key)).map(m=>m.id)
+  // Only the dispatch ID is needed to recover a launch that has not yet returned a session ID.
+  const sent = local.messages.find(m=>m.sent && !m.attempt && hidden(m.key))
   return {
     ...local,
-    pendingDeleteOps: sent.length ? [...local.pendingDeleteOps ?? [], ...sent] : local.pendingDeleteOps,
+    ephemeralOp: sent?.id ?? local.ephemeralOp,
     messages: local.messages.filter(m=>!hidden(m.key)),
     drafts: visible(local.drafts,hidden),
     launches: local.launches && visible(local.launches,(key,id)=>hidden(key)||hidden(id)),

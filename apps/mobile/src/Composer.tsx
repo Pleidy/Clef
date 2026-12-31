@@ -26,7 +26,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
   const [search, setSearch] = useState('')
   const { projects, routes } = client.local.catalog
   const labels = useMemo(() => projectLabels(projects), [projects])
-  const ephemeral=client.ephemeral
+  const ephemeral=client.activeEphemeral
   const drafts=ephemeral?.drafts ?? client.local.drafts
   const project = lightChat || ephemeral && !session ? temporary : session?.temporary ? temporary : session?.projectId ??
     (projects.some(p=>p.id===client.local.project) ? client.local.project : client.enhanced ? temporary : projects[0]?.id ?? client.local.project)
@@ -45,7 +45,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
     wait(true)
     try{
       const info=await client.tool({kind:'info',session:row.session})
-      if(host!==client.local || client.ephemeral!==ephemeral)return
+      if(host!==client.local || client.activeEphemeral!==ephemeral)return
       const text=['@'+(client.local.chats?.[row.session]?.name||row.title),...info.turns.slice(-2).map((t:any)=>
         [t.input?.slice(0,1000),t.result?.slice(0,1400)].filter(Boolean).join('\n'))].join('\n')
       if(insert)append(text);else edit(text)
@@ -53,9 +53,8 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
   }
   function handoff(include:boolean){
     if(!target)return
-    if(ephemeral){client.destroyEphemeral();client.beginEphemeral()}
     if(project && !ephemeral)client.project(project)
-    const fresh=client.ephemeral?.key ?? launchKey(project)
+    const fresh=client.activeEphemeral?.key ?? launchKey(project)
     const existing=client.drafts[fresh]
     client.draft(fresh,{...existing,project,execution:target,selectedProfile:target.profile,requestedPermission:targetPermission,
       text:[existing?.text,include&&summary.trim(),draft.text].filter(Boolean).join('\n\n')})
@@ -116,7 +115,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
     try {
       const added = await pick(source)
       if (!added.length) return
-      if (client.local !== host || client.ephemeral!==ephemeral) {
+      if (client.local !== host || client.activeEphemeral!==ephemeral) {
         for (const item of added) if ('file' in item) storage.remove(item)
         return
       }
@@ -220,7 +219,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
       add={<Tap accessibilityLabel={adding?'收起添加菜单':'添加内容'} accessibilityState={{expanded:adding}}
         style={[s.navButton,{width:34,height:40}]} disabled={block || importing} onPress={adding?close:showAttachments}>
         <Icon name={adding?'xmark.circle':'plus.circle'} size={28}/></Tap>}
-      field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':ephemeral?'快速问一句，退出即焚…':'给 Clef 发送消息…',
+      field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':ephemeral?'发送临时消息…':'给 Clef 发送消息…',
         editable:!readOnly,value:draft.text,onFocus:()=>{focus(true);close()},onBlur:()=>focus(false),onChangeText:text=>{
           if(client.enhanced && text===draft.text+'@'){setFromAdd(false);setSearch('');toggle('引用内容');return}
           change({text})
@@ -273,7 +272,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
           <Text style={s.caption}>当前会话</Text><Text style={s.text}>{sourceLabel(session?.execution)}</Text>
           <Text style={s.caption}>新会话</Text><Text style={s.text}>{sourceLabel(target)}</Text>
         </View>
-        <Text style={s.muted}>{ephemeral?'切换会销毁当前临时会话，并新建临时会话。':'将新建聊天，保留原会话和原草稿。'}可将以下内容一起带入新草稿，发送前请检查。</Text>
+        <Text style={s.muted}>{ephemeral?'切换后将在新的临时会话中继续，重置时一并清除。':'将新建聊天，保留原会话和原草稿。'}可将以下内容一起带入新草稿，发送前请检查。</Text>
         <TextInput placeholderTextColor={colors.muted} style={[s.input,{minHeight:110,maxHeight:240}]} multiline editable={!loading} placeholder={loading?'正在生成摘要…':'可填写交接摘要'} value={summary} onChangeText={edit}/>
         <Button title="带入摘要" disabled={loading||!summary.trim()} onPress={()=>handoff(true)}/>
         <Button quiet title="不带摘要" onPress={()=>handoff(false)}/>

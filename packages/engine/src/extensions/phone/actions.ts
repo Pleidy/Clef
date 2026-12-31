@@ -1,10 +1,10 @@
-import { basename } from 'node:path'
+import { basename, dirname } from 'node:path'
 import { photoSource, type InlinePhoto } from '@clef/provider-admin'
-import { turnPage } from './turns.ts'
+import { deliveredPaths, turnPage } from './turns.ts'
 import { filePatch } from '../../checkpoints/index.ts'
 import { clip } from '../../projections/operation.ts'
 import { projectPath } from '../../files/project.ts'
-import { readable, sourceWindow } from '../../files/preview.ts'
+import { deliveredFile, readable, sourceWindow } from '../../files/preview.ts'
 import type { activity } from './activity.ts'
 import { temporary } from '../../projects/index.ts'
 import { history, type SessionData, type TurnData } from '../../session-features/state.ts'
@@ -33,7 +33,8 @@ type Input = Extract<PhoneFrame,{ type:'phone.action' }>
 export function mobileActions(ledger: Ledger, device: PairedDevice, online: () => boolean,
     sessions: Map<string, Row>, catalog: () => LocalCatalog, send: (value: PhoneFrame) => void, directory:string,
     publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
-    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,storage?:string,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false, deliveries=()=>false, services?:ServiceSync) {
+    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,storage?:string,paths:Map<string,string>,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false, deliveries=()=>false, services?:ServiceSync) {
+  const childPaths=new Map<string,Map<string,string>>()
   const childPhotos=new Map<string,Map<string,InlinePhoto>>()
   const by = actor('mobile',device.deviceId)
   const live = () => online() && device.status === 'active'
@@ -122,11 +123,12 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
         const inline=external?.images.get(a.path) ?? (row && childPhotos.get(a.session)?.get(a.path))
         if(inline)return {asset:await preview!.media.embedded(a.path,inline,small)}
       }
-      if (!root || root==='unresolved') throw Error('无法读取会话目录')
+      const sent=a.kind==='preview' && (external?.paths.get(a.path) ?? (row && childPaths.get(a.session)?.get(a.path)))
+      if (!sent && (!root || root==='unresolved')) throw Error('无法读取会话目录')
       if (a.kind==='paths') {
         const paths:string[]=[]
         let bytes=0
-        for(const path of a.paths) if(await readable(root,path).catch(()=>false)){
+        for(const path of a.paths) if(await readable(root!,path).catch(()=>false)){
           bytes+=Buffer.byteLength(JSON.stringify(path))+1
           if(bytes>32768)break
           paths.push(path)
@@ -134,9 +136,9 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
         return {paths}
       }
       const uploaded=a.uploaded && external?.images.has(a.path)
-      const base=uploaded ? await projectPath(external?.storage ?? root,'.user_uploaded') : root
-      if(a.uploaded && !uploaded)throw Error('图片不可用')
-      const target=await readable(base,a.path)
+      if(!sent && a.uploaded && !uploaded)throw Error('图片不可用')
+      const base=sent ? dirname(sent) : uploaded ? await projectPath(external?.storage ?? root!,'.user_uploaded') : root!
+      const target=sent ? await deliveredFile(sent) : await readable(base,a.path)
       if (/\.(png|jpe?g|gif|webp|heic|pdf|docx?|xlsx?|pptx?)$/i.test(target)) {
         const asset=await preview!.media.preview(base,target,small)
         if(!asset)throw Error('无法预览此文件')
@@ -157,6 +159,7 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
           command:{kind:'subagents',sessionId,watch:a.agent?[{nativeId:a.agent,...(byTurn?{turns:true}:{offset:a.offset??0,limit:32})}]:[]}})).result
       if (result.kind!=='subagents') return {agents:[]}
       const detail = result.updates[0]?.detail
+      const cwd=detail?.session.cwd
       if(detail && external)detail.session={...detail.session,cwd:external.cwd}
       const agents = []
       let bytes=0
@@ -171,6 +174,12 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
           for (const image of images) files.set(image.file,photoSource.get(image)!)
           if(!external)childPhotos.set(sessionId,files as Map<string,InlinePhoto>)
         } : undefined,checklists(),deliveries(),request.startsWith('process/text/'))
+        const paths=deliveredPaths(page.turns,cwd!)
+        if(paths.size){
+          const files=external?.paths ?? childPaths.get(sessionId) ?? new Map<string,string>()
+          paths.forEach((target,path)=>files.set(path,target))
+          if(!external)childPaths.set(sessionId,files)
+        }
         return {rootId:result.rootId,agents,revision:result.updates[0].revision,...page,...extra}
       }
       return {rootId:result.rootId,agents,next:detail?.next,messages:detail?.messages.map(m=>({

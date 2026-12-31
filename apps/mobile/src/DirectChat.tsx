@@ -52,7 +52,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
     if(!image.canceled)attach(image.assets[0].base64!)
   }
   return <>
-    {chat && (direct.temporary?<EphemeralChat back={back} keep={()=>direct.keep()}/>:
+    {chat && (chat===direct.temporary?<EphemeralChat back={back} reset={()=>direct.create(chat.modelId,true)}/>:
       <View style={[s.top,{paddingHorizontal:8}]}>
         <Tap style={s.navButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
         <Text style={[s.navTitle,{flex:1}]} numberOfLines={1}>{chat.title}</Text>

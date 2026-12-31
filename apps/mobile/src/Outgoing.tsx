@@ -11,7 +11,7 @@ import type { Message, Photo, Session } from './tasks'
 import { draftRow } from './layout'
 import { Sent } from './Motion'
 import { colors, sizes } from './theme'
-import { anchorAt, MenuItem, Sheet, type Anchor } from './Sheet'
+import { MenuItem, Sheet } from './Sheet'
 import { Icon, s, Tap } from './ui'
 
 const isPhoto=(photo:Photo)=>isImage(photoAsset(photo))
@@ -70,7 +70,7 @@ export function waiting(client:Client, m:Message) {
 }
 
 function Delivery({ client, m, session }: { client: Client, m: Message, session?: Session }) {
-  const [menu, open] = useState<Anchor>()
+  const [menu, open] = useState(false)
   const transfer = client.transfers.get(m)
   const control = client.device?.access !== 'readOnly'
   const upload = !m.failure && transfer?.current && (isPhoto(transfer.current) || isVideo(transfer.current.name ?? '')) ? {
@@ -83,7 +83,7 @@ function Delivery({ client, m, session }: { client: Client, m: Message, session?
   const awaitingReceipt = !transfer && !m.failure && !unconfirmed && client.online && !client.checking(m.id) &&
     m.sent && !!m.draft.photos?.length
   const clickable = m.failure || transfer ? control : unconfirmed && client.online && !client.checking(m.id)
-  function choose(fn:()=>void) { open(undefined); fn() }
+  function choose(fn:()=>void) { open(false); fn() }
   return <Sent><View style={{gap:8,marginTop:session?12:0}}>
     <Attachments input client={client} photos={m.draft.photos ?? []} upload={upload}/>
     {!!m.draft.text && <Prompt id={m.id} text={m.draft.text}/>}
@@ -91,10 +91,10 @@ function Delivery({ client, m, session }: { client: Client, m: Message, session?
     {!upload && !awaitingReceipt && <Pressable accessibilityRole={clickable?'button':'text'} accessibilityLabel={transfer && !m.failure ?
       '上传中 '+percent+'%，'+(transfer.current?.name ?? '附件')+'，取消上传' : label}
       disabled={!clickable} hitSlop={12} style={{alignSelf:'flex-end',minWidth:44,minHeight:20,alignItems:'flex-end'}}
-      onPress={e=>m.failure ? open(anchorAt(e)) : transfer ? client.cancelUpload(m) : client.checkReceipt(m.id)}>
+      onPress={()=>m.failure ? open(true) : transfer ? client.cancelUpload(m) : client.checkReceipt(m.id)}>
       <Text style={[s.caption,{color:m.failure?colors.amber:clickable?colors.blue:colors.muted}]}>{label}</Text>
     </Pressable>}
-    {menu && <Sheet anchor={menu} title="未送达" close={()=>open(undefined)}>
+    {menu && <Sheet title="未送达" close={()=>open(false)}>
       <Text style={[s.caption,{padding:12}]}>{m.failure}</Text>
       <MenuItem title={m.failedFile!=null?'仅重试失败附件':m.retryQueued?'重新排队发送':'重试'} icon="arrow.clockwise" onPress={()=>choose(()=>
         m.failedFile != null ? client.retryFile(m,false) : client.send(m.draft,session,m,m.mode))}/>

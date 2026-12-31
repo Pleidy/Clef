@@ -1,6 +1,6 @@
 import { parseSystemNotification } from '@clef/contracts'
 import { missingHistory } from '@clef/provider-admin/turns'
-import { turnPage } from './turns.ts'
+import { deliveredPaths, turnPage } from './turns.ts'
 import { checkoutBranch } from './repository.ts'
 import { clip } from '../../projections/operation.ts'
 import { randomUUID } from 'node:crypto'
@@ -19,7 +19,7 @@ type Ledger = Awaited<ReturnType<typeof openLedger>>
 // the exact external master and history revision just displayed on this connection.
 export function externalReader(ledger: Ledger, allowed: (id: string) => string | undefined,
   control: () => boolean, send: (frame: PhoneExternal|Extract<PhoneFrame,{type:'phone.result'}>) => void, modern = () => false,
-  remember?: (session:string,cwd:string,images:ExternalImage[],driver:NativeHistorySession['driver'],storage?:string)=>void, rounds=()=>false, checklists=()=>false, branches=()=>false, linked: (id:string)=>boolean=()=>true, deliveries=()=>false) {
+  remember?: (session:string,cwd:string,images:ExternalImage[],driver:NativeHistorySession['driver'],storage?:string,paths?:Map<string,string>)=>void, rounds=()=>false, checklists=()=>false, branches=()=>false, linked: (id:string)=>boolean=()=>true, deliveries=()=>false) {
   const tickets = new Map<string, { id: string; expires: number; expected: Target }>()
   const query = async (command: ProviderAdminCommand, verify?: (target: Target) => boolean) =>
     (await ledger.admin.request({ type: 'provider.admin', requestId: randomUUID(), command }, verify)).result
@@ -118,7 +118,10 @@ export function externalReader(ledger: Ledger, allowed: (id: string) => string |
                 send({type:'phone.result',request,data:data.slice(i,i+24000),more:i+24000<data.length})
             }
             Object.assign(result,batch)
-            rememberFiles(batch.turns.flatMap(t=>[...t.images ?? [],...t.process.flatMap(p=>p.kind==='steer'?p.images ?? []:[])]))
+            const images=batch.turns.flatMap(t=>[...t.images ?? [],...t.process.flatMap(p=>p.kind==='steer'?p.images ?? []:[])])
+            const paths=deliveredPaths(batch.turns,current.cwd)
+            if(paths.size)remember?.(session,current.cwd,images,driver,storage,paths)
+            else rememberFiles(images)
             if (page.live) result.live={active:page.live.active,startedAt:page.live.startedAt,phase:page.live.phase,focus:page.live.focus && clip(page.live.focus,800)}
           }
           return send(result)

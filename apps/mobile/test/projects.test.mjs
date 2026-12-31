@@ -29,7 +29,7 @@ vi.mock('../src/ui',()=>({s:{},Icon:()=>null,EmptyState:({title})=>title,Tap:({a
   return null
 }}))
 vi.mock('../src/Sheet',()=>({
-  Sheet:({children})=>children,MenuBreak:()=>null,
+  Sheet:({children})=>children,
   MenuItem:({title,onPress})=>{buttons.set(title,onPress);return title},
   Option:({title,onPress})=>{buttons.set(title,onPress);return title}
 }))
@@ -39,7 +39,7 @@ vi.mock('../src/DirectChat',()=>({}))
 vi.mock('../src/delete',()=>({}))
 vi.mock('../src/Outgoing',()=>({}))
 vi.mock('../src/SearchHits',()=>({}))
-vi.mock('../src/transport',()=>({}))
+vi.mock('../src/transport',()=>({computerName:c=>c.name}))
 vi.mock('../src/useLookup',()=>({useLookup:()=>({hits:[]})}))
 
 beforeEach(()=>{state.length=0})
@@ -61,7 +61,11 @@ function screen(component){
 
 it('moves only visible projects with the same pin and opens new chat directly',()=>{
   const {client,render,create}=screen(ProjectsTab)
-  expect(render()).not.toMatch(/空项目|无文件夹|自定义分类|原分组|新建.*分组/)
+  client.local.catalog.projects[0].isolation='auto'
+  client.local.catalog.projects[1].isolation='shared'
+  const html=render()
+  expect(html).not.toMatch(/空项目|无文件夹|自定义分类|原分组|新建.*分组|>自动</)
+  expect(html).toContain('共享目录')
   buttons.get('新建聊天')()
   expect(create).toHaveBeenCalledWith()
   longPress[1]()
@@ -70,6 +74,19 @@ it('moves only visible projects with the same pin and opens new chat directly',(
   expect(client.organize).toHaveBeenCalledWith({folders:{乙:{order:0},空项目:{order:1},甲:{order:2}}})
   expect(render()).toMatch(/置顶项目.*乙.*甲/)
   expect(renderToStaticMarkup(h(ProjectPicker,{client,labels:new Map()}))).toContain('空项目')
+})
+
+it('labels only Clef sessions with provider and model and keeps the connection line short',()=>{
+  const {client,render}=screen(ChatList)
+  client.online=true
+  client.current={name:'Mac'}
+  client.local.catalog.routes=[{id:'custom',name:'OX-ocgo'}]
+  client.visibleSummary.sessions[0].execution={routeId:'custom',model:'gpt-5.4'}
+  client.visibleSummary.sessions[1].external=true
+  const html=render()
+  expect(html).toContain('已连接 Mac<')
+  expect(html).toContain('OX-ocgo · gpt-5.4')
+  expect(html).not.toContain('>外部<')
 })
 
 it('offers existing destinations and original ownership without creating folders',()=>{

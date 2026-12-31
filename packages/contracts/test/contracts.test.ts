@@ -1,9 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { expect, test } from "vitest"
 import {
-  ProviderAdminRequest, PhoneFrame, normalizeQuestions, PhoneNotice, PHONE_REMOTE_VERSION, PHONE_MIN_VERSION, Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
+  PhoneService, ProviderNetwork, ProviderAdminRequest, PhoneFrame, normalizeQuestions, PhoneNotice, PHONE_REMOTE_VERSION, PHONE_MIN_VERSION, Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
 } from "../src/index.ts"
 import { directory, filename, serializeSchemas } from "./snapshot.ts"
+
+test("empty service and proxy URLs fail validation without throwing", () => {
+  expect(PhoneService.shape.baseUrl.safeParse("").success).toBe(false)
+  expect(ProviderNetwork.safeParse({ mode: "proxy", proxyUrl: "" }).success).toBe(false)
+})
 
 test("quick questions keep only nonempty string choices and public fields", () => {
   expect(normalizeQuestions({ options: ["no"] })).toEqual([])

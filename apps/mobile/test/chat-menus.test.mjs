@@ -1,25 +1,27 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { AttachmentMenu, ActionRow, MessageActions } from '../src/ChatMenus'
+import { Sheet, MenuItem } from '../src/Sheet'
+import { AttachmentMenu, MessageActions } from '../src/ChatMenus'
 import { ChatTools } from '../src/ChatTools'
 import { colors } from '../src/theme'
 
 const controls=new Map()
 let fontScale
 vi.mock('react-native',()=>({
-  DynamicColorIOS:({light})=>light,
+  DynamicColorIOS:({light})=>light,StyleSheet:{},Animated:{Value:class {}},PanResponder:{create:()=>({})},
+  Modal:({children})=>children,ScrollView:({children,horizontal})=>createElement('div',{'data-horizontal':horizontal},children),
   useWindowDimensions:()=>({width:390,height:844,fontScale}),
   View:({children})=>createElement('div',null,children),
   Text:({children,style})=>createElement('span',{style:{color:style?.color}},children),
   Pressable:({children,accessibilityLabel,onPress,style})=>{
-    controls.set(accessibilityLabel,{press:onPress,style:style({pressed:false})})
+    if(accessibilityLabel!=='收起菜单')controls.set(accessibilityLabel,{press:onPress,style:style({pressed:false})})
     return createElement('button',{'aria-label':accessibilityLabel},children)
   },
 }))
-vi.mock('../src/ui',()=>({s:{},Icon:({name,color})=>createElement('i',{'data-icon':name,style:{color}})}))
-vi.mock('../src/Sheet',()=>({Sheet:({children})=>children}))
-vi.mock('../src/Motion',()=>({useDismissal:()=>({dismiss:next=>next()})}))
+vi.mock('../src/ui',()=>({s:{},Glass:({children})=>children,Icon:({name,color})=>createElement('i',{'data-icon':name,style:{color}})}))
+vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({top:47,left:0,right:0,bottom:34})}))
+vi.mock('../src/Motion',()=>({useEffects:()=>({}),useDismissal:()=>({dismiss:next=>next()})}))
 vi.mock('../src/MessageTools',()=>({}))
 vi.mock('../src/client',()=>({}))
 vi.mock('../src/crypto',()=>({}))
@@ -55,14 +57,17 @@ it('uses four columns when only four attachment actions are available',()=>{
   for(const {style} of controls.values())expect(style.flexBasis).toBe('25%')
 })
 
-it('shows the rollback action in red and stacks text actions for larger accessibility type',()=>{
+it('keeps a horizontal capsule with short labels, accessible names and destructive color',()=>{
   fontScale=1.8
   const press=vi.fn()
-  const html=renderToStaticMarkup(createElement(MessageActions,{copy:press,select:press,insert:press},
-    createElement(ActionRow,{danger:true,title:'回退会话',icon:'arrow.uturn.backward',press})))
+  const html=renderToStaticMarkup(createElement(Sheet,{title:'消息选项',anchor:{x:50,y:200}},
+    createElement(MessageActions,{copy:press,select:press,insert:press},
+      createElement(MenuItem,{danger:true,title:'回退会话',short:'回退',icon:'arrow.uturn.backward',onPress:press}))))
   expect(labels()).toEqual(['复制','选择文字','放入输入框','回退会话'])
-  for(const {style} of controls.values())expect(style.flexDirection).toBe('row')
-  expect(html.split(colors.red)).toHaveLength(3)
+  for(const {style} of controls.values())expect(style.height).toBe(44)
+  expect(html).toContain('data-horizontal="true"')
+  expect(html).toMatch(/>复制<.*>选字<.*>填入<.*>回退</)
+  expect(html).toContain(colors.red)
   expect(press).not.toHaveBeenCalled()
 })
 

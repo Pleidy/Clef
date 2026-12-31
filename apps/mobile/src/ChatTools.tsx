@@ -18,8 +18,8 @@ import { active, routeName, type Session } from './tasks'
 import { Copy } from './MessageTools'
 import { duration } from './reading'
 import { compactTokens } from './dispatch'
-import { Sheet, Option } from './Sheet'
-import { ActionRow, MessageActions } from './ChatMenus'
+import { Sheet, MenuItem, Option } from './Sheet'
+import { MessageActions } from './ChatMenus'
 import type { MessageAnchor } from './layout'
 import { s, Button, EmptyState, muted } from './ui'
 import { randomId } from './crypto'
@@ -156,7 +156,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
     merging(false);inspect('');review(undefined);report('');converting(false)
   }
   const sheetTitle=merge?'合并预览':diff?'文件差异':preview?preview.action.kind==='undo'?'撤销文件改动':'回退会话':convert?'转为项目':section||names[page.kind]
-  const menu=!!focus&&!section&&!diff&&!preview
+  const menu=!!focus&&!section&&!diff&&!preview && !!page.anchor && !error
   const retry=can && row?.state==='failed' && !row.closed && (!focus||focus===row.currentTurn)
   async function copy(value:string){
     try{ await requireNativeModule('ClefPreview').copyText(value);close();notify('已复制') }
@@ -171,8 +171,8 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
     anchor={menu && page.anchor ? {...page.anchor,bars} : undefined} back={page.quick && !preview ? undefined : section||diff||preview||merge||convert?back:undefined}>
     {error==='暂无可显示的差异' ? <EmptyState compact icon="doc.text" title={error}/> :
       !!error && <Text style={[s.muted,{padding:12}]}>{error}</Text>}
-    {busy&&<Text style={s.muted}>正在处理…</Text>}
-    <View pointerEvents={busy?'none':'auto'}>
+    {busy&&!menu&&<Text style={s.muted}>正在处理…</Text>}
+    <View pointerEvents={busy?'none':'auto'} style={menu && {flexDirection:'row',alignItems:'center'}}>
       {page.kind==='search'||section==='搜索当前会话'?<Lookup client={client} session={row} initial={page.text} choose={h=>go(h.sessionId,h.turnId)}/>:
       row && (merge?<View style={{gap:12}}>
         {pending.map(d=>d.decision.prompt.kind==='worktree'&&<View key={d.sessionId} style={s.inset}>
@@ -204,13 +204,13 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
             insert(text)
             dismiss(()=>{close();onInsert()})
           } : undefined}>
-        <ActionRow title="定位到这轮" icon="scope" press={()=>go(id,focus)}/>
-        {connected&&!info&&!error&&<Text style={[s.caption,{padding:14}]}>正在读取可用操作…</Text>}
+        <MenuItem title="定位到这轮" short="定位" icon="scope" onPress={()=>go(id,focus)}/>
+        {!menu&&connected&&!info&&!error&&<Text style={[s.caption,{padding:14}]}>正在读取可用操作…</Text>}
         {t?.restored&&<Text style={[s.caption,{padding:14}]}>本轮文件改动已撤销</Text>}
-        {availableDiff&&!emptyDiff&&<ActionRow icon="doc.text" title="查看文件差异" press={()=>action({kind:'diff',session:id,turn:focus})}/>}
-        {fork&&<ActionRow icon="arrow.triangle.branch" title="从这里新建会话" press={confirmFork}/>}
-        {retry&&<ActionRow icon="arrow.clockwise" title="重试失败任务" press={()=>prompt('重试失败任务？','将重新执行上次失败的任务。',()=>action({kind:'retry',session:id,attempt:row.attempt}))}/>}
-        {(undo||rewind)&&<ActionRow danger icon="arrow.uturn.backward" title={undo?'撤销与回退':'回退会话'} press={()=>visit('撤销与回退')}/>}
+        {availableDiff&&!emptyDiff&&<MenuItem icon="doc.text" title="查看文件差异" short="差异" onPress={()=>action({kind:'diff',session:id,turn:focus})}/>}
+        {fork&&<MenuItem icon="arrow.triangle.branch" title="从这里新建会话" short="分支" onPress={confirmFork}/>}
+        {retry&&<MenuItem icon="arrow.clockwise" title="重试失败任务" short="重试" onPress={()=>prompt('重试失败任务？','将重新执行上次失败的任务。',()=>action({kind:'retry',session:id,attempt:row.attempt}))}/>}
+        {(undo||rewind)&&<MenuItem danger short="回退" icon="arrow.uturn.backward" title={undo?'撤销与回退':'回退会话'} onPress={()=>visit('撤销与回退')}/>}
       </MessageActions>:section==='导出会话'?<>
         <Text style={s.muted}>包含对话和工具记录，不含附件。</Text>
         {can&&(['markdown','json'] as const).map(format=><Option key={format} icon="square.and.arrow.up" title={format==='json'?'导出 JSON':'导出 Markdown'} onPress={()=>action({kind:'export',format,session:id})}/>)}

@@ -1,3 +1,4 @@
+import { photoSource } from '@clef/provider-admin'
 import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { hkdfSync } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -543,4 +544,68 @@ it('syncs v39 service changes and confines credentials to explicit control actio
     expect(keys.size).toBe(0)
     expect(catalogs.at(-1)).toMatchObject({modelServices:[]})
   }finally{closed.resolve();await ledger.close()}
+})
+
+it('retains inline images across discovered history registrations and grants only exact successful deliveries',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'clef-phone-images-'))
+  const ledger=await openLedger(dir.path)
+  const closed=Promise.withResolvers<void>()
+  try {
+    const cwd=join(dir.path,'project')
+    const worktree=join(dir.path,'.clef','worktrees','task')
+    mkdirSync(cwd)
+    mkdirSync(worktree,{recursive:true})
+    const path=join(worktree,'output.png')
+    const data=readFileSync(new URL('../../../../../apps/mobile/icon.png',import.meta.url))
+    writeFileSync(path,data)
+    writeFileSync(join(cwd,'.gitignore'),'ignored.txt')
+    writeFileSync(join(cwd,'ignored.txt'),'delivered')
+    writeFileSync(join(cwd,'ordinary.txt'),'private')
+    writeFileSync(join(cwd,'credentials.json'),'secret')
+    const image={name:'0.image.png',file:'inline'}
+    photoSource.set(image,{size:data.length,read:async(offset,length)=>data.subarray(offset,offset+length)})
+    const session={nativeId:'root',driver:'claude',origin:'tui',cwd,title:'Images',updatedAt:1,writer:null} as const
+    const detail:Parameters<typeof import('./turns.ts').turnPage>[0]={kind:'detail',session,next:null,messages:[
+      {role:'user',text:'show'},
+      {role:'assistant',text:'',meta:{images:[image],tools:[
+        {name:'Read',summary:'image',status:'done'},
+        {name:'SendUserFile',summary:'file',status:'done'},
+        {name:'SendUserFile',summary:'file',status:'failed'},
+      ]},deliveries:[{slot:1,files:[path,'ignored.txt','credentials.json']},{slot:2,files:['ordinary.txt']}]},
+    ]}
+    vi.spyOn(ledger.admin.feed,'snapshot').mockReturnValue({type:'desktop.external',changed:[],
+      rows:[{session:'root',driver:'claude',title:'Images',updatedAt:1,running:true}]})
+    vi.spyOn(ledger.admin.feed,'isDiscovered').mockReturnValue(true)
+    vi.spyOn(ledger.admin,'request').mockImplementation(async({command})=>({result:'driver' in command && command.driver==='claude'
+      ? detail : {kind:'error',code:'unknown-native-session'}} as never))
+    vi.spyOn(ledger.admin,'turnHistory').mockResolvedValue(detail)
+    const frames:PhoneFrame[]=[]
+    const peer=mobilePeer(dir.path,ledger,{closed:closed.promise,close:closed.resolve,send:frame=>frames.push(frame as PhoneFrame)},
+      {deviceId:'d',generation:1,host:'h',status:'active',name:'Phone',access:'control'},
+      ()=>({deviceId:'d',generation:1,role:'phone',deploymentId:'h',roomId:'h',ticket:'t',deviceKey:'k',expiresAt:1}),closed.resolve)
+    await peer({type:'hello',client:'mobile',versions})
+    await peer({type:'phone.history',request:'process/read',session:'root'})
+    const result=async(request:string)=>{
+      const find=()=>frames.find(f=>f.type==='phone.result' && f.request===request)
+      await vi.waitFor(()=>expect(find()).toBeDefined())
+      const frame=find()!
+      if(frame.type==='phone.result')return JSON.parse(frame.data)
+    }
+    const file=(await result('process/read')).pictures[0][0][0]
+    async function preview(path:string,session='root',uploaded=false){
+      const request='read/'+frames.length
+      await peer({type:'phone.action',request,action:{kind:'preview',path,session,uploaded}})
+      return result(request)
+    }
+    expect(await preview(file,'root',true)).toHaveProperty('asset')
+    expect(await preview(path)).toHaveProperty('asset.name','output.png')
+    expect(await preview('ignored.txt')).toMatchObject({text:'delivered'})
+    expect(await preview('ordinary.txt')).toHaveProperty('error')
+    expect(await preview('credentials.json')).toHaveProperty('error')
+    expect(await preview(path,'other')).toHaveProperty('error')
+  } finally {
+    closed.resolve()
+    vi.restoreAllMocks()
+    await ledger.close()
+  }
 })

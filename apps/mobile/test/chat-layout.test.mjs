@@ -9,10 +9,11 @@ import { Process } from '../src/Process'
 vi.mock('react-native',()=>({
   DynamicColorIOS:({light})=>light,StyleSheet:{create:s=>s},
   Animated:{createAnimatedComponent:c=>c},
+  useColorScheme:()=> 'light',
   useWindowDimensions:()=>({width:844,height:390,fontScale:1.25}),
   View:({children,style})=>{
     const s=Array.isArray(style)?Object.assign({},...style):style
-    return h('div',{'data-width':s?.width,'data-max':s?.maxWidth,'data-align':s?.alignItems,'data-pad':s?.paddingVertical},children)
+    return h('div',{'data-fade':s?.backgroundImage,'data-width':s?.width,'data-max':s?.maxWidth,'data-align':s?.alignItems,'data-pad':s?.paddingVertical},children)
   },
   Text:({children,numberOfLines})=>h('span',{'data-lines':numberOfLines},children),
   Pressable:({children})=>h('button',null,children),
@@ -33,7 +34,7 @@ vi.mock('../src/Pictures',()=>({}))
 vi.mock('../src/FileChanges',()=>({}))
 vi.mock('../src/Checklist',()=>({}))
 vi.mock('../src/Markdown',()=>({Response:({text})=>text}))
-vi.mock('../src/Running',()=>({}))
+vi.mock('../src/Running',()=>({Running:()=>null}))
 vi.mock('../src/Steps',()=>({}))
 
 it('uses the same landscape safe width and scaled ten-line limit for prompts and replies',()=>{
@@ -45,6 +46,7 @@ it('uses the same landscape safe width and scaled ten-line limit for prompts and
   expect(ten).not.toContain('展开全文')
   const long=render('字'.repeat(351))
   expect(long).toContain('data-lines="10"')
+  expect(long).toContain('linear-gradient(to bottom, #FFFFFF00, #FFFFFF)')
   expect(long.match(/展开全文/g)).toHaveLength(2)
 })
 
@@ -61,6 +63,19 @@ it('keeps a just-finished live reply expanded without expanding paged history',(
   expect(current).toContain('data-width="726"')
   expect(current).toContain('收起')
   expect(render(true)).toContain('展开全文')
+})
+
+it.each([{running:true},{tasks:'等待子会话'}])('never folds completed text while the session is still busy %j',progress=>{
+  const text='答'.repeat(400)
+  const turn={id:'a',status:'completed',result:[text],segments:[{text,counts:[]}],finalStart:0}
+  function Cell({finish}){
+    const [done,setDone]=useState(false)
+    if(finish&&!done)setDone(true)
+    return Process.type({turn,...(!done && progress),session:'s',client:{summary:{sessions:[]},local:{catalog:{}}}})
+  }
+  const render=finish=>renderToStaticMarkup(h(Reader,{position:{},latest:'a'},h(Cell,{finish,key:'a'})))
+  expect(render(false)).not.toMatch(/展开全文|收起/)
+  expect(render(true)).toContain('收起')
 })
 
 it('remembers automatic expansion and a later manual collapse across cell remounts',()=>{

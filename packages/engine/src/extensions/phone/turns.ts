@@ -1,3 +1,4 @@
+import { isAbsolute, resolve } from 'node:path'
 import { viewedImage } from '../../files/preview.ts'
 import { createHash } from 'node:crypto'
 import { recordedProcess, type TurnProcess } from '@clef/product/process'
@@ -10,6 +11,13 @@ import { clip } from '../../projections/operation.ts'
 type Detail = Extract<AdminResult,{kind:'detail'}>
 type Item = ExternalTurn['process'][number]
 const bytes = (item:unknown)=>Buffer.byteLength(JSON.stringify(item))+1
+
+export function deliveredPaths(turns:ExternalTurn[],cwd:string) {
+  const paths=new Map<string,string>()
+  for(const turn of turns)for(const delivery of turn.deliveries ?? [])for(const path of delivery.files)
+    if(isAbsolute(path) || isAbsolute(cwd))paths.set(path,resolve(cwd,path))
+  return paths
+}
 
 function bounded(item:Item):Item {
   if (item.kind==='tool') {

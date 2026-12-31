@@ -1,12 +1,12 @@
 import { exceedsLines } from './conversation'
 import { Avatar } from './Avatar'
 import { type ReactNode, useContext, useEffect, useState, useRef, useCallback } from 'react'
-import { Pressable, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
+import { Pressable, Text, View, useColorScheme, useWindowDimensions, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Sheet, anchorAt } from './Sheet'
 import { MessageActions } from './ChatMenus'
-import { colors, sizes } from './theme'
+import { colors, dark, light, sizes } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 import { promptText } from './reading'
 import { fileSections, type BubbleFrame, type MessageAnchor } from './layout'
@@ -95,12 +95,17 @@ export function ReplyBody({id,text,children,defaultExpanded}:{id:string,text:str
   const {width:screenWidth,fontScale}=useWindowDimensions()
   const safe=useSafeAreaInsets()
   const contentWidth=screenWidth-safe.left-safe.right-24
+  const surface=(useColorScheme()==='dark'?dark:light).surface
   const [full,toggle]=useDisclosure('reply/'+id,defaultExpanded)
   const long=exceedsLines(text,10,(contentWidth-24)/fontScale)
   return <>
-    <View style={[{gap:8},long && !full && {maxHeight:252*fontScale,overflow:'hidden'}]}>{children}</View>
+    <View style={[{gap:8},long && !full && {maxHeight:252*fontScale,overflow:'hidden'}]}>
+      {children}
+      {long && !full && <View pointerEvents="none" style={{position:'absolute',left:0,right:0,bottom:0,height:48,
+        backgroundImage:'linear-gradient(to bottom, '+surface+'00, '+surface+')'}}/>}
+    </View>
     {long && <Pressable accessibilityRole="button" accessibilityState={{expanded:full}}
-      style={[s.row,{gap:4,minHeight:32}]} onPress={toggle}>
+      style={[s.row,{gap:4,minHeight:36,justifyContent:'center',marginBottom:4}]} onPress={toggle}>
       <Text style={[s.muted,{color:colors.blue}]}>{full?'收起':'展开全文'}</Text>
       <Icon name={full?'chevron.up':'chevron.down'} size={11} color={colors.blue}/>
     </Pressable>}

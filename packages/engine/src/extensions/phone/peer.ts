@@ -90,17 +90,22 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   const discovered=new Set<string>()
   const accessible=(id:string)=>!discovered.has(id) || ledger.admin.feed.isDiscovered(id)
   const media = activity(directory,'preview',send,false,true,28)
-  const roots = new Map<string,{cwd:string,driver:string,storage?:string,images:Map<string,InlinePhoto|undefined>}>()
+  const roots = new Map<string,{cwd:string,driver:string,storage?:string,paths:Map<string,string>,images:Map<string,InlinePhoto|undefined>}>()
   const checklists = () => version >= PHONE_CHECKLIST_VERSION
   const deliveries = () => version >= PHONE_DELIVERY_VERSION
   const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles,
-    {media, root:id=>external.has(id) && accessible(id) ? roots.get(id) : undefined},()=>version>=30,checklists,deliveries,services)
+    {media, root:id=>{
+      const root=external.has(id) && accessible(id) ? roots.get(id) : undefined
+      return root && discovered.has(id) ? {...root,cwd:'unresolved'} : root
+    }},()=>version>=30,checklists,deliveries,services)
   const history = externalReader(ledger, id => accessible(id) ? external.get(id) : undefined,
-    () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images,driver,storage)=>{
+    () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images,driver,storage,paths)=>{
       const previous = roots.get(session)
-      const files = previous?.cwd===cwd && previous.storage===storage ? previous.images : new Map<string,InlinePhoto|undefined>()
-      for(const image of images) files.set(image.file,photoSource.get(image))
-      roots.set(session,{cwd:discovered.has(session)?'unresolved':cwd,driver,storage,images:files})
+      const root=previous?.cwd===cwd && previous.storage===storage ? previous :
+        {cwd,driver,storage,images:new Map<string,InlinePhoto|undefined>(),paths:new Map<string,string>()}
+      for(const image of images) root.images.set(image.file,photoSource.get(image))
+      paths?.forEach((target,path)=>root.paths.set(path,target))
+      roots.set(session,root)
     },()=>version>=30,checklists,()=>version>=PHONE_BRANCH_VERSION,id=>!discovered.has(id),deliveries)
   let scheduled:NodeJS.Timeout|undefined
   const repository = repositoryLookup(() => {

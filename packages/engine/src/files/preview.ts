@@ -1,13 +1,26 @@
 import { constants, open, realpath, stat } from 'node:fs/promises'
-import { basename, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { projectPath } from './project.ts'
 import { clip } from '../projections/operation.ts'
 
 export async function readable(root:string, path:string) {
   const target = await projectPath(root,path)
   const base = await realpath(root)
-  if (base === '/' || relative(base,target).split('/').some(p=>p.startsWith('.')) ||
-      /^(?:credentials|secrets?|auth|tokens?|settings|service[-_]account)\.json$/i.test(basename(target))) throw Error('无法读取文件')
+  if (base === '/' || relative(base,target).split('/').some(p=>p.startsWith('.'))) throw Error('无法读取文件')
+  return regularFile(target)
+}
+
+export async function deliveredFile(path:string) {
+  // Only macOS system aliases may redirect the registered path.
+  const root=/^\/(?:tmp|var)(?=\/)/.exec(path)?.[0] ?? '/'
+  const target=join(await realpath(root),relative(root,path))
+  if (await realpath(target)!==target || /\/(?:\.git|\.ssh|\.aws|\.gnupg)(?:\/|$)/i.test(target) ||
+      /^(?:\.env(?:\..*)?|\.netrc|\.npmrc|id_(?:rsa|ed25519|ecdsa)|.*\.(?:pem|key|p12|pfx))$/i.test(basename(target))) throw Error('无法读取文件')
+  return regularFile(target)
+}
+
+async function regularFile(target:string) {
+  if (/^(?:credentials|secrets?|auth|tokens?|settings|service[-_]account)\.json$/i.test(basename(target))) throw Error('无法读取文件')
   const meta = await stat(target)
   if (!meta.isFile() || meta.nlink !== 1) throw Error('无法读取文件')
   return target

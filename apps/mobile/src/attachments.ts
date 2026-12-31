@@ -124,22 +124,30 @@ export async function fetchAttachment(client: Client, subscription: string, item
 
 export type Picture = {name:string,path?:string,ratio?:number,manual?:boolean,load(small?:boolean,progress?:(n:number)=>void):Promise<string>,invalidate?(small:boolean):void}
 export function remotePicture(client:Client,session:string,path:string,uploaded=false,asset?:Asset):Picture {
+  const assets=new Map<boolean,Asset>()
+  if(asset)assets.set(false,asset)
   let connection=client.device
-  const cachedEntry=(value:Asset,small:boolean)=>entry(client.ephemeral ? client.mediaKey : client.current!.deviceId,session,0,value,small)
+  const cachedEntry=(value:Asset,small:boolean)=>entry(client.mediaKey,session,0,value,small)
   return {path,name:path.split('/').at(-1)!,
     invalidate(small){
-      if(asset)discard(cachedEntry(asset,small))
-      asset=undefined
+      const value=assets.get(small)
+      if(value)discard(cachedEntry(value,small))
+      assets.delete(small)
     },
     async load(small=false,progress=()=>{}){
       try {
-        if(!asset || connection!==client.device){
+        if(connection!==client.device){
           connection=client.device
-          asset=(await client.tool({kind:'preview',session,path,uploaded})).asset
+          assets.clear()
         }
-        return await fetchAttachment(client,'preview',cachedEntry(asset!,small),progress)
+        let value=assets.get(small)
+        if(!value){
+          value=(await client.tool({kind:'preview',session,path,uploaded:uploaded || /^[a-f0-9]{64}\.\w+$/.test(path)},small)).asset
+          assets.set(small,value!)
+        }
+        return await fetchAttachment(client,'preview',cachedEntry(value!,small),progress)
       } catch(error){
-        asset=undefined
+        assets.delete(small)
         throw error
       }
     }}

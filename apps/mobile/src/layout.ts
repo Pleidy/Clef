@@ -9,9 +9,9 @@ type Insets = {left:number,right:number,top:number,bottom:number}
 export type BubbleFrame = Point & {width:number,height:number}
 export type MessageAnchor = {message:Point,bubble?:BubbleFrame,bars?:{top:number,bottom:number}}
 export type ChatAnchor = MessageAnchor | {barHeight:number}
-export type MenuAnchor = Point | ChatAnchor
+export type MenuAnchor = (Point & {before?:number,after?:number}) | ChatAnchor
 
-// Keep the navigation bar, composer and selected message clear of the backdrop blur.
+// Keep the menu clear of the navigation bar, composer and selected message.
 export function chatRegion(anchor:ChatAnchor,height:number,safe:Insets) {
   const top=safe.top+sizes.nav
   const inset=composerInset(safe.bottom)
@@ -27,50 +27,31 @@ export function chatRegion(anchor:ChatAnchor,height:number,safe:Insets) {
   return {top:start,end,before,after}
 }
 
-function messagePlacement(anchor:MessageAnchor,width:number,height:number,safe:Insets,fontScale:number) {
-  const {message,bubble}=anchor
-  const minX=safe.left+sizes.margin
-  const maxX=width-safe.right-sizes.margin
-  const menuWidth=Math.min(Math.round(244*Math.max(1,fontScale)),320,maxX-minX)
-  const x=bubble ? bubble.x+bubble.width-menuWidth :
-    message.x>width/2 ? message.x-menuWidth+18 : message.x-22
-  const left=Math.max(minX,Math.min(maxX-menuWidth,x))
-  const area=chatRegion(anchor,height,safe)
-  const start=area.top+8, end=area.end-8
-  let {before,after}=area
-  // An expanded message may fill the entire viewport. Keep the press point visible.
-  if (Math.max(before-start,end-after)<sizes.tap*2+8) {
-    before=message.y-20
-    after=message.y+20
-  }
-  const upper=Math.min(end,before-8), lower=Math.max(start,after+8)
-  const above=upper-start, below=end-lower
-  if (Math.max(above,below)<sizes.tap) {
-    return {left,width:menuWidth,top:safe.top+8,maxHeight:height-safe.top-safe.bottom-16}
-  }
-  // Keep the placement stable while additional turn actions arrive from the Mac.
-  const preferredRoom=218*Math.max(1,fontScale)
-  return below>=Math.min(above,preferredRoom) ?
-    {left,width:menuWidth,top:lower,maxHeight:below} :
-    {left,width:menuWidth,bottom:height-upper,maxHeight:above}
-}
-
 export function menuPlacement(anchor:MenuAnchor, width:number, height:number,
-  safe:Insets,fontScale=1) {
-  if ('message' in anchor) return messagePlacement(anchor,width,height,safe,fontScale)
-  const margin='barHeight' in anchor ? sizes.margin : 12
-  const menuWidth=Math.min('barHeight' in anchor ? 420 : 236,width-safe.left-safe.right-2*margin)
+  safe:Insets,contentWidth=width) {
   if ('barHeight' in anchor) {
-    // Dismissing the keyboard moves the composer. Anchor to its settled top edge.
+    const menuWidth=Math.min(420,width-safe.left-safe.right-2*sizes.margin)
     const bottom=Math.min(composerInset(safe.bottom)+anchor.barHeight+8,height-safe.top-sizes.tap-8)
-    return {left:safe.left+margin,width:menuWidth,bottom,maxHeight:height-safe.top-bottom-8}
+    return {left:safe.left+sizes.margin,width:menuWidth,bottom,maxHeight:height-safe.top-bottom-8}
   }
-  const left=Math.min(width-safe.right-menuWidth-margin,Math.max(safe.left+margin,
-    anchor.x>width/2 ? anchor.x-menuWidth+18 : anchor.x-22))
-  const y=Math.min(height-safe.bottom,Math.max(safe.top,anchor.y))
-  return y>(height+safe.top-safe.bottom)/2 ?
-    {left,width:menuWidth,bottom:height-y+28,maxHeight:y-safe.top-36} :
-    {left,width:menuWidth,top:y+28,maxHeight:height-safe.bottom-y-36}
+  const message='message' in anchor
+  const point=message ? anchor.message : anchor
+  const bubble=message && anchor.bubble
+  const margin=message ? sizes.margin : 12
+  const minX=safe.left+margin, maxX=width-safe.right-margin
+  const menuWidth=Math.min(contentWidth,maxX-minX)
+  const center=bubble ? bubble.x+bubble.width/2 : point.x
+  const left=Math.max(minX,Math.min(maxX-menuWidth,center-menuWidth/2))
+  const area=message ? chatRegion(anchor,height,safe) :
+    {top:safe.top,end:height-safe.bottom,before:anchor.before ?? point.y-20,after:anchor.after ?? point.y+20}
+  let {before,after}=area
+  if (bubble && before-area.top<52 && area.end-after<52) {
+    before=point.y-20
+    after=point.y+20
+  }
+  const above=before-8-sizes.tap
+  const top=Math.max(area.top,Math.min(area.end-sizes.tap,above>=area.top ? above : after+8))
+  return {left,width:menuWidth,top,height:sizes.tap}
 }
 
 export function titleWidth(width:number, grouped:boolean) {

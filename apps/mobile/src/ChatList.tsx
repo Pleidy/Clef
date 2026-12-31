@@ -11,7 +11,7 @@ import type { Client } from './client'
 import { routeName, type Session } from './tasks'
 import { colors, sizes } from './theme'
 import { Button, EmptyState, Icon, s } from './ui'
-import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './Sheet'
+import { Option, Sheet, MenuItem, anchorAt, type Anchor } from './Sheet'
 import { Avatar } from './Avatar'
 import { Receipt } from './Outgoing'
 import { computerName } from './transport'
@@ -25,7 +25,7 @@ const rowHeight = sizes.drawerRow
 export type Scope={title:string,project?:string,group?:string,archived?:boolean,editing?:boolean,temporary?:boolean,external?:boolean}
 type Props={
   client:Client, scope?:Scope, back?():void, go(id:string,turn?:string):void, create?(project?:string):void,
-  direct:Direct, pending?:number,todo?():void,ephemeral?():void,path?:string, connection?():void
+  direct:Direct, pending?:number,todo?():void,ephemeral?():void, connection?():void
 }
 
 function Swipe({children,pinned,pin,move,archive,openRowRef}:{
@@ -53,7 +53,7 @@ function Swipe({children,pinned,pin,move,archive,openRowRef}:{
   </ScrollView>
 }
 
-export function ChatList({client,direct,scope,back,go,create,path,connection,pending=0,todo,ephemeral}:Props){
+export function ChatList({client,direct,scope,back,go,create,connection,pending=0,todo,ephemeral}:Props){
   const openRowRef=useRef<(()=>void)|undefined>(undefined)
   const [sub,enter]=useState<Scope>()
   const [receipts,showReceipts]=useState(false)
@@ -204,16 +204,22 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
     const {session}=latest.row
     const external=isExternal(latest.row)
     const phone=chat?.direct
+    const badge=!chat ? group.rows.length+' 个会话' : phone ? phone.model : external ? undefined :
+      [getProvider(chat.row),chat.row.execution?.model].filter(Boolean).join(' · ')
     const idle=!chat && group.key==='idle'
     const pinned=phone?.pinned ?? !!chats[session]?.pinned
     const title=chat?.title ?? group.name
     const running=chat?chat.running:group.rows.some(r=>r.running)
     const activity=activityLabel(latest)
-    const summaryText=latest.direct?.messages.at(-1)?.text || (/^(运行中|进行中|已完成|已结束)$/.test(activity)?latest.row.execution?.model:activity)
+    const summaryText=latest.direct?.messages.at(-1)?.text || (/^(运行中|进行中|已完成|已结束)$/.test(activity)?(chat && !external ? undefined : latest.row.execution?.model):activity)
     const subtitle=[!chat && latest.title,summaryText,chat && projects.find(p=>p.id===latest.row.projectId)?.name].filter(Boolean).join(' · ')
     const options = (event?:GestureResponderEvent) => {
       if(phone)return deleteDirect(direct,phone)
-      setAnchor(event ? anchorAt(event) : undefined)
+      if(event){
+        const point=anchorAt(event)
+        const before=point.y-event.nativeEvent.locationY
+        setAnchor({...point,before,after:before+rowHeight})
+      } else setAnchor(undefined)
       select(session)
       setMenu('聊天选项')
     }
@@ -231,9 +237,7 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
           <View style={[s.row,{gap:6}]}>
             <Text numberOfLines={1} style={[s.text,{flexShrink:1,fontSize:16.5,lineHeight:23,fontWeight:'500'}]}>{title}</Text>
             {idle?<Text style={[s.caption,{marginLeft:'auto'}]}>{group.rows.length} 个会话</Text>:<>
-            <Text numberOfLines={1} style={s.badge}>
-              {chat?phone?'直连':external?'外部':getProvider(chat.row):group.rows.length+' 个会话'}
-            </Text>
+            {!!badge && <Text numberOfLines={1} style={[s.badge,{flexShrink:1}]}>{badge}</Text>}
             <Text style={[s.time,{marginLeft:'auto',color:colors.dim}]}>{calendar(latest.at,now).stamp}</Text></>}
             {!chat && <Icon name="chevron.right" size={12} color={colors.muted}/>}
           </View>
@@ -296,7 +300,7 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
           <Pressable onPress={connection} style={[s.row,{flex:1,minHeight:44,gap:14}]}>
             <Icon name="desktopcomputer" size={18} color={colors.soft} weight="regular"/>
             <Text numberOfLines={1} style={[s.caption,{flex:1,fontSize:14,color:colors.soft}]}>{client.online && client.current?
-              '已连接 '+computerName(client.current,client.computers)+' · '+path+' · '+(readOnly?'只读':'可控制'):
+              '已连接 '+computerName(client.current,client.computers):
               !client.current?'未配对电脑 · 去配对':client.connectionInfo[0]+(client.reconnecting?' · 自动重连中':'')}</Text>
           </Pressable>
           {client.current && client.canRetry && <Pressable style={s.tap} onPress={()=>client.retryNow()}><Text style={s.kicker}>重试</Text></Pressable>}
@@ -339,11 +343,11 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
           void client.tool({kind:'rename',session:row.session,title:value,external:row.external})
             .catch(e=>Alert.alert('重命名失败',e.message))
         })}/>
-        <MenuItem icon="folder" title="移动到分组" onPress={() => setMenu('移动到分组')}/>
+        <MenuItem icon="folder" title="移动到分组" short="分类" onPress={() => setMenu('移动到分组')}/>
         {selectedGroup && index > 0 && <MenuItem icon="arrow.up" title="上移" onPress={() => { move(selectedGroup, target, selectedGroup.rows[index - 1].row.session); close() }}/>}
         {selectedGroup && index < selectedGroup.rows.length - 1 && <MenuItem icon="arrow.down" title="下移" onPress={() => { move(selectedGroup, target, selectedGroup.rows[index + 1].row.session); close() }}/>}
-        <MenuBreak/><MenuItem icon="archivebox" title={archived ? '取消归档' : '归档聊天'} onPress={() => {client.archive(target,!archived);close()}}/>
-        <MenuItem danger icon="trash" title="永久删除" onPress={()=>confirmDelete(client,row,close)}/>
+        <MenuItem icon="archivebox" short={archived?'取消归档':'归档'} title={archived ? '取消归档' : '归档聊天'} onPress={() => {client.archive(target,!archived);close()}}/>
+        <MenuItem danger icon="trash" title="永久删除" short="删除" onPress={()=>confirmDelete(client,row,close)}/>
         </>}
       </>}
       {menu === '移动到分组' && row && !readOnly && <>

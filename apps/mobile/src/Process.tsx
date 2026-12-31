@@ -224,8 +224,9 @@ function heading(turn:ConversationTurn) {
 export const Process=memo(function Process(data:Props) {
   const {turn,client,session,menu,onLink,activity}=data
   const live=turn.status==='running' || turn.status==='waiting'
+  const inProgress=live || !!data.running || !!data.tasks
   const wasLive=useRef<string | undefined>(undefined)
-  if(live && !data.historical)wasLive.current=turn.id
+  if(inProgress && !data.historical)wasLive.current=turn.id
   const [open,toggle]=useDisclosure()
   const plan=!live && turn.checklist
   const fold=turn.collapsible || !!plan && turn.status==='completed' && !turn.error && turn.finalStart===0 && !!turn.result.length
@@ -326,7 +327,7 @@ export const Process=memo(function Process(data:Props) {
   const result=parts.splice(before)
   parts.push(<View key="result" collapsable={false} ref={round.result} style={{gap:8}}>
       {data.deliveries}
-      {!live && text && result.length ? <ReplyBody id={turn.id} text={text}
+      {!inProgress && text && result.length ? <ReplyBody id={turn.id} text={text}
         defaultExpanded={data.defaultExpanded || wasLive.current===turn.id}>{result}</ReplyBody> : result}
       {plan && !fold && <>
         <Summary items={[{category:'plan',text:'任务清单 · 已完成 '+plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]}
