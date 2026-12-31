@@ -22,7 +22,7 @@ import Constants from 'expo-constants'
 import { modelName } from 'expo-device'
 import { addNetworkStateListener, getNetworkStateAsync, NetworkStateType } from 'expo-network'
 import { Client } from './client'
-import { Sheet } from './Sheet'
+import { Option, Sheet } from './Sheet'
 import { active } from './tasks'
 import { colors, sizes } from './theme'
 import { storage, preview } from './storage'
@@ -226,14 +226,26 @@ function Screens() {
   }
   const pair=()=>{client.disconnect();setPairMode(true)}
   const configure=()=>showSettings(true)
-  const ephemeral=useCallback(()=>{
-    if(client.current)return client.beginEphemeral()
+  const openDirectEphemeral=useCallback(()=>{
+    direct.rememberEphemeralMode('direct')
+    if(client.ephemeralOpen)client.closeEphemeral()
     if(direct.temporary)return direct.open(direct.temporary)
     if(direct.defaultModel)return direct.create(direct.defaultModel.id,true,direct.resolveChoice('ephemeral'))
+  },[client,direct])
+  const openMacEphemeral=useCallback(()=>{
+    direct.rememberEphemeralMode('mac')
+    if(direct.active)direct.open()
+    client.beginEphemeral()
+  },[client,direct])
+  const ephemeral=useCallback(()=>{
+    const wantsDirect=direct.prefs.ephemeralMode==='direct' || !client.current
+    if(wantsDirect && (direct.temporary || direct.defaultModel))return openDirectEphemeral()
+    if(client.current)return openMacEphemeral()
+    if(direct.temporary || direct.defaultModel)return openDirectEphemeral()
     Alert.alert('临时会话','请先配置模型服务或配对电脑。',[
       {text:'去配置模型服务',onPress:configure},{text:'去配对电脑',onPress:pair},{text:'取消',style:'cancel'},
     ])
-  },[client,direct])
+  },[client,direct,openDirectEphemeral,openMacEphemeral])
   const previewChat=client.coldPreview
   const chatting=!pairing && (!!direct.active || !!client.selected || client.newChat || client.ephemeralOpen || !!previewChat)
   const projectName = selected && (client.local.catalog.projects.find(p=>p.id===selected.projectId)?.name ??
@@ -249,8 +261,13 @@ function Screens() {
   const childrenButton=grouped?<DispatchButton tasks={tasks} open={()=>setPanel(openList(selected.session,tasks))}/>:undefined
   const side=sizes.tap
   const parentButton=closedChild && parent ? <Button title="回到主会话" quiet onPress={() => onLink(parent.session)}/> : null
+  const ephemeralModel=direct.models.find(m=>m.id===direct.resolveChoice('ephemeral')?.id) ?? direct.defaultModel
   const composer=parentButton ??
-    <Composer childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools} key={selected?.session ?? client.activeEphemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
+    <Composer childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools}
+      directChoices={client.ephemeralOpen && !parent && ephemeralModel && <View style={s.group}>
+        <Option icon="cloud" title="切换本机模型服务" detail={ephemeralModel.name} next onPress={openDirectEphemeral}/>
+      </View>}
+      key={selected?.session ?? client.activeEphemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
   return <PictureConnection.Provider value={client.online?client.device:undefined}><ContentClient.Provider value={client}><View style={{flex:1}}>
   <SafeAreaView edges={['left','right']} {...(chatting && !settings?edge.panHandlers:{})} style={s.root}>
     <StatusBar barStyle={useColorScheme() === 'dark' ? 'light-content' : 'dark-content'}/>
@@ -317,6 +334,7 @@ function Screens() {
       <Pair client={client}/>
     </ScrollView></KeyboardPadding> : direct.active?<KeyboardPadding key={direct.active.id} style={{flex:1}} bottom={safe.bottom}>
       <DirectChat client={client} direct={direct} chat={direct.active} settings={configure}
+        mac={direct.active===direct.temporary && client.current?openMacEphemeral:undefined}
         model={direct.models.find(m=>m.id===direct.active?.modelId)}/>
     </KeyboardPadding>:previewChat ? <ScrollView contentContainerStyle={s.content}><ChatPreview chat={previewChat}/></ScrollView> :
     selected?.external ? <ExternalChat childrenButton={childrenButton} tasks={tasks} top={top} own={own} parentButton={parentButton} connection={()=>showConnection(true)} onLink={onLink} key={selected.session} client={client} session={selected}/> :

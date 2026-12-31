@@ -6,7 +6,7 @@ import { orderedEfforts } from '../../../packages/providers/src/efforts.ts'
 import { randomId } from './crypto'
 
 export type DirectChoice = { id:string, model:string, effort?:string, fast?:boolean }
-export type DirectPrefs = { chatMode?:'direct'|'mac', chat?:DirectChoice, ephemeral?:DirectChoice }
+export type DirectPrefs = { chatMode?:'direct'|'mac', ephemeralMode?:'direct'|'mac', chat?:DirectChoice, ephemeral?:DirectChoice }
 export type DirectCapability = { efforts:string[], fast:boolean, declared?:boolean }
 export type DirectModel = PhoneService & {
   hiddenModels?:string[]
@@ -246,6 +246,11 @@ export class Direct {
   }
   rememberChatMode(mode:'direct'|'mac'){
     this.prefs.chatMode=mode
+    this.prefsFile.writeSync(JSON.stringify(this.prefs))
+    this.changed()
+  }
+  rememberEphemeralMode(mode:'direct'|'mac'){
+    this.prefs.ephemeralMode=mode
     this.prefsFile.writeSync(JSON.stringify(this.prefs))
     this.changed()
   }
