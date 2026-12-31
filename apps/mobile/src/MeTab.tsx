@@ -1,11 +1,10 @@
 import { pairingLabel } from '@clef/client-runtime'
 import { DirectAddress } from '@clef/contracts'
 import { useState } from 'react'
-import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Alert, Image, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import Constants from 'expo-constants'
 import type { Client } from './client'
 import { computerName, type Computer } from './transport'
-import { ChatList } from './ChatList'
 import { QuotaDetails, useQuota } from './Quota'
 import { composerExecution } from './permissions'
 import { launchKey, routeName } from './tasks'
@@ -18,7 +17,7 @@ function remoteLabel(computer?: Computer) {
     computer.remoteSyncedAt ? '未开启' : '待同步'
 }
 
-function ComputerCard({ client, computer, remote }: { client: Client, computer: Computer, remote():void }) {
+function ComputerCard({ client, computer }: { client: Client, computer: Computer }) {
   const [address, setAddress] = useState(computer.address)
   const [alternate, setAlternate] = useState(computer.alternate ?? '')
   const [expanded, expand] = useState(false)
@@ -38,7 +37,6 @@ function ComputerCard({ client, computer, remote }: { client: Client, computer: 
       <Text style={s.muted}>{hint}</Text>
       {!!client.updated && <Text style={s.caption}>上次同步 {new Date(client.updated).toLocaleString()}</Text>}
     </View>}
-    <Option icon="desktopcomputer" title="控制电脑" detail={remoteLabel(computer)} onPress={remote}/>
     {selected && !!client.connectionLog.length && <>
       <Option icon="clock" title="最近连接记录" detail={diagnostics ? '收起' : '查看'} onPress={() => showDiagnostics(!diagnostics)}/>
       {diagnostics && <Text selectable style={s.caption}>{client.connectionLog.join('\n')}</Text>}
@@ -68,8 +66,8 @@ function ComputerCard({ client, computer, remote }: { client: Client, computer: 
   </View>
 }
 
-export function MeTab({client,active,control,path,go,pair}:{
-  client:Client,active:boolean,control(id:string):void,path:string,go(id:string):void,pair():void
+export function MeTab({client,active,control,path,pair}:{
+  client:Client,active:boolean,control(id:string):void,path:string,pair():void
 }){
   const [page,show]=useState('')
   const close=()=>show('')
@@ -77,10 +75,9 @@ export function MeTab({client,active,control,path,go,pair}:{
   const {local}=client
   const model=composerExecution(local.catalog,local.drafts[launchKey(local.project)] ?? {text:''})
   const quota=useQuota(client,active?model:undefined)
-  const lines='连接线路与日志'
+  const lines='设备与连接'
   const usage='用量与额度'
-  const about='设置与关于'
-  const archived='已归档会话'
+  const about='关于 Clef'
   const divider=<View style={{marginLeft:52,height:.5,backgroundColor:colors.line}}/>
   function row(title:string,icon:SymbolName,color:typeof colors.blue,detail='',open=()=>show(title)){
     return <Pressable style={[s.listRow,{gap:16}]} onPress={open}>
@@ -91,7 +88,7 @@ export function MeTab({client,active,control,path,go,pair}:{
   }
   return <View style={{flex:1}}>
     <ScrollView contentContainerStyle={{gap:8}} keyboardShouldPersistTaps="handled">
-      <Pressable style={[s.row,{alignItems:'flex-start',backgroundColor:colors.surface,paddingTop:18,paddingBottom:24,paddingHorizontal:24,gap:18}]} onPress={()=>show(lines)}>
+      <Pressable style={[s.row,{backgroundColor:colors.surface,paddingTop:18,paddingBottom:24,paddingHorizontal:24,gap:18}]} onPress={()=>show(lines)}>
         <Image source={require('../icon.png')} style={{width:64,height:64,borderRadius:8}}/>
         <View style={{flex:1,gap:7}}>
           <Text style={{fontSize:20,lineHeight:29,fontWeight:'600',color:colors.ink}} numberOfLines={1}>{current?computerName(current,client.computers):'选择电脑'}</Text>
@@ -101,29 +98,20 @@ export function MeTab({client,active,control,path,go,pair}:{
             <Text style={[s.caption,{color:colors.soft}]}>{client.online?'已连接':client.connectionInfo[0]}</Text>
           </View>
         </View>
-        <View style={{alignItems:'center',gap:17,paddingTop:6}}>
-          <Pressable accessibilityLabel="扫码配对" hitSlop={8} onPress={pair}><Icon name="qrcode" color={colors.blue} weight="regular"/></Pressable>
-          <Icon name="chevron.right" color={colors.dim} size={12}/>
-        </View>
+        <Icon name="chevron.right" color={colors.dim} size={12}/>
       </Pressable>
       {row('控制电脑','desktopcomputer',colors.green,remoteLabel(current),()=>current?control(current.deviceId):show(lines))}
       <View style={{backgroundColor:colors.surface}}>
         {row(usage,'chart.pie',colors.amber,quota?quota.rows[0].window+' 剩余 '+quota.rows[0].remaining+'%':'')}
         {divider}
-        {row(lines,'waveform.path.ecg',colors.classify,current?path+' · Wire v'+client.protocolVersion:'')}
-        {divider}
-        {row('配对其他电脑','viewfinder',colors.green,'',pair)}
-        {divider}
-        {row(archived,'archivebox',colors.red)}
+        {row('配对新电脑','viewfinder',colors.green,'',pair)}
       </View>
       {row(about,'gearshape',colors.classify,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
     </ScrollView>
-    {page===archived?<View style={[StyleSheet.absoluteFill,{backgroundColor:colors.page}]}>
-      <ChatList client={client} go={go} back={close} scope={{title:archived,archived:true}}/>
-    </View>:!!page && <Sheet title={page} close={close}>
+    {!!page && <Sheet title={page} close={close}>
       {page===usage && (quota && model?<QuotaDetails rows={quota.rows} name={routeName(local.catalog,model.routeId)}/>:<Text style={s.muted}>暂无额度数据</Text>)}
       {page===lines && <View style={{gap:12}}>{client.computers.map(computer=>
-        <ComputerCard key={computer.deviceId} client={client} computer={computer} remote={()=>{close();control(computer.deviceId)}}/>)}</View>}
+        <ComputerCard key={computer.deviceId} client={client} computer={computer}/>)}</View>}
       {page===about && <View style={s.card}>
         <Text style={s.text}>Clef iOS {Constants.nativeAppVersion} ({Constants.nativeBuildVersion})</Text>
         {client.hostVersion && <Text style={s.text}>Clef Mac {client.hostVersion.version} ({client.hostVersion.build})</Text>}

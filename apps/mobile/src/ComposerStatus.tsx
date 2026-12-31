@@ -52,7 +52,7 @@ function QuickQuestion({client,session,quick}:{client:Client,session:Session,qui
 }
 
 export function ComposerStatus({client,session,id,quick,external,connection}:{
-  client:Client,session?:Session,id:string,quick?:Quick,external?:ReactElement,connection():void
+  client:Client,session?:Session,id:string,quick?:Quick,external?:boolean,connection():void
 }) {
   const {height} = useWindowDimensions()
   const readOnly = client.device?.access==='readOnly'
@@ -60,14 +60,13 @@ export function ComposerStatus({client,session,id,quick,external,connection}:{
     (client.showQuestions(session) || !['form','question'].includes(r.decision.prompt.kind)))
   const queue = external ? [] : queueEntries(client,id,session)
   const rows:ReactElement[]=[]
-  if (!client.online && !external) rows.push(<Pressable key="offline" style={[s.row,{gap:8,minHeight:44}]}
+  if (!client.online) rows.push(<Pressable key="offline" style={[s.row,{gap:8,minHeight:44}]}
     accessibilityRole="button" accessibilityHint="查看连接状态或重试" onPress={connection}>
     <Icon name={client.reconnecting || client.connecting ? 'clock' : 'wifi.slash'} size={16} color={colors.muted}/>
-    <Text style={[s.caption,{flex:1}]}>{client.reconnecting && !client.recovering ? '正在重新连接…' : client.connectionInfo[0]}{!readOnly && !client.reconnecting && !client.connecting ? '，连上后发送' : ''}</Text><Icon name="chevron.right" size={12} color={colors.muted}/>
+    <Text style={[s.caption,{flex:1}]}>{client.reconnecting && !client.recovering ? '正在重新连接…' : client.connectionInfo[0]}{!external && !readOnly && !client.reconnecting && !client.connecting ? '，连上后发送' : ''}</Text><Icon name="chevron.right" size={12} color={colors.muted}/>
   </Pressable>)
-  if (external) rows.push(external)
-  else if (readOnly) rows.push(<Text key="access" style={[s.caption,{padding:12}]}>这台手机仅可查看</Text>)
-  else if (client.online && !client.local.catalog.routes) rows.push(<Text key="legacy" style={[s.caption,{padding:8}]}>连接新版电脑端可查看完整模型、执行过程和附件。</Text>)
+  if (!external && readOnly) rows.push(<Text key="access" style={[s.caption,{padding:12}]}>这台手机仅可查看</Text>)
+  else if (!external && client.online && !client.local.catalog.routes) rows.push(<Text key="legacy" style={[s.caption,{padding:8}]}>连接新版电脑端可查看完整模型、执行过程和附件。</Text>)
   if (session) {
     for (const {decision} of requests) rows.push(<Request key={JSON.stringify(decisionKey(decision))} client={client} request={decision} session={session}/>)
     if (quick) rows.push(<QuickQuestion key={quick.key} client={client} session={session} quick={quick}/>)

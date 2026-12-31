@@ -1,6 +1,6 @@
 import { confirmDelete } from './delete'
-import { useEffect, useRef, useState, useMemo, useDeferredValue } from 'react'
-import { Alert, Animated, Keyboard, Modal, PanResponder, StyleSheet, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
+import { useCallback, useEffect, useRef, useState, useMemo, useDeferredValue } from 'react'
+import { Alert, Keyboard, Modal, ScrollView, useWindowDimensions, StyleSheet, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import type { SearchHit } from '@clef/contracts'
 import { SearchHits } from './SearchHits'
@@ -22,39 +22,34 @@ type Entry = GroupEntry | { heading: string } | { hits: SearchHit[], title: stri
 const headingStyle = { fontSize: 13, fontWeight: '600' as const, color: colors.muted, lineHeight: 19 }
 const rowHeight = sizes.drawerRow
 
-export type Scope={title:string,project?:string,group?:string,archived?:boolean,editing?:boolean,temporary?:boolean}
+export type Scope={title:string,project?:string,group?:string,archived?:boolean,editing?:boolean,temporary?:boolean,discovered?:boolean}
 type Props={
   client:Client, scope?:Scope, back?():void, go(id:string,turn?:string):void, create?(project?:string):void,
   pair?():void, remote?():void, path?:string, connection?():void
 }
 
-function Swipe({children,pinned,pin,move,archive}:{
-  children:React.ReactNode,pinned:boolean,pin():void,move():void,archive():void
+function Swipe({children,pinned,pin,move,archive,openRowRef}:{
+  children:React.ReactNode,pinned:boolean,pin():void,move():void,archive():void,openRowRef:React.RefObject<(()=>void)|undefined>
 }){
-  const x=useRef(new Animated.Value(0)).current
-  const open=useRef(false)
-  function reveal(value:boolean){
-    open.current=value
-    Animated.timing(x,{toValue:value?-192:0,duration:160,useNativeDriver:true}).start()
-  }
-  const pan=useMemo(()=>PanResponder.create({
-    onMoveShouldSetPanResponderCapture:(_,g)=>Math.abs(g.dx)>8 && Math.abs(g.dx)>Math.abs(g.dy)*1.5 && (open.current || g.dx<0),
-    onPanResponderMove:(_,g)=>x.setValue(Math.min(0,Math.max(-192,(open.current?-192:0)+g.dx))),
-    onPanResponderRelease:(_,g)=>reveal(g.dx< -40 || g.vx<-.5),
-    onPanResponderTerminate:()=>reveal(false),
-  }),[])
-  return <View style={{overflow:'hidden'}} {...pan.panHandlers}>
-    <View style={{position:'absolute',right:0,top:0,bottom:0,flexDirection:'row'}}>
-      {([[pinned?'取消置顶':'置顶',colors.pin,pin],['分类',colors.classify,move],['归档',colors.amber,archive]] as const).map(([label,color,press])=>
-        <Pressable key={label} style={[s.tap,{backgroundColor:color,width:64}]} onPress={()=>{reveal(false);press()}}>
-          <Text style={{fontSize:15,color:'white'}}>{label}</Text>
-        </Pressable>)}
-    </View>
-    <Animated.View style={{transform:[{translateX:x}]}}>{children}</Animated.View>
-  </View>
+  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const {width}=useWindowDimensions()
+  const close=useCallback(()=>scroll.current?.scrollTo({x:0,animated:true}),[])
+  return <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} bounces={false}
+    snapToOffsets={[0,192]} decelerationRate="fast" directionalLockEnabled nestedScrollEnabled keyboardShouldPersistTaps="handled"
+    onScrollBeginDrag={()=>{
+      if(openRowRef.current!==close)openRowRef.current?.()
+      openRowRef.current=close
+    }}>
+    <View style={{width}}>{children}</View>
+    {([[pinned?'取消置顶':'置顶',colors.pin,pin],['分类',colors.classify,move],['归档',colors.amber,archive]] as const).map(([label,color,press])=>
+      <Pressable key={label} style={[s.tap,{backgroundColor:color,width:64}]} onPress={()=>{close();openRowRef.current=undefined;press()}}>
+        <Text style={{fontSize:15,color:'white'}}>{label}</Text>
+      </Pressable>)}
+  </ScrollView>
 }
 
 export function ChatList({client,scope,back,go,create,pair,remote,path,connection}:Props){
+  const openRowRef=useRef<(()=>void)|undefined>(undefined)
   const [sub,enter]=useState<Scope>()
   const [plus,showPlus]=useState(false)
   const [receipts,showReceipts]=useState(false)
@@ -74,6 +69,7 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
   const [, tick] = useState(0)
   const { local } = client
   const summary=client.visibleSummary
+  const teams=useMemo(()=>new Set(summary.sessions.filter(r=>r.parentSessionId && !r.continuation).map(r=>r.parentSessionId)),[summary])
   const { projects } = local.catalog
   const folders = local.folders ?? {}
   const chats = local.chats ?? {}
@@ -97,11 +93,14 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
   const list = useMemo(()=>{
   const list: Entry[] = []
   const bySession=groupHits(hits)
-  for (const group of homeSections(groups,mode,!scope && !searching && local.autoCollapse!==false)) {
-    if(scope?.group && group.key!==scope.group)continue
+  const home=!searching && (!scope || !!scope.group)
+  const sections=homeSections(groups,mode,home && local.autoCollapse!==false,home?now:undefined)
+  const shown=scope?.group ? homeSections(sections.filter(g=>g.key===scope.group),mode,false) : sections
+  for (const group of shown) {
     if (group.collapsed || !searching && !group.pinned && mode!=='none' && (!scope || editing))list.push({group})
     if (!group.collapsed) for (const chat of group.rows) {
       if(scope?.project && (chat.project!==scope.project || chat.row.discovered))continue
+      if(scope?.discovered && !chat.row.discovered)continue
       if(scope?.temporary && !chat.row.temporary)continue
       const snippets=bySession.get(chat.row.session)?.filter(h=>h.source!=='title')
       list.push({ group, chat, snippets })
@@ -209,7 +208,8 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
         onPress={()=>!chat ? enter({title,group:group.key}) : editing && changeable ? options() : go(session)}
         onLongPress={changeable?options:undefined} accessibilityActions={changeable?[{name:'showMenu',label:'聊天选项'}]:[]}
         onAccessibilityAction={changeable?()=>options():undefined}>
-        <Avatar size={48} route={getProvider(latest.row)} group={!chat && !external} external={external}
+        <Avatar size={48} route={getProvider(latest.row)} group={!chat && group.key!=='external'} external={external}
+          team={!!chat && !external && teams.has(session)}
           dot={chat?chat.waiting:group.rows.some(r=>r.waiting)}/>
         <View style={{flex:1,height:rowHeight,gap:4,justifyContent:'center',paddingRight:16,borderColor:colors.line,borderBottomWidth:divider ? .5 : 0}}>
           <View style={[s.row,{gap:6}]}>
@@ -227,7 +227,7 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
       {drag?.to===session && drag.id!==session && <View style={{position:'absolute',left:0,right:0,height:2,backgroundColor:colors.accent,...(drag.after?{bottom:0}:{top:0})}}/>}
     </View>
     return <>
-      {changeable && !editing && !archived ? <Swipe key={session} pinned={pinned} pin={()=>client.pin(session,!pinned)}
+      {changeable && !editing && !archived ? <Swipe key={session} openRowRef={openRowRef} pinned={pinned} pin={()=>client.pin(session,!pinned)}
         move={()=>{select(session);setMenu('移动到分组')}} archive={()=>client.archive(session,true)}>{content}</Swipe>:content}
       {!!entry.snippets?.length && <SearchHits key={query+'/'+session} hits={entry.snippets} choose={hit=>go(hit.sessionId,hit.turnId)}/>}
     </>

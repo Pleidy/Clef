@@ -11,13 +11,13 @@ import { Glass, Icon, s, Tap } from './ui'
 export type Bars = {top:number,bottom:number}
 export const ReadingBars=createContext<Bars|undefined>(undefined)
 
-export function Dock({children,top,measure,readOnly=false}:{
-  children:ReactNode,top:number,measure(height:number):void,readOnly?:boolean
+export function Dock({children,top,measure}:{
+  children:ReactNode,top:number,measure(height:number):void
 }) {
   const safe=useSafeAreaInsets()
   const {height}=useWindowDimensions()
   const {keyboard,inset}=useKeyboardInset()
-  const paddingBottom=composerInset(safe.bottom)+(readOnly?12:0)
+  const paddingBottom=composerInset(safe.bottom)
   const lift=Math.max(0,keyboard-paddingBottom)
   const bottom=inset.interpolate({
     inputRange:[paddingBottom,height],outputRange:[0,height-paddingBottom],extrapolateLeft:'clamp'

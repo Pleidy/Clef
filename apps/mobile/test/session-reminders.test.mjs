@@ -10,6 +10,7 @@ vi.mock('react',async load=>{
   return {...react,useSyncExternalStore:(subscribe,get)=>react.useSyncExternalStore(subscribe,get,get)}
 })
 vi.mock('react-native',()=>({
+  useWindowDimensions:()=>({width:390}),
   DynamicColorIOS:({light})=>light,
   View:({children})=>createElement('div',null,children),
   Text:({children})=>createElement('span',null,children),
@@ -18,6 +19,7 @@ vi.mock('react-native',()=>({
 vi.mock('../src/TurnTasks',()=>({useTurnTasks:()=>({})}))
 vi.mock('../src/Reader',()=>({Reader:({children})=>children,
   useDisclosure:()=>[false,vi.fn()],useRound:()=>({expanded:true}),useReadingModal:vi.fn()}))
+vi.mock('../src/Avatar',()=>({Avatar:()=>null}))
 vi.mock('../src/Activity',()=>({Attachments:()=>null}))
 vi.mock('../src/Outgoing',()=>({Outgoing:()=>null}))
 vi.mock('../src/Acknowledgement',()=>({Acknowledgement:()=>'已了解'}))

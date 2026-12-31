@@ -181,7 +181,7 @@ export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?:
             <Text style={[s.response, { color: colors.muted, minWidth: 14, textAlign: 'center' }]}>
               {item.task ? item.checked ? '☑' : '☐' : t.ordered ? Number(t.start) + j + '.' : depth ? '◦' : '•'}
             </Text>
-            <View style={{ flex: 1 }}><Blocks tokens={item.tokens} depth={depth + 1} onLink={onLink}/></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Blocks tokens={item.tokens} depth={depth + 1} onLink={onLink}/></View>
           </View>)}
         </View>
         default: return <Text key={i} {...actions} style={s.response}>{inline([t], onLink)}</Text>

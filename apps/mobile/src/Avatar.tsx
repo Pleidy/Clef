@@ -1,16 +1,24 @@
 import { Image, View } from 'react-native'
 import { colors } from './theme'
-import { Icon } from './ui'
 
-export function Avatar({route='',size=40,user,external,dot,group}:{
-  route?:string,size?:number,user?:boolean,external?:boolean,dot?:boolean,group?:boolean
+const codex=require('../assets/avatars/codex.png')
+const claude=require('../assets/avatars/claude.png')
+const antigravity=require('../assets/avatars/antigravity.png')
+const gemini=require('../assets/avatars/gemini.png')
+const agents=[codex,claude,antigravity,gemini]
+
+export function Avatar({route='',size=40,user,external,dot,group,team}:{
+  route?:string,size?:number,user?:boolean,external?:boolean,dot?:boolean,group?:boolean,team?:boolean
 }){
-  const claude=route.toLowerCase().includes('claude')
-  const backgroundColor=user?'#E89B5A':group?'#FFFFFF':external?'#3B4357':claude?'#D97757':'#1B82F6'
+  const name=route.toLowerCase()
+  const source=user?require('../assets/avatars/user.png'):group?require('../icon.png'):external?require('../assets/avatars/external.png'):
+    name.includes('claude')?claude:name==='agy'||name.includes('antigravity')?antigravity:name.includes('gemini')?gemini:codex
   const box={width:size,height:size,borderRadius:size>=48?6:5}
-  return <View style={[box,{backgroundColor,alignItems:'center',justifyContent:'center'}]}>
-    {group ? <Image source={require('../icon.png')} style={box}/> :
-      <Icon name={user?'person.fill':external?'terminal':claude?'sun.max.fill':'terminal.fill'} size={size*.46} color="white"/>}
+  const tile=(size-6)/2
+  return <View style={box}>
+    {team?<View style={[box,{backgroundColor:colors.active,flexDirection:'row',flexWrap:'wrap',padding:2,gap:2}]}>
+      {agents.map((image,i)=><Image key={i} source={image} style={{width:tile,height:tile,borderRadius:3}}/>)}
+    </View>:<Image source={source} style={box}/>}
     {dot && <View style={{position:'absolute',width:10,height:10,right:-3,top:-3,borderRadius:5,
       borderWidth:1.5,borderColor:colors.surface,backgroundColor:colors.red}}/>}
   </View>

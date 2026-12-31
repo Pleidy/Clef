@@ -283,7 +283,7 @@ function Screens() {
         <ScrollView contentContainerStyle={{gap:12,padding:12}}><Decisions client={client}/></ScrollView>
       </View>
       <View style={{flex:1,display:tab==='我'?'flex':'none'}}>
-        <MeTab client={client} active={tab==='我' && !chatting} path={path} control={control} pair={()=>pair()} go={onLink}/>
+        <MeTab client={client} active={tab==='我' && !chatting} path={path} control={control} pair={()=>pair()}/>
       </View>
       <TabBar tab={tab} select={setTab} pending={pending} bottom={safe.bottom}/>
     </View>

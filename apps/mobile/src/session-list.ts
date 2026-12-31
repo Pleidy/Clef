@@ -229,11 +229,23 @@ export function groupHits(hits:SearchHit[]) {
   return sessions
 }
 
-export function homeSections(groups:Section[], mode:ListView['mode'], autoCollapse=true) {
-  return groups.filter(group=>group.rows.length).map(group=>{
-    const collapsed=autoCollapse && mode!=='none' && !group.pinned && group.rows.length>3
-    return {...group,collapsed}
-  })
+const IDLE_MS = 24 * 60 * 60 * 1000
+
+export function homeSections(groups:Section[], mode:ListView['mode'], autoCollapse=true, now?:Date) {
+  const sections:Section[]=[]
+  const idle:ListChat[]=[]
+  for(const group of groups){
+    const rows=now && !group.pinned ? group.rows.filter(item=>{
+      if(!item.running && !item.waiting && (!item.at || now.getTime()-item.at>=IDLE_MS)){
+        idle.push(item)
+        return false
+      }
+      return true
+    }) : group.rows
+    if(rows.length)sections.push({...group,rows,collapsed:autoCollapse && mode!=='none' && !group.pinned && rows.length>3})
+  }
+  if(idle.length)sections.push({key:'idle',name:'空闲会话',rows:idle,collapsed:true})
+  return sections
 }
 
 export const canClassify = (row:Session) => !row.discovered

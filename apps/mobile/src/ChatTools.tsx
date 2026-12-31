@@ -1,6 +1,5 @@
 import { TurnSummarySheet } from './TurnSummarySheet'
 import { bodyTurns } from './conversation'
-import { Avatar } from './Avatar'
 import { colors } from './theme'
 import { SearchHits } from './SearchHits'
 import { groupHits, stateLabel } from './session-list'
@@ -158,6 +157,8 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
   const visible=row && client.timeline && (page.kind==='details'||page.kind==='summary') ? bodyTurns(client.timeline,row,client.local.prompts) : []
   if(page.kind==='summary'||section==='对话记录')return <TurnSummarySheet client={client} turns={visible} info={info}
     close={close} back={section?back:undefined} go={turn=>{close();go(id,turn)}}/>
+  const group={backgroundColor:colors.surface,borderRadius:10,paddingHorizontal:8,overflow:'hidden' as const}
+  const divider=<View style={{height:.5,marginLeft:7,backgroundColor:colors.line}}/>
   return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文字'||page.kind==='details'}
     anchor={menu && page.anchor ? {...page.anchor,bars} : undefined} back={section||diff||preview||merge||convert?back:undefined}>
     {!!error&&<Text style={[s.muted,{padding:12}]}>{error}</Text>}
@@ -182,7 +183,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
         <Button danger disabled={!can||active(row)||!!row.closed||!preview.ref} title={preview.action.kind==='undo'?'确认撤销文件改动':'确认回退会话'} onPress={()=>action({...preview.action,previewRef:preview.ref})}/>
       </View>:convert?<View style={{gap:8}}><TextInput placeholderTextColor={muted} autoFocus maxLength={80} placeholder="项目名称" value={name} onChangeText={rename} style={s.input}/>
         <Button title="确认转为项目" disabled={!name.trim()} onPress={()=>action({kind:'convertProject',session:id,name:name.trim()})}/></View>:
-      page.kind==='delegate'||section==='派发子会话'?<Assign client={client} session={row} initial={page.text} send={jobs=>action({kind:'delegate',session:id,attempt:row.attempt,jobs})}/>:
+      page.kind==='delegate'?<Assign client={client} session={row} initial={page.text} send={jobs=>action({kind:'delegate',session:id,attempt:row.attempt,jobs})}/>:
       section==='选择文字'?<View style={{gap:14}}><Copy text={text} label="复制全文"/><Text selectable style={s.text}>{text}</Text></View>:
       section==='撤销与回退'?<>
         {undo&&focus&&<Option next icon="arrow.uturn.backward" title="撤销文件改动" detail="保留对话" onPress={()=>action({kind:'undo',session:id,turn:focus})}/>}
@@ -215,56 +216,49 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
           {can&&pending.length>0&&<Option title={'审阅并批量合并 · '+pending.length} onPress={()=>merging(true)}/>}
           {can&&!peers.some(active)&&!pending.length&&<Option title="结案当前批次" onPress={()=>prompt('确认结案？','尚未结束的任务会阻止结案。',()=>action({kind:'finishRun',session:id,attempt:row.attempt}))}/>}
       </View>:<View style={{gap:8}}>
-        <View style={[s.wrap,{backgroundColor:colors.surface,padding:14,gap:12}]}>
-          {client.summary.sessions.filter(r=>r.session===id || r.session===row.parentSessionId || r.parentSessionId===id).map(r=>
-            <Pressable key={r.session} style={{width:64,alignItems:'center',gap:6}} onPress={()=>go(r.session)}>
-              <Avatar size={48} route={r.execution?.routeId ?? r.provider} external={r.external}/>
-              <Text style={s.caption} numberOfLines={1}>{r.parentSessionId?r.title:'主会话'}</Text>
-            </Pressable>)}
-          {can&&!row.closed&&<Pressable style={{width:64,alignItems:'center',gap:6}} onPress={()=>visit('派发子会话')}>
-            <View style={{width:48,height:48,borderWidth:1,borderColor:colors.line,borderRadius:5,alignItems:'center',justifyContent:'center'}}>
-              <Text style={s.title}>＋</Text>
+        <View style={group}>
+          {client.online && client.selected===id && !!client.branch && <>
+            <View style={[s.option,{paddingHorizontal:7}]}>
+              <Text style={s.text}>Git 分支</Text>
+              <Text selectable style={[s.mono,{flex:1,textAlign:'right'}]}>{client.branch}</Text>
+              <Copy text={client.branch} label="复制分支名"/>
             </View>
-            <Text style={s.caption}>派发</Text>
-          </Pressable>}
-        </View>
-        <View style={{backgroundColor:colors.surface,paddingHorizontal:8}}>
-          {client.online && client.selected===id && !!client.branch && <View style={s.option}>
-            <Text style={s.text}>Git 分支</Text>
-            <Text selectable style={[s.mono,{flex:1,textAlign:'right'}]}>{client.branch}</Text>
-            <Copy text={client.branch} label="复制分支名"/>
-          </View>}
-          <View style={s.line}/>
-          <View style={s.option}>
+            {divider}
+          </>}
+          <View style={[s.option,{paddingHorizontal:7}]}>
             <Text style={s.text}>执行端与模型</Text>
             <View style={[s.col,{alignItems:'flex-end'}]}>
               <Text selectable style={s.muted}>{[routeName(client.local.catalog,routeId),row.execution?.model,row.execution?.effort].filter(Boolean).join(' · ')}</Text>
               {info && <Text style={s.caption}>上下文 {compactTokens(info.context?.contextUsed)} / {compactTokens(info.context?.contextLimit)}</Text>}
             </View>
           </View>
-          {info && <Text style={s.caption}>输入 {compactTokens(info.totals?.input)} · 输出 {compactTokens(info.totals?.output)} · 用时 {info.totals?.durationMs!=null?duration(Math.round(info.totals.durationMs/1000)):'—'}</Text>}
-          {row.external&&<Text style={s.muted}>外部主会话 · 在原客户端占用期间仅可查看。</Text>}
+          {info && <Text style={[s.caption,{marginHorizontal:7,marginBottom:10}]}>输入 {compactTokens(info.totals?.input)} · 输出 {compactTokens(info.totals?.output)} · 用时 {info.totals?.durationMs!=null?duration(Math.round(info.totals.durationMs/1000)):'—'}</Text>}
+          {row.external&&<Text style={[s.muted,{marginHorizontal:7,marginBottom:10}]}>外部主会话 · 在原客户端占用期间仅可查看。</Text>}
         </View>
-        <View style={{backgroundColor:colors.surface,paddingHorizontal:8}}>
-          {connected&&<Option next title="搜索当前会话" onPress={()=>visit('搜索当前会话')}/>}
-          {!!visible.length&&<Option next title={'对话记录 ('+visible.length+')'} onPress={()=>visit('对话记录')}/>}
-          {childrenList&&<Option next title="子会话" onPress={()=>dismiss(childrenList)}/>}
-          {connected&&peers.length>0&&<Option next title={'任务管理 ('+peers.length+')'} onPress={()=>visit('任务管理')}/>}
-          {row.temporary&&can&&!row.closed&&<Option next title="转为项目" onPress={()=>converting(true)}/>}
+        <View style={group}>
+          {[
+            connected&&<Option next title="搜索当前会话" onPress={()=>visit('搜索当前会话')}/>,
+            !!visible.length&&<Option next title={'对话记录 ('+visible.length+')'} onPress={()=>visit('对话记录')}/>,
+            childrenList&&<Option next title="子会话" onPress={()=>dismiss(childrenList)}/>,
+            connected&&peers.length>0&&<Option next title={'任务管理 ('+peers.length+')'} onPress={()=>visit('任务管理')}/>,
+            row.temporary&&can&&!row.closed&&<Option next title="转为项目" onPress={()=>converting(true)}/>,
+          ].filter(Boolean).map((item,i)=><View key={i}>{i>0&&divider}{item}</View>)}
         </View>
-        <View style={{backgroundColor:colors.surface,paddingHorizontal:8}}>
+        <View style={group}>
           {client.device?.access!=='readOnly' && !row.discovered && <>
-            <View style={s.option}>
-              <Text style={[s.text,{flex:1}]}>置顶聊天</Text>
+            <View style={[s.row,{height:56,paddingHorizontal:7,justifyContent:'space-between'}]}>
+              <Text style={s.text}>置顶聊天</Text>
               <Switch accessibilityLabel="置顶聊天" trackColor={{true:colors.green}} value={!!client.local.chats?.[id]?.pinned}
                 onValueChange={value=>client.pin(id,value)}/>
             </View>
+            {divider}
             <Option next title={client.local.chats?.[id]?.archived?'取消归档':'归档会话'} onPress={()=>{client.archive(id,!client.local.chats?.[id]?.archived);close()}}/>
+            {divider}
           </>}
           <Option next title="复制会话链接" onPress={()=>copy('clef://session/'+id)}/>
-          {can&&<Option next title="导出会话" onPress={()=>visit('导出会话')}/>}
+          {can&&<>{divider}<Option next title="导出会话" onPress={()=>visit('导出会话')}/></>}
         </View>
-        {can&&<Pressable style={[s.tap,{backgroundColor:colors.surface,minHeight:56}]} onPress={()=>confirmDelete(client,row,close)}>
+        {can&&<Pressable style={[s.tap,group,{minHeight:56}]} onPress={()=>confirmDelete(client,row,close)}>
           <Text style={[s.text,{color:colors.red}]}>永久删除会话</Text>
         </Pressable>}
         {can&&row.state==='failed'&&(!focus||focus===row.currentTurn)&&<Button title="重试失败任务" onPress={()=>prompt('重试失败任务？','将重新执行上次失败的任务。',()=>action({kind:'retry',session:id,attempt:row.attempt}))}/>}

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
+import { useRef, useState, type ReactNode, type Ref } from 'react'
 import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native'
 import type { Client } from './client'
 import { primaryAction, sendMode } from './conversation'
@@ -19,14 +19,15 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
   model?():void
   importing?:boolean
   client:Client,session?:Session,id:string,field:TextInputProps,input?:Ref<React.ComponentRef<typeof TextInput>>,attachments?:ReactNode,
-  add?:ReactNode,children:ReactNode,quick?:Quick,external?:ReactElement,connection():void,
+  add?:ReactNode,children:ReactNode,quick?:Quick,external?:boolean,connection():void,
   disabled:boolean,send():void,steer?():void,hint?:string
 }) {
   const {height,fontScale} = useWindowDimensions()
   const voice = useDictation(client, id, field)
   const card = useRef<React.ComponentRef<typeof View>>(null)
   const [menu,position] = useState<number>()
-  const action = importing ? 'disabled' : primaryAction(!!session && active(session) && client.canDecide, !disabled, !!session && client.stopping(session))
+  const task = external ? undefined : session
+  const action = importing ? 'disabled' : primaryAction(!!task && active(task) && client.canDecide, !disabled, !!task && client.stopping(task))
   const stopping = action==='stopping'
   const stop = () => confirmStop(client,session)
   const stopPrimary = action==='stop'
@@ -51,18 +52,22 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
     </View>
     <View ref={card} collapsable={false} style={[s.capsule,voice.state && {flexDirection:'column',alignItems:'stretch'}]}>
       {voice.state ? <DictationBar {...voice}>{stopButton}</DictationBar> : <>
-      {voice.enabled && <Tap accessibilityLabel="语音输入" style={[s.navButton,{width:34,height:40}]} onPress={voice.start}>
+      {(voice.enabled || external) && <Tap accessibilityLabel="语音输入" disabled={!voice.enabled}
+        style={[s.navButton,{width:34,height:40},!voice.enabled && {opacity:0.35}]} onPress={voice.start}>
         <Icon name="mic.circle" size={28}/>
       </Tap>}
-      <View style={s.fieldBox}>
+      <View style={[s.fieldBox,external && field.editable===false && {opacity:0.35}]}>
         <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.dim} {...field}
           selection={voice.restore} onSelectionChange={event=>voice.select(event.nativeEvent.selection)}
           style={s.field}/>
       </View>
-      {model && action==='disabled' && !importing && <Tap accessibilityLabel="模型与权限" style={[s.navButton,{width:34,height:40}]} onPress={model}>
+      {(model || external) && action==='disabled' && !importing && <Tap accessibilityLabel="模型与权限" disabled={external}
+        style={[s.navButton,{width:34,height:40},external && {opacity:0.35}]} onPress={model}>
         <Icon name="square.3.layers.3d" size={25}/>
       </Tap>}
-      {add}
+      {external ? <Tap disabled accessibilityLabel="添加内容" style={[s.navButton,{width:34,height:40,opacity:0.35}]}>
+        <Icon name="plus.circle" size={28}/>
+      </Tap> : add}
       {stopButton}
       {action!=='disabled' && <Tap accessibilityLabel={label} style={[s.tap,{minHeight:40}]} disabled={stopping}
         onPress={stopPrimary ? stop : immediate ? steer : send} onLongPress={longPress ? choose : undefined}

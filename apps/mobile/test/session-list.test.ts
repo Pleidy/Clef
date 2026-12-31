@@ -139,3 +139,21 @@ it('collapses only groups with more than three unpinned rows and excludes discov
   expect(canClassify(external)).toBe(false)
   expect(canClassify(rows[0])).toBe(true)
 })
+
+it('collects idle chats after 24 hours before collapsing groups and expands the full idle list',()=>{
+  const local=fixture()
+  local.chats={pin:{pinned:true}}
+  const cutoff=now.getTime()-24*60*60*1000
+  const {groups}=show(local,[
+    chat('pin'),chat('running',{state:'running'}),chat('waiting',{state:'failed'}),
+    chat('recent',{updatedAt:cutoff+1}),chat('day',{updatedAt:cutoff}),
+    chat('old',{updatedAt:day(2),projectId:'b'}),chat('unknown',{projectId:'b'}),
+  ])
+  expect(homeSections(groups,'project').map(g=>g.key)).toEqual(['pins','project/a','project/b'])
+  const sections=homeSections(groups,'project',true,now)
+  expect(sections.map(g=>[g.key,g.collapsed])).toEqual([['pins',false],['project/a',false],['idle',true]])
+  expect(sections[1].rows.map(r=>r.title).sort()).toEqual(['recent','running','waiting'])
+  const [idle]=homeSections(sections.filter(g=>g.key==='idle'),'project',false)
+  expect(idle.collapsed).toBe(false)
+  expect(idle.rows.map(r=>r.title).sort()).toEqual(['day','old','unknown'])
+})

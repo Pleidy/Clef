@@ -11,6 +11,7 @@ import { Gallery } from './Pictures'
 import { Attachments } from './Activity'
 import { counts, FileChanges } from './FileChanges'
 import { Response } from './Markdown'
+import { parseMessage } from './reading'
 import { Failure, Entry, Prompt, ReplyFooter, SteerLabel, type MessageMenu } from './MessageTools'
 import { Running } from './Running'
 import { ChecklistCard, ChecklistRows } from './Checklist'
@@ -252,15 +253,24 @@ export const Process=memo(function Process(data:Props) {
   const provider=row?.execution?.routeId ?? row?.provider
   const nickname=[provider && routeName(client.local.catalog,provider),row?.execution?.model].filter(Boolean).join(' · ')
   const wide=!!(turn.fileCount || turn.checklist || text.includes('```') || activity?.assets.length)
+  const {width:screenWidth}=useWindowDimensions()
+  const maxBubble=Math.max(200,Math.min(wide?296:262,screenWidth-12*2-40-10-12))
+  // Rich content needs a fixed width on the first FlashList measurement.
+  const short=turn.status==='completed' && !data.tasks && !records.length &&
+    !wide && !round.heading && !groups.size && !plan && !data.deliveries &&
+    !text.includes('\n') && text.length<=36 && turn.segments.length===1
+  const paragraph=short && parseMessage(text)[0]
+  const compact=paragraph && paragraph.type==='paragraph' && paragraph.tokens?.every(t=>t.type==='text')
   const blocks:ReactNode[]=[]
   let parts:ReactNode[]=[]
   function bubble(){
     if(!parts.length)return
     blocks.push(<View key={'agent'+blocks.length} style={[s.row,{alignItems:'flex-start',gap:10}]}>
       <Avatar route={provider} external={row?.external}/>
-      <View style={{flexShrink:1,gap:4,maxWidth:wide?296:255}}>
+      <View style={{flexShrink:1,gap:4,maxWidth:maxBubble}}>
         {!!nickname && <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:14}]}>{nickname}</Text>}
-        <View style={{alignSelf:'flex-start',maxWidth:'100%',backgroundColor:colors.surface,borderRadius:5,paddingHorizontal:12,paddingVertical:9,gap:6}}>
+        <View style={[{backgroundColor:colors.surface,borderRadius:5,paddingHorizontal:12,paddingVertical:9,gap:6},
+          compact?{alignSelf:'flex-start',maxWidth:maxBubble}:{width:maxBubble}]}>
           <View style={[s.tail,{left:-3.5,backgroundColor:colors.surface}]}/>
           {parts}
         </View>

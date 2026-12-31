@@ -78,7 +78,7 @@ export function ProjectsTab({client,go,create}:{client:Client,go(id:string):void
   }
   const archive=()=>enter({title:'已归档会话',archived:true})
   const strategy=view.mode==='none'?'不分组':'按'+labels[view.mode]+(local.autoCollapse===false?' · 全部展开':' · >3 自动收缩')
-  const sections=homeSections(groups,view.mode,local.autoCollapse)
+  const sections=homeSections(groups,view.mode,local.autoCollapse,new Date())
   const counts=new Map<string,number>()
   for(const group of groups)for(const item of group.rows)if(!item.row.discovered)counts.set(item.project,(counts.get(item.project)??0)+1)
   const action=(title:string,icon:SymbolName,press:()=>void,color?:typeof colors.green,detail='')=>
@@ -139,7 +139,7 @@ export function ProjectsTab({client,go,create}:{client:Client,go(id:string):void
     <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
       {action('分类与显示','slider.horizontal.3',display,undefined,strategy)}
       {action('临时工作区','folder',()=>enter({title:'临时工作区',temporary:true}),colors.amber)}
-      {action('发现的外部会话','arrow.up.right.square',()=>enter({title:'发现的外部会话',group:'external'}),colors.classify)}
+      {action('发现的外部会话','arrow.up.right.square',()=>enter({title:'发现的外部会话',discovered:true}),colors.classify)}
       {action('已归档会话','archivebox',archive,colors.accent,hidden?String(hidden):'')}
       <Text style={styles.label}>项目</Text>
       {visible.filter(id=>!category(id)).map(item)}
