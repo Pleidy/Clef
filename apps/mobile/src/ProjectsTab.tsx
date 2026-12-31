@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import type { Client } from './client'
 import type { Direct } from './direct'
 import { homeSections, isExternal, labels, moveChat, sessionList } from './session-list'
 import { policy } from './tasks'
 import { colors } from './theme'
 import { EmptyState, Icon, s, Tap, type SymbolName } from './ui'
+import { ProjectDeliverables } from './ProjectDeliverables'
+import { projectMemo, saveMemo } from './project-memos'
 import { ChatList, type Scope } from './ChatList'
 import { ViewOptions } from './DrawerMenu'
 import { Option, Sheet } from './Sheet'
@@ -17,7 +19,33 @@ const styles=StyleSheet.create({
   policy:{lineHeight:18,color:colors.muted,backgroundColor:colors.policy},
 })
 
-export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Direct,go(id:string):void,create(project?:string):void}){
+function ProjectMemo({project}:{project:string}){
+  const [memo,set]=useState(()=>projectMemo(project))
+  const [expanded,expand]=useState(true)
+  const [text,edit]=useState<string>()
+  const close=()=>edit(undefined)
+  return <View style={[s.card,{gap:6,padding:14}]}>
+    <View style={[s.row,{gap:6}]}>
+      <Pressable style={[s.row,{flex:1,gap:6}]} onPress={()=>expand(!expanded)} accessibilityState={{expanded}}>
+        <Icon name="note.text" size={18} color={colors.blue}/>
+        <Text style={s.drawerLabel}>项目协作备忘</Text>
+        <Icon name={expanded?'chevron.up':'chevron.down'} size={11} color={colors.dim}/>
+      </Pressable>
+      <Text style={s.caption}>自动附带</Text>
+      <Switch accessibilityLabel="自动附带项目备忘" value={memo?.autoAttach ?? false} trackColor={{true:colors.green}}
+        onValueChange={on=>set(saveMemo(project,memo?.text ?? '',on))}/>
+    </View>
+    {expanded && <Pressable style={[s.row,{paddingVertical:5}]} onPress={()=>edit(memo?.text ?? '')}>
+      <Text numberOfLines={2} style={[s.muted,{flex:1,color:memo?.text?colors.soft:colors.muted}]}>{memo?.text || '添加协作约定或项目约束'}</Text>
+      <Icon name="pencil" size={15} color={colors.dim}/>
+    </Pressable>}
+    {text!=null && <Sheet title="项目协作备忘" close={close} done={()=>{set(saveMemo(project,text.trim(),memo?.autoAttach ?? false));close()}}>
+      <TextInput multiline autoFocus value={text} onChangeText={edit} style={[s.input,{minHeight:150,textAlignVertical:'top'}]}/>
+    </Sheet>}
+  </View>
+}
+
+export function ProjectsTab({client,direct,go,create,active}:{active:boolean,client:Client,direct:Direct,go(id:string,turn?:string):void,create(project?:string):void}){
   const {local}=client
   const {projects}=local.catalog
   const {ids,name,groups,view,counts,hidden:macHidden}=useMemo(()=>sessionList(local,client.visibleSummary,'',false,new Date(),'全部',false,direct),
@@ -28,6 +56,7 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
   const [focused,focus]=useState(false)
   const searching=focused || !!query
   const [scope,enter]=useState<Scope>()
+  const [gallery,openGallery]=useState(false)
   const [menu,show]=useState('')
   const [choice,choose]=useState(view)
   const [collapse,toggle]=useState(true)
@@ -125,7 +154,18 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
         title={query.trim()?'没有匹配的项目':'暂无项目会话'}/>}
     </ScrollView>
     {scope && <View style={[StyleSheet.absoluteFill,{backgroundColor:colors.page}]}>
-      <ChatList direct={direct} scope={scope} back={()=>enter(undefined)} client={client} go={go} create={create}/>
+      {scope.project && gallery ? active && <ProjectDeliverables client={client} project={scope.project} title={scope.title}
+        back={()=>openGallery(false)} go={(id,turn)=>{openGallery(false);go(id,turn)}}>
+        <ProjectMemo project={scope.project}/>
+      </ProjectDeliverables> :
+        <ChatList direct={direct} scope={scope} back={()=>enter(undefined)} client={client} go={go} create={create}
+          header={scope.project && <View style={{padding:14,gap:10}}>
+            <ProjectMemo project={scope.project}/>
+            <Pressable style={[s.listRow,{borderRadius:12}]} onPress={()=>openGallery(true)}>
+              <Icon name="photo.on.rectangle" color={colors.blue} size={19}/>
+              <Text style={[s.text,{flex:1}]}>交付物</Text><Icon name="chevron.right" color={colors.dim} size={12}/>
+            </Pressable>
+          </View>}/>}
     </View>}
     {!!menu && <Sheet title={menu} close={close} disabled={form && !text.trim()}
       done={form?()=>update({[target]:{name:text.trim()}}):menu==='分类显示'?apply:undefined}>

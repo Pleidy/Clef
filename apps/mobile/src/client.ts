@@ -2,7 +2,7 @@ import { ConnectionCoordinator, type Route } from '@clef/client-runtime'
 import * as SecureStore from 'expo-secure-store'
 import { phoneNeeds } from './attention'
 import { reminderId, nearby, PROTOCOL_VERSION, WireFrame, type Decision, type DecisionResult, type Command } from '@clef/contracts'
-import { PHONE_GIT_VERSION, PHONE_SERVICES_VERSION, PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
+import { PhoneInsights, PHONE_GIT_VERSION, PHONE_SERVICES_VERSION, PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
 import { b64, randomId } from './crypto'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { utf8ToBytes } from '@noble/hashes/utils.js'
@@ -128,6 +128,7 @@ export class Client {
     if(this.selected===id)this.view(id,undefined,true)
   }
   readonly recentExternal=new Map<string,PhoneExternal & {position:import('./reading').ReadingPosition}>()
+  activities(session:string){return this.histories.get(session)?.activity.values()}
   private histories = new Map<string, Timeline>()
   private activityDirty = false
   private subscription?: string
@@ -463,6 +464,14 @@ export class Client {
   get contentEnabled() { return this.protocol >= 28 }
   get enhanced() { return this.protocol >= PHONE_TOOLS_VERSION }
   private pendingTools = new Map<string,(data:string,more:boolean,disconnected?:boolean)=>void>()
+  private insights?:{device:Client['device'],until:number,promise:Promise<PhoneInsights>}
+  modelInsights(){
+    if(this.insights && this.insights.device===this.device && this.insights.until>Date.now())return this.insights.promise
+    const promise=this.tool({kind:'modelInsights'}).then(data=>PhoneInsights.parse(data))
+    this.insights={device:this.device,until:Date.now()+15*60000,promise}
+    promise.catch(()=>{if(this.insights?.promise===promise)this.insights=undefined})
+    return promise
+  }
   private infoCache?: {key:string,until:number,promise:Promise<any>}
   sessionInfo(row:Session) {
     const key=JSON.stringify([row.session,row.attempt,row.currentTurn,row.state,row.updatedAt,this.timeline?.revision])
@@ -477,8 +486,9 @@ export class Client {
     const result = await this.tool({kind:'preview',session,path,uploaded},!original)
     return result.asset
   }
-  tool(action: PhoneAction, small = false): Promise<any> {
+  tool(action: PhoneAction, small = false, signal?:AbortSignal): Promise<any> {
     return new Promise((resolve,reject)=>{
+      if(signal?.aborted)return reject(Error('已取消'))
       if (action.kind.startsWith('git') && !this.supportsGit) return reject(Error('请升级电脑端后管理 Git 分支'))
       if (['saveService','deleteService','pullServiceKey','pushServiceKey'].includes(action.kind) && (!this.supportsServices || !this.canDecide))
         return reject(Error('请连接新版 Mac 并授予控制权限'))
@@ -487,12 +497,18 @@ export class Client {
       const request = (this.protocol >= 31 ? prefix : '') + randomId()
       const link = this.link
       let text = ''
-      const timer = setTimeout(()=>{ this.pendingTools.delete(request); reject(Error('未收到结果，请核对后再操作')) },action.kind==='subagents' && action.agent ? 120000 : 60000)
+      const finish=()=>{
+        this.pendingTools.delete(request)
+        clearTimeout(timer)
+        signal?.removeEventListener('abort',cancel)
+      }
+      const cancel=()=>{finish();reject(Error('已取消'))}
+      signal?.addEventListener('abort',cancel)
+      const timer = setTimeout(()=>{ finish(); reject(Error('未收到结果，请核对后再操作')) },action.kind==='subagents' && action.agent ? 120000 : 60000)
       this.pendingTools.set(request,(data,more,disconnected)=>{
         text += data
         if (!disconnected && more && text.length<6100000) return
-        this.pendingTools.delete(request)
-        clearTimeout(timer)
+        finish()
         try {
           if (disconnected) throw Error('连接已中断，请重新连接后核对结果。')
           if (link !== this.link || more) throw Error('连接已更改或结果过大')
@@ -519,7 +535,7 @@ export class Client {
         } catch(e){ reject(e) }
       })
       if (!link?.send({type:'phone.action',request,action})) {
-        this.pendingTools.delete(request); clearTimeout(timer); reject(Error('当前连接不可用'))
+        finish(); reject(Error('当前连接不可用'))
       }
     })
   }
@@ -576,9 +592,9 @@ export class Client {
     if (!force && elapsed < (route.failed === false ? 300_000 : 12_000)) return
     if (this.link?.send({ type: 'phone.models', routeId })) this.modelRequests.set(routeId, Date.now())
   }
-  download(subscription: string, id: string, size: number, offset: number, consume: (data: string, length: number) => void) {
+  download(subscription: string, id: string, size: number, offset: number, consume: (data: string, length: number) => void, signal?:AbortSignal) {
     return this.downloads.read(subscription, id, size, offset,
-      frame => this.subscribed(subscription) && !!this.link?.send(frame), consume)
+      frame => this.subscribed(subscription) && !!this.link?.send(frame), consume, signal)
   }
   private draftListeners = new Set<()=>void>()
   subscribeDraft = (listener:()=>void) => {
@@ -1646,6 +1662,7 @@ export class Client {
             const session = this.summary.sessions.find(row => row.session === result.sessionId)
             if (session && !checked && !active(session)) session.state = 'starting'
             if (!result.message.attempt) {
+              if(result.message.draft.upstream)this.files?.linkSession(result.sessionId,result.message.draft.upstream)
               const key=result.message.key
               const temporary=this.ephemeral?.key===key
               if(temporary)this.bindEphemeral(result.sessionId)

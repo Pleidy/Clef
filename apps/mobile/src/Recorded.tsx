@@ -9,7 +9,7 @@ import type { Client } from './client'
 import { externalTurn, timeDivider, withEarlierSteps } from './conversation'
 import { routeName } from './tasks'
 import { ThinkingBubble } from './Running'
-import { Turn } from './MessageTools'
+import { BookmarkSource, Turn } from './MessageTools'
 import { Process } from './Process'
 import { Reader, type Bars } from './Reader'
 import { type ReadingPosition, type TurnPage } from './reading'
@@ -58,6 +58,8 @@ const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,ses
   const missing=missingStart(turn)
   const follow=turn.followUp
   return <MessageBoundary text={turn.answer || turn.user || ''}>
+    <BookmarkSource.Provider value={{sourceKind:'external',sourceSessionId:session,sourceTurnId:String(turn.number),
+      sourceTitle:client.local.chats?.[session]?.name || client.summary.sessions.find(r=>r.session===session)?.title}}>
     <Turn divider={divider} spaced={spaced}>
       {missing && <Text style={s.caption}>{missingHistory}</Text>}
       {turn.cleared && <Text style={s.caption}>对话已清空</Text>}
@@ -75,6 +77,7 @@ const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,ses
         <Text style={s.caption}>待确认 · 请在 Claude 中选择</Text>
       </View>}
     </Turn>
+    </BookmarkSource.Provider>
   </MessageBoundary>
 },(a,b)=>a.turn===b.turn && a.running===b.running && a.startedAt===b.startedAt && a.revision===b.revision && a.tasks===b.tasks && a.divider===b.divider && a.spaced===b.spaced &&
   a.defaultExpanded===b.defaultExpanded && a.latest===b.latest && a.session===b.session && a.driver===b.driver && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
@@ -91,7 +94,8 @@ export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,
   }
   // Restore an older anchor without walking the entire archive on slow links.
   const restorePages=useRef(0)
-  const needsPage=!!more && !!turns.length && Number(saved?.anchor)<turns[0].number && restorePages.current<4
+  const jump=client.selected===session?client.jump:undefined
+  const needsPage=!!more && !!turns.length && Number(jump ?? saved?.anchor)<turns[0].number && (!!jump || restorePages.current<4)
   useEffect(()=>{
     if(!needsPage || !client.online || fetching.current)return
     restorePages.current++
@@ -113,7 +117,7 @@ export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,
       tasks={turn===last && !pending?tasks:undefined} client={client} session={session} agent={agent} onLink={onLink}
       process={process} replace={replace}/>
   })
-  return <Reader onPullUpRefresh={onPullUpRefresh} refreshing={refreshing} loading={loadingHistory || needsPage || loading} earlier={more?older:undefined} activeId={last?.status==='running'?String(last.number):undefined} bars={bars} position={saved ?? position} latest={latest}>
+  return <Reader key={jump} jump={jump} onPullUpRefresh={onPullUpRefresh} refreshing={refreshing} loading={loadingHistory || needsPage || loading} earlier={more?older:undefined} activeId={last?.status==='running'?String(last.number):undefined} bars={bars} position={saved ?? position} latest={latest}>
     {children}
     {more && <Button key="older" quiet title={loading?'加载中…':'加载更早对话'} disabled={loading||!client.online}
       onPress={older}/>}

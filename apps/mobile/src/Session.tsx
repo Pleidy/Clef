@@ -77,7 +77,7 @@ function notice(row:Row,client:Client,menu:MessageMenu,onLink:TaskProps['onLink'
 
 type TaskProps={bars:Bars,tasks:Dispatch[],client:Client,session:Session,tools(page:ToolsPage):void,onLink(id:string,turn?:string):void}
 type CellProps=Pick<TaskProps,'client'|'session'|'tools'|'onLink'> & {
-  actions?:ReplyActions; running:boolean; turn:ConversationTurn; divider?:string|false; spaced:boolean; current:boolean; located:boolean;
+  actions?:ReplyActions; running:boolean; turn:ConversationTurn; divider?:string|false; spaced:boolean; current:boolean;
   messages:ReturnType<typeof replyContext>; notices?:Row[]; agent(id:string):void; indicator?:ReactNode; online:boolean
 }
 const idle=()=>()=>{}
@@ -97,7 +97,7 @@ function RetryTask({client,session}:{client:Client,session:Session}){
     {text:'取消',style:'cancel'},{text:'确认',onPress:retry}])}/>
 }
 
-const Cell=memo(function Cell({client,session,running,turn,divider,spaced,current,located,messages,notices,tools,onLink,agent,indicator,actions}:CellProps) {
+const Cell=memo(function Cell({client,session,running,turn,divider,spaced,current,messages,notices,tools,onLink,agent,indicator,actions}:CellProps) {
   const {id,user}=turn
   const history=client.timeline!
   const live=current && (turn.status==='running' || turn.status==='waiting')
@@ -110,7 +110,6 @@ const Cell=memo(function Cell({client,session,running,turn,divider,spaced,curren
   const tail=notices?.map(row=><Fragment key={row.id}>{notice(row,client,menu,onLink,decisions,historyNotes)}</Fragment>)
   const stopped=current && session.canContinue && client.canDecide && !client.stopping(session)
   return <Turn divider={divider} spaced={spaced}>
-    {located && <Text style={[s.caption,{alignSelf:'flex-end'}]}>已定位</Text>}
     {session.parentSessionId && !client.local.prompts[id] && <Text style={[s.caption,{alignSelf:'flex-end'}]}>主会话派发</Text>}
     {user==null && <MissingBody client={client} id={id}/>}
     {messages.headings.has(id) && <Text style={s.text}>{messages.headings.get(id)}</Text>}
@@ -124,7 +123,7 @@ const Cell=memo(function Cell({client,session,running,turn,divider,spaced,curren
         <Pressable style={s.tap} accessibilityRole="button" onPress={()=>client.continueSession(session)}><Text style={[s.text,{color:colors.blue}]}>继续</Text></Pressable>:null}/>
     {tail}
   </Turn>
-},(a,b)=>a.turn===b.turn && a.running===b.running && a.actions===b.actions && a.current===b.current && a.located===b.located &&
+},(a,b)=>a.turn===b.turn && a.running===b.running && a.actions===b.actions && a.current===b.current &&
   a.divider===b.divider && a.spaced===b.spaced && a.notices===b.notices && a.indicator===b.indicator &&
   a.online===b.online && a.messages.bubbles.get(a.turn.id)===b.messages.bubbles.get(b.turn.id) &&
   a.messages.headings.get(a.turn.id)===b.messages.headings.get(b.turn.id) && (!a.current || a.session===b.session))
@@ -193,12 +192,12 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
     previous=turn.endedAt ?? at ?? previous
     const held=turn.collapsible && (turn.id===waiting || client.summary.decisions.some(d=>d.decision.turnId===turn.id))
     return <Cell key={turn.id} turn={held ? {...turn,collapsible:false} : turn} client={client} session={session} tools={tools} onLink={onLink}
-      located={client.jump===turn.id} current={turn.id===current} running={progress && session.state!=='queued' && turn.id===current} spaced={!!i} divider={divider} online={client.online}
+      current={turn.id===current} running={progress && session.state!=='queued' && turn.id===current} spaced={!!i} divider={divider} online={client.online}
       notices={notes.get(turn.id)} messages={messages} actions={actionsFor(turn)}
       agent={children.agent} indicator={turn.id===latest?children.indicator:undefined}/>
   })
   const preview=!turns.length && !history.revision && client.savedChat(session.session)
-  return <><Reader loading={history.more || !!preview} activeId={running ? latest : undefined} bars={bars} key={client.jump} jump={client.jump} position={history.position} stream={running?history:undefined}
+  return <><Reader loading={history.more || !!preview} activeId={running ? latest : undefined} bars={bars} key={client.jump && (client.currentSubscription ?? client.jump)} jump={client.jump} position={history.position} stream={running?history:undefined}
     latest={[rows.at(-1)?.id,rows.at(-1)?.text?.length,latest && history.steers.get(latest)?.at(-1)?.messageId,client.local.messages.findLast(m=>m.key===session.session)?.id].join('/')}>
     {!!preview && <ChatPreview key="saved" chat={preview}/>}
     {cells}
@@ -212,7 +211,7 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
       onPress={()=>tools({kind:'summary',session})}
       style={[s.row,{position:'absolute',right:8,top:'36%',gap:5,backgroundColor:colors.surface,paddingHorizontal:10,
         paddingVertical:5,borderRadius:16,borderWidth:.5,borderColor:colors.line}]}>
-      <Text style={s.caption}>{turns.length} 轮</Text><Icon name="line.3.horizontal" size={12} color={colors.muted}/>
+      <Text style={s.caption}>{turns.length} 轮汇总</Text><Icon name="line.3.horizontal" size={12} color={colors.muted}/>
     </Pressable>}
     {children.panel}</>
 }

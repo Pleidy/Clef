@@ -1,3 +1,4 @@
+import { linkSession } from './session-links'
 import { cacheUpload, clearAttachments, entry, fetchAttachment, type Asset } from './attachments'
 import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import { requireNativeModule } from 'expo'
@@ -13,6 +14,7 @@ export const image = (photo: Photo) => new File(Paths.document, photo.file)
 // so a cold start can discard them without saving a draft or a list of filenames.
 const imports = (device:string) => new Directory(Paths.document, 'clef-ephemeral-'+device)
 export const storage = {
+  linkSession,
   temporary(photo:Photo, device:string) {
     const dir=imports(device)
     dir.create({idempotent:true})

@@ -7,7 +7,7 @@ export type Photo = { name?: string; revision?: string; file: string, size: numb
 export type Permission = Extract<Command['body'], { kind: 'resume' }>['requestedPermission']
 export type SessionBucket = 'ephemeral' | 'chat' | 'task'
 export type SavedModel = { execution: Execution, selectedProfile?: string, requestedPermission?: Permission }
-export type Draft = { selectedProfile?: string, requestedPermission?: Permission, override?: boolean, text: string, project?: string, execution?: Execution, photos?: Photo[] }
+export type Draft = { upstream?: string, selectedProfile?: string, requestedPermission?: Permission, override?: boolean, text: string, project?: string, execution?: Execution, photos?: Photo[] }
 export type Message = {
   retryQueued?: boolean, mode?: 'queue' | 'steer', failedFile?: number, id: string, key: string, draft: Draft, attempt?: string, sent: boolean, failure?: string, attachments?: string[]
 }

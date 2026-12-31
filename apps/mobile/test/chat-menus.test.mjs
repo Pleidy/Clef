@@ -91,7 +91,7 @@ function turnMenu({session={},access='control',text='重新设计',decisions=[]}
 
 it('appends to the current draft, preserves its attachments and focuses after dismissal',()=>{
   const {client,close,onInsert}=turnMenu()
-  expect(labels()).toEqual(['复制','选择文字','放入输入框','定位到这轮'])
+  expect(labels()).toEqual(['复制','选择文字','放入输入框','收藏','定位到这轮'])
   controls.get('放入输入框').press()
   expect(client.draft).toHaveBeenCalledWith('chat',{text:'草稿\n重新设计',photos:[{name:'sample.png'}]})
   expect(close).toHaveBeenCalledBefore(onInsert)
@@ -100,7 +100,7 @@ it('appends to the current draft, preserves its attachments and focuses after di
 it.each([{access:'readOnly'},{session:{closed:true}},{session:{external:true}},{session:{continuation:true}},
   {decisions:[{sessionId:'chat',decision:{prompt:{kind:'worktree'}}}]}])('omits unavailable insert actions for %j',options=>{
   turnMenu(options)
-  expect(labels()).toEqual(['复制','选择文字','定位到这轮'])
+  expect(labels()).toEqual(['复制','选择文字','收藏','定位到这轮'])
 })
 
 it('allows navigation without an empty row of text commands for an attachment',()=>{

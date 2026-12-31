@@ -39,17 +39,41 @@ async function welcome(host = 'one', sync = true, version: number = PROTOCOL_VER
 async function connected(disk = new Map<string, Local>()) {
   await ready
   const removePhoto=vi.fn()
+  const linkSession=vi.fn()
   const client = new Client(() => {}, {
     load(id: string) { return structuredClone(disk.get(id) ?? empty()) },
     save(id: string, value: Local) { disk.set(id, structuredClone(value)) },
     async stage(id:string,value:Local,current:()=>boolean) {
       if (current()) disk.set(id,structuredClone(value))
     },
-    clearTemporary() {}, temporary() {}, cache() {}, async recover() { throw Error() }, open() { throw Error() }, remove:removePhoto, forget() {},
+    linkSession, clearTemporary() {}, temporary() {}, cache() {}, async recover() { throw Error() }, open() { throw Error() }, remove:removePhoto, forget() {},
   })
   client.select(computer('one'))
-  return { client, disk, removePhoto, ...await welcome() }
+  return { client, disk, removePhoto, linkSession, ...await welcome() }
 }
+it('links a relayed task locally only after the Mac accepts the new session',async()=>{
+  const {client,send,events,linkSession}=await connected()
+  const operationId=client.send({project:'work',text:'接力草稿',upstream:'s',execution:{routeId:'codex',permissionMode:'ask'}})
+  const body=send.mock.calls.find(([m])=>m.operationId===operationId)?.[0].body
+  expect(body).toMatchObject({kind:'dispatch',projectId:'work',prompt:'接力草稿'})
+  expect(body).not.toHaveProperty('upstream')
+  expect(linkSession).not.toHaveBeenCalled()
+  events.message({type:'receipt',operationId,recordedAt:1,digest:'ok',result:{status:'accepted',sessionId:'next',turnId:'t'}})
+  expect(linkSession).toHaveBeenCalledWith('next','s')
+  client.disconnect()
+})
+
+it('releases gallery queries and downloads when leaving the project',async()=>{
+  const {client}=await connected()
+  const controller=new AbortController()
+  const info=client.tool({kind:'info',session:'s'},false,controller.signal)
+  const download=client.download('preview','image',100,0,vi.fn(),controller.signal)
+  controller.abort()
+  await expect(info).rejects.toThrow('已取消')
+  await expect(download).rejects.toThrow('附件传输中断')
+  client.disconnect()
+})
+
 it('offers supported phone versions and accepts a v21 host', async () => {
   const { client } = await connected()
   client.select(computer('two'))

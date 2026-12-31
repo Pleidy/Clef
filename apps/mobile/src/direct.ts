@@ -21,6 +21,20 @@ export type DirectMessage = {
   kind?:'divider', thinking?:string, usage?:DirectUsage, durationMs?:number, choice?:DirectChoice
   id:string, role:'user'|'assistant', text:string, createdAt:number, error?:string, images?:string[]
 }
+export function handoffSummary(messages:DirectMessage[]){
+  const lines:string[]=[]
+  let rounds=0
+  for(let i=messages.length-1;i>=0 && rounds<3;i--){
+    const m=messages[i]
+    if(m.kind==='divider')break
+    if(m.error)continue
+    if(m.role==='user')rounds++
+    if(m.text.trim())lines.unshift((m.role==='user'?'我':'助手')+'：'+m.text.trim())
+  }
+  const limit=Math.floor(3000/Math.max(lines.length,1))-2
+  return lines.map(line=>line.slice(0,limit)).join('\n\n')
+}
+
 export type ChatIndex = {
   id:string, title:string, modelId:string, model?:string, effort?:string, fast?:boolean,
   updatedAt:number, pinned:boolean, archived:boolean, webSearch?:boolean, systemPrompt?:string,
@@ -478,7 +492,9 @@ export class Direct {
     if(models.length)models[0].isDefault=true
     this.store(models)
   }
-  open(chat?:ChatIndex|LocalChat){
+  jump?:string
+  open(chat?:ChatIndex|LocalChat,jump?:string){
+    this.jump=jump
     this.active=chat && ('messages' in chat?chat:this.loadChat(chat.id))
     this.changed()
   }

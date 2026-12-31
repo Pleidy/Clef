@@ -121,11 +121,14 @@ export function useDisclosure(key?:string,initialOpen=false) {
 
 // The timeline owns its position. A different session or computer always
 // receives its own scroll state, even when titles are identical.
-type Cell = {id:string, node:ReactNode}
+type Cell = {id:string, node:ReactNode, highlight?:Animated.Value}
 const cellKey = (cell:Cell)=>cell.id
 function cellBody({item}:{item:Cell}) {
   // Recycled cells must not carry local disclosure, media or selection state across messages.
-  return <View key={item.id} style={{paddingBottom:12}}>{item.node}</View>
+  return <View key={item.id} style={{paddingBottom:12}}>{item.node}
+    {item.highlight && <Animated.View pointerEvents="none" style={{position:'absolute',top:-4,bottom:8,left:-5,right:-5,
+      borderWidth:1.5,borderColor:colors.green,borderRadius:12,opacity:item.highlight}}/>}
+  </View>
 }
 export function Reader({ children, position, latest, jump, stream, bars, activeId, earlier, loading, onPullUpRefresh, refreshing }: {
   onPullUpRefresh?():void, refreshing?:boolean
@@ -146,15 +149,16 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
   function updateRetention(){
     retain(required.current>top+normalEnd ? required.current : 0)
   }
+  const highlight=useMemo(()=>jump?new Animated.Value(0):undefined,[jump])
   const data = useMemo(()=>{
     const rows:Cell[]=[]
     Children.forEach(children,(node,index)=>{
       if(node==null || typeof node==='boolean')return
       const id=isValidElement(node)&&node.key!=null ? String(node.key) : 'ui/'+index
-      rows.push({id,node})
+      rows.push({id,node,highlight:jump===id?highlight:undefined})
     })
     return rows
-  },[children])
+  },[children,jump,highlight])
   const scroll = useRef<FlashListRef<Cell>>(null)
   const destination=jump??position.anchor
   const target=destination==null?-1:data.findIndex(cell=>cell.id===destination)
@@ -261,6 +265,10 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
           if(layout && !following.current){
             position.offset=layout.y+inset
             scroll.current?.scrollToOffset({offset:position.offset,animated:false})
+            if(highlight)Animated.sequence([
+              Animated.timing(highlight,{toValue:.7,duration:160,useNativeDriver:true}),
+              Animated.timing(highlight,{toValue:0,delay:1450,duration:400,useNativeDriver:true})
+            ]).start()
           }
         })
       } else scroll.current?.scrollToOffset({offset:position.offset??0,animated:false})

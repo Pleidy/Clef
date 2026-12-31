@@ -2,7 +2,7 @@ import { haptic } from './haptic'
 import type { Direct } from './direct'
 import { deleteDirect } from './DirectChat'
 import { confirmDelete } from './delete'
-import { useCallback, useEffect, useRef, useState, useMemo, useDeferredValue } from 'react'
+import { useCallback, useEffect, useRef, useState, useMemo, useDeferredValue, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Keyboard, PanResponder, ScrollView, useWindowDimensions, StyleSheet, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import type { SearchHit } from '@clef/contracts'
@@ -25,7 +25,7 @@ const rowHeight = sizes.drawerRow
 
 export type Scope={title:string,project?:string,group?:string,archived?:boolean,editing?:boolean,temporary?:boolean,external?:boolean}
 type Props={
-  client:Client, scope?:Scope, back?():void, go(id:string,turn?:string):void, create?(project?:string):void,
+  header?:ReactNode, client:Client, scope?:Scope, back?():void, go(id:string,turn?:string):void, create?(project?:string):void,
   direct:Direct, pending?:number,todo?():void,ephemeral?():void, connection?():void
 }
 
@@ -54,7 +54,7 @@ function Swipe({children,pinned,pin,move,archive,openRowRef}:{
   </ScrollView>
 }
 
-export function ChatList({client,direct,scope,back,go,create,connection,pending=0,todo,ephemeral}:Props){
+export function ChatList({client,direct,header,scope,back,go,create,connection,pending=0,todo,ephemeral}:Props){
   const openRowRef=useRef<(()=>void)|undefined>(undefined)
   const [sub,enter]=useState<Scope>()
   const [receipts,showReceipts]=useState(false)
@@ -230,7 +230,7 @@ export function ChatList({client,direct,scope,back,go,create,connection,pending=
     const changeable=!!phone || !!chat && canClassify(chat.row) && !readOnly
     const content=<View style={[s.row,{gap:0,paddingLeft:16,backgroundColor:drag?.id===session?colors.active:idle?colors.idleRow:group.pinned?colors.rail:colors.surface}]}>
       <Pressable accessibilityLabel={title+'，'+subtitle} style={[s.row,{flex:1,gap:12}]}
-        onPress={()=>!chat ? enter({title,group:group.key,project:group.project}) : phone ? direct.open(phone) : editing && changeable ? options() : go(session)}
+        onPress={()=>!chat ? enter({title,group:group.key,project:group.project}) : phone ? direct.open(phone,chat.match) : editing && changeable ? options() : go(session)}
         onLongPress={changeable?options:undefined} accessibilityActions={changeable?[{name:'showMenu',label:'聊天选项'}]:[]}
         onAccessibilityAction={changeable?()=>options():undefined}>
         {idle?<View style={{width:48,height:48,borderRadius:6,alignItems:'center',justifyContent:'center',backgroundColor:colors.disabled}}>
@@ -317,6 +317,7 @@ export function ChatList({client,direct,scope,back,go,create,connection,pending=
     {receipts && unconfirmed.length>0 && <Sheet title="核对操作" close={()=>showReceipts(false)}>
       {unconfirmed.map(id=><Receipt key={id} client={client} id={id}/>)}
     </Sheet>}
+    {header}
     <FlashList refreshing={client.refreshing} onRefresh={()=>client.refreshList()} key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag" scrollEnabled={!drag} maintainVisibleContentPosition={{ disabled: true }}
       getItemType={entry => 'heading' in entry ? 'heading' : 'hits' in entry ? 'hit' : entry.chat ? 'chat' : 'header'}

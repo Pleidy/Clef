@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { sessionList, homeSections, defaultView } from '../src/session-list'
 import { empty } from '../src/tasks'
-import { directImageUri, addModels, defaultServiceModel, Direct, directModelCapability, fetchDirectCapabilities, fetchDirectModels,
+import { handoffSummary, directImageUri, addModels, defaultServiceModel, Direct, directModelCapability, fetchDirectCapabilities, fetchDirectModels,
   normalizeSelectedModels, requestDirect, serviceHostname, shownModels, testDirect, toggleModelSelection, visibleModels, type DirectModel } from '../src/direct'
 
 const files = new Map<string,string>()
@@ -302,12 +302,24 @@ it('merges phone history by activity, searches locally and keeps it out of Mac p
   const mac={session:'s',title:'Mac',attempt:'a',run:'r',state:'succeeded',provider:'codex',updatedAt:now.getTime()-1000}
   const list=(query='')=>sessionList(local,{type:'phone.summary',sessions:[mac],decisions:[],more:false},query,false,now,'全部',false,direct)
   expect(list().groups[0].rows.map(r=>r.row.session)).toEqual([recent.id,'s',older.id])
-  expect(list('关键字').groups[0].rows.map(r=>r.direct)).toEqual([recent])
+  const hit=list('关键字').groups[0].rows[0]
+  expect(hit).toMatchObject({direct:recent,match:'message'})
+  direct.open(hit.direct,hit.match)
+  expect(direct.jump).toBe('message')
   expect(homeSections(list().groups,'none',true,now).at(-1)).toMatchObject({key:'idle',rows:[{direct:older}]})
   older.pinned=true
   expect(list().groups[0]).toMatchObject({pinned:true,rows:[{direct:older}]})
   expect(list().order).toEqual(['s'])
   expect(local.chats).toBeUndefined()
+})
+
+it('hands off only the last three rounds after the latest divider without image data, errors or thinking',()=>{
+  const user=(text:string)=>({role:'user' as const,id:text,text,createdAt:1,images:['private.jpg']})
+  const reply=(text:string)=>({role:'assistant' as const,id:text,text,createdAt:2,thinking:'private'})
+  const latest=[user('计划'),reply('分两步'),user('执行'),{...reply('失败'),error:'error'}]
+  expect(handoffSummary([user('旧话题'),{...user(''),kind:'divider'},...latest])).toBe('我：计划\n\n助手：分两步\n\n我：执行')
+  expect(handoffSummary([user('一'),reply('旧结论'),user('二'),reply('新结论'),...latest])).toMatch(/^我：二/)
+  expect(handoffSummary([user('长'.repeat(4000)),reply('答'.repeat(4000)),...latest]).length).toBeLessThanOrEqual(3000)
 })
 
 it('uses Responses with the selected model and Anthropic bearer authentication',async()=>{

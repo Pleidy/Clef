@@ -21,8 +21,8 @@ function Shortcuts({actions}:{actions:Action[]}) {
   </View>
 }
 
-export function AttachmentMenu({camera,library,files,fileReference,sessionReference,model,delegate,search,paste}:{
-  camera():void,library():void,files?():void,fileReference?():void,sessionReference?():void,model?():void,delegate?():void,search?():void,paste?():void
+export function AttachmentMenu({camera,library,files,fileReference,sessionReference,model,delegate,search,paste,bookmark}:{
+  camera():void,library():void,files?():void,fileReference?():void,sessionReference?():void,model?():void,delegate?():void,search?():void,paste?():void,bookmark?():void
 }) {
   return <>
     <Shortcuts actions={[
@@ -31,6 +31,7 @@ export function AttachmentMenu({camera,library,files,fileReference,sessionRefere
       {title:'上传文件',icon:'folder',press:files},
       {title:'引用文件',icon:'doc.text',press:fileReference},
       {title:'引用会话',icon:'bubble.left.and.bubble.right',press:sessionReference},
+      {title:'引用收藏',icon:'star',press:bookmark},
       {title:'模型与权限',icon:'slider.horizontal.3',press:model},
       {title:'派发子会话',icon:'arrow.triangle.branch',press:delegate},
       {title:'搜索记录',icon:'magnifyingglass',press:search},
@@ -39,13 +40,14 @@ export function AttachmentMenu({camera,library,files,fileReference,sessionRefere
   </>
 }
 
-export function MessageActions({copy,select,insert,children}:{
-  copy?():void,select?():void,insert?():void,children?:ReactNode
+export function MessageActions({copy,select,insert,bookmark,children}:{
+  copy?():void,select?():void,insert?():void,bookmark?():void,children?:ReactNode
 }) {
   return <>
     {copy && <MenuItem icon="doc.on.doc" title="复制" onPress={copy}/>}
     {copy && select && <MenuItem icon="text.cursor" title="选择文字" short="选字" onPress={select}/>}
     {copy && insert && <MenuItem icon="pencil" title="放入输入框" short="填入" onPress={insert}/>}
+    {bookmark && <MenuItem icon="star" title="收藏" onPress={bookmark}/>}
     {children}
   </>
 }

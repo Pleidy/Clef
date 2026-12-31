@@ -1,11 +1,15 @@
 import { pairingLabel } from '@clef/client-runtime'
 import { DirectAddress } from '@clef/contracts'
-import { useState } from 'react'
+import { BookmarksScreen } from './Bookmarks.tsx'
+import { QuotaWarning, useQuota } from './Quota'
+import { composerExecution } from './permissions'
+import { bookmarks } from './bookmarks'
+import { useMemo, useState } from 'react'
 import { Alert, Image, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import Constants from 'expo-constants'
 import type { Client } from './client'
 import { computerName, type Computer } from './transport'
-import type { DirectModel } from './direct'
+import type { Direct, DirectModel } from './direct'
 import { colors } from './theme'
 import { Button, EmptyState, Icon, s, type SymbolName } from './ui'
 import { Option, Sheet } from './Sheet'
@@ -64,7 +68,8 @@ function ComputerCard({ client, computer }: { client: Client, computer: Computer
   </View>
 }
 
-export function MeTab({client,control,path,pair,settings,models,quota}:{
+export function MeTab({client,direct,active,go,control,path,pair,settings,models,quota}:{
+  direct:Direct,active:boolean,go(id:string,turn?:string):void,
   settings():void,models:DirectModel[],quota():void,
   client:Client,control(id:string):void,path:string,pair():void
 }){
@@ -72,6 +77,12 @@ export function MeTab({client,control,path,pair,settings,models,quota}:{
   const close=()=>show('')
   const current=client.current
   const synced=models.filter(m=>m.host && m.host===current?.host).length
+  const {catalog,lastModel}=client.local
+  const execution=active && !page?composerExecution(catalog,{text:''},undefined,lastModel?.task):undefined
+  const route=catalog.routes?.find(r=>r.id===execution?.routeId)
+  const sample=useQuota(client,execution && {...execution,model:execution.model ?? route?.defaultModel},true)
+  const count=useMemo(()=>active && !page?bookmarks().length:0,[active,page])
+  if(page==='收藏')return active?<BookmarksScreen client={client} direct={direct} go={go} back={close}/>:null
   const lines='设备与连接'
   const usage='用量与额度'
   const about='关于 Clef'
@@ -97,13 +108,18 @@ export function MeTab({client,control,path,pair,settings,models,quota}:{
         </View>
         <Icon name="chevron.right" color={colors.dim} size={12}/>
       </Pressable>
-      {row('控制电脑','desktopcomputer',colors.green,remoteLabel(current),()=>current?control(current.deviceId):show(lines))}
+      <View style={{backgroundColor:colors.surface}}>
+        {row('控制电脑','desktopcomputer',colors.green,remoteLabel(current),()=>current?control(current.deviceId):show(lines))}
+        {divider}
+        {row('配对新电脑','viewfinder',colors.green,'',pair)}
+      </View>
+      {execution && <QuotaWarning key={execution.routeId} client={client} route={execution.routeId} rows={sample?.rows} open={quota}/>}
+      {row('收藏','star',colors.amber,String(count))}
       <View style={{backgroundColor:colors.surface}}>
         {row('模型服务','square.3.layers.3d',colors.classify,synced?'已同步 '+synced+' 个服务':models.length?models.length+' 个服务':'未配置',settings)}
         {divider}
         {row(usage,'chart.pie',colors.amber,'',quota)}
-        {divider}
-        {row('配对新电脑','viewfinder',colors.green,'',pair)}
+        {/* 定时任务入口待 PhoneAction 支持查询与触发。 */}
       </View>
       {row(about,'gearshape',colors.classify,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
     </ScrollView>

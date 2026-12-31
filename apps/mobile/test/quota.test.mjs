@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
-import { allQuotas, QuotaButton, QuotaDetails, watchQuota } from '../src/Quota'
+import { quotaWarning, allQuotas, QuotaButton, QuotaDetails, watchQuota } from '../src/Quota'
 
 vi.mock('react-native',()=>({
   View:({children})=>createElement('div',null,children),
@@ -14,6 +14,16 @@ afterEach(()=>vi.useRealTimers())
 const first={window:'5h',remaining:68,resetsAt:11000,validUntil:11000}
 const second={window:'weekly',remaining:42,resetsAt:null,validUntil:15000}
 const selection={routeId:'custom',serviceId:'one',model:'same'}
+
+it('warns only below 20 percent or with a fresh abnormal signal on the selected route',()=>{
+  const status={generated:10000,observed:10000,products:[{id:'claude_code',signal:'elevated'}]}
+  const low={...second,remaining:19}
+  expect(quotaWarning([first,low],'codex',status,10000)).toBe('本周额度剩余 19%')
+  expect(quotaWarning([{...low,remaining:20}],'codex',status,10000)).toBeUndefined()
+  expect(quotaWarning([low],'codex',status,16000)).toBeUndefined()
+  expect(quotaWarning([first],'claude',status,10000)).toContain('ModelDial')
+  expect(quotaWarning([],'claude',{...status,stale:true},10000)).toBeUndefined()
+})
 
 it('ignores delayed quota results for the previous service and expires each window independently',async()=>{
   vi.useFakeTimers()

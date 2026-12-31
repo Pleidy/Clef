@@ -26,8 +26,8 @@ export function projectLabels(projects: Catalog['projects']) {
   return labels
 }
 
-export function ProjectPicker({ client, project, labels, close }: {
-  client: Client, project?: string, labels: Map<string, string>, close(): void
+export function ProjectPicker({ client, project, labels, close, choose }: {
+  client: Client, project?: string, labels: Map<string, string>, close(): void, choose?(id:string):void
 }) {
   const [search, setSearch] = useState('')
   const list = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -61,7 +61,7 @@ export function ProjectPicker({ client, project, labels, close }: {
     const alias = folders?.[id]?.name
     const hint = labels.has(id) && (alias && alias !== p?.name ? alias : recent.get(id)?.title)
     return <Pressable key={id} accessibilityRole="button" accessibilityState={{selected}}
-      onPress={() => { client.project(id); close() }}
+      onPress={() => { if(choose)choose(id);else client.project(id); close() }}
       style={({pressed}) => [s.row, { minHeight: selected && p ? 66 : 46, paddingHorizontal: 9, gap: 9,
         borderRadius: 11, backgroundColor: pressed ? colors.rail : undefined }]}>
       <Icon name={p ? 'folder' : 'desktopcomputer'} size={16} color={colors.soft}/>

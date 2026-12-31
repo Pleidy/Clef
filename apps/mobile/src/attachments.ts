@@ -57,7 +57,7 @@ function trim(dir: Directory, keep: string) {
 
 let running = 0
 const queue: (() => void)[] = []
-async function transfer(client: Client, subscription: string, item: Entry, notify: (n: number) => void) {
+async function transfer(client: Client, subscription: string, item: Entry, notify: (n: number) => void, signal?:AbortSignal) {
   // The gallery reads the current picture and both neighbouring originals.
   if (running >= 3) await new Promise<void>(resolve => queue.push(resolve))
   else running++
@@ -81,7 +81,7 @@ async function transfer(client: Client, subscription: string, item: Entry, notif
           notify(Math.floor(100 * offset / size))
           last = now
         }
-      })
+      },signal)
     } finally { handle.close() }
     if (offset !== size || part.size !== size || !client.subscribed(subscription)) throw Error('附件不完整')
     discard(item)
@@ -96,7 +96,7 @@ async function transfer(client: Client, subscription: string, item: Entry, notif
   }
 }
 
-export async function fetchAttachment(client: Client, subscription: string, item: Entry, listener: (n: number) => void): Promise<string> {
+export async function fetchAttachment(client: Client, subscription: string, item: Entry, listener: (n: number) => void, signal?:AbortSignal): Promise<string> {
   const hit = cached(item)
   if (hit) return hit
   const key = new File(item.directory, item.name).uri
@@ -104,11 +104,11 @@ export async function fetchAttachment(client: Client, subscription: string, item
   if (job && job.subscription !== subscription) {
     await job.result.catch(() => {})
     if (!client.subscribed(subscription)) throw Error('会话已切换')
-    return fetchAttachment(client, subscription, item, listener)
+    return fetchAttachment(client, subscription, item, listener, signal)
   }
   if (!job) {
     const listeners = new Set<(n: number) => void>()
-    const result = transfer(client, subscription, item, n => listeners.forEach(fn => fn(n)))
+    const result = transfer(client, subscription, item, n => listeners.forEach(fn => fn(n)),signal)
       .finally(() => jobs.delete(key))
     job = { subscription, listeners, result }
     jobs.set(key, job)

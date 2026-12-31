@@ -13,8 +13,8 @@ import { KeyboardPadding } from './Motion'
 import { colors } from './theme'
 import { Button, s } from './ui'
 
-export function ChatTab({active,client,direct,settings,pair,tools,connection}:{
-  active:boolean,client:Client,direct:Direct,settings():void,pair():void,tools(page:ToolsPage):void,connection():void
+export function ChatTab({active,client,direct,settings,pair,tools,connection,openQuota}:{
+  active:boolean,client:Client,direct:Direct,settings():void,pair():void,tools(page:ToolsPage):void,connection():void,openQuota():void
 }){
   const [mode,set]=useState<'Chat'|'Task'>('Chat')
   const mac=direct.prefs.chatMode==='mac'
@@ -44,7 +44,7 @@ export function ChatTab({active,client,direct,settings,pair,tools,connection}:{
         client.draft(macKey,{...macDraft,project:temporary,...saved})
         direct.rememberChatMode('mac')
       }:undefined} settings={settings}/>:
-      (chat?client.online:client.current)?<Composer key={mode} inTab lightChat={chat} client={client} connection={connection} tools={tools}
+      (chat?client.online:client.current)?<Composer openQuota={openQuota} key={mode} inTab lightChat={chat} client={client} connection={connection} tools={tools}
         direct={direct} directInitial={choice ?? (model && {id:model.id,model:defaultServiceModel(model)})} settings={settings}
         switchDirect={chat && model ? choice=>{direct.remember('chat',choice);switchToDirect()} : undefined}/>:
         <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:16}}>

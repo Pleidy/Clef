@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { PhoneQuota, type Execution } from '@clef/contracts'
+import { PhoneQuota, type PhoneInsights, type Execution } from '@clef/contracts'
 import type { Client } from './client'
 import { PercentRing } from './PercentRing'
 import { colors, sizes } from './theme'
@@ -13,7 +13,7 @@ const labels={ '5h':'5 小时', weekly:'本周', pool:'共享额度' }
 
 type Selection=Pick<Execution,'routeId'|'model'|'serviceId'>
 
-export function watchQuota(client:Client,selection:Selection,show:(rows:PhoneQuota)=>void) {
+export function watchQuota(client:Client,selection:Selection,show:(rows:PhoneQuota)=>void,once=false) {
   let active=true
   let timer:ReturnType<typeof setTimeout>
   let expiry:ReturnType<typeof setTimeout>
@@ -31,23 +31,54 @@ export function watchQuota(client:Client,selection:Selection,show:(rows:PhoneQuo
     }catch{ /* Unavailable quotas leave the model row at full width. */ }
     if(!active)return
     publish(rows)
-    timer=setTimeout(refresh,30000)
+    if(!once)timer=setTimeout(refresh,30000)
   }
   void refresh()
   return ()=>{active=false;clearTimeout(timer);clearTimeout(expiry)}
 }
 
-export function useQuota(client:Client,selected?:Selection) {
+export function useQuota(client:Client,selected?:Selection,once=false) {
   const {routeId,model,serviceId}=selected ?? {}
   const device=client.online && client.supportsQuota ? client.device : undefined
   const key=JSON.stringify([routeId,serviceId,model])
   const [sample,set]=useState<{device:Client['device'],key:string,rows:PhoneQuota}>()
   useEffect(()=>{
     set(undefined)
-    if(device && routeId)return watchQuota(client,{routeId,serviceId,model},rows=>set({device,key,rows}))
-  },[client,device,key,routeId,serviceId,model])
+    if(device && routeId)return watchQuota(client,{routeId,serviceId,model},rows=>set({device,key,rows}),once)
+  },[client,device,key,routeId,serviceId,model,once])
   // Hide old data during render, before effects for a changed selection can run.
   return device && sample?.device===device && sample.key===key && sample.rows.length ? sample : undefined
+}
+
+export function quotaWarning(rows:PhoneQuota,route:string,status?:PhoneInsights['status'],now=Date.now()){
+  const low=rows.find(q=>q.validUntil>now && q.remaining<20)
+  if(low)return labels[low.window]+'额度剩余 '+low.remaining+'%'
+  if(!status || status.paused || status.stale || now-status.generated>=35*60000 || now-status.observed>=45*60000)return
+  const product=status.products.find(p=>p.id===(route==='claude'?'claude_code':route))
+  if(product && !product.calibrating && (product.signal==='elevated' || product.signal==='watch'))
+    return 'ModelDial 群体实测异常'
+}
+
+export function QuotaWarning({client,route,rows,open}:{client:Client,route:string,rows?:PhoneQuota,open():void}){
+  const [hidden,hide]=useState(false)
+  const [status,set]=useState<PhoneInsights['status']>()
+  const device=client.online && client.supportsInsights?client.device:undefined
+  useEffect(()=>{
+    if(!device)return
+    let live=true
+    void client.modelInsights().then(data=>{if(live)set(data.status)},()=>{})
+    return ()=>{live=false}
+  },[client,device])
+  const warning=quotaWarning(rows ?? [],route,device?status:undefined)
+  if(hidden || !warning)return null
+  return <View style={[s.row,{paddingHorizontal:14,gap:8,backgroundColor:colors.surface}]}>
+    <Icon name="exclamationmark.circle" size={15} color={colors.amber}/>
+    <Pressable onPress={open} style={[s.row,{flex:1,minHeight:36}]}>
+      <Text style={[s.caption,{flex:1}]}>{routeName(client.local.catalog,route)} · {warning}</Text>
+      <Text style={[s.caption,{color:colors.blue}]}>查看用量</Text>
+    </Pressable>
+    <Tap accessibilityLabel="关闭提醒" style={{padding:8}} onPress={()=>hide(true)}><Icon name="xmark" size={12} color={colors.muted}/></Tap>
+  </View>
 }
 
 function resetTime(timestamp:number){

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type { Client } from './client'
-import { turnSummary, type ConversationTurn } from './conversation'
+import { timeDivider, turnSummary, type ConversationTurn } from './conversation'
 import { compactTokens } from './dispatch'
 import { duration } from './reading'
 import { Sheet } from './Sheet'
 import { colors } from './theme'
-import { EmptyState, s } from './ui'
+import { EmptyState, Icon, s } from './ui'
 
 export function TurnSummarySheet({client,turns,info,go,close,back}:{
   client:Client,turns:ConversationTurn[],info?:{totals?:{durationMs?:number},context?:{contextUsed?:number,contextLimit?:number}},
@@ -46,11 +46,12 @@ export function TurnSummarySheet({client,turns,info,go,close,back}:{
       return <Pressable key={turn.id} accessibilityRole="button" accessibilityHint="跳到这一轮"
         style={[s.card,{padding:12,gap:5,marginBottom:8}]} onPress={()=>go(turn.id)}>
         <View style={s.row}>
-          <Text style={s.responseTitle}>#{number}</Text>
-          {!!turn.startedAt && <Text style={s.caption}>{new Date(turn.startedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}</Text>}
+          <Text style={s.responseTitle}>第 {number} 轮</Text>
+          {!!turn.startedAt && <Text style={s.caption}>{timeDivider(turn.startedAt)}</Text>}
           <Text style={[s.caption,{marginLeft:'auto'}]}>{[turn.id===client.jump && '已定位',changed && turn.fileCount+' 个文件',decision && '决策/检查',child && '子会话'].filter(Boolean).join(' · ')}</Text>
+          <Icon name="chevron.right" size={12} color={colors.dim}/>
         </View>
-        <Text numberOfLines={2} style={s.text}><Text style={{color:colors.blue}}>问　</Text>{turn.user || '附件'}</Text>
+        <Text numberOfLines={2} style={[s.text,{fontWeight:'500'}]}><Text style={{color:colors.blue}}>问　</Text>{turn.user || '附件'}</Text>
         {!!answer && <Text numberOfLines={2} style={s.muted}>答　{answer}</Text>}
       </Pressable>
     })}

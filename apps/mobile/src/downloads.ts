@@ -12,13 +12,15 @@ export class Downloads {
   }
   receive(frame: Chunk) { this.active.get(frame.id)?.(frame) }
   read(subscriptionId: string, id: string, size: number, position: number,
-    send: (request: Request) => boolean, consume: (data: string, length: number) => void) {
+    send: (request: Request) => boolean, consume: (data: string, length: number) => void, signal?:AbortSignal) {
     return new Promise<void>((resolve, reject) => {
       if (this.active.has(id) || position < 0 || position >= size) return reject(Error('附件请求无效'))
       const pending = new Map<number, Chunk>()
       let next = position
       let timer: ReturnType<typeof setTimeout>
+      const cancel=()=>finish(false)
       const finish = (ok: boolean) => {
+        signal?.removeEventListener('abort',cancel)
         clearTimeout(timer)
         this.active.delete(id)
         if (ok) resolve()
@@ -51,6 +53,8 @@ export class Downloads {
           else fill()
         } catch { finish(false) }
       })
+      if(signal?.aborted)return cancel()
+      signal?.addEventListener('abort',cancel)
       try { fill() } catch { finish(false) }
     })
   }

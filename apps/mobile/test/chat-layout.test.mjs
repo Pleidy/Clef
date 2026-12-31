@@ -23,6 +23,7 @@ vi.mock('react-native',()=>({
 }))
 vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({left:47,right:47})}))
 vi.mock('@shopify/flash-list',()=>({FlashList:({data})=>data.map(item=>item.node)}))
+vi.mock('expo-file-system',()=>({}))
 vi.mock('expo',()=>({}))
 vi.mock('expo-glass-effect',()=>({isGlassEffectAPIAvailable:()=>false}))
 vi.mock('expo-blur',()=>({}))

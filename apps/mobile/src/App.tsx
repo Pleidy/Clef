@@ -298,7 +298,7 @@ function Screens() {
     composerExecution(client.local.catalog,macDraft,existingSession,remembered) : undefined
   const macInitial=base && !mac?.session ? ephemeralExecution(base,macDraft.execution?macDraft.requestedPermission:remembered?.requestedPermission) : base
   const composer=parentButton ??
-    <Composer childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools}
+    <Composer openQuota={()=>showQuota(true)} childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools}
       direct={direct} settings={configure}
       directInitial={ephemeralChoice ?? (ephemeralModel && {id:ephemeralModel.id,model:defaultServiceModel(ephemeralModel)})}
       switchDirect={client.ephemeralOpen && !parent && ephemeralModel ? openDirectEphemeral : undefined}
@@ -350,11 +350,11 @@ function Screens() {
         <ChatList client={client} direct={direct} go={onLink} create={create} pending={pending}
           todo={()=>showTodo(true)} ephemeral={ephemeral} connection={()=>client.current?showConnection(true):pair()}/>
       </View>
-      <ChatTab active={tab==='聊天' && !chatting && !pairing} client={client} direct={direct} settings={configure}
+      <ChatTab openQuota={()=>showQuota(true)} active={tab==='聊天' && !chatting && !pairing} client={client} direct={direct} settings={configure}
         pair={pair} tools={openTools} connection={()=>showConnection(true)}/>
-      <View style={{flex:1,display:tab==='项目'?'flex':'none'}}><ProjectsTab client={client} direct={direct} create={create} go={onLink}/></View>
+      <View style={{flex:1,display:tab==='项目'?'flex':'none'}}><ProjectsTab active={tab==='项目' && !chatting && !pairing} client={client} direct={direct} create={create} go={onLink}/></View>
       <View style={{flex:1,display:tab==='我'?'flex':'none'}}>
-        <MeTab client={client} quota={()=>showQuota(true)} path={path} control={control} pair={pair} settings={configure} models={direct.models}/>
+        <MeTab active={tab==='我' && !chatting && !pairing} direct={direct} go={onLink} client={client} quota={()=>showQuota(true)} path={path} control={control} pair={pair} settings={configure} models={direct.models}/>
       </View>
       <TabBar tab={tab} select={setTab} bottom={safe.bottom}/>
       {todo && <View style={[StyleSheet.absoluteFill,s.root]}>

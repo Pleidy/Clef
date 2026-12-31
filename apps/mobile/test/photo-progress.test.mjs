@@ -12,19 +12,25 @@ afterAll(()=>{delete assets.cache[icon]})
 vi.mock('react',async importActual=>({...await importActual(),useEffect:vi.fn(),useSyncExternalStore:(_,snapshot)=>snapshot()}))
 vi.mock('../src/ChatTools',()=>({}))
 vi.mock('../src/ModelSheet',()=>({}))
-vi.mock('../src/ComposerCard',()=>({ComposerCard:({field})=>createElement('input',{
-  readOnly:true,value:field.value,placeholder:field.placeholder,
-})}))
+let submit
+vi.mock('../src/ComposerCard',()=>({ComposerCard:({field,send})=>{
+  submit=send
+  return createElement('input',{readOnly:true,value:field.value,placeholder:field.placeholder})
+}}))
 
 vi.mock('react-native',()=> {
   const block=({children,accessibilityLabel,accessibilityRole})=>
     createElement('div',{'aria-label':accessibilityLabel,role:accessibilityRole},children)
   const ScrollView=({children,contentContainerStyle:style})=>
     createElement('section',{'data-align':style?.alignItems,'data-inset':style?.paddingHorizontal},children)
-  return {View:block,Pressable:block,Text:block,ScrollView,Image:()=>null,ActivityIndicator:()=>null,
+  return {Keyboard:{dismiss:vi.fn()},View:block,Pressable:block,Text:block,ScrollView,Image:()=>null,ActivityIndicator:()=>null,
     DynamicColorIOS:({light})=>light,useWindowDimensions:()=>({width:390,fontScale:1})}
 })
 vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({left:0,right:0,bottom:34,top:47})}))
+vi.mock('expo-file-system',()=>({Paths:{},File:class {
+  exists=true
+  textSync(){return JSON.stringify({work:{text:'只改手机端',autoAttach:true}})}
+}}))
 vi.mock('expo',()=>({}))
 vi.mock('expo-blur',()=>({BlurView:()=>null}))
 vi.mock('../src/attachments',()=>({entry:()=>({})}))
@@ -49,6 +55,22 @@ it('shows the Chat placeholder immediately and clears only whitespace in a resto
   expect(html).toContain('value=""')
   for(const [effect] of useEffect.mock.calls)effect()
   expect(client.draft).toHaveBeenCalledWith(key,{...draft,text:''})
+})
+
+it('attaches a project memo only to the first Task send and leaves the editable draft and resumed prompt unchanged',()=>{
+  const execution={routeId:'codex',permissionMode:'ask'}
+  const draft={text:'执行'}
+  const local={project:'work',catalog:{projects:[{id:'work',name:'Clef'}],profiles:[execution]},
+    drafts:{'new:work':draft,s:draft},messages:[]}
+  const client={local,send:vi.fn(),rememberModel:vi.fn(),showQuestions:()=>false}
+  const screen=session=>renderToStaticMarkup(createElement(Composer,{client,session}))
+  expect(screen()).toContain('已附带项目备忘')
+  submit()
+  expect(client.send.mock.calls[0][0].text).toBe('执行\n\n【项目协作备忘】\n只改手机端')
+  expect(draft.text).toBe('执行')
+  expect(screen({session:'s',projectId:'work',execution,state:'succeeded'})).not.toContain('已附带项目备忘')
+  submit()
+  expect(client.send.mock.calls[1][0].text).toBe('执行')
 })
 
 it('replaces the welcome screen with a full-width chat during the first photo send and receipt handoff',()=>{

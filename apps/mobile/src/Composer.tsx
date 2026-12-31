@@ -12,8 +12,10 @@ import { ModelSheet } from './ModelSheet'
 import { ProjectPicker, projectLabels, temporary } from './ProjectPicker'
 import { currentModel, effortLevels } from './models'
 import { Option, Sheet, MenuItem } from './Sheet'
+import { BookmarkPicker } from './Bookmarks.tsx'
+import { projectMemo, taskPrompt } from './project-memos'
 import { AttachmentMenu } from './ChatMenus'
-import { QuotaButton, useQuota } from './Quota'
+import { QuotaButton, QuotaWarning, useQuota } from './Quota'
 import { ComposerCard } from './ComposerCard'
 import { numberedOption, replyContext } from './conversation'
 import { composerExecution, permissionLabel, type ApprovalMode } from './permissions'
@@ -22,9 +24,9 @@ import { composerInset, modelWidth } from './layout'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, Icon, s, Tap } from './ui'
 
-export function Composer({ client, session, tools, focusRequest, connection, childrenButton, lightChat, direct, directInitial, switchDirect, settings, inTab }: {
+export function Composer({ client, session, tools, openQuota, focusRequest, connection, childrenButton, lightChat, direct, directInitial, switchDirect, settings, inTab }: {
   direct?:Direct,directInitial?:DirectDraft,switchDirect?(choice:DirectChoice):void,settings?():void
-  childrenButton?:ReactNode,lightChat?:boolean,inTab?:boolean, connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
+  openQuota():void,childrenButton?:ReactNode,lightChat?:boolean,inTab?:boolean, connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
   const [menu, setMenu] = useState('')
   const [search, setSearch] = useState('')
   const { projects, routes } = client.local.catalog
@@ -67,6 +69,8 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
     client.view()
   }
   const selected = projects.find(p => p.id === project)
+  const memo=useMemo(()=>!session && bucket==='task' && selected?projectMemo(selected.id):undefined,[session,bucket,selected?.id,client.local])
+  const [skipMemo,skip]=useState<string>()
   const key = session?.session ?? ephemeral?.key ?? launchKey(project,!!lightChat)
   useLayoutEffect(()=>{
     if(!session && !ephemeral){
@@ -116,7 +120,8 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
     Keyboard.dismiss()
     setMenu('')
     if (!session && execution) client.rememberModel(bucket, { execution, selectedProfile, requestedPermission })
-    const id = client.send({ ...draft, project: project || undefined, ...modelFields }, session, undefined, mode, key)
+    const id = client.send({ ...draft, text:taskPrompt(draft.text,attached), project: project || undefined, ...modelFields }, session, undefined, mode, key)
+    if(id)skip(undefined)
     if (quick && id) setAnswer({key:quick.key,id})
   }
   const [importing,setImporting]=useState(false)
@@ -189,6 +194,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
   const pending = useMemo(()=>history && replyContext(history).pending,[history,history?.revision,history?.activityVersion])
   const replyKey = pending && JSON.stringify([key,pending.turnId,pending.group.id])
   const reply = replyKey && client.replyState(replyKey)
+  const attached=!launching && memo?.autoAttach && memo.text.trim() && skipMemo!==key?memo:undefined
   const answering = answer && answer.key===replyKey && client.local.messages.some(m=>m.id===answer.id && !m.failure)
   const quick = session && client.showQuestions(session) && pending && replyKey && reply && !reply.sent && !reply.pending && !answering ? {...pending,key:replyKey} : undefined
   const option = numberedOption(draft.text,quick?.group)
@@ -223,6 +229,12 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
       </ScrollView>}
     </>}
     <View style={!session ? {backgroundColor:colors.rail,paddingBottom:inTab?0:composerInset(safe.bottom),flexShrink:1} : {flexShrink:1}}>
+    {execution && <QuotaWarning key={execution.routeId} client={client} route={execution.routeId} rows={quota?.rows} open={openQuota}/>}
+    {attached && <Pressable style={[s.row,{alignSelf:'flex-start',paddingHorizontal:14,paddingVertical:6,gap:6}]}
+      accessibilityLabel="本次不附带项目备忘" onPress={()=>skip(key)}>
+      <Icon name="note.text" size={13} color={colors.green}/><Text style={s.caption}>已附带项目备忘</Text>
+      <Icon name="xmark" size={11} color={colors.muted}/>
+    </Pressable>}
     <ComposerCard client={client} id={key} session={session} input={input} childrenButton={childrenButton} importing={importing} disabled={disabled} connection={connection}
       quick={quick} send={()=>sending('queue')} steer={steer ? ()=>sending('steer') : undefined}
       hint={importing ? '正在导入附件…' : option ? '回答：'+option : undefined}
@@ -258,6 +270,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
         files={client.enhanced ? chooseFile('files') : undefined}
         paste={preview().hasImage() ? chooseFile('paste') : undefined}
         fileReference={client.enhanced && (source||selected) ? referenceFile : undefined}
+        bookmark={()=>setMenu('引用收藏')}
         sessionReference={client.enhanced ? referenceSession : undefined}
         model={showModels} search={client.enhanced ? ()=>{close();tools({kind:'search',session})}:undefined}
         delegate={client.enhanced && session && client.canDecide && !session.closed ?
@@ -266,9 +279,11 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
     </View>
     {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}
       direct={direct} directInitial={directInitial} switchDirect={switchDirect} settings={settings}/> :
-      !!menu && !adding && <Sheet title={menu} close={close} scrollable={menu !== '选择项目'}
+      !!menu && !adding && <Sheet title={menu} close={close} height={menu==='引用收藏'?'78%':undefined} scrollable={menu !== '选择项目' && menu!=='引用收藏'}
         back={menu==='引用文件'||menu==='引用会话' ? (fromAdd ? showAttachments : ()=>setMenu('引用内容')) : undefined}>
+      {menu==='引用收藏' && <BookmarkPicker insert={append}/>}
       {menu==='引用内容' && client.enhanced && <>
+        <MenuItem icon="star" title="引用收藏" onPress={()=>setMenu('引用收藏')}/>
         {(source||selected)&&<MenuItem icon="doc.text" title="引用文件" onPress={referenceFile}/>}
         <MenuItem icon="bubble.left.and.bubble.right" title="引用会话" onPress={referenceSession}/>
         <MenuItem icon="at" title="输入 @" onPress={()=>{change({text:draft.text+'@'});close()}}/>

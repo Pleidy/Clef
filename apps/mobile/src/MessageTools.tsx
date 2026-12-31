@@ -1,3 +1,4 @@
+import { addBookmark, type Source } from './bookmarks'
 import { haptic } from './haptic'
 import { exceedsLines, timeDivider } from './conversation'
 import { Avatar } from './Avatar'
@@ -24,7 +25,7 @@ export function useCopy() {
     try { await requireNativeModule('ClefPreview').copyText(text); set('已复制') }
     catch { set('复制失败') }
   }
-  return { notice, copy }
+  return { notice, copy, notify:set }
 }
 
 export function Copy({ text, label }: { text: string, label: string }) {
@@ -38,19 +39,24 @@ export function Copy({ text, label }: { text: string, label: string }) {
 
 export type MessageMenu = (text:string,event?:GestureResponderEvent,bubble?:BubbleFrame)=>void
 
-function TextMenu({text,anchor,close,copy}:{text:string,anchor:MessageAnchor,close():void,copy():void}) {
+export const BookmarkSource=createContext<Source>({sourceKind:'external'})
+
+function TextMenu({text,anchor,close,copy,notify}:{notify(value:string):void,text:string,anchor:MessageAnchor,close():void,copy():void}) {
   const [select,show]=useState(false)
+  const source=useContext(BookmarkSource)
   const bars=useContext(ReadingBars)
   useReadingModal(true)
   return <Sheet title="消息选项" anchor={select?undefined:{...anchor,bars}} full={select} close={close}>
     {select ? <Text selectable style={s.text}>{text}</Text> :
-      <MessageActions copy={()=>{close();copy()}} select={()=>show(true)}/>}
+      <MessageActions copy={()=>{close();copy()}} select={()=>show(true)} bookmark={()=>{
+        addBookmark(text,source);haptic('success');close();notify('已收藏')
+      }}/>}
   </Sheet>
 }
 
 export function useMessageMenu(text:string,onMenu?:MessageMenu) {
   const [anchor,open]=useState<MessageAnchor>()
-  const {copy,notice}=useCopy()
+  const {copy,notice,notify}=useCopy()
   const current=useRef({text,onMenu})
   current.current={text,onMenu}
   const menu=useCallback((e?:GestureResponderEvent,bubble?:BubbleFrame)=>{
@@ -60,7 +66,7 @@ export function useMessageMenu(text:string,onMenu?:MessageMenu) {
     else open({message:e?anchorAt(e):{x:24,y:120},bubble})
   },[])
   const panel=<>
-    {anchor && <TextMenu text={text} anchor={anchor} close={()=>open(undefined)} copy={()=>copy(text)}/>}
+    {anchor && <TextMenu notify={notify} text={text} anchor={anchor} close={()=>open(undefined)} copy={()=>copy(text)}/>}
     {!!notice && <Text style={s.caption} accessibilityLiveRegion="polite">{notice}</Text>}
   </>
   return {menu,panel}

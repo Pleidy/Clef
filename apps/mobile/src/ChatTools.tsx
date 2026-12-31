@@ -1,3 +1,7 @@
+import { addBookmark } from './bookmarks'
+import { Handoff } from './Handoff'
+import { temporary } from './ProjectPicker'
+import { relaySummary, sessionLinks } from './session-links'
 import { haptic } from './haptic'
 import { GitBranches } from './GitBranches'
 import { TurnSummarySheet } from './TurnSummarySheet'
@@ -84,6 +88,8 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
 }){
   const row=client.summary.sessions.find(s=>s.session===page.session?.session)??page.session
   const id=row?.session||''
+  const [upstream]=useState(()=>page.kind==='details'?sessionLinks()[id]:undefined)
+  const title=client.local.chats?.[id]?.name || row?.title || ''
   const {dismiss,modal}=useDismissal()
   const [info,set]=useState<any>()
   const [busy,hold]=useState(false)
@@ -166,6 +172,8 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
     catch{report('复制失败，请选择文字后重试')}
   }
   const visible=row && client.timeline && (page.kind==='details'||page.kind==='summary') ? bodyTurns(client.timeline,row,client.local.prompts) : []
+  if(row && section==='成果接力')return <Handoff client={client} close={close} upstream={id}
+    projectId={row.temporary?temporary:row.projectId} summary={relaySummary(title,visible.at(-1),info?.turns?.at(-1)?.result)}/>
   if(page.kind==='summary'||section==='对话记录')return <TurnSummarySheet client={client} turns={visible} info={info}
     close={close} back={section?back:undefined} go={turn=>{close();go(id,turn)}}/>
   if(section==='Git 分支')return <Sheet full title="Git 分支" back={back} close={close}>
@@ -206,6 +214,10 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
         {rewind&&focus&&<Option next icon="clock.arrow.circlepath" title="回退到这条消息之前" onPress={()=>action({kind:'rewind',session:id,turn:focus})}/>}
         <Text style={s.muted}>{!info && !error?'正在读取可用操作…':undo||rewind?'先预览受影响的文件和消息，确认后才会执行。':'会话状态已变化，请返回后重新查看。'}</Text>
       </>:focus?<MessageActions copy={text ? ()=>copy(text) : undefined} select={()=>visit('选择文字')}
+        bookmark={text?()=>{
+          addBookmark(text,{sourceKind:row.external?'external':'mac',sourceTitle:title,sourceSessionId:id,sourceTurnId:focus})
+          haptic('success');close();notify('已收藏')
+        }:undefined}
         insert={text && insert ? ()=>{
             insert(text)
             dismiss(()=>{close();onInsert()})
@@ -255,6 +267,9 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
         </View>
         <View style={group}>
           {[
+            upstream && client.summary.sessions.some(r=>r.session===upstream) && <Option next title="上游来源会话" onPress={()=>go(upstream)}/>,
+            !row.external && (row.state==='succeeded'||row.state==='ended') &&
+              <Option next title="基于本会话结论开新任务" onPress={()=>visit('成果接力')}/>,
             connected&&<Option next title="搜索当前会话" onPress={()=>visit('搜索当前会话')}/>,
             !!visible.length&&<Option next title={'对话记录 ('+visible.length+')'} onPress={()=>visit('对话记录')}/>,
             childrenList&&<Option next title="子会话" onPress={()=>dismiss(childrenList)}/>,

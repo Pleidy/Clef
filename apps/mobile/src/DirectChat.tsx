@@ -5,7 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Execution } from '@clef/contracts'
 import type { ApprovalMode } from './permissions'
 import type { Client } from './client'
-import { directImageUri, type ChatIndex, type DirectDraft, defaultServiceModel, directModelCapability, shownModels, type Direct, type DirectMessage, type DirectChoice, type DirectModel, type LocalChat } from './direct'
+import { BookmarkPicker } from './Bookmarks.tsx'
+import { addBookmark } from './bookmarks'
+import { Handoff } from './Handoff'
+import { handoffSummary, directImageUri, type ChatIndex, type DirectDraft, defaultServiceModel, directModelCapability, shownModels, type Direct, type DirectMessage, type DirectChoice, type DirectModel, type LocalChat } from './direct'
 import { Avatar } from './Avatar'
 import { ComposerCard } from './ComposerCard'
 import { DirectModelSheet } from './DirectModelSheet'
@@ -135,7 +138,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
   const web=chat?!!chat.webSearch:search
   const tint=web?colors.green:colors.soft
   const {modal,dismiss}=useDismissal()
-  const {copy,notice}=useCopy()
+  const {copy,notice,notify}=useCopy()
   const input=useRef<React.ComponentRef<typeof TextInput>>(null)
   const position=useRef({}).current
   const [history]=useState(()=>new Set(chat?.messages.filter(m=>m.role==='assistant').map(m=>m.id)))
@@ -225,13 +228,13 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
   }
   const clearContext=chat && !request && <Option icon="scissors" title="清除上下文" onPress={()=>{direct.divider(chat);close()}}/>
   return <>
-    {chat && (chat===direct.temporary?<EphemeralChat back={back} reset={()=>direct.create(chat.modelId,true,direct.resolveChoice('ephemeral'))}/>:
+    {chat && (chat===direct.temporary?<EphemeralChat back={back} details={()=>show('会话详情')} reset={()=>direct.create(chat.modelId,true,direct.resolveChoice('ephemeral'))}/>:
       <View style={[s.top,{paddingHorizontal:8,backgroundColor:colors.chatTop}]}>
         <Tap style={s.navButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
         <Text style={[s.navTitle,{flex:1}]} numberOfLines={1}>{chat.title}</Text>
         <Tap style={s.navButton} accessibilityLabel="会话详情" onPress={()=>show('会话详情')}><Icon name="ellipsis"/></Tap>
       </View>)}
-    {chat?<Reader position={position} latest={(!replacing && live?.messageId) || chat.messages.at(-1)?.id || ''}>
+    {chat?<Reader jump={direct.jump} position={position} latest={(!replacing && live?.messageId) || chat.messages.at(-1)?.id || ''}>
       {chat.messages.map(m=>{
         const service=m.choice?direct.models.find(d=>d.id===m.choice?.id):model
         const label=m.choice?.model ?? name
@@ -283,6 +286,10 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
     </View>
     {popup && <Sheet title={popup.anchor?'消息选项':'选择文字'} modal={modal} anchor={popup.anchor} full={!popup.anchor} close={()=>setPopup(undefined)}>
       {popup.anchor?<MessageActions copy={popup.message.text?()=>{setPopup(undefined);void copy(popup.message.text)}:undefined}
+        bookmark={chat && popup.message.text?()=>{
+          addBookmark(popup.message.text,{sourceKind:'direct',sourceTitle:chat.title,sourceSessionId:chat.id,sourceTurnId:popup.message.id})
+          haptic('success');setPopup(undefined);notify('已收藏')
+        }:undefined}
         select={()=>setPopup({message:popup.message})}>
         {chat && popup.message.role==='assistant' && !request && <MenuItem icon="arrow.clockwise" title="重新生成" onPress={()=>{
           setPopup(undefined)
@@ -294,7 +301,10 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
         })}/>
       </MessageActions>:<Text selectable style={s.text}>{popup.message.text}</Text>}
     </Sheet>}
-    {menu==='选择模型' && initial?<DirectModelSheet client={client} direct={direct} initial={initial}
+    {chat && menu==='转交给 Mac 执行'?<Handoff client={client} close={close} created={back} summary={handoffSummary(chat.messages)}/>:
+      menu==='引用收藏'?<Sheet title={menu} height="78%" scrollable={false} close={close}>
+        <BookmarkPicker insert={body=>{change({text:[text,body].filter(Boolean).join('\n')});close()}}/>
+      </Sheet>:menu==='选择模型' && initial?<DirectModelSheet client={client} direct={direct} initial={initial}
       close={close} apply={apply} macInitial={macInitial} macSession={macSession} switchMac={switchMac} settings={settings}/>:chat && (menu==='修改标题' || menu==='System Prompt')?
       <Sheet title={menu} close={close} disabled={menu==='修改标题' && !value.trim()} done={()=>{
         if(menu==='修改标题')chat.title=value.trim()
@@ -310,15 +320,19 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
         <Option icon="camera" title="拍照" onPress={()=>dismiss(()=>void attach('camera'))}/>
         {preview().hasImage() && <Option icon="doc.on.clipboard" title="粘贴图片" onPress={()=>dismiss(()=>void attach('paste'))}/>}
         <Option icon="doc.text" title="导入文本文件" detail="最多 512 KB" onPress={()=>dismiss(()=>void attach('files'))}/>
+        <Option icon="star" title="引用收藏" next onPress={()=>show('引用收藏')}/>
         {clearContext}
       </>:chat && <>
+        {client.current && <Option icon="desktopcomputer" title="转交给 Mac 执行" next onPress={()=>show('转交给 Mac 执行')}/>}
         <Usage chat={chat}/>
         <Option title="修改标题" next onPress={()=>{enter(chat.title);show('修改标题')}}/>
         <Option title="System Prompt" next onPress={()=>{enter(chat.systemPrompt ?? '');show('System Prompt')}}/>
         {clearContext}
-        <Option title={chat.pinned?'取消置顶':'置顶聊天'} onPress={()=>{chat.pinned=!chat.pinned;direct.save(chat);close()}}/>
-        <Option title={chat.archived?'取消归档':'归档会话'} onPress={()=>{chat.archived=!chat.archived;direct.save(chat);back()}}/>
-        <Option title="永久删除" onPress={()=>deleteDirect(direct,chat)}/>
+        {chat!==direct.temporary && <>
+          <Option title={chat.pinned?'取消置顶':'置顶聊天'} onPress={()=>{chat.pinned=!chat.pinned;direct.save(chat);close()}}/>
+          <Option title={chat.archived?'取消归档':'归档会话'} onPress={()=>{chat.archived=!chat.archived;direct.save(chat);back()}}/>
+          <Option title="永久删除" onPress={()=>deleteDirect(direct,chat)}/>
+        </>}
       </>}
     </Sheet>}
   </>

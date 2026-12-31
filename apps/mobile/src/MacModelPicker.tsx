@@ -1,7 +1,7 @@
 import { haptic } from './haptic'
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Switch, Text, TextInput, View } from 'react-native'
-import { PhoneInsights, type Execution } from '@clef/contracts'
+import type { PhoneInsights, Execution } from '@clef/contracts'
 import type { Client } from './client'
 import { effortLevels, modelProviders, modelSelection, providerDefault, selectModel } from './models'
 import { PermissionChoices } from './PermissionChoices'
@@ -52,8 +52,8 @@ export function useMacModelPicker({ active, client, initial, close, dismiss, app
     if(!active)return
     if(!client.online||!client.supportsInsights){update(undefined);return}
     let live=true
-    const load=()=>void client.tool({kind:'modelInsights'}).then(data=>{
-      if(live)update(PhoneInsights.parse(data))
+    const load=()=>void client.modelInsights().then(data=>{
+      if(live)update(data)
     }).catch(()=>{if(live)update(undefined)})
     load()
     const timer=setInterval(load,15*60000)

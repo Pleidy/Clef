@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ProjectsTab } from '../src/ProjectsTab'
 import { ChatList } from '../src/ChatList'
+import { Handoff } from '../src/Handoff'
 import { ProjectPicker } from '../src/ProjectPicker'
 import { empty } from '../src/tasks'
 
@@ -24,7 +25,7 @@ vi.mock('react-native',()=>{
       return block({children})
     }}
 })
-vi.mock('../src/ui',()=>({s:{},Icon:()=>null,EmptyState:({title})=>title,Tap:({accessibilityLabel,onPress})=>{
+vi.mock('../src/ui',()=>({s:{},Icon:()=>null,Button:({title,onPress})=>{buttons.set(title,onPress);return title},EmptyState:({title})=>title,Tap:({accessibilityLabel,onPress})=>{
   buttons.set(accessibilityLabel,onPress)
   return null
 }}))
@@ -35,6 +36,8 @@ vi.mock('../src/Sheet',()=>({
 }))
 vi.mock('@shopify/flash-list',()=>({FlashList:({data,renderItem})=>data.map((item,index)=>h('div',{key:index},renderItem({item,index})))}))
 vi.mock('../src/Avatar',()=>({Avatar:()=>null}))
+vi.mock('../src/ProjectDeliverables',()=>({}))
+vi.mock('expo-file-system',()=>({}))
 vi.mock('../src/DirectChat',()=>({}))
 vi.mock('../src/delete',()=>({}))
 vi.mock('../src/Outgoing',()=>({}))
@@ -58,6 +61,23 @@ function screen(component){
   }
   return {client,render,create}
 }
+
+it('opens the chosen Task draft with a handoff, keeping existing text and attachments for confirmation',()=>{
+  const local=empty()
+  local.catalog.projects=[{id:'work',name:'Clef'}]
+  const draft={text:'继续',photos:[{file:'a.jpg'}]}
+  local.drafts['new:work']=draft
+  const client={local,draft:vi.fn(),project:vi.fn(),view:vi.fn()}
+  const created=vi.fn()
+  slot=0
+  renderToStaticMarkup(h(Handoff,{client,projectId:'work',summary:'交接摘要',close:vi.fn(),created}))
+  buttons.get('创建 Mac 任务')()
+  expect(client.project).toHaveBeenCalledWith('work')
+  expect(client.draft).toHaveBeenCalledWith('new:work',{...draft,project:'work',text:'继续\n\n交接摘要'})
+  expect(created).toHaveBeenCalledOnce()
+  expect(client.newChat).toBe(true)
+  expect(client.view).toHaveBeenCalledWith()
+})
 
 it('moves only visible projects with the same pin and opens new chat directly',()=>{
   const {client,render,create}=screen(ProjectsTab)
