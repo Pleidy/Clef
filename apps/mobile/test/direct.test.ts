@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { sessionList, homeSections, defaultView } from '../src/session-list'
 import { empty } from '../src/tasks'
-import { addModels, Direct, preferModel, requestDirect, serviceHostname, testDirect, visibleModels, type DirectModel } from '../src/direct'
+import { addModels, Direct, directModelCapability, fetchDirectCapabilities, preferModel, requestDirect,
+  serviceHostname, testDirect, visibleModels, type DirectModel } from '../src/direct'
 
 const files = new Map<string,string>()
 const secrets = new Map<string,string>()
@@ -76,6 +77,83 @@ it('uses non-streaming OpenAI chat completions and forwards cancellation',async(
   expect(options).toMatchObject({method:'POST',headers:{Authorization:'Bearer secret','Content-Type':'application/json'}})
   expect(options.signal).toBe(signal)
   expect(JSON.parse(String(options.body))).toEqual(payload)
+})
+
+it('sends the session header only to OpenCode and its subdomains',async()=>{
+  const send=respond({choices:[{message:{content:'pong'}}]})
+  const go={...config,baseUrl:'https://opencode.ai/zen/go/v1'}
+  await requestDirect(go,messages,undefined,'secret',undefined,{sessionId:'chat'})
+  await requestDirect({...go,baseUrl:'https://sub.opencode.ai/v1'},messages,undefined,'secret',undefined,{sessionId:'ses_chat'})
+  await requestDirect(go,messages,undefined,'secret')
+  await requestDirect(config,messages,undefined,'secret',undefined,{sessionId:'chat'})
+  expect(send.mock.calls[0][1].headers).toHaveProperty('x-opencode-session','ses_chat')
+  expect(send.mock.calls[1][1].headers).toHaveProperty('x-opencode-session','ses_chat')
+  expect(send.mock.calls[2][1].headers).toHaveProperty('x-opencode-session','ses_'+config.id)
+  expect(send.mock.calls[3][1].headers).not.toHaveProperty('x-opencode-session')
+})
+
+it('encodes selected effort per protocol and priority only for OpenAI fast mode',async()=>{
+  const send=respond({choices:[{message:{content:'pong'}}],content:[{type:'text',text:'pong'}],
+    output:[{content:[{type:'output_text',text:'pong'}]}]})
+  const options={effort:'high',fast:true}
+  await requestDirect(config,messages,undefined,'secret',undefined,options)
+  await requestDirect({...config,protocol:'openai-responses'},messages,undefined,'secret',undefined,options)
+  await requestDirect({...config,protocol:'anthropic-messages'},messages,undefined,'secret',undefined,options)
+  await requestDirect(config,messages,undefined,'secret',undefined,{fast:false})
+  expect(send.mock.calls.map(([,init])=>JSON.parse(String(init.body)))).toEqual([
+    {...payload,reasoning_effort:'high',service_tier:'priority'},
+    {model:payload.model,input:payload.messages,stream:true,store:false,reasoning:{effort:'high'},service_tier:'priority'},
+    {...payload,max_tokens:4096,output_config:{effort:'high'}},
+    payload,
+  ])
+})
+
+it('prefers explicit live capabilities over the same service catalog and protocol choices',async()=>{
+  const send=respond({data:[
+    {id:'one',capabilities:{reasoning:{supported:false}},efforts:['high']},
+    {id:'two'},
+    {id:'three',capabilities:{reasoning:{effort:['high','low']}},service_tiers:[{id:'priority'}]},
+    {id:'four',supported_reasoning_efforts:['medium'],additional_speed_tiers:['fast']},
+  ]})
+  const live=await fetchDirectCapabilities(config,undefined,'secret')
+  expect(send.mock.calls[0]).toEqual(['https://example.com/v1/models',{method:'GET',headers:{Authorization:'Bearer secret'},signal:undefined}])
+  expect(live).toEqual({
+    one:{efforts:[],fast:false,declared:true},
+    three:{efforts:['low','high'],fast:true,declared:true},
+    four:{efforts:['medium'],fast:true,declared:true},
+  })
+  const catalog={projects:[],profiles:[],routes:[{id:'route',name:'route',models:[
+    {id:'one',label:'one',serviceId:'other',efforts:['max']},
+    {id:'one',label:'one',serviceId:config.id,efforts:['high'],fast:true},
+    {id:'two',label:'two',serviceId:'other',efforts:['max'],fast:true},
+  ]}]}
+  expect(directModelCapability(config,'one',catalog,live)).toEqual({efforts:[],fast:false,declared:true})
+  expect(directModelCapability(config,'one',catalog)).toEqual({efforts:['high'],fast:true,declared:true})
+  expect(directModelCapability(config,'two',catalog,live)).toEqual({efforts:['low','medium','high','xhigh'],fast:false,declared:false})
+  expect(directModelCapability({...config,protocol:'anthropic-messages'},'two').efforts).toEqual(['low','medium','high','max'])
+  expect(directModelCapability(config,'text-embedding-3')).toEqual({efforts:[],fast:false,declared:false})
+})
+
+it('sends saved chat options and clears them when retrying after model removal',async()=>{
+  const direct=new Direct(()=>{})
+  const go={...config,baseUrl:'https://opencode.ai/zen/go/v1',models:['model-id','second']}
+  await direct.saveModel(go,'secret')
+  const chat=direct.create(go.id)
+  chat.model='second'
+  chat.effort='high'
+  chat.fast=true
+  const failed=respond({},400)
+  await direct.send(chat,go,'ping')
+  const [,init]=failed.mock.calls[0]
+  expect(init.headers).toHaveProperty('x-opencode-session','ses_'+chat.id)
+  expect(JSON.parse(String(init.body))).toEqual({...payload,model:'second',reasoning_effort:'high',service_tier:'priority'})
+  expect(new Direct(()=>{}).chats[0]).toMatchObject({model:'second',effort:'high',fast:true})
+  const retry=respond({choices:[{message:{content:'pong'}}]})
+  await direct.send(chat,{...go,models:['model-id']})
+  expect(JSON.parse(String(retry.mock.calls[0][1].body))).toEqual(payload)
+  expect(chat.model).toBe('model-id')
+  expect(chat.effort).toBeUndefined()
+  expect(chat.fast).toBeUndefined()
 })
 
 it('sends Anthropic version and token limit and joins only text blocks',async()=>{

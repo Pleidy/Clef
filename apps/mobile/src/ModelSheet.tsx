@@ -11,9 +11,9 @@ import { colors, shadow } from './theme'
 import { EmptyState, Icon, s } from './ui'
 import { Sheet, Option } from './Sheet'
 
-function EffortSlider({levels,value,change}:{levels:string[],value?:string,change:(v:string)=>void}){
+export function EffortSlider({levels,value,change}:{levels:string[],value?:string,change:(v:string)=>void}){
   const [width,measure]=useState(0)
-  const index=Math.max(0,levels.indexOf(value||''))
+  const index=value==null?Math.floor((levels.length-1)/2):Math.max(0,levels.indexOf(value))
   const track=Math.max(width-28,1)
   function select(x:number){
     if(!width)return

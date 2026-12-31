@@ -3,9 +3,10 @@ import { Alert, Image, Keyboard, Pressable, Text, TextInput, View } from 'react-
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from 'expo-image-picker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Client } from './client'
-import type { Direct, DirectModel, LocalChat } from './direct'
+import { directModelCapability, type Direct, type DirectChoice, type DirectModel, type LocalChat } from './direct'
 import { Avatar } from './Avatar'
 import { ComposerCard } from './ComposerCard'
+import { DirectModelSheet } from './DirectModelSheet'
 import { EphemeralChat } from './EphemeralChat'
 import { Response } from './Markdown'
 import { Prompt, ReplyBody, ReplyFooter } from './MessageTools'
@@ -21,7 +22,7 @@ export function deleteDirect(direct:Direct,chat:LocalChat){
 }
 
 export function DirectChat({client,direct,chat,model,selected,choose,mac,settings}:{
-  client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:string,choose?(choice:{id:string,model:string}):void,mac?():void,settings():void
+  client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:DirectChoice,choose?(choice:DirectChoice):void,mac?():void,settings():void
 }){
   const [text,edit]=useState('')
   const [photo,attach]=useState<string>()
@@ -30,16 +31,31 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
   const position=useRef({}).current
   const [history]=useState(()=>new Set(chat?.messages.filter(m=>m.role==='assistant').map(m=>m.id)))
   const safe=useSafeAreaInsets()
-  const selection=chat?.model ?? selected
-  const name=selection && model?.models.includes(selection)?selection:model?.models[0]
+  const selection=chat ?? (selected?.id===model?.id?selected:undefined)
+  const current=selection?.model && model?.models.includes(selection.model)?selection:undefined
+  const name=current?.model ?? model?.models[0]
+  const {effort,fast}=current ?? {}
+  const showFast=fast && model && name && directModelCapability(model,name,client.local.catalog,direct.capabilities.get(model.id)).fast
+  const initial=model?.hasKey && name?{id:model.id,model:name,effort,fast}:
+    direct.defaultModel && {id:direct.defaultModel.id,model:direct.defaultModel.models[0]}
   const request=chat && direct.requests.get(chat.id)
   const close=()=>show('')
   const back=()=>direct.open()
+  function apply(choice:DirectChoice){
+    if(!chat)return choose?.(choice)
+    chat.modelId=choice.id
+    chat.model=choice.model
+    chat.effort=choice.effort
+    chat.fast=choice.fast
+    direct.save(chat)
+  }
   function send(){
     if(!model)return
     Keyboard.dismiss()
     const target=chat ?? direct.create(model.id)
     target.model=name
+    target.effort=effort
+    target.fast=fast
     void direct.send(target,model,text.trim(),photo?[photo]:undefined)
     edit('')
     attach(undefined)
@@ -63,8 +79,8 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
         {m.images?.map((data,i)=><Image key={i} source={{uri:'data:image/jpeg;base64,'+data}}
           style={{width:160,height:160,borderRadius:8,alignSelf:'flex-end'}}/>)}
         {!!m.text && <Prompt id={m.id} text={m.text}/>}
-        {!!m.error && <View style={[s.row,{justifyContent:'flex-end'}]}>
-          <Text style={s.caption}>{m.error}</Text>
+        {!!m.error && <View style={[s.row,{alignItems:'center'}]}>
+          <Text style={[s.caption,{flex:1,textAlign:'right'}]}>{m.error}</Text>
           {m===chat.messages.at(-1) && model && <Tap style={s.tap} onPress={()=>void direct.send(chat,model)}><Text style={s.kicker}>重试</Text></Tap>}
         </View>}
       </View>:<View key={m.id} style={{gap:6}}>
@@ -93,21 +109,17 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
           <View style={s.draftRemove}><Icon name="xmark.circle.fill" size={18}/></View>
         </Pressable>}
         add={<Tap accessibilityLabel="添加图片" style={[s.navButton,{width:34}]} onPress={()=>show('添加图片')}><Icon name="plus.circle" size={28}/></Tap>}>
-        <Tap style={[s.model,{gap:5}]} disabled={!!request} onPress={()=>show('选择模型')}>
-          <Text style={s.modelName} numberOfLines={1}>模型服务 · {name ?? '选择模型'}</Text>
+        <Tap style={[s.model,{gap:5}]} disabled={!!request} onPress={()=>initial?show('选择模型'):settings()}>
+          <Text style={s.modelName} numberOfLines={1}>{model && name?model.name+' · '+name:'选择模型'}</Text>
+          {showFast && <Icon name="bolt.fill" size={12} color={colors.ink}/>}
+          {effort && <Text style={s.modelName}>· {effort}</Text>}
           <Icon name="chevron.right" size={11} color={colors.muted}/>
         </Tap>
       </ComposerCard>
     </View>
-    {!!menu && <Sheet title={menu} close={close}>
-      {menu==='选择模型'?<>
-        {direct.models.filter(m=>m.hasKey).flatMap(m=>m.models.map(id=><Option key={m.id+id} title={id} detail={m.name} selected={model===m && name===id} onPress={()=>{
-          if(chat){chat.modelId=m.id;chat.model=id;direct.save(chat)}else choose?.({id:m.id,model:id})
-          close()
-        }}/>))}
-        {mac && <Option title="Mac 模型" icon="desktopcomputer" next onPress={()=>{close();mac()}}/>}
-        <Option next title="模型服务设置" onPress={()=>{close();settings()}}/>
-      </>:menu==='添加图片'?<>
+    {menu==='选择模型' && initial?<DirectModelSheet client={client} direct={direct} initial={initial}
+      close={close} apply={apply} mac={mac} settings={settings}/>:!!menu && <Sheet title={menu} close={close}>
+      {menu==='添加图片'?<>
         <Option icon="photo" title="照片" onPress={()=>void pick(false)}/>
         <Option icon="camera" title="拍照" onPress={()=>void pick(true)}/>
       </>:chat && <>

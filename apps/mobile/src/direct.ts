@@ -2,8 +2,11 @@ import { uuid } from 'expo'
 import { File, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
 import type { Catalog, PhoneService } from '@clef/contracts'
+import { orderedEfforts } from '../../../packages/providers/src/efforts.ts'
 import { randomId } from './crypto'
 
+export type DirectChoice = { id:string, model:string, effort?:string, fast?:boolean }
+export type DirectCapability = { efforts:string[], fast:boolean, declared?:boolean }
 export type DirectModel = PhoneService & {
   source:'local'|'sync', host?:string, hasKey:boolean, hasRemoteKey:boolean, isDefault:boolean
 }
@@ -12,13 +15,32 @@ export type DirectMessage = {
   id:string, role:'user'|'assistant', text:string, createdAt:number, error?:string, images?:string[]
 }
 export type LocalChat = {
-  id:string, title:string, modelId:string, model?:string, updatedAt:number, pinned:boolean, archived:boolean, messages:DirectMessage[]
+  id:string, title:string, modelId:string, model?:string, effort?:string, fast?:boolean,
+  updatedAt:number, pinned:boolean, archived:boolean, messages:DirectMessage[]
 }
 export const serviceId=()=> 'svc-'+uuid.v4()
 
 export function serviceHostname(baseUrl:string){
   try{return new URL(baseUrl).hostname || baseUrl}
   catch{return baseUrl}
+}
+
+function isOpenCode(url:string){
+  try{
+    const {hostname}=new URL(url)
+    return hostname==='opencode.ai' || hostname.endsWith('.opencode.ai')
+  }catch{return false}
+}
+
+export function directModelCapability(service:DirectModel,modelId:string,catalog?:Catalog,live?:Record<string,DirectCapability>):DirectCapability{
+  if(live?.[modelId])return live[modelId]
+  for(const route of catalog?.routes ?? []){
+    const model=route.models?.find(m=>m.serviceId===service.id && m.id===modelId)
+    if(model && (model.efforts.length || model.fast!=null))return {efforts:model.efforts,fast:!!model.fast,declared:true}
+  }
+  const efforts=/embedding|tts|whisper|dall-e|moderation/i.test(modelId)?[]:
+    ['low','medium','high',service.protocol==='anthropic-messages'?'max':'xhigh']
+  return {efforts,fast:false,declared:false}
 }
 
 export function visibleModels(models:string[],query:string,expanded:boolean){
@@ -84,12 +106,36 @@ function parseResponsesSSE(raw:string) {
   return delta || completed
 }
 
-export async function testDirect(config:PhoneService, signal?:AbortSignal, apiKey?:string) {
+async function requestModels(config:PhoneService, signal?:AbortSignal, apiKey?:string) {
   const token=apiKey || await serviceKey(config.id)
   if(!token)throw Error('请填写 API Key')
   const base=config.baseUrl.replace(/\/+$/,'')
   const url=base+(config.protocol==='openai-responses' || /\/v1$/i.test(base)?'/models':'/v1/models')
   const response=await fetch(url,{method:'GET',headers:serviceHeaders(config,token,false),signal})
+  return {response,token}
+}
+
+export async function fetchDirectCapabilities(config:PhoneService,signal?:AbortSignal,apiKey?:string):Promise<Record<string,DirectCapability>>{
+  const {response}=await requestModels(config,signal,apiKey)
+  if(!response.ok)throw await httpError(response)
+  const result:Record<string,DirectCapability>={}
+  for(const item of (await response.json()).data){
+    if(typeof item.id!=='string' || !item.id)continue
+    const reasoning=item.capabilities?.reasoning
+    const levels=[reasoning?.effort,item.efforts,item.supported_reasoning_efforts]
+    if([reasoning,...levels,item.fast,item.supports_fast_mode,
+      item.additional_speed_tiers,item.service_tiers].every(v=>v===undefined))continue
+    const fast=item.fast===true || item.supports_fast_mode===true || item.additional_speed_tiers?.includes('fast') ||
+      item.service_tiers?.some((t:string|{id?:string,name?:string})=>typeof t==='string'?t==='fast' || t==='priority':
+        t.id==='fast' || t.id==='priority' || /^fast$/i.test(t.name ?? ''))
+    const efforts=reasoning?.supported===false?[]:orderedEfforts(levels.find(v=>Array.isArray(v) && v.length))
+    result[item.id]={efforts,fast:!!fast,declared:true}
+  }
+  return result
+}
+
+export async function testDirect(config:PhoneService, signal?:AbortSignal, apiKey?:string) {
+  const {response,token}=await requestModels(config,signal,apiKey)
   if(response.ok)return
   if(response.status===404 || response.status===405){
     await requestDirect(config,[{role:'user',text:'ping'}],signal,token)
@@ -99,12 +145,17 @@ export async function testDirect(config:PhoneService, signal?:AbortSignal, apiKe
 }
 
 export async function requestDirect(config:PhoneService, messages:Pick<DirectMessage,'role'|'text'|'images'>[],
-  signal?:AbortSignal, apiKey?:string, model=config.models[0]) {
+  signal?:AbortSignal, apiKey?:string, model=config.models[0], options?:{effort?:string,fast?:boolean,sessionId?:string}) {
   const token=apiKey || await serviceKey(config.id)
   if(!token)throw Error('请填写 API Key')
   const anthropic=config.protocol==='anthropic-messages'
   const responses=config.protocol==='openai-responses'
+  const base=config.baseUrl.replace(/\/+$/,'')
+  const path=anthropic?'/messages':responses?'/responses':'/chat/completions'
+  const url=(anthropic?base.replace(/\/v1(?:\/messages)?$/i,'')+'/v1':base+(/\/v1$/i.test(base)?'':'/v1'))+path
   const headers=serviceHeaders(config,token,true)
+  const {effort,fast,sessionId}=options ?? {}
+  if(isOpenCode(url))headers['x-opencode-session']=sessionId?.startsWith('ses_')?sessionId:'ses_'+(sessionId || config.id)
   const input=messages.map(({role,text,images})=>{
     if(!images?.length)return {role,content:text}
     const content=images.map(data=>anthropic?
@@ -113,10 +164,9 @@ export async function requestDirect(config:PhoneService, messages:Pick<DirectMes
       {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+data}})
     return {role,content:text?[...content,{type:responses?'input_text':'text',text}]:content}
   })
-  const body={model,stream:responses,...(responses?{input,store:false}:{messages:input}),...(anthropic && {max_tokens:4096})}
-  const base=config.baseUrl.replace(/\/+$/,'')
-  const path=anthropic?'/messages':responses?'/responses':'/chat/completions'
-  const url=(anthropic?base.replace(/\/v1(?:\/messages)?$/i,'')+'/v1':base+(/\/v1$/i.test(base)?'':'/v1'))+path
+  const body={model,stream:responses,...(responses?{input,store:false}:{messages:input}),...(anthropic && {max_tokens:4096}),
+    ...(effort && (responses?{reasoning:{effort}}:anthropic?{output_config:{effort}}:{reasoning_effort:effort})),
+    ...(fast===true && !anthropic && {service_tier:'priority'})}
   const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})
   if(!response.ok)throw await httpError(response)
   if(responses){
@@ -137,6 +187,7 @@ export class Direct {
   private history=new File(Paths.document,'direct-chats.json')
   private temporaryFile=new File(Paths.document,'direct-temporary.json')
   models:DirectModel[]=[]
+  capabilities=new Map<string,Record<string,DirectCapability>>()
   chats:LocalChat[]=this.history.exists?JSON.parse(this.history.textSync()):[]
   active?:LocalChat
   temporary?:LocalChat=this.temporaryFile.exists?JSON.parse(this.temporaryFile.textSync()):undefined
@@ -171,28 +222,35 @@ export class Direct {
   }
   sync(host:string,services:NonNullable<Catalog['modelServices']>){
     const next=this.models.filter(m=>m.host!==host || services.some(s=>s.id===m.id))
-    for(const m of this.models)if(!next.includes(m))void SecureStore.deleteItemAsync(key(m.id),access)
+    for(const m of this.models)if(!next.includes(m)){
+      this.capabilities.delete(m.id)
+      void SecureStore.deleteItemAsync(key(m.id),access)
+    }
     for(const {hasKey:hasRemoteKey,...service} of services){
       const index=next.findIndex(m=>m.id===service.id)
       const old=next[index]
       const hasKey=!!old?.hasKey && old.baseUrl===service.baseUrl
       if(old?.hasKey && !hasKey)void SecureStore.deleteItemAsync(key(service.id),access)
       const model:DirectModel={...service,source:'sync',host,hasRemoteKey,hasKey,isDefault:!!old?.isDefault}
+      if(JSON.stringify(old)===JSON.stringify(model))continue
+      this.capabilities.delete(service.id)
       if(old)next[index]=model
       else next.push(model)
     }
-    if(JSON.stringify(next)!==JSON.stringify(this.models))this.store(next)
+    if(next.length!==this.models.length || next.some((m,i)=>m!==this.models[i]))this.store(next)
   }
   async saveModel({id,name,protocol,baseUrl,models,credentialType}:PhoneService,apiKey:string){
     const old=this.models.find(m=>m.id===id)
     if(!apiKey && old?.hasKey && old.baseUrl!==baseUrl)throw Error('服务地址已改变，请重新输入密钥')
     if(apiKey)await SecureStore.setItemAsync(key(id),apiKey,access)
+    this.capabilities.delete(id)
     const service:DirectModel={id,name,protocol,baseUrl,models,credentialType,isDefault:true,
       source:old?.source ?? 'local',host:old?.host,hasKey:!!apiKey || !!old?.hasKey,hasRemoteKey:!!old?.hasRemoteKey}
     this.store([service,...this.models.filter(m=>m.id!==id).map(m=>({...m,isDefault:false}))])
   }
   async deleteModel(id:string){
     await SecureStore.deleteItemAsync(key(id),access)
+    this.capabilities.delete(id)
     const models=this.models.filter(m=>m.id!==id)
     if(models.length)models[0].isDefault=true
     this.store(models)
@@ -227,6 +285,11 @@ export class Direct {
     this.changed()
   }
   async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[]){
+    if(!chat.model || !model.models.includes(chat.model)){
+      chat.model=model.models[0]
+      chat.effort=undefined
+      chat.fast=undefined
+    }
     const request=new AbortController()
     this.requests.set(chat.id,request)
     chat.updatedAt=Date.now()
@@ -238,7 +301,8 @@ export class Direct {
     delete prompt.error
     this.save(chat)
     try{
-      const answer=await requestDirect(model,chat.messages.filter(m=>!m.error),request.signal,undefined,chat.model)
+      const answer=await requestDirect(model,chat.messages.filter(m=>!m.error),request.signal,undefined,chat.model,
+        {effort:chat.effort,fast:chat.fast,sessionId:chat.id})
       chat.messages.push({id:randomId(),role:'assistant',text:answer,createdAt:Date.now()})
     } catch(e){
       prompt.error=request.signal.aborted?'已停止':(e as Error).message
