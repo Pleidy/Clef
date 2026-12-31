@@ -177,13 +177,13 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
     </Recorded>
     <Dock top={top} measure={measure} readOnly={blocked}>
     {blocked ? <>
-      <ComposerStatus client={client} id={key} session={own} connection={connection} standalone external={bar}/>
+      <ComposerStatus client={client} id={key} session={own} connection={connection} external={bar}/>
       {parentButton}
     </> :
       <ComposerCard client={client} id={key} disabled={!draft.trim()} send={confirm} connection={connection}
         field={{placeholder:'继续外部会话…',value:draft,maxLength:32000,onChangeText:change}}
         external={bar}>
-        <Text style={[s.caption,{paddingLeft:5,lineHeight:32}]}>{driverName} · 外部会话</Text>
+        <Text style={s.modelName}>{driverName} · 外部会话</Text>
         {parentButton}
       </ComposerCard>}
     </Dock>

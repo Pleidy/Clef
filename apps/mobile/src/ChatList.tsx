@@ -183,13 +183,15 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
   const row = summary.sessions.find(r => r.session === target)
   const selectedGroup = !searching && sort === 'manual' && !archived && groups.find(g => g.rows.some(c => c.row.session === target))
   const index = selectedGroup ? selectedGroup.rows.findIndex(c => c.row.session === target) : -1
-  function render(entry: Entry) {
+  function render(entry: Entry, index:number) {
     if ('heading' in entry) return <Text accessibilityRole="header" style={[headingStyle, {
       paddingHorizontal:16, paddingVertical:4,
     }]}>{entry.heading}</Text>
     if ('hits' in entry) return <SearchHits key={query+'/'+entry.hits[0].sessionId} hits={entry.hits} title={entry.title}
       choose={hit=>go(hit.sessionId,hit.turnId)}/>
     const {group, chat} = entry
+    const next=list[index+1]
+    const divider=next && 'group' in next && next.group===group
     if(!chat && !group.collapsed)return <Text style={[s.caption,{paddingLeft:16,lineHeight:26}]}>{group.name} · {group.rows.length}</Text>
     const latest=chat ?? group.rows.reduce((a,b)=>a.at>=b.at?a:b)
     const {session,external}=latest.row
@@ -209,16 +211,16 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
         onAccessibilityAction={changeable?()=>options():undefined}>
         <Avatar size={48} route={getProvider(latest.row)} group={!chat && !external} external={external}
           dot={chat?chat.waiting:group.rows.some(r=>r.waiting)}/>
-        <View style={{flex:1,minHeight:rowHeight,gap:3,justifyContent:'center',paddingRight:16,borderColor:colors.line,borderBottomWidth:.5}}>
+        <View style={{flex:1,height:rowHeight,gap:4,justifyContent:'center',paddingRight:16,borderColor:colors.line,borderBottomWidth:divider ? .5 : 0}}>
           <View style={[s.row,{gap:6}]}>
-            <Text numberOfLines={1} style={[s.text,{flexShrink:1,fontSize:17,fontWeight:'500'}]}>{title}</Text>
-            <Text numberOfLines={1} style={{color:'white',backgroundColor:colors.dim,paddingHorizontal:4,borderRadius:3,overflow:'hidden',fontSize:11}}>
+            <Text numberOfLines={1} style={[s.text,{flexShrink:1,fontSize:16.5,lineHeight:23,fontWeight:'500'}]}>{title}</Text>
+            <Text numberOfLines={1} style={s.badge}>
               {chat?external?'外部':getProvider(chat.row):group.rows.length+' 个会话'}
             </Text>
-            <Text style={[s.time,{marginLeft:'auto'}]}>{calendar(latest.at,now).stamp}</Text>
+            <Text style={[s.time,{marginLeft:'auto',color:colors.dim}]}>{calendar(latest.at,now).stamp}</Text>
             {!chat && <Icon name="chevron.right" size={12} color={colors.muted}/>}
           </View>
-          <Text style={s.muted} numberOfLines={1}>{subtitle}</Text>
+          <Text style={{fontSize:13.5,lineHeight:19,color:colors.subtitle}} numberOfLines={1}>{subtitle}</Text>
         </View>
       </Pressable>
       {editing && changeable && group.rows.length>1 && grip(group,chat)}
@@ -242,10 +244,16 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
     </View>
     {!scope && <>
       <View style={[s.row,{gap:0}]}>
-        <TextInput style={[s.search,{flex:1,textAlign:searching?'left':'center'}]} value={search} onChangeText={setSearch}
-          placeholderTextColor={colors.muted} placeholder="搜索" accessibilityLabel="搜索会话和消息" clearButtonMode="while-editing"
-          autoCapitalize="none" autoCorrect={false} maxLength={512} onFocus={()=>showSearch(true)}/>
-        {searching && <Pressable style={s.tap} onPress={()=>{Keyboard.dismiss();setSearch('');selectFilter('全部');showSearch(false)}}>
+        <View style={{flex:1}}>
+          <TextInput style={[s.search,{paddingLeft:33}]} value={search} onChangeText={setSearch}
+            placeholderTextColor={colors.dim} placeholder={searching?'搜索':''} accessibilityLabel="搜索会话和消息" clearButtonMode="while-editing"
+            autoCapitalize="none" autoCorrect={false} maxLength={512} onFocus={()=>showSearch(true)}/>
+          <View pointerEvents="none" style={[s.searchHint,searching && {justifyContent:'flex-start'}]}>
+            <Icon name="magnifyingglass" size={15} color={colors.dim} weight="regular"/>
+            {!searching && <Text style={[s.text,{color:colors.dim}]}>搜索</Text>}
+          </View>
+        </View>
+        {searching && <Pressable style={[s.tap,{marginRight:10}]} onPress={()=>{Keyboard.dismiss();setSearch('');selectFilter('全部');showSearch(false)}}>
           <Text style={[s.text,{color:colors.blue}]}>取消</Text>
         </Pressable>}
       </View>
@@ -253,10 +261,10 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
         accessibilityState={{selected:value===filter}} style={[s.tap,s.drawerFilter,value===filter && {backgroundColor:colors.selection}]} onPress={()=>selectFilter(value)}>
         <Text style={[s.muted,value===filter && {color:colors.green,fontWeight:'600'}]}>{value}</Text>
       </Pressable>)}</View>:<>
-        <View style={[s.row,{paddingHorizontal:22,minHeight:44}]}>
-          <Pressable onPress={connection} style={[s.row,{flex:1,minHeight:44}]}>
-            <Icon name="desktopcomputer" size={19} color={colors.muted}/>
-            <Text numberOfLines={1} style={[s.caption,{flex:1,color:colors.soft}]}>{client.online && client.current?
+        <View style={[s.row,{height:46,paddingHorizontal:20,gap:14,borderBottomWidth:.5,borderColor:colors.line}]}>
+          <Pressable onPress={connection} style={[s.row,{flex:1,minHeight:44,gap:14}]}>
+            <Icon name="desktopcomputer" size={18} color={colors.soft} weight="regular"/>
+            <Text numberOfLines={1} style={[s.caption,{flex:1,fontSize:14,color:colors.soft}]}>{client.online && client.current?
               '已连接 '+computerName(client.current,client.computers)+' · '+path+' · '+(readOnly?'只读':'可控制'):
               client.connectionInfo[0]+(client.reconnecting?' · 自动重连中':'')}</Text>
           </Pressable>
@@ -272,11 +280,14 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
     </Sheet>}
     {plus && <Modal transparent animationType="fade" onRequestClose={()=>showPlus(false)}>
       <Pressable style={StyleSheet.absoluteFill} onPress={()=>showPlus(false)}/>
-      <View style={{position:'absolute',top:safe.top+48,right:12,width:166,backgroundColor:'#4C4C4C',borderRadius:7}}>
-        <View style={[s.tail,{top:-4,right:18,backgroundColor:'#4C4C4C'}]}/>
-        {([['新建聊天','bubble.left',()=>create?.()],['扫一扫配对','viewfinder',pair],['控制电脑','desktopcomputer',remote]] as const).map(([name,icon,press])=>
-          <Pressable key={name} style={[s.row,{height:51,paddingHorizontal:16,gap:14,borderBottomWidth:.5,borderColor:'#626262'}]}
-            onPress={()=>{showPlus(false);press?.()}}><Icon name={icon} color="white"/><Text style={[s.text,{color:'white'}]}>{name}</Text></Pressable>)}
+      <View style={{position:'absolute',top:safe.top+46,right:10,width:158,backgroundColor:'#4C4C4C',borderRadius:7}}>
+        <View style={[s.tail,{width:12,height:12,top:-5,right:14,backgroundColor:'#4C4C4C'}]}/>
+        {([['新建聊天','bubble.left',()=>create?.()],['扫一扫配对','viewfinder',pair],['控制电脑','desktopcomputer',remote]] as const).map(([name,icon,press],i)=>
+          <Pressable key={name} style={[s.row,{height:51,paddingHorizontal:16,gap:12}]}
+            onPress={()=>{showPlus(false);press?.()}}>
+            {i>0 && <View style={[s.rowLine,{left:48,backgroundColor:'rgba(255,255,255,.14)'}]}/>}
+            <Icon name={icon} color="white" weight="regular"/><Text style={[s.text,{color:'white'}]}>{name}</Text>
+          </Pressable>)}
       </View>
     </Modal>}
     <FlashList refreshing={client.refreshing} onRefresh={()=>client.refreshList()} key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
@@ -288,7 +299,7 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
       ListEmptyComponent={!note && !more ? <Text style={s.muted}>{searching ? '没有匹配结果' : '暂无聊天'}</Text> : null}
       ListFooterComponent={note ? <Text style={[s.caption, { paddingVertical: 8 }]}>{note}</Text> :
         more ? <Button quiet title="更多结果" onPress={loadMore}/> : null}
-      renderItem={({ item }) => render(item)}/>
+      renderItem={({ item,index }) => render(item,index)}/>
     {sub && <View style={[StyleSheet.absoluteFill,{backgroundColor:colors.page}]}><ChatList client={client} scope={sub} go={go} back={()=>enter(undefined)}/></View>}
     {!!menu && <Sheet title={form?.title ?? (menu==='移动到分组' && row?'移动「'+getTitle(row)+'」到分组':menu)} close={close}
       anchor={!form && menu==='聊天选项' && !readOnly ? anchor : undefined}

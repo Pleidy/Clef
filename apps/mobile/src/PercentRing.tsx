@@ -22,7 +22,7 @@ export function PercentRing({percent,diameter,color,track}:{
           </View>
         </View>
       })}
-      <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1} style={{fontSize,
-        maxWidth:diameter-6,color,fontVariant:['tabular-nums'],fontWeight:'600'}}>{Math.round(percent)}%</Text>
+      {diameter>14 && <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1} style={{fontSize,
+        maxWidth:diameter-6,color,fontVariant:['tabular-nums'],fontWeight:'600'}}>{Math.round(percent)}%</Text>}
   </View>
 }

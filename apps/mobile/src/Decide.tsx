@@ -30,8 +30,8 @@ export function Decide({ client, request, children }: { client: Client, request:
   }
   const riskLabel = risk === 'high' ? '高风险' : '普通风险'
   const detailsButton = <Pressable accessibilityRole="button" accessibilityState={{expanded:details}} hitSlop={4}
-    style={[s.row,{minHeight:44,gap:8}]} onPress={showDetails}>
-    <Text style={s.caption}>查看原始请求</Text><Icon name={details ? 'chevron.up' : 'chevron.right'} size={12} color={colors.muted}/>
+    style={[s.row,{minHeight:28,gap:3,alignSelf:'flex-start'}]} onPress={showDetails}>
+    <Text style={[s.muted,{color:colors.blue}]}>查看原始请求</Text><Icon name={details ? 'chevron.up' : 'chevron.right'} size={12} color={colors.blue}/>
   </Pressable>
   const original = details && <View style={s.inset}>
     <Text selectable style={s.mono}>{raw}</Text>
@@ -39,8 +39,8 @@ export function Decide({ client, request, children }: { client: Client, request:
     {children}
   </View>
   const status = disabled && <Text style={s.caption}>{client.busy(request) ? '等待电脑确认' : client.online ? '此设备为只读' : '离线 · 决定未送达'}</Text>
-  const reject = <Pressable accessibilityRole="button" disabled={disabled} style={[s.tap,s.decision]}
-    onPress={()=>client.decide(request,{kind:'reject'})}><Text style={s.text}>拒绝</Text></Pressable>
+  const reject = <Pressable accessibilityRole="button" disabled={disabled} style={[s.tap,s.decision,prompt.kind==='approval' && prompt.sessionApproval && {flex:.75}]}
+    onPress={()=>client.decide(request,{kind:'reject'})}><Text style={s.decisionText}>拒绝</Text></Pressable>
   if (prompt.kind === 'question' || form) {
     const fields = form ? form.fields.map(f=>({label:f.label+(f.required?' *':''), required:f.required,
       options:f.type==='boolean'?['是','否']:f.options, free:f.type==='text'})) :
@@ -61,38 +61,36 @@ export function Decide({ client, request, children }: { client: Client, request:
   if (prompt.kind === 'approval' && card) {
     const command = card.lines.find(line=>line.label==='命令')
     const cwd = card.lines.find(line=>line.label==='工作目录')
-    return <View style={{gap:8,paddingVertical:12}}>
-      <View style={[s.row,{paddingHorizontal:8,gap:8}]}>
-        <Icon name="hand.raised" color={orange} size={16}/>
-        <Text style={[s.text,{flex:1,fontWeight:'600'}]}>{command ? '允许运行命令吗？' : card.title}</Text>
-        <Text style={[s.caption,risk==='high' && {color:orange}]}>{riskLabel}</Text>
+    return <View style={{gap:8,paddingVertical:14}}>
+      <View style={s.row}>
+        <Text style={[s.navTitle,{flex:1,textAlign:'left'}]}>{command ? '允许运行命令吗？' : card.title}</Text>
+        <Text style={[s.badge,{fontSize:12,lineHeight:21,backgroundColor:colors.rail,color:risk==='high'?orange:colors.muted}]}>{riskLabel}</Text>
       </View>
       {card.lines.filter(l=>l!==command && l!==cwd).map((line,index)=>
-        <Text key={index} selectable style={[line.code ? s.mono : s.text,{paddingHorizontal:8}]}>
+        <Text key={index} selectable style={line.code ? s.mono : s.text}>
           {line.label==='原因' ? '' : line.label+' · '}{line.value}
         </Text>)}
-      {command && <Text selectable style={[s.mono,{backgroundColor:colors.rail,padding:12,borderRadius:12}]}>{command.value}</Text>}
-      <View style={[s.row,{paddingHorizontal:8,gap:8}]}>
-        <Text selectable style={[s.caption,{flex:1}]}>{cwd?.value}</Text>{detailsButton}
-      </View>
+      {command && <Text selectable style={[s.mono,{backgroundColor:colors.rail,padding:10,borderRadius:6,fontSize:14,marginTop:4}]}>{command.value}</Text>}
+      {cwd && <Text selectable style={s.muted}>工作目录　{cwd.value}</Text>}
+      {detailsButton}
       {original}
       {prompt.conflicts?.length ? <>
         {prompt.conflicts.map(c => <Text key={c.turnId+c.path} style={s.caption}>{c.path} 已被 {c.title} 修改，已暂停写入。</Text>)}
         <Button title="覆盖" danger disabled={disabled} onPress={()=>client.decide(request,{kind:'approve',scope:'once',conflict:'overwrite'})}/>
         <Button title="等对方本轮结束" disabled={disabled} onPress={()=>client.decide(request,{kind:'approve',scope:'once',conflict:'wait'})}/>
         <Text style={s.caption}>如需转为独立工作树，请在电脑上操作。</Text>
-        <View style={s.row}>{reject}</View>
-      </> : <View style={[s.row,{gap:8,flexWrap:'wrap'}]}>
+      </> : null}
+      <View style={[s.row,{gap:9,marginTop:4}]}>
         {reject}
-        <Tap disabled={disabled} style={[s.tap,s.decision,s.primary,{backgroundColor:colors.send}]}
+        {!prompt.conflicts?.length && <Tap disabled={disabled} style={[s.tap,s.decision,{backgroundColor:colors.send}]}
           onPress={()=>client.decide(request,{kind:'approve',scope:'once'})}>
-          <Text style={[s.text,{color:colors.onPrimary}]}>批准一次</Text>
-        </Tap>
-      </View>}
-      {prompt.sessionApproval && <Pressable accessibilityRole="button" style={s.tap} disabled={disabled}
-        onPress={()=>Alert.alert('允许本次会话？','授权将持续到本次会话结束。',[
-          {text:'取消',style:'cancel'}, {text:'允许',onPress:()=>client.decide(request,{kind:'approve',scope:'session'})},
-        ])}><Text style={s.caption}>本会话都允许</Text></Pressable>}
+          <Text style={[s.decisionText,{color:colors.onPrimary}]}>批准一次</Text>
+        </Tap>}
+        {prompt.sessionApproval && <Pressable accessibilityRole="button" style={[s.tap,s.decision,{flex:1.3}]} disabled={disabled}
+          onPress={()=>Alert.alert('允许本次会话？','授权将持续到本次会话结束。',[
+            {text:'取消',style:'cancel'}, {text:'允许',onPress:()=>client.decide(request,{kind:'approve',scope:'session'})},
+          ])}><Text style={[s.decisionText,{color:colors.green}]}>本会话都允许</Text></Pressable>}
+      </View>
       {status}
     </View>
   }

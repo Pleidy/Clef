@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { Client } from './client'
 import { randomId } from './crypto'
 import { homeSections, labels, sessionList } from './session-list'
@@ -10,6 +10,14 @@ import { ChatList, type Scope } from './ChatList'
 import { ViewOptions } from './DrawerMenu'
 import { Option, Sheet } from './Sheet'
 
+const projectColors=['#409C85','#7160DD','#319DED']
+const styles=StyleSheet.create({
+  tile:{width:38,height:38,borderRadius:6,alignItems:'center',justifyContent:'center'},
+  label:{height:28,lineHeight:28,paddingLeft:16,fontSize:13,backgroundColor:colors.page,color:colors.secondary},
+  detail:{fontSize:13,lineHeight:19,color:colors.subtitle},
+  policy:{lineHeight:18,color:colors.muted,backgroundColor:colors.policy},
+})
+
 export function ProjectsTab({client,go,create}:{client:Client,go(id:string):void,create(project?:string):void}){
   const {local}=client
   const {projects}=local.catalog
@@ -17,6 +25,8 @@ export function ProjectsTab({client,go,create}:{client:Client,go(id:string):void
     [client.summary,local,projects,client.listRevision,local.listView])
   const folders=local.folders ?? {}
   const [query,search]=useState('')
+  const [focused,focus]=useState(false)
+  const searching=focused || !!query
   const [scope,enter]=useState<Scope>()
   const [menu,show]=useState('')
   const [choice,choose]=useState(view)
@@ -71,28 +81,42 @@ export function ProjectsTab({client,go,create}:{client:Client,go(id:string):void
   const sections=homeSections(groups,view.mode,local.autoCollapse)
   const counts=new Map<string,number>()
   for(const group of groups)for(const item of group.rows)if(!item.row.discovered)counts.set(item.project,(counts.get(item.project)??0)+1)
-  const action=(title:string,icon:SymbolName,press:()=>void,color=colors.green,detail='')=>
+  const action=(title:string,icon:SymbolName,press:()=>void,color?:typeof colors.green,detail='')=>
     <Pressable style={s.listRow} onPress={press}>
-      <Icon name={icon} color={color} size={23}/><Text style={[s.text,{flex:1}]}>{title}</Text>
-      {!!detail && <Text style={s.caption}>{detail}</Text>}<Icon name="chevron.right" size={12} color={colors.muted}/>
+      {color && <View style={s.rowLine}/>}
+      <View style={[styles.tile,{backgroundColor:color}]}>
+        <Icon name={icon} color={color?'white':colors.green} size={20} weight="regular"/>
+      </View>
+      <Text style={[s.text,{flex:1}]}>{title}</Text>
+      {!!detail && <Text style={styles.detail}>{detail}</Text>}
+      {!color && <Icon name="chevron.right" size={12} color={colors.dim}/>}
     </Pressable>
   const visible=ids.filter(id=>name(id).toLowerCase().includes(query.trim().toLowerCase()))
-  function item(id:string){
-    const project=projects.find(p=>p.id===id)
+  const custom=visible.filter(category)
+  function item(id:string,index:number){
+    const slot=projects.findIndex(p=>p.id===id)
+    const project=projects[slot]
     const collapsed=sections.some(g=>g.project===id && g.collapsed)
-    return <View style={[s.listRow,{paddingRight:8}]} key={id}>
-      <Pressable style={[s.row,{flex:1,minHeight:56}]} onPress={()=>enter({project:id,title:name(id)})}
+    const clef=project && (slot===0 || project.name.toLowerCase()==='clef')
+    return <View style={[s.listRow,{paddingRight:8,gap:3}]} key={id}>
+      {index>0 && <View style={s.rowLine}/>}
+      <Pressable style={[s.row,{flex:1,height:56,gap:13}]} onPress={()=>enter({project:id,title:name(id)})}
         onLongPress={readOnly?undefined:()=>options(id)}>
-        <Icon name={project?'folder.fill':'folder'} size={23} color={project?colors.blue:colors.muted}/>
-        <View style={s.col}>
-          <Text style={s.text} numberOfLines={1}>{name(id)}{folders[id]?.pinned?' · 置顶':''}</Text>
-          {project && <Text style={s.caption} numberOfLines={1}>{policy(project)}</Text>}
+        {clef ? <Image source={require('../icon.png')} style={styles.tile}/> :
+          <View style={[styles.tile,slot>0 && {backgroundColor:projectColors[(slot-1)%projectColors.length]}]}>
+            <Icon name={project?'doc.text.fill':'folder'} size={20} color={project?'white':colors.blue} weight="regular"/>
+          </View>}
+        <View style={[s.row,{flex:1,gap:6}]}>
+          <Text style={[s.text,{flexShrink:1}]} numberOfLines={1}>{name(id)}{folders[id]?.pinned?' · 置顶':''}</Text>
+          {project && <Text accessibilityLabel={policy(project)} style={[s.badge,styles.policy]} numberOfLines={1}>
+            {project.isolation && project.isolation!=='auto'?policy(project):'自动'}
+          </Text>}
         </View>
-        <Text style={s.caption}>{counts.get(id)??0} 个会话{collapsed?' · 已收缩':''}</Text>
+        <Text style={styles.detail}>{counts.get(id)??0} 个会话{collapsed?' · 已收缩':''}</Text>
       </Pressable>
       {project?<Tap accessibilityLabel={'在'+name(id)+'新建聊天'} style={s.navButton} onPress={()=>create(id)}>
-        <Icon name="square.and.pencil" color={colors.blue}/>
-      </Tap>:!readOnly && <Tap accessibilityLabel={'管理'+name(id)} style={s.navButton} onPress={()=>options(id)}><Icon name="ellipsis"/></Tap>}
+        <Icon name="plus.bubble" color={colors.blue} weight="regular"/>
+      </Tap>:!readOnly && <Tap accessibilityLabel={'管理'+name(id)} style={s.navButton} onPress={()=>options(id)}><Icon name="ellipsis" color={colors.blue}/></Tap>}
     </View>
   }
   const form=menu==='重命名' || menu==='新建分类分组'
@@ -104,17 +128,28 @@ export function ProjectsTab({client,go,create}:{client:Client,go(id:string):void
         <Tap accessibilityLabel="添加" style={s.navButton} onPress={()=>show('添加')}><Icon name="plus.circle"/></Tap>
       </View>
     </View>
-    <TextInput style={[s.search,{textAlign:'center'}]} placeholderTextColor={colors.muted} placeholder="搜索" value={query} onChangeText={search}/>
+    <View>
+      <TextInput style={[s.search,{paddingLeft:33}]} placeholderTextColor={colors.dim} placeholder={searching?'搜索':''}
+        accessibilityLabel="搜索项目" onFocus={()=>focus(true)} onBlur={()=>focus(false)} value={query} onChangeText={search}/>
+      <View pointerEvents="none" style={[s.searchHint,searching && {justifyContent:'flex-start'}]}>
+        <Icon name="magnifyingglass" size={15} color={colors.dim} weight="regular"/>
+        {!searching && <Text style={[s.text,{color:colors.dim}]}>搜索</Text>}
+      </View>
+    </View>
     <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-      {action('分类与显示','slider.horizontal.3',display,colors.green,strategy)}
+      {action('分类与显示','slider.horizontal.3',display,undefined,strategy)}
       {action('临时工作区','folder',()=>enter({title:'临时工作区',temporary:true}),colors.amber)}
       {action('发现的外部会话','arrow.up.right.square',()=>enter({title:'发现的外部会话',group:'external'}),colors.classify)}
       {action('已归档会话','archivebox',archive,colors.accent,hidden?String(hidden):'')}
-      <Text style={[s.caption,{paddingLeft:16,lineHeight:28}]}>项目</Text>
+      <Text style={styles.label}>项目</Text>
       {visible.filter(id=>!category(id)).map(item)}
-      <Text style={[s.caption,{paddingLeft:16,lineHeight:28}]}>自定义分类</Text>
-      {visible.filter(category).map(item)}
-      {!readOnly && <Pressable style={s.listRow} onPress={add}><Icon name="plus" color={colors.green}/><Text style={[s.text,{color:colors.green}]}>新建分类分组</Text></Pressable>}
+      <Text style={styles.label}>自定义分类</Text>
+      {custom.map(item)}
+      {!readOnly && <Pressable style={s.listRow} onPress={add}>
+        {custom.length>0 && <View style={s.rowLine}/>}
+        <View style={styles.tile}><Icon name="plus" color={colors.green}/></View>
+        <Text style={[s.text,{color:colors.green}]}>新建分类分组</Text>
+      </Pressable>}
     </ScrollView>
     {scope && <View style={[StyleSheet.absoluteFill,{backgroundColor:colors.page}]}>
       <ChatList scope={scope} back={()=>enter(undefined)} client={client} go={go} create={create}/>

@@ -81,31 +81,39 @@ export function MeTab({client,active,control,path,go,pair}:{
   const usage='用量与额度'
   const about='设置与关于'
   const archived='已归档会话'
+  const divider=<View style={{marginLeft:52,height:.5,backgroundColor:colors.line}}/>
   function row(title:string,icon:SymbolName,color:typeof colors.blue,detail='',open=()=>show(title)){
-    return <Pressable style={s.listRow} onPress={open}>
-      <Icon name={icon} color={color}/><Text style={[s.text,{flex:1}]}>{title}</Text>
-      {!!detail && <Text style={s.caption}>{detail}</Text>}
-      <Icon name="chevron.right" color={colors.muted} size={13}/>
+    return <Pressable style={[s.listRow,{gap:16}]} onPress={open}>
+      <Icon name={icon} color={color} weight="regular"/><Text style={[s.text,{flex:1}]}>{title}</Text>
+      {!!detail && <Text style={[s.caption,{color:colors.subtitle}]}>{detail}</Text>}
+      <Icon name="chevron.right" color={colors.dim} size={12}/>
     </Pressable>
   }
   return <View style={{flex:1}}>
     <ScrollView contentContainerStyle={{gap:8}} keyboardShouldPersistTaps="handled">
-      <Pressable style={[s.listRow,{paddingVertical:36,paddingHorizontal:28,gap:18}]} onPress={()=>show(lines)}>
+      <Pressable style={[s.row,{alignItems:'flex-start',backgroundColor:colors.surface,paddingTop:18,paddingBottom:24,paddingHorizontal:24,gap:18}]} onPress={()=>show(lines)}>
         <Image source={require('../icon.png')} style={{width:64,height:64,borderRadius:8}}/>
-        <View style={s.col}>
-          <Text style={s.title} numberOfLines={1}>{current?computerName(current,client.computers):'选择电脑'}</Text>
-          {current && <Text style={s.caption}>配对编号 {pairingLabel(current.deviceId)} · {path}{client.online?' · 已加密':''}</Text>}
-          <Text style={[s.caption,{color:client.online?colors.green:colors.muted,alignSelf:'flex-start',paddingHorizontal:9,borderRadius:11,borderWidth:.5,borderColor:colors.line}]}>
-            ● {client.online?'已连接':client.connectionInfo[0]}
-          </Text>
+        <View style={{flex:1,gap:7}}>
+          <Text style={{fontSize:20,lineHeight:29,fontWeight:'600',color:colors.ink}} numberOfLines={1}>{current?computerName(current,client.computers):'选择电脑'}</Text>
+          {current && <Text style={[s.muted,{color:colors.secondary}]}>配对编号 {pairingLabel(current.deviceId)} · {path}{client.online?' · 已加密':''}</Text>}
+          <View style={[s.row,{gap:6,alignSelf:'flex-start',height:26,paddingHorizontal:10,borderRadius:13,borderWidth:.5,borderColor:colors.line}]}>
+            <View style={{width:7,height:7,borderRadius:3.5,backgroundColor:client.online?colors.green:colors.muted}}/>
+            <Text style={[s.caption,{color:colors.soft}]}>{client.online?'已连接':client.connectionInfo[0]}</Text>
+          </View>
         </View>
-        <Pressable accessibilityLabel="扫码配对" onPress={pair}><Icon name="qrcode" color={colors.blue}/></Pressable>
+        <View style={{alignItems:'center',gap:17,paddingTop:6}}>
+          <Pressable accessibilityLabel="扫码配对" hitSlop={8} onPress={pair}><Icon name="qrcode" color={colors.blue} weight="regular"/></Pressable>
+          <Icon name="chevron.right" color={colors.dim} size={12}/>
+        </View>
       </Pressable>
       {row('控制电脑','desktopcomputer',colors.green,remoteLabel(current),()=>current?control(current.deviceId):show(lines))}
-      <View>
+      <View style={{backgroundColor:colors.surface}}>
         {row(usage,'chart.pie',colors.amber,quota?quota.rows[0].window+' 剩余 '+quota.rows[0].remaining+'%':'')}
+        {divider}
         {row(lines,'waveform.path.ecg',colors.classify,current?path+' · Wire v'+client.protocolVersion:'')}
+        {divider}
         {row('配对其他电脑','viewfinder',colors.green,'',pair)}
+        {divider}
         {row(archived,'archivebox',colors.red)}
       </View>
       {row(about,'gearshape',colors.classify,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}

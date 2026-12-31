@@ -1,13 +1,12 @@
-import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
-import { Alert, Animated, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native'
+import { useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
+import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native'
 import type { Client } from './client'
 import { primaryAction, sendMode } from './conversation'
 import { active, type Session } from './tasks'
 import { ComposerStatus, type Quick } from './ComposerStatus'
 import { DictationBar } from './DictationBar'
 import { useDictation } from './useDictation'
-import { useEffects } from './Motion'
-import { colors, sizes } from './theme'
+import { colors } from './theme'
 import { Icon, s, Tap } from './ui'
 
 export function confirmStop(client:Client,session?:Session) {
@@ -25,18 +24,6 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
 }) {
   const {height,fontScale} = useWindowDimensions()
   const voice = useDictation(client, id, field)
-  const [lines,setLines]=useState(1)
-  useLayoutEffect(()=>{if(!field.value)setLines(1)},[field.value])
-  const {motion}=useEffects()
-  const line=24*fontScale
-  const fieldHeight=useRef(new Animated.Value(line+20)).current
-  useLayoutEffect(()=>{
-    const toValue=line*lines+20
-    if(!motion)return fieldHeight.setValue(toValue)
-    const change=Animated.timing(fieldHeight,{toValue,duration:160,useNativeDriver:false})
-    change.start()
-    return ()=>change.stop()
-  },[line,lines,motion,fieldHeight])
   const card = useRef<React.ComponentRef<typeof View>>(null)
   const [menu,position] = useState<number>()
   const action = importing ? 'disabled' : primaryAction(!!session && active(session) && client.canDecide, !disabled, !!session && client.stopping(session))
@@ -44,7 +31,7 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
   const stop = () => confirmStop(client,session)
   const stopPrimary = action==='stop'
   const longPress = action==='queue'
-  const stopButton = (longPress || stopPrimary && voice.state) && <Tap accessibilityLabel="停止当前任务" style={[s.navButton,{width:32}]} onPress={stop}>
+  const stopButton = (longPress || stopPrimary && voice.state) && <Tap accessibilityLabel="停止当前任务" style={[s.navButton,{width:32,height:40}]} onPress={stop}>
     <Icon name="stop.circle" size={26}/>
   </Tap>
   const immediate = sendMode(!!quick, !!steer)==='steer'
@@ -57,40 +44,34 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
   }
   return <View style={{flexShrink:1}}>
     <ComposerStatus client={client} session={session} id={id} quick={quick} external={external} connection={connection}/>
-    {attachments}
+    {attachments && <View style={{marginHorizontal:10,marginTop:8}}>{attachments}</View>}
     <View style={[s.modelBar,s.row]}>
       <View style={{flex:1}}>{children}</View>
       {note}
     </View>
     <View ref={card} collapsable={false} style={[s.capsule,voice.state && {flexDirection:'column',alignItems:'stretch'}]}>
       {voice.state ? <DictationBar {...voice}>{stopButton}</DictationBar> : <>
-      {voice.enabled && <Tap accessibilityLabel="语音输入" style={[s.navButton,{width:34}]} onPress={voice.start}>
+      {voice.enabled && <Tap accessibilityLabel="语音输入" style={[s.navButton,{width:34,height:40}]} onPress={voice.start}>
         <Icon name="mic.circle" size={28}/>
       </Tap>}
-      <Animated.View style={{flex:1,height:fieldHeight,overflow:'hidden',backgroundColor:colors.surface,borderRadius:6}}>
-        <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.muted} {...field}
-          selection={voice.restore}
-          onSelectionChange={event=>voice.select(event.nativeEvent.selection)}
-          onContentSizeChange={({nativeEvent:{contentSize}})=>{
-            const next=Math.min(4,Math.max(1,Math.round(contentSize.height/line)))
-            setLines(next)
-          }}
-          scrollEnabled={lines===4}
-          style={[s.field,!add && {left:8},{minHeight:line,maxHeight:line*4}]}/>
-      </Animated.View>
-      {model && action==='disabled' && !importing && <Tap accessibilityLabel="模型与权限" style={[s.navButton,{width:34}]} onPress={model}>
+      <View style={s.fieldBox}>
+        <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.dim} {...field}
+          selection={voice.restore} onSelectionChange={event=>voice.select(event.nativeEvent.selection)}
+          style={s.field}/>
+      </View>
+      {model && action==='disabled' && !importing && <Tap accessibilityLabel="模型与权限" style={[s.navButton,{width:34,height:40}]} onPress={model}>
         <Icon name="square.3.layers.3d" size={25}/>
       </Tap>}
       {add}
       {stopButton}
-      {action!=='disabled' && <Tap accessibilityLabel={label} style={s.tap} disabled={stopping}
+      {action!=='disabled' && <Tap accessibilityLabel={label} style={[s.tap,{minHeight:40}]} disabled={stopping}
         onPress={stopPrimary ? stop : immediate ? steer : send} onLongPress={longPress ? choose : undefined}
         accessibilityHint={longPress ? '长按选择发送方式' : undefined}
         accessibilityActions={longPress ? [{name:'menu',label:'选择发送方式'}] : undefined}
         onAccessibilityAction={longPress ? choose : undefined}>
         {stopPrimary || stopping ? <Icon name="stop.circle" size={26} color={stopping?colors.muted:colors.ink}/> :
-          <View style={{backgroundColor:colors.send,borderRadius:5,paddingHorizontal:13,paddingVertical:8}}>
-            <Text style={{fontSize:16,fontWeight:'500',color:colors.onPrimary}}>{longPress && !immediate?'排队':'发送'}</Text>
+          <View style={{backgroundColor:colors.send,height:36,minWidth:56,borderRadius:5,justifyContent:'center',alignItems:'center'}}>
+            <Text style={{fontSize:15,fontWeight:'500',color:colors.onPrimary}}>{longPress && !immediate?'排队':'发送'}</Text>
           </View>}
       </Tap>}
       </>}

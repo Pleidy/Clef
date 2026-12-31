@@ -51,8 +51,8 @@ function QuickQuestion({client,session,quick}:{client:Client,session:Session,qui
   </Questions>
 }
 
-export function ComposerStatus({client,session,id,quick,external,connection,standalone}:{
-  client:Client,session?:Session,id:string,quick?:Quick,standalone?:boolean,external?:ReactElement,connection():void
+export function ComposerStatus({client,session,id,quick,external,connection}:{
+  client:Client,session?:Session,id:string,quick?:Quick,external?:ReactElement,connection():void
 }) {
   const {height} = useWindowDimensions()
   const readOnly = client.device?.access==='readOnly'
@@ -75,7 +75,8 @@ export function ComposerStatus({client,session,id,quick,external,connection,stan
   }
   if (queue.length) rows.push(<Queue key="queue" entries={queue} online={client.online}/>)
   if (!rows.length) return null
-  return <View style={{backgroundColor:colors.surface,borderRadius:sizes.status,zIndex:1,flexShrink:1,maxHeight:height/2,marginBottom:standalone?0:10}}>
+  return <View style={{marginHorizontal:10,marginVertical:8,backgroundColor:colors.statusCard,borderRadius:sizes.status,
+    borderWidth:.5,borderColor:colors.line,zIndex:1,flexShrink:1,maxHeight:height/2}}>
     <ScrollView style={{flexGrow:0,flexShrink:1,borderRadius:sizes.status}} contentContainerStyle={s.statusBar} keyboardShouldPersistTaps="handled"
     keyboardDismissMode="interactive" nestedScrollEnabled>
     {rows.map((row,i)=><View key={row.key ?? i}>{row}{i<rows.length-1 && <View style={s.line}/>}</View>)}

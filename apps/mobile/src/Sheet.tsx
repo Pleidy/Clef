@@ -63,20 +63,24 @@ export function Sheet({ height:sheetHeight, backgroundColor, title, detail, mult
       onAccessibilityEscape={back ?? close}>
       <Pressable style={{ flex: 1 }} accessibilityLabel="取消" onPress={close}/>
       <Animated.View accessibilityViewIsModal style={[full ? {backgroundColor:colors.page} : s.sheet,backgroundColor != null && {backgroundColor},{ transform:motion?[{translateY:shift}]:undefined,
-        height: sheetHeight ?? (full ? '100%' : multiline ? '73%' : detail ? '70%' : undefined), maxHeight: full ? '100%' : '92%', paddingHorizontal: sizes.margin,
-        paddingTop: full ? safe.top : 9, paddingBottom: Math.max(20, safe.bottom) }]}>
+        height: sheetHeight ?? (full ? '100%' : multiline ? '73%' : detail ? '70%' : undefined), maxHeight: full ? '100%' : '92%', paddingHorizontal: full ? sizes.margin : 12,
+        paddingTop: full ? safe.top : 6, paddingBottom: Math.max(20, safe.bottom) }]}>
         <View {...header.panHandlers}>
-        {!full && <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: colors.dim, alignSelf: 'center', marginBottom: 4 }}/>}
-        <View style={[s.row, { minHeight: 64, gap: 4, marginBottom:multiline?8:0 }]}>
-          {back && <Pressable style={s.tap} onPress={back} accessibilityLabel="返回"><Icon name="chevron.left" size={16}/></Pressable>}
-          {multiline ? <View ref={heading} style={{flex:1,flexDirection:'row',flexWrap:'wrap'}} accessible accessibilityRole="header" accessibilityLabel={title}>
-            {title.split('，').map((part,i,all)=><Text key={i} style={s.responseTitle}>{part}{i<all.length-1?'，':''}</Text>)}
-          </View> : <Text ref={heading} numberOfLines={2} accessibilityRole="header" style={[s.title,{flex:1}]}>{title}</Text>}
+          {!full && <View style={{width:36,height:4,borderRadius:2,backgroundColor:colors.handle,alignSelf:'center'}}/>}
+          <View style={[s.row,{minHeight:full?44:50,gap:0}]}>
+            <View style={s.navButton}>
+              {back && <Pressable style={s.tap} onPress={back} accessibilityLabel="返回"><Icon name="chevron.left" size={17}/></Pressable>}
+            </View>
+            {multiline ? <View ref={heading} style={{flex:1,flexDirection:'row',flexWrap:'wrap',justifyContent:'center'}}
+              accessible accessibilityRole="header" accessibilityLabel={title}>
+              {title.split('，').map((part,i,all)=><Text key={i} style={s.navTitle}>{part}{i<all.length-1?'，':''}</Text>)}
+            </View> : <Text ref={heading} numberOfLines={2} accessibilityRole="header" style={[s.navTitle,{flex:1}]}>{title}</Text>}
+            {done ? <Pressable disabled={disabled} onPress={done} style={s.navButton}>
+              <Text style={{fontSize:15,color:disabled?colors.muted:colors.green,fontWeight:'600'}}>完成</Text>
+            </Pressable> :
+            <Pressable style={s.navButton} accessibilityLabel="关闭" onPress={close}><Icon name="xmark" size={17} color={colors.soft} weight="regular"/></Pressable>}
+          </View>
           {detail}
-          {done ? <Pressable disabled={disabled} onPress={done} style={s.tap}>
-            <Text style={[s.text,{color:disabled?colors.muted:colors.green,fontWeight:'600'}]}>完成</Text></Pressable> :
-          <Pressable style={s.tap} accessibilityLabel="关闭" onPress={close}><Icon name="xmark" size={14} color={colors.soft}/></Pressable>}
-        </View>
         </View>
         {scrollable ? <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" key={multiline?undefined:title}>{children}</ScrollView> : children}
       </Animated.View>

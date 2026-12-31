@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useReducer, useState, useMemo } from 'react'
-import { AppState, Image, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { AppState, Image, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChatPreview } from './ChatPreview'
 import { RemoteControl } from './RemoteControl'
 import { VisualEffects, KeyboardPadding } from './Motion'
 import { Dock } from './Reader'
 import { messageLink } from './reading'
-import { titleWidth } from './layout'
 import { ChatTools, type ToolsPage } from './ChatTools'
 import { ProjectsTab } from './ProjectsTab'
 import { ChatList } from './ChatList'
@@ -220,12 +219,11 @@ function Screens() {
   const workspace = [projectName, (!client.online || client.computers.length>1 || !projectName) && client.current?.name].filter(Boolean).join(' · ')
   const branch = client.online && client.branch
   const safe=useSafeAreaInsets()
-  const {width}=useWindowDimensions()
   const floating=!!selected && !pairing
-  const [top,measureTop]=useState(safe.top+sizes.nav)
+  const [top,measureTop]=useState(safe.top+48)
   const [bottom,measureBottom]=useState(0)
   const grouped=!!selected && tasks.length>0 && !parent
-  const title=titleWidth(width-safe.left-safe.right,grouped)
+  const side=parent?116:grouped?2*sizes.tap:sizes.tap
   const parentButton=closedChild && parent ? <Button title="回到主会话" quiet onPress={() => onLink(parent.session)}/> : null
   const composer=parentButton ??
     <Composer connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools} key={selected?.session ?? client.ephemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
@@ -235,7 +233,8 @@ function Screens() {
     {remote && <RemoteControl computer={client.computers.find(c=>c.deviceId===remote)} close={()=>control(undefined)}
       settings={()=>{control(undefined);leave();setTab('我')}}/>}
     <View onLayout={floating?e=>measureTop(e.nativeEvent.layout.height):undefined}
-      style={[{paddingTop:safe.top,backgroundColor:client.ephemeral?colors.ephemeral:colors.page},
+      style={[{paddingTop:safe.top,backgroundColor:client.ephemeral?colors.ephemeral:
+        tab==='我' && !chatting && !pairing ? colors.surface : colors.page},
         floating && [s.floatingTop,{left:safe.left,right:safe.right,borderBottomWidth:.5,borderColor:colors.line}]]}>
       {pairing ? <View style={s.top}>
         {client.computers.length ? <Tap style={s.navButton} accessibilityLabel="返回" onPress={()=>{
@@ -244,18 +243,19 @@ function Screens() {
           if(!client.current)setTab('我')
         }}><Icon name="chevron.left"/></Tap> : <Text style={s.title}>Clef</Text>}
       </View> : chatting && (client.ephemeral && !parent ? <EphemeralChat client={client} back={back}/> :
-        <View style={[s.top,{paddingHorizontal:6}]}>
-          <Tap style={s.navButton} accessibilityLabel={parent?'返回子会话列表':'返回'} onPress={back}><Icon name="chevron.left"/></Tap>
+        <View style={[s.top,{paddingHorizontal:6},selected && !parent && {height:48}]}>
+          <View style={{width:side}}>
+            <Tap style={s.navButton} accessibilityLabel={parent?'返回子会话列表':'返回'} onPress={back}><Icon name="chevron.left"/></Tap>
+          </View>
           <Pressable accessibilityRole="button" accessibilityHint="会话详情" disabled={!selected}
             onPress={()=>selected && openTools({kind:'details',session:selected})}
-            style={{position:'absolute',alignSelf:'center',left:'50%',transform:[{translateX:'-50%'}],
-              width:parent?Math.max(0,width-safe.left-safe.right-224):title,alignItems:'center'}}>
+            style={{flex:1,alignItems:'center',justifyContent:'center',height:44}}>
             <Text numberOfLines={1} style={s.navTitle}>{selected?(client.local.chats?.[selected.session]?.name || selected.title):previewChat?.title ?? '新建聊天'}</Text>
             {selected && !parent && <Text numberOfLines={1} style={s.project}>{[workspace,branch].filter(Boolean).join(' · ')}</Text>}
           </Pressable>
-          <View style={{flexDirection:'row'}}>
+          <View style={{width:side,flexDirection:'row',justifyContent:'flex-end'}}>
             {grouped && <DispatchButton tasks={tasks} open={()=>setPanel(openList(selected.session,tasks))}/>}
-            {parent && <Tap style={s.tap} onPress={()=>onLink(parent.session)}><Text style={[s.caption,{color:colors.blue}]}>回到主会话</Text></Tap>}
+            {parent && <Tap style={[s.tap,{flex:1}]} onPress={()=>onLink(parent.session)}><Text numberOfLines={1} adjustsFontSizeToFit style={[s.caption,{color:colors.blue}]}>回到主会话</Text></Tap>}
             {selected && <Tap accessibilityLabel="会话详情" style={s.navButton} onPress={()=>openTools({kind:'details',session:selected})}><Icon name="ellipsis"/></Tap>}
           </View>
         </View>)}

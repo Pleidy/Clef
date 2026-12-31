@@ -3,7 +3,7 @@ import { Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { colors, sizes } from './theme'
 import { Icon, type SymbolName } from './ui'
 
-type Action = {title:string,icon:SymbolName,press?:()=>void,label?:string,blue?:boolean}
+type Action = {title:string,icon:SymbolName,press?:()=>void,label?:string}
 
 function Divider() {
   return <View style={{height:.5,marginHorizontal:14,backgroundColor:colors.line}}/>
@@ -28,16 +28,16 @@ function Shortcuts({actions,compact=false}:{actions:Action[],compact?:boolean}) 
   const columns=compact ? 3 : 4
   if (fontScale>1.35 && compact) return <>{visible.map(a=>
     <ActionRow key={a.title} title={a.title} icon={a.icon} press={a.press}/>)}</>
-  return <View style={{flexDirection:'row',flexWrap:'wrap',paddingHorizontal:6,paddingVertical:compact?4:6}}>
-    {visible.map(({title,label,icon,blue,press})=>
+  return <View style={{flexDirection:'row',flexWrap:'wrap',paddingHorizontal:compact?6:10,paddingVertical:compact?4:16,rowGap:compact?0:16,backgroundColor:compact?undefined:colors.rail}}>
+    {visible.map(({title,label,icon,press})=>
       <Pressable key={title} accessibilityRole="button" accessibilityLabel={label ?? title} onPress={press}
         style={({pressed})=>({flexGrow:compact?1:0,flexBasis:columns===4?'25%':'33.333%',minWidth:compact?Math.ceil(74*fontScale):undefined,maxWidth:'100%',
-          alignItems:'center',justifyContent:'center',minHeight:compact?62:66,paddingVertical:8,gap:6,
+          alignItems:'center',justifyContent:'center',minHeight:compact?62:84,paddingVertical:compact?8:0,gap:compact?6:8,
           borderRadius:16,backgroundColor:pressed?colors.active:undefined})}>
-        <View style={!compact && {width:62,height:62,borderRadius:12,alignItems:'center',justifyContent:'center',backgroundColor:colors.surface}}>
-          <Icon name={icon} size={compact?18:26} color={blue?colors.blue:colors.ink}/>
+        <View style={!compact && {width:60,height:60,borderRadius:14,alignItems:'center',justifyContent:'center',backgroundColor:colors.surface}}>
+          <Icon name={icon} size={compact?18:24} color={compact?colors.ink:colors.shortcut} weight={compact?'medium':'regular'}/>
         </View>
-        <Text style={{fontSize:sizes.small,lineHeight:18,fontWeight:'500',textAlign:'center',color:colors.ink}}>{title}</Text>
+        <Text style={{fontSize:compact?sizes.small:12,lineHeight:compact?18:16,fontWeight:compact?'500':'400',textAlign:'center',color:compact?colors.ink:colors.soft}}>{title}</Text>
       </Pressable>)}
   </View>
 }
@@ -47,9 +47,9 @@ export function AttachmentMenu({camera,library,files,fileReference,sessionRefere
 }) {
   return <>
     <Shortcuts actions={[
-      {title:'照片和视频',label:'选择照片和视频',icon:'photo',blue:true,press:library},
-      {title:'拍照',icon:'camera',blue:true,press:camera},
-      {title:'上传文件',icon:'folder',blue:true,press:files},
+      {title:'照片和视频',label:'选择照片和视频',icon:'photo',press:library},
+      {title:'拍照',icon:'camera',press:camera},
+      {title:'上传文件',icon:'folder',press:files},
       {title:'引用文件',icon:'doc.text',press:fileReference},
       {title:'引用会话',icon:'bubble.left.and.bubble.right',press:sessionReference},
       {title:'模型与权限',icon:'slider.horizontal.3',press:model},

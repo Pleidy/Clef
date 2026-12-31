@@ -155,9 +155,9 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const effort = execution?.effort && (!capability || levels.includes(execution.effort)) ? execution.effort : undefined
   const { width:screenWidth } = useWindowDimensions()
   const safe=useSafeAreaInsets()
-  const available=screenWidth-safe.left-safe.right-2*sizes.margin
+  const available=screenWidth-safe.left-safe.right-20
   const quota=useQuota(client,execution && {...execution,model:execution.model ?? current?.defaultModel})
-  const modelSpace=available-(quota?sizes.tap:0)
+  const modelSpace=screenWidth-safe.left-safe.right-28-(quota?56:0)
   const [suffix,measure]=useState(0)
   // The launch draft clears before the first upload finishes. The session row
   // may also arrive after the receipt, while the confirmed input is already available.
@@ -205,7 +205,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           </Pressable>)}
       </ScrollView>}
     </>}
-    <View style={!session ? {backgroundColor:colors.rail,paddingHorizontal:10,paddingBottom:composerInset(safe.bottom),flexShrink:1} : {flexShrink:1}}>
+    <View style={!session ? {backgroundColor:colors.rail,paddingBottom:composerInset(safe.bottom),flexShrink:1} : {flexShrink:1}}>
     <ComposerCard client={client} id={key} session={session} input={input} model={block?undefined:showModels} importing={importing} disabled={disabled} connection={connection}
       quick={quick} send={()=>sending('queue')} steer={steer ? ()=>sending('steer') : undefined}
       hint={importing ? '正在导入附件…' : option ? '回答：'+option : undefined}
@@ -213,7 +213,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
         change({photos:photos.filter(f=>f!==p)}); storage.remove(p)
       }}/>}
       add={<Tap accessibilityLabel={adding?'收起添加菜单':'添加内容'} accessibilityState={{expanded:adding}}
-        style={[s.navButton,{width:34}]} disabled={block || importing} onPress={adding?close:showAttachments}>
+        style={[s.navButton,{width:34,height:40}]} disabled={block || importing} onPress={adding?close:showAttachments}>
         <Icon name={adding?'xmark.circle':'plus.circle'} size={28}/></Tap>}
       field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':ephemeral?'快速问一句，退出即焚…':'给 Clef 发送消息…',
         editable:!readOnly,value:draft.text,onFocus:()=>{focus(true);close()},onBlur:()=>focus(false),onChangeText:text=>{
@@ -227,17 +227,17 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           <View style={[s.row,{gap:4,paddingLeft:6},{maxWidth:modelSpace-sizes.modelInset}]}
             onLayout={session?undefined:e=>measure(e.nativeEvent.layout.width)}>
             {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
-            {strength && <Text style={s.caption}>· {strength}</Text>}
-            <Text style={s.caption}>·</Text>
+            {strength && <Text style={s.modelName}>· {strength}</Text>}
+            <Text style={s.modelName}>·</Text>
             {execution?.permissionMode==='full-access' && <Icon name="checkmark.shield" size={14} color={colors.muted}/>}
-            <Text style={[s.caption,{flexShrink:1}]}>{permission}</Text>
+            <Text numberOfLines={1} style={s.modelName}>{permission}</Text>
             {!block && <Icon name="chevron.down" size={10} color={colors.soft}/>}
           </View>
         </Tap>
         {quota && <QuotaButton key={quota.key} name={capability?.serviceName || provider} rows={quota.rows}/>}
       </View>
     </ComposerCard>
-      {adding && <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0,maxHeight:238}}><AttachmentMenu camera={chooseFile('camera')} library={chooseFile('library')}
+      {adding && <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0,maxHeight:260,backgroundColor:colors.rail,borderTopWidth:.5,borderColor:colors.line}}><AttachmentMenu camera={chooseFile('camera')} library={chooseFile('library')}
         files={client.enhanced ? chooseFile('files') : undefined}
         paste={preview().hasImage() ? chooseFile('paste') : undefined}
         fileReference={client.enhanced && (source||selected) ? referenceFile : undefined}

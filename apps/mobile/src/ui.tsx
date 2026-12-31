@@ -14,22 +14,27 @@ const digits={fontVariant:['tabular-nums']} satisfies TextStyle
 export const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.page },
   content: { paddingHorizontal: 18, paddingBottom: 28, gap: 16 },
-  chatContent: { paddingHorizontal: sizes.margin, paddingBottom: 16, gap: 12 },
-  dock: { position:'absolute', bottom:0, left:0, right:0, zIndex:2, paddingHorizontal:10,backgroundColor:c.rail },
-  capsule: { flexDirection:'row', alignItems:'flex-end', gap:4, paddingVertical:5, paddingHorizontal:0, minHeight:sizes.capsule },
-  modelBar: { backgroundColor:c.rail,borderTopWidth:.5,borderColor:c.line },
-  field: { position:'absolute',bottom:10,left:0,right:0,padding:0,paddingHorizontal:9, textAlign:'left', fontSize:16, lineHeight:24, color:ink },
-  model: { alignSelf:'flex-start', flexDirection:'row', alignItems:'center', paddingLeft:5, maxWidth:'100%', minHeight:32 },
+  chatContent: { paddingHorizontal: 12, paddingBottom: 16, gap: 12 },
+  dock: { position:'absolute', bottom:0, left:0, right:0, zIndex:2, paddingHorizontal:0,backgroundColor:c.rail },
+  capsule: { flexDirection:'row', alignItems:'center', gap:8, paddingVertical:7, paddingHorizontal:10, minHeight:sizes.capsule },
+  modelBar: { height:32, paddingHorizontal:14, backgroundColor:c.rail, borderTopWidth:.5, borderColor:c.line },
+  fieldBox: { flex:1, minHeight:40, maxHeight:104, backgroundColor:c.surface, borderRadius:6,
+    justifyContent:'center', paddingHorizontal:10, paddingVertical:7 },
+  field: { fontSize:16, lineHeight:22, paddingVertical:0, color:ink, minHeight:22, maxHeight:90 },
+  model: { flexDirection:'row', alignItems:'center', maxWidth:'100%', height:32 },
   send: {width:36,height:36,borderRadius:18,alignItems:'center',justifyContent:'center'},
   hero: { boxShadow:shadow.surface,width:60, height:60, borderRadius:16, marginBottom:20 },
   greeting: {fontSize:26,lineHeight:36,letterSpacing:-.65,marginLeft:12},
-  modelName: { fontSize:13, lineHeight:19, color:c.soft, fontWeight:'500', flexShrink:1 },
-  statusBar: { minHeight:52, justifyContent:'center', paddingHorizontal:14 },
+  modelName: { fontSize:12.5, lineHeight:18, color:muted, flexShrink:1 },
+  statusBar: { minHeight:52, justifyContent:'center', paddingHorizontal:12 },
   prompt: { alignSelf: 'flex-end', borderRadius:5, backgroundColor: c.promptBackground,
     maxWidth:255, flexShrink:1, paddingVertical: 9, paddingHorizontal: 12 },
-  tail: {position:'absolute',top:14,width:10,height:10,transform:[{rotate:'45deg'}]},
-  search: {height:36,marginHorizontal:16,marginVertical:8,paddingHorizontal:12,backgroundColor:c.surface,borderRadius:6,color:ink,fontSize:16},
-  listRow: {minHeight:56,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,backgroundColor:c.surface,borderBottomWidth:.5,borderColor:c.line},
+  tail: {position:'absolute',top:14,width:8,height:8,borderRadius:1,transform:[{rotate:'45deg'}]},
+  search: {height:36,marginHorizontal:16,marginVertical:6,paddingHorizontal:12,backgroundColor:c.surface,borderRadius:6,color:ink,fontSize:16},
+  searchHint: {position:'absolute',left:28,right:28,top:6,height:36,flexDirection:'row',gap:6,alignItems:'center',justifyContent:'center'},
+  listRow: {height:56,flexDirection:'row',alignItems:'center',gap:13,paddingHorizontal:16,backgroundColor:c.surface},
+  rowLine: {position:'absolute',top:0,left:67,right:0,height:.5,backgroundColor:c.line},
+  badge: {fontSize:11,lineHeight:16,paddingHorizontal:5,borderRadius:3,overflow:'hidden',backgroundColor:c.badge,color:c.badgeInk},
   promptText: { fontSize: 16, lineHeight: 25, color: c.promptInk },
   response: { fontSize: 16, lineHeight: 24, color: ink },
   responseTitle: { fontSize: 17, lineHeight: 27, fontWeight: '600', color: ink },
@@ -52,17 +57,18 @@ export const s = StyleSheet.create({
   chatRow: {gap:3,borderRadius:16},
   drawerTitle: {fontSize:15.5,lineHeight:22,fontWeight:'500',color:ink},
   summary: { fontSize:15,lineHeight:22,color:muted },
-  decision: { flex:1,paddingHorizontal:8,backgroundColor:c.rail,borderRadius:14 },
+  decision: { flex:1,minHeight:40,paddingHorizontal:6,backgroundColor:c.decision,borderRadius:6 },
+  decisionText: { fontSize:15,lineHeight:21,fontWeight:'500',color:c.soft },
   drawerLabel: { fontSize: 15, lineHeight: 21, color: ink },
   drawerAction: { minHeight: 44, gap: 9 },
   drawerTap: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   navButton: { width:sizes.tap, height:sizes.tap, alignItems:'center', justifyContent:'center' },
-  sheet:{...edge,backgroundColor:c.page,borderTopLeftRadius:sizes.sheet,borderTopRightRadius:sizes.sheet,boxShadow:shadow.menu},
+  sheet:{...edge,backgroundColor:c.rail,borderTopLeftRadius:sizes.sheet,borderTopRightRadius:sizes.sheet,boxShadow:shadow.menu},
   menu:{...edge,backgroundColor:c.surface,borderRadius:sizes.card,boxShadow:shadow.menu},
   floatingTop:{position:'absolute',top:0,left:0,right:0,zIndex:3},
-  navTitle:{fontSize:16,lineHeight:21,fontWeight:'600',color:ink,textAlign:'center'},
-  project:{fontSize:12,lineHeight:17,color:c.soft,textAlign:'center'},
-  top: { paddingHorizontal:sizes.margin, minHeight:sizes.nav, paddingVertical:4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  navTitle:{fontSize:17,lineHeight:22,fontWeight:'600',color:ink,textAlign:'center'},
+  project:{fontSize:11.5,lineHeight:15,color:muted,textAlign:'center'},
+  top: { paddingHorizontal:sizes.margin, height:44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   col: { flex: 1, gap: 5 },
   heading: { fontSize: sizes.h1, fontWeight: '700', letterSpacing: -0.8, color: ink },
@@ -89,8 +95,10 @@ export const s = StyleSheet.create({
   notice: { marginHorizontal: 21, backgroundColor: c.active, borderRadius: 14, padding: 12, marginVertical: 8 },
 })
 export type SymbolName = ComponentProps<typeof SymbolView>['name']
-export function Icon({ name, color = ink, size = 20 }: { name: SymbolName, color?: ColorValue, size?: number }) {
-  return <SymbolView name={name} size={size} tintColor={color} weight="medium" />
+export function Icon({ name, color = ink, size = 20, weight = 'medium' }: {
+  name: SymbolName, color?: ColorValue, size?: number, weight?: 'regular' | 'medium' | 'semibold'
+}) {
+  return <SymbolView name={name} size={size} tintColor={color} weight={weight} />
 }
 const nativeGlass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable()
 export function Glass({children,radius=sizes.status,style,frosted=false}:{children:ReactNode,radius?:number,style?:StyleProp<ViewStyle>,frosted?:boolean}) {

@@ -44,7 +44,7 @@ export function DispatchButton({ tasks, open }: { tasks: Dispatch[], open(): voi
 
 export function NativeChat({ task, parent, back, close, client }: { client: Client, task: Dispatch, parent: string, back(): void, close(): void }) {
   const safe=useSafeAreaInsets()
-  const [top,measureTop]=useState(safe.top+sizes.nav)
+  const [top,measureTop]=useState(safe.top+48)
   const [bottom,measureBottom]=useState(0)
   const running = current(task)
   const { info, lines: messages, activity } = task.native!
@@ -57,7 +57,7 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
   return <SafeAreaView edges={['left','right']} style={s.root}>
     <View style={[s.floatingTop,{paddingTop:safe.top,left:safe.left,right:safe.right}]} onLayout={e=>measureTop(e.nativeEvent.layout.height)}>
       <Fade top/>
-      <View style={[s.top,{gap:8}]}>
+      <View style={[s.top,{height:48,gap:8}]}>
         <Glass radius={22}><Tap accessibilityLabel="返回子会话" onPress={back} style={s.navButton}><Icon name="chevron.left" size={21}/></Tap></Glass>
         <Tap style={{flex:1}} onPress={close}>
           <Text numberOfLines={1} style={s.navTitle}>{task.title}</Text>

@@ -15,7 +15,7 @@ export function leaveEphemeral(client:Client,leave:()=>void){
 }
 
 export function EphemeralChat({client,back}:{client:Client,back():void}){
-  return <View style={[s.top,{paddingHorizontal:8,backgroundColor:colors.ephemeral}]}>
+  return <View style={[s.top,{height:48,paddingHorizontal:8,backgroundColor:colors.ephemeral}]}>
     <Tap style={[s.tap,{width:64,alignItems:'flex-start',paddingLeft:8}]} accessibilityLabel="退出临时会话" onPress={back}><Icon name="chevron.left"/></Tap>
     <View>
       <View style={[s.row,{gap:4,justifyContent:'center'}]}><Icon name="flame" size={16} color={colors.soft}/><Text style={s.navTitle}>临时会话</Text></View>

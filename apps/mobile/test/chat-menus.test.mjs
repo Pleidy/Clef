@@ -38,7 +38,8 @@ it('keeps uploads first, with the accessible library name and a separate optiona
   const html=renderToStaticMarkup(createElement(AttachmentMenu,actions))
   expect(labels()).toEqual(['选择照片和视频','拍照','上传文件','引用文件','引用会话','模型与权限','派发子会话','搜索记录','粘贴图片'])
   expect(html).toContain('>照片和视频<')
-  expect(html.split(colors.blue)).toHaveLength(4)
+  expect(html.split(colors.shortcut)).toHaveLength(9)
+  expect(html).not.toContain(colors.blue)
   expect(controls.get('照片和视频')).toBeUndefined()
   for (const [i,button] of [...controls.values()].entries()) {
     expect(button.style.flexBasis).toBe(i<8?'25%':undefined)

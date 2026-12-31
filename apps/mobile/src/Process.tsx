@@ -87,7 +87,7 @@ function Summary({items,expanded,toggle,images=[],total=0,open,selected,running}
   const line=compactLine(items,total,available,fontScale)
   const visible=running ? Math.min(total,available>=380?3:2) : line.visible
   return <View style={[s.row,{gap:0,marginVertical:fontScale>1?3:-6}]} onLayout={e=>measure(e.nativeEvent.layout.width)}>
-    <Pressable style={[s.row,{flex:1,minHeight:44,gap:4}]} accessibilityRole="button"
+    <Pressable style={[s.row,{flexGrow:1,flexShrink:1,minHeight:44,gap:4}]} accessibilityRole="button"
       accessibilityLabel={running ? undefined : items.map(i=>i.text).join('，')} accessibilityState={{expanded}} onPress={toggle}>
       {running ?? <>
       <Text numberOfLines={line.lines} adjustsFontSizeToFit={fontScale<=1} style={[s.summary,{flexShrink:1}]}>{line.text}{line.lines===2 && (expanded?' ⌄':' ›')}</Text>
@@ -191,9 +191,9 @@ function Files({client,session,turn,historyNotes}:Props) {
   const title='已修改 '+turn.fileCount+' 个文件'
   const changed=turn.files.some(f=>f.additions!=null || f.deletions!=null)
   return <>
-    <Pressable style={[s.row,s.file,{gap:6,paddingHorizontal:8,marginTop:4}]} accessibilityRole="button" accessibilityLabel={title}
+    <Pressable style={[s.row,{gap:6,minHeight:42,borderRadius:8,paddingHorizontal:12,marginTop:8,borderWidth:.5,borderColor:colors.line}]} accessibilityRole="button" accessibilityLabel={title}
       accessibilityState={{expanded:open}} onPress={()=>set(true)}>
-      <Text style={[s.text,{flex:1,fontSize:15,fontWeight:'500'}]}>{title}</Text>
+      <Text style={[s.text,{flexGrow:1,flexShrink:1,fontSize:14,fontWeight:'500'}]}>{title}</Text>
       {changed && counts(turn.files)}
       <Icon name="chevron.right" size={12} color={colors.muted}/>
     </Pressable>
@@ -251,17 +251,17 @@ export const Process=memo(function Process(data:Props) {
   const row=client.summary.sessions.find(r=>r.session===session)
   const provider=row?.execution?.routeId ?? row?.provider
   const nickname=[provider && routeName(client.local.catalog,provider),row?.execution?.model].filter(Boolean).join(' · ')
-  const wide=!!(turn.fileCount || turn.checklist || groups.size || text.length>100 || text.includes('```') || activity?.assets.length)
+  const wide=!!(turn.fileCount || turn.checklist || text.includes('```') || activity?.assets.length)
   const blocks:ReactNode[]=[]
   let parts:ReactNode[]=[]
   function bubble(){
     if(!parts.length)return
-    blocks.push(<View key={'agent'+blocks.length} style={[s.row,{alignItems:'flex-start',gap:12}]}>
+    blocks.push(<View key={'agent'+blocks.length} style={[s.row,{alignItems:'flex-start',gap:10}]}>
       <Avatar route={provider} external={row?.external}/>
-      <View style={{flexShrink:1,gap:4,maxWidth:wide?302:255,...(wide && {flex:1})}}>
-        {!!nickname && <Text numberOfLines={1} style={s.caption}>{nickname}</Text>}
-        <View style={{backgroundColor:colors.surface,borderRadius:5,paddingHorizontal:12,paddingVertical:9,gap:6}}>
-          <View style={[s.tail,{left:-4,backgroundColor:colors.surface}]}/>
+      <View style={{flexShrink:1,gap:4,maxWidth:wide?296:255}}>
+        {!!nickname && <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:14}]}>{nickname}</Text>}
+        <View style={{alignSelf:'flex-start',maxWidth:'100%',backgroundColor:colors.surface,borderRadius:5,paddingHorizontal:12,paddingVertical:9,gap:6}}>
+          <View style={[s.tail,{left:-3.5,backgroundColor:colors.surface}]}/>
           {parts}
         </View>
       </View>
