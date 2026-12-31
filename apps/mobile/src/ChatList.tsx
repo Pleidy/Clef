@@ -1,3 +1,4 @@
+import { haptic } from './haptic'
 import type { Direct } from './direct'
 import { deleteDirect } from './DirectChat'
 import { confirmDelete } from './delete'
@@ -212,10 +213,11 @@ export function ChatList({client,direct,scope,back,go,create,connection,pending=
     const activity=activityLabel(latest)
     const status=/^(运行中|进行中|已完成|已结束)$/.test(activity)?undefined:activity
     const model=latest.row.execution?.model
-    const summaryText=latest.direct?.messages.at(-1)?.text || status
+    const summaryText=latest.direct?.preview || status
     const subtitle=(!chat ? [latest.title,summaryText ?? model] :
       [summaryText,projects.find(p=>p.id===chat.row.projectId)?.name,!external && !phone && model]).filter(Boolean).join(' · ')
     const options = (event?:GestureResponderEvent) => {
+      if(event)haptic('light')
       if(phone)return deleteDirect(direct,phone)
       if(event){
         const point=anchorAt(event)

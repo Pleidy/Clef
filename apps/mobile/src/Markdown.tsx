@@ -6,7 +6,7 @@ import { CodeLines } from './Syntax'
 import { AnswerAssets, BodyImage, FileLinks, FileText, MessageLink } from './FileLinks'
 import { fileTarget, inlinePath, messageParts, messageLink, parseMessage, tableWidths } from './reading'
 import { fileSections } from './layout'
-import { ExpandReply, LocalFile, Copy, useMessageMenu, messageActions, type MessageMenu } from './MessageTools'
+import { ReadingFont, ExpandReply, LocalFile, Copy, useMessageMenu, messageActions, type MessageMenu } from './MessageTools'
 import { useDisclosure } from './Reader'
 import { colors } from './theme'
 import { Icon, s, type SymbolName } from './ui'
@@ -123,7 +123,7 @@ function Table({ table, onLink }: { table: Tokens.Table; onLink?: Link }) {
         const rows = [table.header, ...(long && !full && !open ? table.rows.slice(0, 5) : table.rows)]
         return <ScrollView horizontal directionalLockEnabled>
           <View>{rows.map((row, r) => <View key={r} style={{ flexDirection: 'row', borderTopWidth: 0.5,
-            borderColor: colors.line, backgroundColor: colors.surface }}>
+            borderColor: colors.line, backgroundColor: r?colors.surface:colors.rail }}>
             {row.map((cell, i) => <View key={i} style={{ width: widths[i], borderLeftWidth: 0,
               borderColor: colors.line, paddingHorizontal: 10, paddingVertical: 8 }}>
               <Text selectable numberOfLines={r && dense && !open && !full ? 3 : undefined}
@@ -138,21 +138,23 @@ function Table({ table, onLink }: { table: Tokens.Table; onLink?: Link }) {
 
 const MessageActions = createContext<ReturnType<typeof useMessageMenu>['menu'] | undefined>(undefined)
 export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?: number, onLink?: Link }) {
+  const fontSize=useContext(ReadingFont)
+  const body=fontSize?[s.response,{fontSize,lineHeight:Math.round(fontSize*1.65)}]:s.response
   const actions={...messageActions(useContext(MessageActions)),onPress:useContext(ExpandReply)}
-  if (depth > 10) return <Text {...actions} style={s.response}>{tokens.map(t => t.raw).join('')}</Text>
+  if (depth > 10) return <Text {...actions} style={body}>{tokens.map(t => t.raw).join('')}</Text>
   return <View style={{ gap: depth ? 4 : 16 }}>
     {(tokens as MarkedToken[]).map((t, i) => {
       switch (t.type) {
         case 'space': case 'def': case 'checkbox': return null
         case 'hr': return <View key={i} style={[s.line, { marginVertical: 4 }]}/>
         case 'heading': return <Text {...actions} accessibilityRole="header" key={i}
-          style={[s.responseTitle,t.depth===1?s.h1:t.depth===2?s.h2:undefined,{marginTop:i?4:0,marginBottom:-8}]}>{inline(t.tokens, onLink)}</Text>
+          style={[s.responseTitle,t.depth===1?s.h1:t.depth===2?s.h2:undefined,fontSize!=null && {fontSize:fontSize+(t.depth===1?6:3),lineHeight:fontSize+14},{marginTop:i?4:0,marginBottom:-8}]}>{inline(t.tokens, onLink)}</Text>
         case 'paragraph':
         case 'text': {
           const parts:ReactNode[]=[]
           let line:Token[]=[]
           const flush=()=>{
-            if(line.length)parts.push(<Text key={parts.length} {...actions} style={s.response}>{inline(line,onLink)}</Text>)
+            if(line.length)parts.push(<Text key={parts.length} {...actions} style={body}>{inline(line,onLink)}</Text>)
             line=[]
           }
           for(const token of t.tokens??[t]){
@@ -178,13 +180,13 @@ export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?:
         }
         case 'list': return <View key={i} style={{ gap: 4 }}>
           {t.items.map((item, j) => <View key={j} style={{ flexDirection: 'row', gap: 8 }}>
-            <Text style={[s.response, { color: colors.muted, minWidth: 14, textAlign: 'center' }]}>
+            <Text style={[body, { color: colors.muted, minWidth: 14, textAlign: 'center' }]}>
               {item.task ? item.checked ? '☑' : '☐' : t.ordered ? Number(t.start) + j + '.' : depth ? '◦' : '•'}
             </Text>
             <View style={{ flex: 1, minWidth: 0 }}><Blocks tokens={item.tokens} depth={depth + 1} onLink={onLink}/></View>
           </View>)}
         </View>
-        default: return <Text key={i} {...actions} style={s.response}>{inline([t], onLink)}</Text>
+        default: return <Text key={i} {...actions} style={body}>{inline([t], onLink)}</Text>
       }
     })}
   </View>

@@ -157,3 +157,13 @@ it('keeps the microphone out of read-only chats and shows only cancel and confir
   expect(bar).toContain('请检查')
   expect(bar).not.toContain('发送消息')
 })
+
+it('finishes a held recording on release even while the microphone is starting and never sends it',()=>{
+  const {voice,bridge,emit,onChangeText,client}=composer()
+  voice.release()
+  emit('listening')
+  expect(bridge.endChatDictation).toHaveBeenCalledExactlyOnceWith(expect.any(String),true)
+  emit('done','确认')
+  expect(onChangeText).toHaveBeenCalledWith('请确认界面')
+  expect(client.send).not.toHaveBeenCalled()
+})

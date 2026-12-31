@@ -310,7 +310,7 @@ function Screens() {
       settings={()=>{control(undefined);leave();setTab('我')}}/>}
     <View onLayout={floating?e=>measureTop(e.nativeEvent.layout.height):undefined}
       style={[{paddingTop:safe.top,backgroundColor:client.ephemeralOpen || direct.active && direct.active===direct.temporary?colors.ephemeral:
-        tab==='我' && !chatting && !pairing ? colors.surface : colors.page},
+        direct.active && !settings ? colors.chatTop : tab==='我' && !chatting && !pairing ? colors.surface : colors.page},
         floating && [s.floatingTop,{left:safe.left,right:safe.right,borderBottomWidth:.5,borderColor:colors.line}]]}>
       {pairing ? <View style={s.top}>
         <Tap style={s.navButton} accessibilityLabel="返回" onPress={()=>{

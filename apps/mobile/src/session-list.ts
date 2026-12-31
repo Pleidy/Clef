@@ -1,4 +1,4 @@
-import type { Direct, LocalChat } from './direct'
+import type { Direct, ChatIndex } from './direct'
 import { phoneNeeds } from './attention'
 import type { PhoneSummary, SearchHit } from '@clef/contracts'
 import { hiddenSession, active, routeName, type Local, type Session } from './tasks'
@@ -66,7 +66,7 @@ export function calendar(at: number, now: Date) {
 }
 
 export type ListChat = {
-  direct?:LocalChat
+  direct?:ChatIndex
   row: Session
   title: string
   at: number
@@ -189,8 +189,8 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
     if(filter!=='全部' && filter!==(item.waiting?'需要你':item.running?'进行中':'已结束'))continue
     if(!item.direct)matching.add(item.row.session)
     const { row, project, title } = item
-    if (query && !linked.has(row.session) && !item.direct?.messages.some(m=>m.text.toLowerCase().includes(query)) && ![name(project), title, routeName(catalog, row.execution?.routeId ?? row.provider), row.execution?.model]
-      .some(value => value?.toLowerCase().includes(query))) continue
+    if (query && !linked.has(row.session) && ![name(project), title, routeName(catalog, row.execution?.routeId ?? row.provider), row.execution?.model]
+      .some(value => value?.toLowerCase().includes(query)) && !(item.direct && direct?.messagesFor(item.direct).some(m=>m.text.toLowerCase().includes(query)))) continue
     if(row.discovered){add('external','外部会话').rows.push(item);continue}
     if (!archived && (item.direct?.pinned ?? chats[row.session]?.pinned)) {
       pins.rows.push(item)

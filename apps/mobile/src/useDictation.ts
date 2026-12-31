@@ -1,3 +1,4 @@
+import { haptic } from './haptic'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Keyboard, Linking, type TextInputProps } from 'react-native'
 import { nativeRemote, type ChatSpeech } from '../modules/clef-remote'
@@ -29,6 +30,7 @@ export function listen(bridge: ReturnType<typeof nativeRemote>, show: (state: Li
   const id = String(++sequence)
   let state: Listening = { id, phase: 'preparing', text: '' }
   let closed = false
+  let released = false
   function close() {
     closed = true
     subscription.remove()
@@ -52,16 +54,20 @@ export function listen(bridge: ReturnType<typeof nativeRemote>, show: (state: Li
       return
     }
     show(state)
+    if (released && state.phase === 'listening') finish()
   })
   show(state)
   void bridge.startChatDictation(id).then(ok => { if (!ok) fail() }, fail)
+  function finish() {
+    if (closed || state.phase !== 'listening') return
+    state = { ...state, phase: 'finishing' }
+    show(state)
+    haptic('light')
+    void bridge.endChatDictation(id, true).catch(fail)
+  }
   return {
-    finish() {
-      if (closed || state.phase !== 'listening') return
-      state = { ...state, phase: 'finishing' }
-      show(state)
-      void bridge.endChatDictation(id, true).catch(fail)
-    },
+    finish,
+    release() { released = true; finish() },
     cancel() {
       if (closed) return
       close()
@@ -121,6 +127,7 @@ export function useDictation(client: Client | undefined, id: string, field: Text
     const selection = cursor.current
     const session = client?.selected
     Keyboard.dismiss()
+    haptic('light')
     run.current = listen(bridge, show, result => {
       run.current = undefined
       show(undefined)
@@ -143,6 +150,7 @@ export function useDictation(client: Client | undefined, id: string, field: Text
     select(range: Range) { if (!run.current) cursor.current = range },
     preview: state && insertSpeech(value, cursor.current, state.text, field.maxLength),
     finish() { run.current?.finish() },
+    release() { run.current?.release() },
     cancel() {
       run.current?.cancel()
       run.current = undefined

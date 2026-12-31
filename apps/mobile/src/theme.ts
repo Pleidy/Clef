@@ -3,17 +3,17 @@ import { light as base, dark as night } from '@clef/design-tokens'
 
 const wechat = {accent:'#07C160', send:'#07C160', green:'#07C160', muted:'#888888', red:'#FA5151', amber:'#FA9D3B',
   classify:'#10AEFF', pin:'#929297', onPrimary:'#FFFFFF', serviceCloud:'#3B82F6', missingKey:'#B8BDC7'}
-export const light = { ...base, ...wechat, page:'#EDEDED', idleRow:'#F1F3F6', folder:'#F2F3F5', surface:'#FFFFFF', rail:'#F7F7F7', active:'#ECECEC', ink:'#111111',
+export const light = { ...base, ...wechat, page:'#EDEDED', paper:'#FFFFFF', chip:'#ECF2FA', chatTop:'#EDEDED', idleRow:'#F1F3F6', folder:'#F2F3F5', surface:'#FFFFFF', rail:'#F7F7F7', active:'#ECECEC', ink:'#111111',
   soft:'#555555', blue:'#576B95', selection:'#E3F7EB', promptBackground:'#95EC69', promptInk:'#111111',
   line:'rgba(0,0,0,0.08)', ephemeral:'#EFECE8', checklist:'#FFFFFF', disabled:'#E9ECF0', glass:'#FFFFFF', dim:'#B2B2B2',
   badge:'#EAEAEF', badgeInk:'#787880', policy:'#F1F1F1', subtitle:'#999999', secondary:'#777777',
   statusCard:'#FFFFFF', decision:'#F2F2F2', shortcut:'#494949', handle:'#D5D5D5',
   frost:'rgba(255,255,255,.78)', edge:'rgba(25,42,66,.13)', shine:'rgba(255,255,255,.9)',
   add:'#E1F4E6', remove:'#FFE8E8', purple:'#8048A6', code:'#245EAA' }
-export const dark = { ...night, ...wechat, page:'#111111', idleRow:'#1D1F24', folder:'#2A2C32', surface:'#2C2C2C', rail:'#191919', active:'#242529', ink:'#E5E5E5',
-  soft:'#B0B0B0', blue:'#7D90A9', selection:'#193C2A', promptBackground:'#2B9954', promptInk:'#FFFFFF',
-  line:'rgba(255,255,255,0.08)', ephemeral:'#292521', checklist:'#25262B', disabled:'#44474E', glass:'#32353C', dim:'#888888',
-  badge:'#38383D', badgeInk:'#A8A8B0', policy:'#38383D', subtitle:'#999999', secondary:'#B0B0B0',
+export const dark = { ...night, ...wechat, page:'#111111', paper:'#111111', chip:'#29394D', chatTop:'#191919', idleRow:'#202126', folder:'#38383D', surface:'#2C2C2C', rail:'#191919', active:'#242529', ink:'#E5E5E5',
+  soft:'#C3C3C5', muted:'#A9A9AC', blue:'#A6BFEA', selection:'#193C2A', promptBackground:'#2B9954', promptInk:'#FFFFFF',
+  line:'rgba(255,255,255,0.13)', ephemeral:'#302922', checklist:'#25262B', disabled:'#44474E', glass:'#32353C', dim:'#949497',
+  badge:'#38383D', badgeInk:'#A8A8B0', policy:'#38383D', subtitle:'#A5A5AA', secondary:'#BCBCBF',
   statusCard:'#242529', decision:'#34363C', shortcut:'#FFFFFF', handle:'#555555',
   frost:'rgba(50,53,60,.78)', edge:'rgba(255,255,255,.17)', shine:'rgba(255,255,255,.23)',
   purple:'#CE9BFF', code:'#90BFFF' }

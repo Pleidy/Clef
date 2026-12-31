@@ -195,5 +195,5 @@ it('uses the explicit temporary flag first and excludes non-workspace chats on o
   const {groups}=show(local,rows)
   expect(groups.find(g=>g.name==='临时工作区')!.rows.map(r=>r.title)).toEqual(['legacy','new'])
   const legacy=groups.flatMap(g=>g.rows).find(r=>r.title==='legacy')!
-  expect(isTemporary({...legacy,direct:{id:'local',modelId:'svc',title:'chat',messages:[],updatedAt:0,pinned:false,archived:false}})).toBe(false)
+  expect(isTemporary({...legacy,direct:{id:'local',modelId:'svc',title:'chat',preview:'',messageCount:0,updatedAt:0,pinned:false,archived:false}})).toBe(false)
 })

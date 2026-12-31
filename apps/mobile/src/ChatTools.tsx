@@ -1,3 +1,4 @@
+import { haptic } from './haptic'
 import { GitBranches } from './GitBranches'
 import { TurnSummarySheet } from './TurnSummarySheet'
 import { bodyTurns, turnOptions } from './conversation'
@@ -119,6 +120,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
         return
       }
       if((input.kind==='undo'||input.kind==='rewind')&&!input.previewRef){
+        haptic('warning')
         review({...value,action:input});return
       }
       if((input.kind==='retry'||input.kind==='fork')&&value.sessionId) {

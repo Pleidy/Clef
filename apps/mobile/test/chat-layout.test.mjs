@@ -117,3 +117,11 @@ it('centers both full and compact empty states and renders optional detail and a
   expect(compact).toContain('data-width="42"')
   expect(compact).toMatch(/暂无聊天.*说明.*新建聊天/)
 })
+
+it('offers full-screen reading on expanded long replies and regeneration on direct footers',()=>{
+  const text='答'.repeat(400)
+  const html=renderToStaticMarkup(h('main',null,
+    h(ReplyBody,{id:'reply',text,defaultExpanded:true},text),
+    h(ReplyFooter,{text,actions:{regenerate:vi.fn(),rollback:vi.fn()}})))
+  expect(html).toMatch(/收起.*全屏阅读.*复制.*arrow\.clockwise.*重新生成.*回退/)
+})

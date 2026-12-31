@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { PhoneService } from '@clef/contracts'
 import type { Client } from './client'
@@ -76,6 +76,14 @@ export function DirectModelSettings({direct,client,back}:Props){
   </View>
 }
 
+const ModelRow=memo(function ModelRow({model,checked,toggle}:{model:string,checked:boolean,toggle(model:string):void}){
+  return <Pressable accessibilityRole="checkbox" accessibilityLabel={model} accessibilityState={{checked}}
+    style={[row,divider,{height:42}]} onPress={()=>toggle(model)}>
+    <Text numberOfLines={1} style={{flex:1,fontSize:15,color:colors.ink}}>{model}</Text>
+    <Icon name={checked?'checkmark.circle.fill':'circle'} size={20} color={checked?colors.green:colors.dim}/>
+  </Pressable>
+})
+
 function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneService}){
   const [draft,setDraft]=useState(initial)
   const [secret,change]=useState('')
@@ -84,10 +92,10 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
   const [sheet,show]=useState<'协议'|'添加模型'>()
   const [input,enter]=useState('')
   const [query,search]=useState('')
-  const [expanded,expand]=useState(false)
   const {id,name,protocol,credentialType,baseUrl,models}=draft
   const saved=direct.models.find(m=>m.id===id)
   const [selected,setSelected]=useState(saved?.selectedModels ?? [])
+  const toggle=useCallback((model:string)=>setSelected(current=>toggleModelSelection(models,current,model)),[models])
   const [refreshing,setRefreshing]=useState(false)
   const [refreshed,setRefreshed]=useState(false)
   const [addedManually,setAddedManually]=useState(false)
@@ -235,18 +243,15 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
             placeholder={'搜索 '+models.length+' 个模型…'} placeholderTextColor={colors.subtitle} autoCapitalize="none"
             autoCorrect={false} style={{flex:1,fontSize:14,color:colors.ink,paddingVertical:0}}/>
         </View>
-        {visibleModels(models,query,expanded).map((model,index)=>{
-          const checked=selected.includes(model)
-          return <Pressable key={model} accessibilityRole="checkbox" accessibilityLabel={model} accessibilityState={{checked}}
-            style={[row,{height:42},index>0 && divider]} onPress={()=>setSelected(toggleModelSelection(models,selected,model))}>
-            <Icon name={checked?'checkmark.circle.fill':'circle'} size={20} color={checked?colors.green:colors.dim}/>
-            <Text numberOfLines={1} style={{flex:1,fontSize:15,color:colors.ink}}>{model}</Text>
-          </Pressable>
-        })}
-        {!query.trim() && models.length>4 && <Pressable style={[row,divider,{height:43,justifyContent:'center',gap:7}]} onPress={()=>expand(!expanded)}>
-          <Text style={{fontSize:14,color:colors.blue}}>{expanded?'收起模型列表':'展开全部 '+models.length+' 个模型'}</Text>
-          <Icon name={expanded?'chevron.up':'chevron.down'} size={12} color={colors.blue}/>
-        </Pressable>}
+        {selected.length>0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{paddingHorizontal:12,paddingTop:6,paddingBottom:11,gap:7}}>
+          {selected.map(model=><Pressable key={model} accessibilityLabel={'取消选择 '+model} accessibilityRole="button"
+            style={[s.row,{borderRadius:15,paddingHorizontal:10,height:28,gap:6,backgroundColor:colors.chip}]} onPress={()=>toggle(model)}>
+            <Text style={{fontSize:13,color:colors.blue}}>{model}</Text><Icon name="xmark" size={11} color={colors.blue}/>
+          </Pressable>)}
+        </ScrollView>}
+        {visibleModels(models,query,true).map(model=>
+          <ModelRow key={model} model={model} checked={selected.includes(model)} toggle={toggle}/>)}
       </View>
       {saved && editable && <Tap style={[card,s.tap,{height:59,marginTop:16}]} disabled={busy} onPress={()=>Alert.alert('删除服务？',
         remote?'将从 Mac 和本机删除此服务及密钥。':'将从本机删除此服务及密钥。',[{text:'取消',style:'cancel'},

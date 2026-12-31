@@ -3,6 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import type { PhoneActivity } from '@clef/contracts'
 import type { Client } from './client'
+import { clearMedia, mediaBytes, touchMedia, trimMedia } from './cache'
 import { bytes } from './crypto'
 
 export type Asset = PhoneActivity['assets'][number]
@@ -14,8 +15,10 @@ const folder = (device: string) => new Directory(Paths.cache, 'clef-media-' + di
 const budget = 128 * 1024 * 1024
 const lifetime = 7 * 86400000
 export function clearAttachments(device: string) {
-  const dir = folder(device)
-  if (dir.exists) dir.delete()
+  clearMedia(folder(device))
+}
+export function attachmentBytes(device:string){
+  return mediaBytes(folder(device))
 }
 
 export function entry(device: string, turn: string, index: number, asset: Asset, preview = false): Entry {
@@ -42,22 +45,14 @@ function fresh(file: File) {
 }
 export function cached(item: Entry) {
   const file = new File(item.directory, item.name)
-  return fresh(file) && file.size === item.size ? file.uri : undefined
+  return fresh(file) && file.size === item.size ? touchMedia(file) : undefined
 }
 export function discard(item: Entry) {
   const file = new File(item.directory, item.name)
   if (file.exists) file.delete()
 }
 function trim(dir: Directory, keep: string) {
-  const entries = dir.list().filter((f): f is File => f instanceof File)
-    .map(file => ({ file, time: file.modificationTime ?? 0, size: file.size }))
-    .sort((a, b) => b.time - a.time)
-  let total = 0
-  for (const { file, time, size } of entries) {
-    total += size
-    if (file.name === keep || jobs.has(file.uri.replace(/\.part$/, ''))) continue
-    if (total > budget || time < Date.now() - lifetime) file.delete()
-  }
+  trimMedia(dir,budget,Date.now()-lifetime,file=>file.name===keep || jobs.has(file.uri.replace(/\.part$/, '')))
 }
 
 let running = 0

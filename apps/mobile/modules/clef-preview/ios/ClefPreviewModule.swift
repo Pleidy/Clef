@@ -96,6 +96,31 @@ public class ClefPreviewModule: Module {
       if self.task == .invalid { self.finish() }
     }.runOnQueue(.main)
     AsyncFunction("endUpload") { self.finish() }.runOnQueue(.main)
+    Function("haptic") { (style: String) in
+      DispatchQueue.main.async {
+        switch style {
+        case "selection": UISelectionFeedbackGenerator().selectionChanged()
+        case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case "warning": UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+      }
+    }
+    AsyncFunction("directPhoto") { (uri: String) throws -> String in
+      let options: [CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
+        kCGImageSourceCreateThumbnailWithTransform:true, kCGImageSourceThumbnailMaxPixelSize:2000]
+      guard let url = URL(string:uri), url.isFileURL,
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+            let jpeg = UIImage(cgImage:image).jpegData(compressionQuality:0.78) else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
+      let dir = FileManager.default.urls(for:.documentDirectory, in:.userDomainMask)[0]
+        .appendingPathComponent("direct-media")
+      let name = UUID().uuidString + ".jpg"
+      try jpeg.write(to:dir.appendingPathComponent(name))
+      return name
+    }
     Function("hasImage") { UIPasteboard.general.hasImages }
     AsyncFunction("pasteImage") { (promise: Promise) in
       let board = UIPasteboard.general

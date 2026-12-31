@@ -1,3 +1,4 @@
+import { haptic } from './haptic'
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Switch, Text, TextInput, View } from 'react-native'
 import { PhoneInsights, type Execution } from '@clef/contracts'
@@ -14,15 +15,20 @@ export function EffortSlider({levels,value,change}:{levels:string[],value?:strin
   const [width,measure]=useState(0)
   const index=value==null?Math.floor((levels.length-1)/2):Math.max(0,levels.indexOf(value))
   const track=Math.max(width-28,1)
+  function step(next:string){
+    if(next===value)return
+    haptic('selection')
+    change(next)
+  }
   function select(x:number){
     if(!width)return
     const i=Math.max(0,Math.min(levels.length-1,Math.round((x-14)/track*(levels.length-1))))
-    if(levels[i]!==value) change(levels[i])
+    step(levels[i])
   }
   return <View style={{height:44,marginHorizontal:12,justifyContent:'center'}} accessibilityRole="adjustable" accessibilityLabel="思考强度"
     accessibilityValue={{min:0,max:levels.length-1,now:index,text:levels[index]}}
     accessibilityActions={[{name:'increment'},{name:'decrement'}]}
-    onAccessibilityAction={e=>change(levels[Math.max(0,Math.min(levels.length-1,index+(e.nativeEvent.actionName==='increment'?1:-1)))])}
+    onAccessibilityAction={e=>step(levels[Math.max(0,Math.min(levels.length-1,index+(e.nativeEvent.actionName==='increment'?1:-1)))])}
     onLayout={e=>measure(e.nativeEvent.layout.width)}
     onStartShouldSetResponder={()=>true} onResponderTerminationRequest={()=>false}
     onResponderGrant={e=>select(e.nativeEvent.locationX)} onResponderMove={e=>select(e.nativeEvent.locationX)}>

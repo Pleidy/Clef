@@ -1,21 +1,40 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { sessionList, homeSections, defaultView } from '../src/session-list'
 import { empty } from '../src/tasks'
-import { addModels, defaultServiceModel, Direct, directModelCapability, fetchDirectCapabilities, fetchDirectModels,
+import { directImageUri, addModels, defaultServiceModel, Direct, directModelCapability, fetchDirectCapabilities, fetchDirectModels,
   normalizeSelectedModels, requestDirect, serviceHostname, shownModels, testDirect, toggleModelSelection, visibleModels, type DirectModel } from '../src/direct'
 
 const files = new Map<string,string>()
+const reads:string[]=[]
 const secrets = new Map<string,string>()
 vi.mock('expo',()=>({uuid:{v4:()=> '00000000-0000-4000-8000-000000000001'}}))
-vi.mock('expo-file-system',()=>({
-  Paths:{document:'doc'},
-  File:class {
+vi.mock('expo-file-system',()=>{
+  class Directory {
+    exists=true
     constructor(_:string,public name:string){}
-    get exists(){return files.has(this.name)}
-    textSync(){return files.get(this.name)}
-    writeSync(value:string){files.set(this.name,value)}
-  },
-}))
+    create(){}
+    list(){
+      return [...files.keys()].filter(path=>path.startsWith(this.name+'/')).map(path=>new File('doc',path))
+    }
+  }
+  class File {
+    path:string
+    constructor(base:string|Directory,name?:string){
+      this.path=typeof base==='string'?name ?? base.slice('file://doc/'.length):base.name+'/'+name
+    }
+    get name(){return this.path.split('/').at(-1)!}
+    get uri(){return 'file://doc/'+this.path}
+    get size(){return files.get(this.path)!.length}
+    get exists(){return files.has(this.path)}
+    textSync(){reads.push(this.path);return files.get(this.path)}
+    base64Sync(){return btoa(files.get(this.path)!)}
+    writeSync(value:string,options?:{encoding:string}){
+      files.set(this.path,options?.encoding==='base64'?atob(value):value)
+    }
+    delete(){files.delete(this.path)}
+  }
+  return {Paths:{document:'doc'},File,Directory}
+})
 vi.mock('expo-secure-store',()=>({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY:6,
   getItem:(key:string)=>secrets.get(key),
@@ -36,12 +55,15 @@ const config:DirectModel={id:'svc-00000000-0000-4000-8000-000000000001',name:'�
   protocol:'openai-chat',models:['model-id'],credentialType:'bearer',isDefault:true,source:'local',hasKey:true,hasRemoteKey:false}
 const messages=[{role:'user' as const,text:'ping'}]
 const payload={model:'model-id',stream:false,messages:[{role:'user',content:'ping'}]}
+const streaming={...payload,stream:true,stream_options:{include_usage:true}}
 function respond(body:object,status=200){
   const send=vi.fn(async (_url:string,_options:RequestInit)=>({ok:status===200,status,json:async()=>body}))
   vi.stubGlobal('fetch',send)
   return send
 }
 afterEach(()=>{
+  vi.useRealTimers()
+  reads.length=0
   vi.unstubAllGlobals()
   secrets.clear()
   files.clear()
@@ -162,11 +184,11 @@ it('sends saved chat options and clears them when retrying after deselection',as
   await direct.send(chat,go,'ping')
   const [,init]=failed.mock.calls[0]
   expect(init.headers).toHaveProperty('x-opencode-session','ses_'+chat.id)
-  expect(JSON.parse(String(init.body))).toEqual({...payload,model:'second',reasoning_effort:'high',service_tier:'priority'})
+  expect(JSON.parse(String(init.body))).toEqual({...streaming,model:'second',reasoning_effort:'high',service_tier:'priority'})
   expect(new Direct(()=>{}).chats[0]).toMatchObject({model:'second',effort:'high',fast:true})
   const retry=respond({choices:[{message:{content:'pong'}}]})
   await direct.send(chat,{...go,selectedModels:['model-id']})
-  expect(JSON.parse(String(retry.mock.calls[0][1].body))).toEqual(payload)
+  expect(JSON.parse(String(retry.mock.calls[0][1].body))).toEqual(streaming)
   expect(chat.model).toBe('model-id')
   expect(chat.effort).toBeUndefined()
   expect(chat.fast).toBeUndefined()
@@ -179,7 +201,7 @@ it('saves a user-facing error without sending or rejecting when nothing is selec
   await direct.send(chat,config,'ping')
   expect(send).not.toHaveBeenCalled()
   expect(direct.requests.has(chat.id)).toBe(false)
-  expect(new Direct(()=>{}).chats[0].messages).toMatchObject([{role:'user',text:'ping',error:'请先在模型服务中勾选可用模型'}])
+  expect(new Direct(()=>{}).loadChat(chat.id)?.messages).toMatchObject([{role:'user',text:'ping',error:'请先在模型服务中勾选可用模型'}])
 })
 
 it('sends Anthropic version and token limit and joins only text blocks',async()=>{
@@ -228,20 +250,18 @@ it('keeps text and photos across model mode changes and clears only the sent dra
   const direct=new Direct(()=>{})
   await direct.saveModel(config,'secret',config.models)
   const temporary=direct.create(config.id,true)
-  const chat={text:'chat',photo:'image'}
-  const draft={text:'private',photo:'photo'}
-  direct.drafts.set('chat',chat)
-  direct.drafts.set(temporary.id,draft)
+  const chat=direct.setDraft('chat',{text:'chat',images:[btoa('image')]})
+  const draft=direct.setDraft(temporary.id,{text:'private',images:[btoa('photo')]})
   direct.rememberChatMode('mac')
   direct.open()
   direct.rememberChatMode('direct')
   direct.open(temporary)
   expect(direct.drafts.get(temporary.id)).toEqual(draft)
   respond({choices:[{message:{content:'pong'}}]})
-  await direct.send(temporary,direct.models[0],draft.text,[draft.photo])
+  await direct.send(temporary,direct.models[0],draft.text,draft.images)
   expect(direct.drafts.has(temporary.id)).toBe(false)
   expect(direct.drafts.get('chat')).toEqual(chat)
-  await direct.send(direct.create(config.id),direct.models[0],chat.text,[chat.photo],'chat')
+  await direct.send(direct.create(config.id),direct.models[0],chat.text,chat.images,'chat')
   expect(direct.drafts.size).toBe(0)
 })
 
@@ -305,10 +325,10 @@ it('uses Responses with the selected model and Anthropic bearer authentication',
 it('migrates V5 service credentials and history together without writing credentials to JSON',()=>{
   secrets.set('clef.direct.key.old','secret')
   files.set('direct-models.json',JSON.stringify([{id:'old',name:config.name,baseUrl:config.baseUrl,model:'model-id',protocol:'openai',isDefault:true}]))
-  files.set('direct-chats.json',JSON.stringify([{modelId:'old',messages}]))
+  files.set('direct-chats.json',JSON.stringify([{id:'legacy',modelId:'old',messages}]))
   const direct=new Direct(()=>{})
   expect(direct.models).toEqual([config])
-  expect(new Direct(()=>{}).chats).toEqual([{modelId:config.id,model:'model-id',messages}])
+  expect(new Direct(()=>{}).loadChat('legacy')).toMatchObject({modelId:config.id,model:'model-id',messages})
   expect([...secrets]).toEqual([['clef.direct.key.'+config.id,'secret']])
   expect(files.get('direct-models.json')).not.toContain('secret')
 })
@@ -335,7 +355,7 @@ it('rolls back an in-flight image prompt and clears the title when removing the 
   const chat=direct.create(config.id)
   respond({choices:[{message:{content:'pong'}}]})
   await direct.send(chat,direct.models[0],'ping')
-  const pending=direct.send(chat,direct.models[0],'',['photo'])
+  const pending=direct.send(chat,direct.models[0],'',[btoa('photo')])
   const request=direct.requests.get(chat.id)!
   const image=chat.messages[2]
   expect(direct.rollback(chat,'missing')).toBeUndefined()
@@ -347,7 +367,7 @@ it('rolls back an in-flight image prompt and clears the title when removing the 
   expect(chat.messages.map(m=>m.text)).toEqual(['ping','pong'])
   expect(chat.title).toBe('ping')
   expect(direct.rollback(chat,chat.messages[0].id)?.text).toBe('ping')
-  expect(new Direct(()=>{}).chats[0]).toMatchObject({title:'新建聊天',messages:[]})
+  expect(new Direct(()=>{}).loadChat(chat.id)).toMatchObject({title:'新建聊天',messages:[]})
 })
 
 it('persists the Chat mode and separate model choices and resolves them against keyed services',async()=>{
@@ -423,4 +443,166 @@ it('prefers a keyed service with a selection and keeps the default accessible wi
   direct.updateServiceModels(config.id,config.models,[])
   direct.updateServiceModels(other.id,other.models,[])
   expect(direct.defaultModel?.id).toBe(config.id)
+})
+
+it('shards legacy history, externalizes JPEGs and reads each opened detail only once',async()=>{
+  const chats=['a','b'].map(id=>({id,title:id,updatedAt:1,modelId:config.id,pinned:false,archived:false,
+    messages:[{id:'m',createdAt:1,role:'user',text:'old '+id,images:[btoa('jpeg'+id)]},
+      {id:'r',createdAt:2,role:'assistant',text:'reply'}]}))
+  files.set('direct-chats.json',JSON.stringify(chats))
+  const direct=new Direct(()=>{})
+  expect(files.has('direct-chats.json')).toBe(false)
+  expect(JSON.parse(files.get('direct-index.json')!)).toEqual(chats.map(({messages,...chat})=>({...chat,preview:'reply',messageCount:2})))
+  expect(files.get('direct-chats/a.json')).not.toContain(btoa('jpega'))
+  expect(direct.mediaBytes()).toBe(10)
+  reads.length=0
+  const restored=new Direct(()=>{})
+  expect(reads).toEqual(['direct-index.json'])
+  restored.chats[0].pinned=true
+  restored.save(restored.chats[0])
+  restored.open(restored.chats[0])
+  expect(restored.active).toBe(restored.loadChat('a'))
+  expect(restored.active?.pinned).toBe(true)
+  expect(reads).toEqual(['direct-index.json','direct-chats/a.json'])
+  const image=restored.active!.messages[0].images![0]
+  const uri=directImageUri(image)
+  expect(uri).toBe('file://doc/direct-media/'+image)
+  expect(directImageUri(btoa('old'))).toBe('data:image/jpeg;base64,'+btoa('old'))
+  const send=respond({choices:[{message:{content:'ok'}}]})
+  await requestDirect(config,[{role:'user',text:'',images:[image,uri,btoa('old')]}],undefined,'key')
+  expect(JSON.parse(String(send.mock.calls[0][1].body)).messages[0].content.map((c:{image_url:{url:string}})=>c.image_url.url))
+    .toEqual(['jpega','jpega','old'].map(value=>'data:image/jpeg;base64,'+btoa(value)))
+  restored.remove(restored.chats[1])
+  expect(files.has('direct-chats/b.json')).toBe(false)
+  expect(restored.mediaBytes()).toBe(5)
+})
+
+it('restores draft paths, transfers sent images and removes only unused media on clear, rollback and reset',async()=>{
+  const direct=new Direct(()=>{})
+  await direct.saveModel(config,'key',config.models)
+  const draft=direct.setDraft('chat',{text:'你好',images:[btoa('a'),btoa('b'),btoa('c')]})
+  expect(files.get('direct-drafts.json')).not.toContain(btoa('a'))
+  const restored=new Direct(()=>{})
+  expect(restored.drafts.get('chat')).toEqual(draft)
+  const images=draft.images!.slice(1)
+  restored.setDraft('chat',{text:draft.text,images})
+  expect(restored.mediaBytes()).toBe(2)
+  const chat=restored.create(config.id)
+  respond({choices:[{message:{content:'ok'}}]})
+  await restored.send(chat,restored.models[0],draft.text,images,'chat')
+  expect(new Direct(()=>{}).drafts.size).toBe(0)
+  expect(chat.messages[0].images).toEqual(images)
+  const temp=restored.create(config.id,true)
+  await restored.send(temp,restored.models[0],'',[btoa('temp')])
+  restored.setDraft(temp.id,{text:'',images:[btoa('draft')]})
+  files.set('direct-media/orphan.jpg','orphan')
+  restored.clearUnusedMedia()
+  expect(restored.mediaBytes()).toBe(11)
+  restored.create(config.id,true)
+  expect(restored.mediaBytes()).toBe(2)
+  restored.rollback(chat,chat.messages[0].id)
+  expect(restored.mediaBytes()).toBe(0)
+  restored.setDraft('chat',{text:'',images:[btoa('clear')]})
+  restored.setDraft('chat',{text:''})
+  expect(restored.mediaBytes()).toBe(0)
+})
+
+function sse(...events:object[]){
+  return events.map(event=>'data: '+JSON.stringify(event)+'\r\n\r\n').join('')
+}
+it('streams split UTF-8 chat deltas locally in batches and persists usage only on completion',async()=>{
+  vi.useFakeTimers()
+  let stream!:ReadableStreamDefaultController<Uint8Array>
+  const body=new ReadableStream<Uint8Array>({start(controller){stream=controller}})
+  const send=vi.fn(async (_url:string,_options:RequestInit)=>({ok:true,body}))
+  vi.stubGlobal('fetch',send)
+  const changed=vi.fn(),listener=vi.fn()
+  const direct=new Direct(changed)
+  await direct.saveModel(config,'key',config.models)
+  const chat=direct.create(config.id)
+  const unsubscribe=direct.subscribe(chat.id,listener)
+  changed.mockClear()
+  const pending=direct.send(chat,direct.models[0],'ping')
+  const bytes=new TextEncoder().encode(sse({choices:[{delta:{reasoning_content:'想'}}]},
+    {choices:[{delta:{content:'你'}}]},{choices:[{delta:{content:'好'}}]}))
+  for(const byte of bytes)stream.enqueue(Uint8Array.of(byte))
+  await vi.advanceTimersByTimeAsync(65)
+  expect(JSON.parse(String(send.mock.calls[0][1].body))).toEqual(streaming)
+  expect(listener).toHaveBeenCalledTimes(1)
+  expect(changed).toHaveBeenCalledTimes(1)
+  expect(direct.live.get(chat.id)).toMatchObject({text:'你好',thinking:'想'})
+  expect(files.get('direct-chats/'+chat.id+'.json')).not.toContain('你好')
+  stream.enqueue(new TextEncoder().encode(sse({choices:[],usage:{prompt_tokens:7,completion_tokens:4,
+    prompt_tokens_details:{cached_tokens:3},completion_tokens_details:{reasoning_tokens:2}}})+'data: [DONE]'))
+  stream.close()
+  await pending
+  unsubscribe()
+  expect(changed).toHaveBeenCalledTimes(2)
+  expect(direct.live.size).toBe(0)
+  expect(new Direct(()=>{}).loadChat(chat.id)?.messages[1]).toMatchObject({text:'你好',thinking:'想',durationMs:65,
+    usage:{input:7,output:4,cached:3,reasoning:2}})
+})
+
+it.each(['openai-responses','anthropic-messages'] as const)('parses %s SSE with text fallback, tool and system prompt',async protocol=>{
+  const responses=protocol==='openai-responses'
+  const raw=responses?sse(
+    {type:'response.reasoning_summary_text.delta',delta:'思考'},
+    {type:'response.output_text.delta',delta:'正文'},
+    {type:'response.completed',response:{output:[{content:[{type:'output_text',text:'正文'}]}],
+      usage:{input_tokens:8,output_tokens:5,input_tokens_details:{cached_tokens:3}}}}
+  ):sse(
+    {type:'message_start',message:{usage:{input_tokens:8,cache_read_input_tokens:3}}},
+    {type:'content_block_delta',delta:{type:'thinking_delta',thinking:'思考'}},
+    {type:'content_block_delta',delta:{type:'text_delta',text:'正文'}},
+    {type:'message_delta',usage:{output_tokens:5}}
+  )
+  const send=vi.fn(async (_url:string,_options:RequestInit)=>({ok:true,text:async()=>raw}))
+  vi.stubGlobal('fetch',send)
+  const onUsage=vi.fn(),onDelta=vi.fn()
+  expect(await requestDirect({...config,protocol},messages,undefined,'key',undefined,
+    {webSearch:true,systemPrompt:'系统',onDelta,onUsage})).toBe('正文')
+  expect(onDelta.mock.calls).toEqual([['','思考'],['正文','']])
+  expect(onUsage).toHaveBeenLastCalledWith({input:8,output:5,cached:3})
+  expect(JSON.parse(String(send.mock.calls[0][1].body))).toMatchObject(responses?
+    {stream:true,instructions:'系统',tools:[{type:'web_search_preview'}]}:
+    {stream:true,system:'系统',tools:[{type:'web_search_20250305',name:'web_search'}]})
+  await requestDirect({...config,protocol},messages,undefined,'key',undefined,{webSearch:false})
+  expect(JSON.parse(String(send.mock.calls[1][1].body))).not.toHaveProperty('tools')
+})
+
+it('filters after the last divider and regenerates in place with the original model and only earlier context',async()=>{
+  const direct=new Direct(()=>{})
+  const models=['one','two']
+  await direct.saveModel({...config,models},'key',models)
+  const chat=direct.create(config.id)
+  const model=direct.models[0]
+  const send=respond({choices:[{message:{content:'答案'}}]})
+  await direct.send(chat,model,'# **123456789012345**')
+  expect(chat.title).toBe('123456789012')
+  direct.divider(chat)
+  await direct.send(chat,model,'中间')
+  direct.divider(chat)
+  const divider=chat.messages.at(-1)!
+  chat.systemPrompt='系统'
+  chat.webSearch=true
+  await direct.send(chat,model,'新问题')
+  const target=chat.messages.at(-1)!
+  chat.model='two'
+  await direct.send(chat,model,'后续')
+  const body=JSON.parse(String(send.mock.calls[2][1].body))
+  expect(body.messages).toEqual([{role:'system',content:'系统'},{role:'user',content:'新问题'}])
+  expect(body).not.toHaveProperty('tools')
+  const redo=respond({choices:[{message:{content:'新答案'}}]})
+  await direct.regenerate(chat,target)
+  expect(JSON.parse(String(redo.mock.calls[0][1].body))).toEqual(body)
+  expect(chat.messages.slice(-3).map(m=>m.text)).toEqual(['新答案','后续','答案'])
+  expect(chat.model).toBe('two')
+  direct.divider(chat,divider.id)
+  await direct.send(chat,model,'继续')
+  expect(JSON.parse(String(redo.mock.calls[1][1].body)).messages.map((m:{content:string})=>m.content))
+    .toEqual(['系统','中间','答案','新问题','新答案','后续','答案','继续'])
+  const manual=direct.create(config.id)
+  manual.title='手动标题'
+  await direct.send(manual,model,'首轮')
+  expect(manual.title).toBe('手动标题')
 })

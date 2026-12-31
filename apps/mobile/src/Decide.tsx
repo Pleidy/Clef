@@ -1,3 +1,4 @@
+import { haptic } from './haptic'
 import type { ReactNode } from 'react'
 import { FileChanges } from './FileChanges'
 import { Questions } from './Questions'
@@ -19,6 +20,10 @@ export function Decide({ client, request, children }: { client: Client, request:
   const raw = request.impact || prompt.text
   const { checks, sessionId } = client.summary.decisions.find(r => JSON.stringify(decisionKey(r.decision)) === JSON.stringify(decisionKey(request))) ?? {}
   const disabled = !client.canDecide || client.busy(request)
+  function approve(scope:'once'|'session',conflict?:'overwrite'|'wait'){
+    haptic('success')
+    client.decide(request,{kind:'approve',scope,conflict})
+  }
   function worktree(kind: 'merge' | 'discard') {
     if (prompt.kind !== 'worktree' || !prompt.preview.files) return
     const label = kind === 'merge' ? '合并' : '放弃'
@@ -76,19 +81,19 @@ export function Decide({ client, request, children }: { client: Client, request:
       {original}
       {prompt.conflicts?.length ? <>
         {prompt.conflicts.map(c => <Text key={c.turnId+c.path} style={s.caption}>{c.path} 已被 {c.title} 修改，已暂停写入。</Text>)}
-        <Button title="覆盖" danger disabled={disabled} onPress={()=>client.decide(request,{kind:'approve',scope:'once',conflict:'overwrite'})}/>
-        <Button title="等对方本轮结束" disabled={disabled} onPress={()=>client.decide(request,{kind:'approve',scope:'once',conflict:'wait'})}/>
+        <Button title="覆盖" danger disabled={disabled} onPress={()=>approve('once','overwrite')}/>
+        <Button title="等对方本轮结束" disabled={disabled} onPress={()=>approve('once','wait')}/>
         <Text style={s.caption}>如需转为独立工作树，请在电脑上操作。</Text>
       </> : null}
       <View style={[s.row,{gap:9,marginTop:4}]}>
         {reject}
         {!prompt.conflicts?.length && <Tap disabled={disabled} style={[s.tap,s.decision,{backgroundColor:colors.send}]}
-          onPress={()=>client.decide(request,{kind:'approve',scope:'once'})}>
+          onPress={()=>approve('once')}>
           <Text style={[s.decisionText,{color:colors.onPrimary}]}>批准一次</Text>
         </Tap>}
         {prompt.sessionApproval && <Pressable accessibilityRole="button" style={[s.tap,s.decision,{flex:1.3}]} disabled={disabled}
           onPress={()=>Alert.alert('允许本次会话？','授权将持续到本次会话结束。',[
-            {text:'取消',style:'cancel'}, {text:'允许',onPress:()=>client.decide(request,{kind:'approve',scope:'session'})},
+            {text:'取消',style:'cancel'}, {text:'允许',onPress:()=>approve('session')},
           ])}><Text style={[s.decisionText,{color:colors.green}]}>本会话都允许</Text></Pressable>}
       </View>
       {status}

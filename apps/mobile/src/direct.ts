@@ -1,8 +1,9 @@
 import { uuid } from 'expo'
-import { File, Paths } from 'expo-file-system'
+import { Directory, File, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
 import type { Catalog, PhoneService } from '@clef/contracts'
 import { orderedEfforts } from '../../../packages/providers/src/efforts.ts'
+import { mediaBytes, mediaFiles } from './cache'
 import { randomId } from './crypto'
 
 export type DirectChoice = { id:string, model:string, effort?:string, fast?:boolean }
@@ -14,13 +15,18 @@ export type DirectModel = PhoneService & {
   source:'local'|'sync', host?:string, hasKey:boolean, hasRemoteKey:boolean, isDefault:boolean
 }
 type Legacy = {id:string,name:string,baseUrl:string,model:string,protocol:'openai'|'anthropic',isDefault:boolean}
+export type DirectUsage = {input:number,output:number,cached?:number,reasoning?:number}
+export type DirectDraft = {text:string,images?:string[]}
 export type DirectMessage = {
+  kind?:'divider', thinking?:string, usage?:DirectUsage, durationMs?:number, choice?:DirectChoice
   id:string, role:'user'|'assistant', text:string, createdAt:number, error?:string, images?:string[]
 }
-export type LocalChat = {
+export type ChatIndex = {
   id:string, title:string, modelId:string, model?:string, effort?:string, fast?:boolean,
-  updatedAt:number, pinned:boolean, archived:boolean, messages:DirectMessage[]
+  updatedAt:number, pinned:boolean, archived:boolean, webSearch?:boolean, systemPrompt?:string,
+  preview:string, messageCount:number
 }
+export type LocalChat = ChatIndex & {messages:DirectMessage[]}
 export const serviceId=()=> 'svc-'+uuid.v4()
 
 export function serviceHostname(baseUrl:string){
@@ -111,24 +117,99 @@ async function httpError(response:Response) {
   return Error('请求失败 · HTTP '+response.status+suffix)
 }
 
-function responsesText(data:{output?:{content?:{type:string,text?:string}[]}[]}) {
-  return data.output?.flatMap(item=>item.content?.filter(b=>b.type==='output_text').map(b=>b.text ?? '') ?? []).join('') ?? ''
+const media=()=>new Directory(Paths.document,'direct-media')
+function imageFile(value:string){
+  if(value.startsWith('file://'))return new File(value)
+  if(value.endsWith('.jpg'))return new File(media(),value.split('/').at(-1)!)
+}
+export function directImageUri(value:string){
+  return imageFile(value)?.uri ?? 'data:image/jpeg;base64,'+value
+}
+function storeImage(value:string){
+  if(value.startsWith('file://') || value.endsWith('.jpg'))return value
+  const file=new File(media(),randomId()+'.jpg')
+  file.writeSync(value,{encoding:'base64'})
+  return file.name
+}
+function removeImages(images?:string[]){
+  for(const value of images ?? []){
+    const file=imageFile(value)
+    if(file?.exists)file.delete()
+  }
 }
 
-function parseResponsesSSE(raw:string) {
-  let delta='', completed=''
-  for(const line of raw.split('\n')){
-    const trimmed=line.trim()
-    if(!trimmed.startsWith('data:'))continue
-    const payload=trimmed.slice(5).trim()
-    if(!payload || payload==='[DONE]')continue
-    try {
-      const event=JSON.parse(payload)
-      if(event.type==='response.output_text.delta' && typeof event.delta==='string')delta+=event.delta
-      else if(event.type==='response.completed' && event.response)completed=responsesText(event.response)
-    } catch {}
+type RequestOptions = {
+  effort?:string,fast?:boolean,sessionId?:string,webSearch?:boolean,systemPrompt?:string,
+  onDelta?(text:string,thinking:string):void,onUsage?(usage:DirectUsage):void
+}
+
+async function readReply(response:Response,protocol:PhoneService['protocol'],options:RequestOptions){
+  let answer='',hasThought=false,pending=''
+  const usage:DirectUsage={input:0,output:0}
+  function append(text='',thought=''){
+    if(!text && !thought)return
+    answer+=text
+    if(thought)hasThought=true
+    options.onDelta?.(text,thought)
   }
-  return delta || completed
+  function parse(payload:string){
+    if(!payload || payload==='[DONE]')return
+    const event=JSON.parse(payload)
+    const data=event.response ?? (event.type==='message_start'?event.message:event)
+    if(event.type==='error' || event.type==='response.failed' || data.error)
+      throw Error(data.error?.message ?? event.message ?? '请求失败')
+    const u=data.usage
+    if(u){
+      usage.input=u.input_tokens ?? u.prompt_tokens ?? usage.input
+      usage.output=u.output_tokens ?? u.completion_tokens ?? usage.output
+      const cached=u.input_tokens_details?.cached_tokens ?? u.prompt_tokens_details?.cached_tokens ?? u.cache_read_input_tokens
+      const reasoning=u.output_tokens_details?.reasoning_tokens ?? u.completion_tokens_details?.reasoning_tokens
+      if(cached!=null)usage.cached=cached
+      if(reasoning!=null)usage.reasoning=reasoning
+      options.onUsage?.({...usage})
+    }
+    if(protocol==='openai-chat'){
+      const choice=data.choices?.[0]
+      const delta=choice?.delta ?? choice?.message
+      append(delta?.content ?? '',delta?.reasoning_content ?? '')
+    }else if(protocol==='anthropic-messages'){
+      if(event.type==='content_block_delta')append(event.delta.text,event.delta.thinking)
+      else for(const block of data.content ?? []){
+        if(block.type==='text')append(block.text)
+        if(block.type==='thinking')append('',block.thinking)
+      }
+    }else if(event.type==='response.output_text.delta')append(event.delta)
+    else if(event.type?.startsWith('response.reasoning') && event.type.endsWith('.delta'))append('',event.delta)
+    else if(data.output){
+      let text='',thought=''
+      for(const item of data.output){
+        for(const block of item.content ?? [])if(block.type==='output_text')text+=block.text
+        for(const block of item.summary ?? [])thought+=block.text
+      }
+      append(answer?'':text,hasThought?'':thought)
+    }
+  }
+  function feed(chunk:string){
+    pending+=chunk
+    if(pending.trimStart().startsWith('{'))return
+    const lines=pending.split('\n')
+    pending=lines.pop()!
+    for(const line of lines)if(line.startsWith('data:'))parse(line.slice(5).trim())
+  }
+  const reader=response.body?.getReader?.()
+  if(reader){
+    const decoder=new TextDecoder()
+    for(;;){
+      const {done,value}=await reader.read()
+      if(done)break
+      feed(decoder.decode(value,{stream:true}))
+    }
+    feed(decoder.decode())
+  }else feed(typeof response.text==='function'?await response.text():JSON.stringify(await response.json()))
+  if(pending.trimStart().startsWith('{'))parse(pending)
+  else feed('\n')
+  if(!answer)throw Error('服务未返回回复正文')
+  return answer
 }
 
 async function requestModels(config:PhoneService, signal?:AbortSignal, apiKey?:string) {
@@ -177,8 +258,8 @@ export async function testDirect(config:PhoneService, signal?:AbortSignal, apiKe
   throw await httpError(response)
 }
 
-export async function requestDirect(config:PhoneService, messages:Pick<DirectMessage,'role'|'text'|'images'>[],
-  signal?:AbortSignal, apiKey?:string, model=config.models[0], options?:{effort?:string,fast?:boolean,sessionId?:string}) {
+export async function requestDirect(config:PhoneService, messages:Pick<DirectMessage,'role'|'text'|'images'|'kind'|'error'>[],
+  signal?:AbortSignal, apiKey?:string, model=config.models[0], options:RequestOptions={}) {
   const token=apiKey || await serviceKey(config.id)
   if(!token)throw Error('请填写 API Key')
   const anthropic=config.protocol==='anthropic-messages'
@@ -187,50 +268,57 @@ export async function requestDirect(config:PhoneService, messages:Pick<DirectMes
   const path=anthropic?'/messages':responses?'/responses':'/chat/completions'
   const url=(anthropic?base.replace(/\/v1(?:\/messages)?$/i,'')+'/v1':base+(/\/v1$/i.test(base)?'':'/v1'))+path
   const headers=serviceHeaders(config,token,true)
-  const {effort,fast,sessionId}=options ?? {}
+  const {effort,fast,sessionId,webSearch,systemPrompt,onDelta}=options
   if(isOpenCode(url))headers['x-opencode-session']=sessionId?.startsWith('ses_')?sessionId:'ses_'+(sessionId || config.id)
-  const input=messages.map(({role,text,images})=>{
+  const start=messages.findLastIndex(m=>m.kind==='divider')+1
+  const input:{role:string,content:unknown}[]=messages.slice(start).filter(m=>!m.error).map(({role,text,images})=>{
     if(!images?.length)return {role,content:text}
-    const content=images.map(data=>anthropic?
-      {type:'image',source:{type:'base64',media_type:'image/jpeg',data}}:responses?
+    const content=images.map(value=>{
+      const data=imageFile(value)?.base64Sync() ?? value
+      return anthropic?{type:'image',source:{type:'base64',media_type:'image/jpeg',data}}:responses?
       {type:'input_image',image_url:'data:image/jpeg;base64,'+data}:
-      {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+data}})
+      {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+data}}
+    })
     return {role,content:text?[...content,{type:responses?'input_text':'text',text}]:content}
   })
-  const body={model,stream:responses,...(responses?{input,store:false}:{messages:input}),...(anthropic && {max_tokens:4096}),
+  if(systemPrompt && !responses && !anthropic)input.unshift({role:'system',content:systemPrompt})
+  const body={model,stream:responses || !!onDelta,...(responses?{input,store:false}:{messages:input}),...(anthropic && {max_tokens:4096}),
+    ...(onDelta && !responses && !anthropic && {stream_options:{include_usage:true}}),
+    ...(systemPrompt && responses && {instructions:systemPrompt}),
+    ...(systemPrompt && anthropic && {system:systemPrompt}),
+    ...(webSearch && responses && {tools:[{type:'web_search_preview'}]}),
+    ...(webSearch && anthropic && {tools:[{type:'web_search_20250305',name:'web_search'}]}),
     ...(effort && (responses?{reasoning:{effort}}:anthropic?{output_config:{effort}}:{reasoning_effort:effort})),
     ...(fast===true && !anthropic && {service_tier:'priority'})}
   const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})
   if(!response.ok)throw await httpError(response)
-  if(responses){
-    const raw=typeof response.text==='function'?await response.text():JSON.stringify(await response.json())
-    const answer=raw.trimStart().startsWith('{') ? responsesText(JSON.parse(raw)) : parseResponsesSSE(raw)
-    if(!answer)throw Error('服务未返回回复正文')
-    return answer
-  }
-  const data=await response.json()
-  const answer=anthropic ? data.content?.filter((b:{type:string})=>b.type==='text').map((b:{text:string})=>b.text).join('') :
-    data.choices?.[0]?.message?.content
-  if(!answer)throw Error('服务未返回回复正文')
-  return answer as string
+  return readReply(response,config.protocol,options)
 }
 
 export class Direct {
   private configs=new File(Paths.document,'direct-models.json')
-  private history=new File(Paths.document,'direct-chats.json')
+  private index=new File(Paths.document,'direct-index.json')
+  private details=new Directory(Paths.document,'direct-chats')
+  private draftsFile=new File(Paths.document,'direct-drafts.json')
   private temporaryFile=new File(Paths.document,'direct-temporary.json')
   private prefsFile=new File(Paths.document,'direct-prefs.json')
   prefs:DirectPrefs=this.prefsFile.exists?JSON.parse(this.prefsFile.textSync()):{}
   models:DirectModel[]=[]
   capabilities=new Map<string,Record<string,DirectCapability>>()
-  chats:LocalChat[]=this.history.exists?JSON.parse(this.history.textSync()):[]
+  chats:(ChatIndex|LocalChat)[]=this.index.exists?JSON.parse(this.index.textSync()):[]
   active?:LocalChat
   temporary?:LocalChat=this.temporaryFile.exists?JSON.parse(this.temporaryFile.textSync()):undefined
-  drafts=new Map<string,{text:string,photo?:string}>()
+  drafts=new Map<string,DirectDraft>(this.draftsFile.exists?Object.entries<DirectDraft>(JSON.parse(this.draftsFile.textSync())):[])
+  live=new Map<string,{messageId:string,text:string,thinking:string,startedAt:number}>()
+  private streamListeners=new Map<string,Set<()=>void>>()
   requests=new Map<string,AbortController>()
   constructor(private changed:()=>void){
-    if(!this.configs.exists)return
-    const saved:(DirectModel|Legacy)[]=JSON.parse(this.configs.textSync())
+    this.details.create({idempotent:true})
+    media().create({idempotent:true})
+    const legacy=new File(Paths.document,'direct-chats.json')
+    const migrate=!this.index.exists && legacy.exists
+    if(migrate)this.chats=JSON.parse(legacy.textSync())
+    const saved:(DirectModel|Legacy)[]=this.configs.exists?JSON.parse(this.configs.textSync()):[]
     const migrated:string[]=[]
     this.models=saved.map(m=>{
       if('models' in m)return m
@@ -244,10 +332,73 @@ export class Direct {
         protocol:anthropic?'anthropic-messages':'openai-chat',credentialType:anthropic?'api-key':'bearer',
         hasKey:!!secret,hasRemoteKey:false}
     })
+    if(migrate){
+      for(const chat of this.chats as LocalChat[]){
+        for(const message of chat.messages)if(message.images)message.images=message.images.map(storeImage)
+        this.writeChat(chat)
+      }
+      this.writeIndex()
+      this.chats=JSON.parse(this.index.textSync())
+      legacy.delete()
+    }
+    if(this.temporary?.messages.some(m=>m.images?.some(value=>!imageFile(value)))){
+      for(const m of this.temporary.messages)if(m.images)m.images=m.images.map(storeImage)
+      this.temporaryFile.writeSync(JSON.stringify(this.temporary))
+    }
     if(migrated.length){
       this.configs.writeSync(JSON.stringify(this.models))
-      this.history.writeSync(JSON.stringify(this.chats))
+      if(!migrate)this.writeIndex()
       for(const id of migrated)void SecureStore.deleteItemAsync(key(id),access)
+    }
+  }
+  private detail(id:string){return new File(this.details,id+'.json')}
+  private writeChat(chat:LocalChat){
+    const last=chat.messages.at(-1)
+    chat.preview=last?.kind==='divider'?'已清除上下文':last?.text.slice(0,100) || (last?.images?.length?'[图片]':'')
+    chat.messageCount=chat.messages.length
+    this.detail(chat.id).writeSync(JSON.stringify(chat))
+  }
+  private writeIndex(){
+    this.chats=[...this.chats]
+    this.index.writeSync(JSON.stringify(this.chats.map(({id,title,modelId,model,effort,fast,webSearch,systemPrompt,
+      updatedAt,pinned,archived,preview,messageCount})=>({id,title,modelId,model,effort,fast,webSearch,systemPrompt,
+      updatedAt,pinned,archived,preview,messageCount}))))
+  }
+  loadChat(id:string){
+    const chat=this.chats.find(c=>c.id===id)
+    if(!chat)return
+    if('messages' in chat)return chat
+    return Object.assign(chat,{messages:this.messagesFor(chat)})
+  }
+  messagesFor(chat:ChatIndex|LocalChat):DirectMessage[]{
+    return 'messages' in chat?chat.messages:JSON.parse(this.detail(chat.id).textSync()).messages
+  }
+  mediaBytes(){return mediaBytes(media())}
+  clearUnusedMedia(){
+    const used=new Set<string>()
+    const collect=({images}:Pick<DirectMessage,'images'>)=>images?.forEach(value=>used.add(directImageUri(value)))
+    for(const chat of this.chats)this.messagesFor(chat).forEach(collect)
+    this.temporary?.messages.forEach(collect)
+    this.drafts.forEach(collect)
+    for(const file of mediaFiles(media()))if(!used.has(file.uri))file.delete()
+  }
+  setDraft(id:string,draft:DirectDraft,submitted?:string[]){
+    const previous=this.drafts.get(id)
+    const images=draft.images?.map(storeImage)
+    const next={text:draft.text,images}
+    if(next.text || images?.length)this.drafts.set(id,next)
+    else this.drafts.delete(id)
+    this.draftsFile.writeSync(JSON.stringify(Object.fromEntries(this.drafts)))
+    removeImages(previous?.images?.filter(value=>!images?.includes(value) && !submitted?.includes(value)))
+    return next
+  }
+  subscribe(id:string,listener:()=>void){
+    const listeners=this.streamListeners.get(id) ?? new Set()
+    listeners.add(listener)
+    this.streamListeners.set(id,listeners)
+    return ()=>{
+      listeners.delete(listener)
+      if(!listeners.size)this.streamListeners.delete(id)
     }
   }
   get defaultModel(){
@@ -327,50 +478,66 @@ export class Direct {
     if(models.length)models[0].isDefault=true
     this.store(models)
   }
-  open(chat?:LocalChat){
-    this.active=chat
+  open(chat?:ChatIndex|LocalChat){
+    this.active=chat && ('messages' in chat?chat:this.loadChat(chat.id))
     this.changed()
   }
   create(modelId:string,temporary=false,choice?:DirectChoice){
     const chat:LocalChat={id:randomId(),modelId:choice?.id ?? modelId,model:choice?.model,effort:choice?.effort,fast:choice?.fast,
-      title:'新建聊天',updatedAt:Date.now(),pinned:false,archived:false,messages:[]}
+      title:'新建聊天',updatedAt:Date.now(),pinned:false,archived:false,preview:'',messageCount:0,messages:[]}
     if(temporary){
-      if(this.temporary){
-        this.requests.get(this.temporary.id)?.abort()
-        this.drafts.delete(this.temporary.id)
-      }
+      if(this.temporary)this.discard(this.temporary)
       this.temporary=chat
       this.temporaryFile.writeSync(JSON.stringify(chat))
-    } else this.chats=[chat,...this.chats]
+    }else{
+      this.chats=[chat,...this.chats]
+      this.writeChat(chat)
+    }
     this.open(chat)
     return chat
   }
-  save(chat:LocalChat){
+  save(chat:ChatIndex|LocalChat){
     if(chat===this.temporary)this.temporaryFile.writeSync(JSON.stringify(chat))
     else if(this.chats.includes(chat)){
-      this.chats=[...this.chats]
-      this.history.writeSync(JSON.stringify(this.chats))
+      if('messages' in chat)this.writeChat(chat)
+      this.writeIndex()
     }
     this.changed()
+  }
+  divider(chat:LocalChat,id?:string){
+    if(id)chat.messages=chat.messages.filter(m=>m.id!==id)
+    else chat.messages.push({id:randomId(),role:'user',kind:'divider',text:'',createdAt:Date.now()})
+    chat.updatedAt=Date.now()
+    this.save(chat)
+  }
+  private cancel(id:string){
+    this.requests.get(id)?.abort()
+    this.requests.delete(id)
+    this.live.delete(id)
+  }
+  private discard(chat:LocalChat){
+    this.cancel(chat.id)
+    this.setDraft(chat.id,{text:''})
+    for(const m of chat.messages)removeImages(m.images)
   }
   rollback(chat:LocalChat,messageId:string):DirectMessage|undefined{
     const index=chat.messages.findIndex(m=>m.id===messageId)
     if(index<0)return
-    this.requests.get(chat.id)?.abort()
-    this.requests.delete(chat.id)
-    const removed=chat.messages[index]
-    chat.messages=chat.messages.slice(0,index)
+    this.cancel(chat.id)
+    const removed=chat.messages.splice(index)
+    for(const m of removed)removeImages(m.images)
     if(!chat.messages.length)chat.title='新建聊天'
     chat.updatedAt=Date.now()
     this.save(chat)
-    return removed
+    return removed[0]
   }
-  remove(chat:LocalChat){
-    this.drafts.delete(chat.id)
-    this.requests.get(chat.id)?.abort()
-    this.chats=this.chats.filter(c=>c!==chat)
+  remove(chat:ChatIndex){
+    this.discard(this.loadChat(chat.id)!)
+    this.chats=this.chats.filter(c=>c.id!==chat.id)
     if(this.active===chat)this.active=undefined
-    this.history.writeSync(JSON.stringify(this.chats))
+    this.writeIndex()
+    const file=this.detail(chat.id)
+    if(file.exists)file.delete()
     this.changed()
   }
   async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[],draftKey=chat.id){
@@ -382,35 +549,71 @@ export class Direct {
     }
     chat.updatedAt=Date.now()
     if(text!=null){
-      if(!chat.messages.length)chat.title=text.slice(0,36) || '图片'
-      chat.messages.push({id:randomId(),role:'user',text,images,createdAt:chat.updatedAt})
+      const stored=images?.map(storeImage)
+      chat.messages.push({id:randomId(),role:'user',text,images:stored,createdAt:chat.updatedAt})
+      if(this.drafts.has(draftKey))this.setDraft(draftKey,{text:''},stored)
     }
+    const prompt=chat.messages.at(-1)!
     if(!chat.model){
-      const prompt=chat.messages.findLast(m=>m.role==='user')
-      if(prompt)prompt.error='请先在模型服务中勾选可用模型'
+      prompt.error='请先在模型服务中勾选可用模型'
       this.save(chat)
       return
     }
-    const submitted=text!=null && this.drafts.get(draftKey)
-    const prompt=chat.messages.at(-1)!
-    const request=new AbortController()
-    this.requests.set(chat.id,request)
     delete prompt.error
+    return this.generate(chat,model,{id:model.id,model:chat.model,effort:chat.effort,fast:chat.fast},prompt)
+  }
+  async regenerate(chat:LocalChat,message:DirectMessage){
+    const service=this.models.find(m=>m.id===(message.choice?.id ?? chat.modelId))
+    if(!service)return '原模型服务已删除'
+    const choice=message.choice ?? {id:chat.modelId,model:chat.model ?? service.models[0],effort:chat.effort,fast:chat.fast}
+    return this.generate(chat,service,choice,message)
+  }
+  private async generate(chat:LocalChat,model:DirectModel,choice:DirectChoice,target:DirectMessage){
+    const replacing=target.role==='assistant'
+    const input=replacing?chat.messages.slice(0,chat.messages.indexOf(target)):chat.messages
+    const request=new AbortController()
+    const live={messageId:replacing?target.id:randomId(),text:'',thinking:'',startedAt:Date.now()}
+    this.requests.set(chat.id,request)
+    this.live.set(chat.id,live)
     this.save(chat)
-    let answer:string|undefined
+    let timer:ReturnType<typeof setTimeout>|undefined
+    let usage:DirectUsage|undefined
+    let error:string|undefined
     try{
-      answer=await requestDirect(model,chat.messages.filter(m=>!m.error),request.signal,undefined,chat.model,
-        {effort:chat.effort,fast:chat.fast,sessionId:chat.id})
-    } catch(e){
-      prompt.error=request.signal.aborted?'已停止':(e as Error).message
-    }
+      await requestDirect(model,input,request.signal,undefined,choice.model,{
+        effort:choice.effort,fast:choice.fast,sessionId:chat.id,systemPrompt:chat.systemPrompt,webSearch:chat.webSearch,
+        onUsage:value=>{usage=value},
+        onDelta:(text,thinking)=>{
+          live.text+=text
+          live.thinking+=thinking
+          timer??=setTimeout(()=>{
+            timer=undefined
+            this.streamListeners.get(chat.id)?.forEach(listener=>listener())
+          },64)
+        },
+      })
+    }catch(e){error=(e as Error).message}
+    clearTimeout(timer)
     if(this.requests.get(chat.id)!==request)return
     this.requests.delete(chat.id)
+    this.live.delete(chat.id)
     chat.updatedAt=Date.now()
-    if(answer){
-      if(submitted && this.drafts.get(draftKey)===submitted)this.drafts.delete(draftKey)
-      chat.messages.push({id:randomId(),role:'assistant',text:answer,createdAt:chat.updatedAt})
+    if(request.signal.aborted)error='已停止'
+    if(error){
+      if(!replacing)target.error=error
+    }else{
+      const reply:DirectMessage={id:live.messageId,role:'assistant',text:live.text,thinking:live.thinking || undefined,
+        createdAt:chat.updatedAt,durationMs:chat.updatedAt-live.startedAt,usage,choice}
+      if(replacing)chat.messages[chat.messages.indexOf(target)]=reply
+      else{
+        if(chat.title==='新建聊天' && !chat.messages.some(m=>m.role==='assistant')){
+          const clean=target.text.replace(/[`*#_~>]/g,'').replace(/\s+/g,' ').trim()
+          chat.title=Array.from(clean).slice(0,12).join('') || '图片'
+        }
+        chat.messages.push(reply)
+      }
     }
     this.save(chat)
+    return error
   }
 }

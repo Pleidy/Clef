@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Client } from '../src/client'
+import { mediaBytes, touchMedia, trimMedia } from '../src/cache'
 import { Downloads } from '../src/downloads'
 import { File, Directory, Paths } from 'expo-file-system'
 import { remotePicture, cacheUpload, cached, clearAttachments, entry, fetchAttachment, type Asset } from '../src/attachments'
@@ -18,7 +19,9 @@ vi.mock('expo-file-system', () => {
     exists = true
     constructor(base: string, name: string) { this.uri = base + '/' + name }
     create() {}
-    list() { return [] }
+    list() {
+      return [...files.keys()].filter(path=>path.startsWith(this.uri+'/')).map(path=>new File(this,path.split('/').at(-1)!))
+    }
     delete() { for (const key of files.keys()) if (key.startsWith(this.uri + '/')) files.delete(key) }
   }
   class File {
@@ -26,7 +29,8 @@ vi.mock('expo-file-system', () => {
     constructor(dir: Directory, name: string) { this.uri = dir.uri + '/' + name }
     get exists() { return files.has(this.uri) }
     get size() { return files.get(this.uri) ?? 0 }
-    get modificationTime() { return Date.now() }
+    get modificationTime() { return Date.now()-1000 }
+    get name(){ return this.uri.split('/').at(-1) }
     delete() { files.delete(this.uri) }
     moveSync(dest: File) { files.set(dest.uri, this.size); this.delete() }
     writeSync() { files.set(this.uri, 0) }
@@ -142,4 +146,17 @@ it('starts both neighbouring originals while the current gallery image is still 
   gate.resolve()
   await Promise.all(reads)
   expect(started).toBe(3)
+})
+
+it('counts offline media bytes and evicts the least recently used file first',()=>{
+  const dir=new Directory(Paths.cache,'lru')
+  const cold=new File(dir,'cold')
+  const hot=new File(dir,'hot')
+  for(const file of [cold,hot])file.open().writeBytesSync(new Uint8Array(4))
+  touchMedia(hot)
+  expect(mediaBytes(dir)).toBe(8)
+  trimMedia(dir,4,0,()=>false)
+  expect(cold.exists).toBe(false)
+  expect(hot.exists).toBe(true)
+  expect(mediaBytes(dir)).toBe(4)
 })

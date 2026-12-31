@@ -24,6 +24,12 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
 }) {
   const {height,fontScale} = useWindowDimensions()
   const voice = useDictation(direct?undefined:client, id, field)
+  const holding = useRef(false)
+  function release(){
+    if(!holding.current)return
+    holding.current=false
+    voice.release()
+  }
   const card = useRef<React.ComponentRef<typeof View>>(null)
   const [menu,position] = useState<number>()
   const readOnly = external && field.editable===false
@@ -51,12 +57,15 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
       <View style={{flex:1}}>{children}</View>
       {note}
     </View>
-    <View ref={card} collapsable={false} style={[s.capsule,voice.state && {flexDirection:'column',alignItems:'stretch'}]}>
-      {voice.state ? <DictationBar {...voice}>{stopButton}</DictationBar> : <>
-      {(voice.enabled || external) && <Tap accessibilityLabel="语音输入" disabled={!voice.enabled}
-        style={[s.navButton,{width:34,height:40},!voice.enabled && {opacity:0.35}]} onPress={voice.start}>
+    <View ref={card} collapsable={false} onTouchEnd={release} onTouchCancel={release} style={[s.capsule,voice.state && {flexDirection:'column',alignItems:'stretch'}]}>
+      {(voice.enabled || external) && <Tap accessibilityLabel="语音输入" accessibilityHint="轻点开始听写，或按住说话，松开转文字"
+        disabled={!voice.enabled} delayLongPress={250} onLongPress={()=>{holding.current=true;voice.start()}}
+        style={[s.navButton,{width:34,height:40},!voice.enabled && {opacity:0.35},
+          voice.state && {position:'absolute',opacity:0}]} pointerEvents={voice.state?'none':'auto'}
+        accessibilityElementsHidden={!!voice.state} onPress={voice.start}>
         <Icon name="mic.circle" size={28}/>
       </Tap>}
+      {voice.state ? <DictationBar {...voice}>{stopButton}</DictationBar> : <>
       <View style={[s.fieldBox,!field.value && {height:40},readOnly && {backgroundColor:colors.policy}]}>
         <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={readOnly?colors.muted:colors.dim} {...field}
           selection={voice.restore} onSelectionChange={event=>voice.select(event.nativeEvent.selection)}
