@@ -170,3 +170,12 @@ it('shows recent completed chats inline with a single idle summary in status mod
   expect(sections[1].rows.map(r=>r.title)).toEqual(['old','undated'])
   expect(homeSections(groups,'status').map(g=>[g.name,g.collapsed])).toEqual([['空闲',true]])
 })
+
+it('keeps today expanded in time mode and collects older idle rows last',()=>{
+  const {groups}=show(fixture({mode:'time'}),[
+    ...['a','b','c','d'].map(id=>chat(id,{updatedAt:day()})),chat('older',{updatedAt:day(2)}),
+  ])
+  const sections=homeSections(groups,'time',true,now)
+  expect(sections.map(g=>[g.key,g.rows.length,g.collapsed])).toEqual([['time/今天',4,false],['idle',1,true]])
+  expect(sections[1].rows[0].title).toBe('older')
+})

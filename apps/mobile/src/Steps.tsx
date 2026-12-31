@@ -12,7 +12,8 @@ import type { ConversationTurn } from './conversation'
 
 type ProcessItem=ExternalTurn['process'][number]
 
-export function RecordedPrompt({text,images,client,session,steer}:{
+export function RecordedPrompt({id,text,images,client,session,steer}:{
+  id?:string,
   text?:string,images?:ExternalImage[],client:Client,session:string,steer?:boolean
 }) {
   const pictures=useMemo(()=>images?.map(i=>({...remotePicture(client,session,i.file,true),name:i.name}))??[],[images,client,session])
@@ -20,15 +21,16 @@ export function RecordedPrompt({text,images,client,session,steer}:{
   return <View style={{gap:8}}>
     {!!pictures.length && (client.contentEnabled ? <PictureRow pictures={pictures}/> :
       <Text style={s.caption}>{pictures.length} 张图片</Text>)}
-    {!!text && <Prompt text={text}/>}
+    {!!text && <Prompt id={id} text={text}/>}
     {steer && <SteerLabel/>}
   </View>
 }
 
-export function Exchange({item,session,client,details}:{
+export function Exchange({id,item,session,client,details}:{
+  id?:string,
   item:Extract<ProcessItem,{kind:'steer'|'question'}>,session:string,client:Client,details?:boolean
 }) {
-  if(item.kind==='steer')return <RecordedPrompt {...item} session={session} client={client} steer/>
+  if(item.kind==='steer')return <RecordedPrompt id={id} {...item} session={session} client={client} steer/>
   const {title,answer,options}=item.question
   return <View style={{gap:8}}>
     <Entry name="checkmark.shield" label={title || '回答问题'} text={answer || '未回答'}/>

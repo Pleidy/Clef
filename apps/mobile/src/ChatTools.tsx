@@ -1,5 +1,5 @@
 import { TurnSummarySheet } from './TurnSummarySheet'
-import { bodyTurns } from './conversation'
+import { bodyTurns, turnOptions } from './conversation'
 import { colors } from './theme'
 import { SearchHits } from './SearchHits'
 import { groupHits, stateLabel } from './session-list'
@@ -24,7 +24,7 @@ import type { MessageAnchor } from './layout'
 import { s, Button, muted } from './ui'
 import { randomId } from './crypto'
 
-export type ToolsPage = {kind:'summary'|'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean}
+export type ToolsPage = {kind:'summary'|'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean,quick?:'选择文字'|'差异'|'分支'|'撤销与回退'}
 type Job={routeId:string,profile?:string,prompt:string,after:number[]}
 const message = (e:unknown)=>e instanceof Error ? e.message : '操作未完成'
 const show = (n?:number)=>n==null?'—':n.toLocaleString()
@@ -90,11 +90,11 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
   const [merge,merging]=useState(false)
   const [convert,converting]=useState(false)
   const focus=page.turn
-  const [section,visit]=useState('')
+  const [section,visit]=useState<string>(page.quick ?? '')
   const [emptyDiff,markEmpty]=useState(false)
   const connected=client.online && client.enhanced && !row?.external
   useEffect(()=>{
-    if(!id||!row||!connected||page.kind==='search'||page.kind==='delegate')return
+    if(!id||!row||!connected||page.kind==='search'||page.kind==='delegate'||page.quick==='选择文字'||page.quick==='差异')return
     let live=true
     client.sessionInfo(row).then(value=>{if(live)set(value)},e=>{if(live)report(message(e))})
     return ()=>{live=false}
@@ -126,22 +126,28 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
       notify(input.kind==='delegate'?'已派发':input.kind==='stopRun'?'已请求停止':'操作已完成')
     }catch(e){report(message(e))}finally{hold(false)}
   }
-  const turns = info?.turns ?? []
-  const index = turns.findIndex((v:any)=>v.turnId===focus)
-  const t = turns[index]
+  const {t,routeId,insert,availableDiff,fork,undo,rewind}=turnOptions(client,row,focus,page.hasFiles,info?.turns)
   const text = page.text ?? t?.input ?? ''
   const peers=client.summary.sessions.filter(r=>r.run===row?.run && !r.continuation && !r.external)
   const pending=client.summary.decisions.filter(d=>peers.some(r=>r.session===d.sessionId)&&d.decision.prompt.kind==='worktree')
   const names={summary:'会话汇总',details:'会话详情',turn:'消息选项',search:row?'搜索当前会话':'全文搜索',files:'引用文件',delegate:'派发子会话',run:'任务管理'}
   const can=connected && client.canDecide && !row?.continuation
-  const editable=can && row && !row.closed && !active(row) && !!t && t.status==='ended'
-  const routeId=row?.execution?.routeId||row?.provider||''
-  const driver=client.local.catalog.routes?.find(r=>r.id===routeId)?.driver || row?.provider || routeId
-  const native=driver==='codex'||driver==='claude'
-  const hasFiles=t?.checkpoint==='committed' ? (t.fileCount ?? Number(page.hasFiles))>0 : !!page.hasFiles
-  const availableDiff=hasFiles&&connected&&!emptyDiff
-  const undo=editable && hasFiles && t.canUndo && !t.restored
-  const rewind=editable && (index===0||native) && turns.slice(index).every((item:any)=>item.checkpoint==='committed'&&item.status==='ended')
+  function confirmFork(){
+    if(!fork || !focus)return
+    Alert.alert('从这里新建会话？','保留原会话，将截至这条回复的对话复制到新会话。',[
+      {text:'取消',style:'cancel',onPress:page.quick?close:undefined},
+      {text:'确认',onPress:()=>action({kind:'fork',session:id,turn:focus})},
+    ])
+  }
+  useEffect(()=>{
+    if(page.quick==='差异' && connected && focus && page.hasFiles)void action({kind:'diff',session:id,turn:focus})
+  },[])
+  useEffect(()=>{
+    if(page.quick==='分支' && info){
+      if(fork)confirmFork()
+      else report('会话状态已变化，无法新建分支。')
+    }
+  },[info])
   const back=()=>{
     if(busy)return
     if(!merge&&!diff&&!preview&&!convert) visit('')
@@ -160,7 +166,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
   const group={backgroundColor:colors.surface,borderRadius:10,paddingHorizontal:8,overflow:'hidden' as const}
   const divider=<View style={{height:.5,marginLeft:7,backgroundColor:colors.line}}/>
   return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文字'||page.kind==='details'}
-    anchor={menu && page.anchor ? {...page.anchor,bars} : undefined} back={section||diff||preview||merge||convert?back:undefined}>
+    anchor={menu && page.anchor ? {...page.anchor,bars} : undefined} back={page.quick && !preview ? undefined : section||diff||preview||merge||convert?back:undefined}>
     {!!error&&<Text style={[s.muted,{padding:12}]}>{error}</Text>}
     {busy&&<Text style={s.muted}>正在处理…</Text>}
     <View pointerEvents={busy?'none':'auto'}>
@@ -185,22 +191,21 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
         <Button title="确认转为项目" disabled={!name.trim()} onPress={()=>action({kind:'convertProject',session:id,name:name.trim()})}/></View>:
       page.kind==='delegate'?<Assign client={client} session={row} initial={page.text} send={jobs=>action({kind:'delegate',session:id,attempt:row.attempt,jobs})}/>:
       section==='选择文字'?<View style={{gap:14}}><Copy text={text} label="复制全文"/><Text selectable style={s.text}>{text}</Text></View>:
+      section==='差异'||section==='分支'?null:
       section==='撤销与回退'?<>
         {undo&&focus&&<Option next icon="arrow.uturn.backward" title="撤销文件改动" detail="保留对话" onPress={()=>action({kind:'undo',session:id,turn:focus})}/>}
         {rewind&&focus&&<Option next icon="clock.arrow.circlepath" title="回退到这条消息之前" onPress={()=>action({kind:'rewind',session:id,turn:focus})}/>}
-        <Text style={s.muted}>{undo||rewind?'先预览受影响的文件和消息，确认后才会执行。':'会话状态已变化，请返回后重新查看。'}</Text>
+        <Text style={s.muted}>{!info && !error?'正在读取可用操作…':undo||rewind?'先预览受影响的文件和消息，确认后才会执行。':'会话状态已变化，请返回后重新查看。'}</Text>
       </>:focus?<MessageActions copy={text ? ()=>copy(text) : undefined} select={()=>visit('选择文字')}
-        insert={text && client.device?.access==='control' && !row.closed && !row.external && !row.continuation &&
-          !client.summary.decisions.some(d=>d.sessionId===id&&d.decision.prompt.kind==='worktree') ? ()=>{
-            const d=(client.ephemeral?.drafts ?? client.local.drafts)[id]||{text:''}
-            client.draft(id,{...d,text:[d.text,text].filter(Boolean).join('\n')})
+        insert={text && insert ? ()=>{
+            insert(text)
             dismiss(()=>{close();onInsert()})
           } : undefined}>
         <ActionRow title="定位到这轮" icon="scope" press={()=>go(id,focus)}/>
         {connected&&!info&&!error&&<Text style={[s.caption,{padding:14}]}>正在读取可用操作…</Text>}
         {t?.restored&&<Text style={[s.caption,{padding:14}]}>本轮文件改动已撤销</Text>}
-        {!!availableDiff&&<ActionRow icon="doc.text" title="查看文件差异" press={()=>action({kind:'diff',session:id,turn:focus})}/>}
-        {editable&&native&&<ActionRow icon="arrow.triangle.branch" title="从这里新建会话" press={()=>prompt('从这里新建会话？','保留原会话，将截至这条回复的对话复制到新会话。',()=>action({kind:'fork',session:id,turn:focus}))}/>}
+        {availableDiff&&!emptyDiff&&<ActionRow icon="doc.text" title="查看文件差异" press={()=>action({kind:'diff',session:id,turn:focus})}/>}
+        {fork&&<ActionRow icon="arrow.triangle.branch" title="从这里新建会话" press={confirmFork}/>}
         {retry&&<ActionRow icon="arrow.clockwise" title="重试失败任务" press={()=>prompt('重试失败任务？','将重新执行上次失败的任务。',()=>action({kind:'retry',session:id,attempt:row.attempt}))}/>}
         {(undo||rewind)&&<ActionRow danger icon="arrow.uturn.backward" title={undo?'撤销与回退':'回退会话'} press={()=>visit('撤销与回退')}/>}
       </MessageActions>:section==='导出会话'?<>

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { MessageBlock, PhoneActivity } from '@clef/contracts'
-import { bodyTurns, turnSummary, currentStep, compactLine, detailGroups, withEarlierSteps, attachProcesses, externalTurn, nativeTurn, sessionTurns, streamingTurn, failureReason, numberedAnswer, primaryAction, sendMode, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
+import { exceedsLines, bodyTurns, turnSummary, currentStep, compactLine, detailGroups, withEarlierSteps, attachProcesses, externalTurn, nativeTurn, sessionTurns, streamingTurn, failureReason, numberedAnswer, primaryAction, sendMode, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
 import { Timeline } from '../src/timeline'
 import { prependProcess } from '../src/reading'
 
@@ -323,4 +323,13 @@ it('counts only body turns and joins changes, decisions, checks and children by 
   expect(summary.map(r=>[r.turn.id,r.number,r.changed,r.decision,r.child])).toEqual([
     ['one',1,true,true,false],['two',2,false,true,true],['three',3,false,false,false],
   ])
+})
+
+it('estimates ten visual lines before measuring paragraphs, code and wrapped messages',()=>{
+  const code=['段落','','~~~','1','2','3','4','5','6','~~~'].join('\n')
+  expect(exceedsLines(code,10,320)).toBe(false)
+  expect(exceedsLines(code+'\n结尾',10,320)).toBe(true)
+  expect(exceedsLines('字'.repeat(200),10,320)).toBe(false)
+  expect(exceedsLines('字'.repeat(201),10,320)).toBe(true)
+  expect(exceedsLines('word'.repeat(100),10,320)).toBe(false)
 })

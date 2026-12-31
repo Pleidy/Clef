@@ -1,6 +1,6 @@
 import { Children, isValidElement, useLayoutEffect, useEffect, useMemo, createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
-import { Animated, useWindowDimensions, View } from 'react-native'
+import { Animated, Text, useWindowDimensions, View } from 'react-native'
 import type { ReadingPosition } from './reading'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { anchorOffset, composerInset, readingSpace, foldPosition, shouldFold } from './layout'
@@ -70,13 +70,13 @@ export function useRound(id:string,active:boolean,collapsible:boolean) {
   const reader=useContext(ReadingContext)!
   const result=useRef<React.ComponentRef<typeof View>>(null)
   const [finishing,finish]=useState(active)
-  const [expanded,set]=useState(()=>reader.choices.get(id) ?? active)
+  const [expanded,set]=useState(()=>reader.choices.get('proc/'+id) ?? active)
   const anchor=useRef<number|undefined>(undefined)
   useLayoutEffect(()=>{
     if(active){finish(true);return}
     if(!finishing)return
-    if(!shouldFold(reader.following(),reader.busy>0,reader.choices.get(id)===true)){
-      reader.choices.set(id,true)
+    if(!shouldFold(reader.following(),reader.busy>0,reader.choices.get('proc/'+id)===true)){
+      reader.choices.set('proc/'+id,true)
       finish(false)
       set(true)
       return
@@ -95,16 +95,21 @@ export function useRound(id:string,active:boolean,collapsible:boolean) {
   },[expanded,finishing,reader])
   return {result,heading:collapsible && !finishing,expanded:!collapsible || finishing || expanded,toggle(){
     reader.hold()
-    reader.choices.set(id,!expanded)
+    reader.choices.set('proc/'+id,!expanded)
     set(!expanded)
   }}
 }
 
 const Hold = createContext(() => {})
-export function useDisclosure() {
-  const [open, set] = useState(false)
+export function useDisclosure(key?:string) {
+  const reader=useContext(ReadingContext)
+  const [open, set] = useState(()=>!!key && !!reader?.choices.get(key))
   const hold = useContext(Hold)
-  return [open, () => { hold(); set(value => !value) }] as const
+  return [open, () => {
+    hold()
+    if(key)reader?.choices.set(key,!open)
+    set(!open)
+  }] as const
 }
 
 // The timeline owns its position. A different session or computer always
@@ -115,7 +120,8 @@ function cellBody({item}:{item:Cell}) {
   // Recycled cells must not carry local disclosure, media or selection state across messages.
   return <View key={item.id} style={{paddingBottom:12}}>{item.node}</View>
 }
-export function Reader({ children, position, latest, jump, stream, bars, activeId, earlier, loading }: {
+export function Reader({ children, position, latest, jump, stream, bars, activeId, earlier, loading, onPullUpRefresh, refreshing }: {
+  onPullUpRefresh?():void, refreshing?:boolean
   loading?:boolean
   earlier?:()=>void
   activeId?:string
@@ -150,6 +156,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
   const restoring=useRef(!!jump || position.offset!=null)
   const ready=useRef(false)
   const frame=useRef<number|undefined>(undefined)
+  const [pull,setPull]=useState(false)
   const [away,setAway]=useState(false)
   const [seen,setSeen]=useState(position.last??latest)
   const end=useRef(0)
@@ -179,7 +186,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
   }),[hold])
   const previous=useRef(activeId)
   useLayoutEffect(()=>{
-    if(previous.current && previous.current!==activeId && (!following.current || reader.busy))reader.choices.set(previous.current,true)
+    if(previous.current && previous.current!==activeId && (!following.current || reader.busy))reader.choices.set('proc/'+previous.current,true)
     if(activeId && previous.current!==activeId)pad(0)
     previous.current=activeId
   },[activeId,reader])
@@ -257,7 +264,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
       layout()
     }
   },[loaded,latest,target,jump,position,data.length,loading])
-  useLayoutEffect(()=>{if(!following.current)resize()},[data])
+  useLayoutEffect(()=>{if(!following.current)resize()},[latest,data.length])
   useEffect(()=>stream?.subscribe(()=>{
     if(!following.current)setSeen('')
   }),[stream])
@@ -273,19 +280,25 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
         keyboardShouldPersistTaps="handled" scrollEventThrottle={48} drawDistance={320}
         initialScrollIndex={target>=0?target:undefined}
         initialScrollIndexParams={{viewOffset:anchorOffset(space.start,jump?0:position.inset)}}
-        maintainVisibleContentPosition={{animateAutoScrollToBottom:false}}
+        maintainVisibleContentPosition={{disabled:true}}
         onLoad={()=>{ready.current=true;markLoaded(true)}}
         onScrollBeginDrag={()=>{scrollingUp.current=true;hold()}}
         onScroll={({nativeEvent:e})=>{
           reader.checkStatus?.()
           end.current=e.contentSize.height-e.layoutMeasurement.height
-          if(scrollingUp.current && e.contentOffset.y<=100 && e.contentOffset.y<offset.current){
+          if(onPullUpRefresh && scrollingUp.current)setPull(e.contentOffset.y-Math.max(0,end.current)>44)
+          if(earlier && scrollingUp.current && e.contentOffset.y<=100 && e.contentOffset.y<offset.current){
             scrollingUp.current=false
             earlier?.()
           }
           remember(Math.max(0,e.contentOffset.y))
         }}
         onScrollEndDrag={({ nativeEvent: e }) => {
+          scrollingUp.current=false
+          if(onPullUpRefresh){
+            setPull(false)
+            if(e.contentOffset.y-Math.max(0,e.contentSize.height-e.layoutMeasurement.height)>44)onPullUpRefresh()
+          }
           const target = e.targetContentOffset?.y ?? e.contentOffset.y
           if (e.contentSize.height - e.layoutMeasurement.height - target < 28) follow()
         }}
@@ -294,6 +307,8 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
         }}
         onLayout={resize} onContentSizeChange={resize}/>
     </View>
+    {onPullUpRefresh && (pull || refreshing) && <Text pointerEvents="none" style={[s.caption,{position:'absolute',bottom:bottom+6,
+      alignSelf:'center',backgroundColor:colors.page,paddingHorizontal:10,paddingVertical:4}]}>{refreshing?'同步中…':'释放刷新'}</Text>}
     {away && <BottomArrow bottom={space.arrow} unread={unread} onPress={()=>follow(true)}/>}
   </ReadingBars.Provider></Hold.Provider></ReadingContext.Provider>
 }

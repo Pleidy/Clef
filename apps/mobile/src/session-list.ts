@@ -1,3 +1,4 @@
+import type { Direct, LocalChat } from './direct'
 import { phoneNeeds } from './attention'
 import type { PhoneSummary, SearchHit } from '@clef/contracts'
 import { hiddenSession, active, routeName, type Local, type Session } from './tasks'
@@ -65,6 +66,7 @@ export function calendar(at: number, now: Date) {
 }
 
 export type ListChat = {
+  direct?:LocalChat
   row: Session
   title: string
   at: number
@@ -94,7 +96,7 @@ export function moveChat(order: string[], group: string[], id: string, target: s
 }
 
 export function sessionList(local: Local, summary: PhoneSummary, search: string, archived: boolean, now: Date,
-  filter: Filter = '全部', readOnly=false) {
+  filter: Filter = '全部', readOnly=false, direct?:Direct) {
   const folded=new Set(local.folded)
   const { folders = {}, chats = {}, catalog } = local
   const view = archived ? defaultView : local.listView ?? defaultView
@@ -162,6 +164,13 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
     rows.sort((a,b) => (b.row.createdAt ?? 0) - (a.row.createdAt ?? 0))
   if (sort === 'updated') rows.sort((a, b) => b.at - a.at)
   if (sort === 'title') rows.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN', { numeric: true }))
+  if(direct)for(const chat of direct.chats){
+    if(chat.archived!==archived)continue
+    const running=direct.requests.has(chat.id)
+    const provider=direct.models.find(m=>m.id===chat.modelId)?.name ?? '直连模型'
+    rows.push({direct:chat,title:chat.title,at:chat.updatedAt,waiting:false,running,project:'other',
+      row:{session:chat.id,title:chat.title,provider,attempt:'',run:'',updatedAt:chat.updatedAt,state:running?'running':'succeeded'}})
+  }
   const sections = new Map<string, Section>()
   function add(key: string, title: string, project?: string, pinned = false) {
     if (!sections.has(key)) sections.set(key, {
@@ -178,12 +187,12 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
   const matching=new Set<string>()
   for (const item of rows) {
     if(filter!=='全部' && filter!==(item.waiting?'需要你':item.running?'进行中':'已结束'))continue
-    matching.add(item.row.session)
+    if(!item.direct)matching.add(item.row.session)
     const { row, project, title } = item
-    if (query && !linked.has(row.session) && ![name(project), title, routeName(catalog, row.execution?.routeId ?? row.provider), row.execution?.model]
+    if (query && !linked.has(row.session) && !item.direct?.messages.some(m=>m.text.toLowerCase().includes(query)) && ![name(project), title, routeName(catalog, row.execution?.routeId ?? row.provider), row.execution?.model]
       .some(value => value?.toLowerCase().includes(query))) continue
     if(row.discovered){add('external','外部会话').rows.push(item);continue}
-    if (!archived && chats[row.session]?.pinned) {
+    if (!archived && (item.direct?.pinned ?? chats[row.session]?.pinned)) {
       pins.rows.push(item)
       continue
     }
@@ -200,6 +209,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
       add(mode + '/' + group, group).rows.push(item)
     }
   }
+  for(const group of sections.values())if(group.rows.some(r=>r.direct))group.rows.sort((a,b)=>b.at-a.at)
   sections.get('external')?.rows.sort((a,b)=>b.at-a.at)
   const groups = [...sections.values()].filter(g => g.rows.length ||
     (g.project && g.project !== 'other' && filter==='全部' && !query && !archived && !counts.get(g.project)))
@@ -244,9 +254,11 @@ export function homeSections(groups:Section[], mode:ListView['mode'], autoCollap
     }) : group.rows
     if(!rows.length)continue
     const recent=now && mode==='status' && group.key==='status/'+statuses[2]
+    const today=mode==='time' && group.key==='time/今天'
     sections.push({...group,rows,name:recent?'':group.name,
-      collapsed:!recent && autoCollapse && mode!=='none' && !group.pinned && rows.length>3})
+      collapsed:!recent && !today && autoCollapse && mode!=='none' && !group.pinned && rows.length>3})
   }
+  if(idle.some(r=>r.direct))idle.sort((a,b)=>b.at-a.at)
   if(idle.length)sections.push({key:'idle',name:'空闲会话',rows:idle,collapsed:true})
   return sections
 }

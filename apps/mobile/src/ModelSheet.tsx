@@ -35,7 +35,8 @@ function EffortSlider({levels,value,change}:{levels:string[],value?:string,chang
   </View>
 }
 
-export function ModelSheet({ client, initial, close, apply, session }: {
+export function ModelSheet({ client, initial, close, apply, session, directChoices }: {
+  directChoices?:React.ReactNode
   client: Client, session:boolean, initial?: Execution, close(): void, apply(value: Execution, permission?:ApprovalMode): void
 }) {
   const {modal,dismiss}=useDismissal()
@@ -86,6 +87,7 @@ export function ModelSheet({ client, initial, close, apply, session }: {
     model?.label || execution.model || route?.defaultModel || (loading ? '正在读取…' : '选择模型')
   return <Sheet modal={modal} title={page ?? '选择模型'} close={close} back={page ? back : undefined}
     disabled={!id} done={page ? undefined : () => dismiss(()=>apply(execution,permission))}>
+    {!page && directChoices}
     {page === '执行权限' ? <PermissionChoices execution={execution} session={session} close={back}
       change={mode=>{setPermission(mode);setDraft({...execution,permissionMode:mode});back()}}/> :
     page === '执行端' ? providers.map(key => <Option key={key} selected={key === id} title={routeName(catalog,key)}

@@ -991,6 +991,21 @@ const temporaryDraft={text:'临时问题',project:'clef:temporary',execution:{ro
 const accepted=(operationId:string)=>({type:'receipt',operationId,digest:'ok',recordedAt:1,
   result:{status:'accepted',sessionId:'s',turnId:'t'}})
 
+it('opens a Mac Chat receipt without replacing the Task project or its draft',async()=>{
+  const {client,events}=await connected()
+  client.project('work')
+  client.draft(launchKey('work'),{text:'项目草稿'})
+  client.launchKey=launchKey(temporaryDraft.project)
+  client.draft(client.launchKey,temporaryDraft)
+  const first=client.send(temporaryDraft)!
+  expect(client.local.messages[0].key).toBe('new:clef:temporary')
+  events.message(accepted(first))
+  expect(client.selected).toBe('s')
+  expect(client.local.project).toBe('work')
+  expect(client.local.drafts[launchKey('work')].text).toBe('项目草稿')
+  client.disconnect()
+})
+
 it('isolates a read-only dispatch and only persists the conversation after conversion',async()=>{
   const {client,events,send,disk}=await connected()
   const normal=launchKey(temporaryDraft.project)

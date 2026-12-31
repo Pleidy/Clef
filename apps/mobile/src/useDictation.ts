@@ -86,15 +86,15 @@ function notice({ phase, text }: ChatSpeech) {
   }
 }
 
-export function useDictation(client: Client, id: string, field: TextInputProps) {
+export function useDictation(client: Client | undefined, id: string, field: TextInputProps) {
   const [state, show] = useState<Listening>()
   const run = useRef<ReturnType<typeof listen> | undefined>(undefined)
   const cursor = useRef<Range | undefined>(undefined)
   const [restore, setRestore] = useState<Range>()
   const latest = useRef(field)
-  const local = client.local
+  const local = client?.local
   const value = field.value ?? ''
-  const enabled = field.editable !== false && client.device?.access !== 'readOnly'
+  const enabled = field.editable !== false && client?.device?.access !== 'readOnly'
   useLayoutEffect(() => {
     latest.current = field
     if (restore) setRestore(undefined)
@@ -119,13 +119,13 @@ export function useDictation(client: Client, id: string, field: TextInputProps) 
       return
     }
     const selection = cursor.current
-    const session = client.selected
+    const session = client?.selected
     Keyboard.dismiss()
     run.current = listen(bridge, show, result => {
       run.current = undefined
       show(undefined)
-      if (client.local !== local || client.selected !== session || client.device?.access === 'readOnly' ||
-          ((client.ephemeral?.drafts ?? local.drafts)[id]?.text ?? '') !== value) return
+      if (client ? client.local !== local || client.selected !== session || client.device?.access === 'readOnly' ||
+          ((client.ephemeral?.drafts ?? client.local.drafts)[id]?.text ?? '') !== value : latest.current.value!==value) return
       const text = result.text?.trim()
       if (text) {
         const { before, after, truncated } = insertSpeech(value, selection, text, field.maxLength)

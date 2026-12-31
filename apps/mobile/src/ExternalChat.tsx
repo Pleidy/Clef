@@ -8,13 +8,13 @@ import { externalStatus, historyTurns, mergeLatest } from './reading'
 import type { PhoneExternal } from '@clef/contracts'
 import type { Client } from './client'
 import type { Session } from './tasks'
-import { ComposerCard, confirmStop } from './ComposerCard'
+import { ComposerCard } from './ComposerCard'
 import { Dock } from './Reader'
 import { Sheet } from './Sheet'
 import { colors } from './theme'
-import { Button, Icon, s } from './ui'
+import { Button, s } from './ui'
 
-type Props = { tasks:Dispatch[], top:number, own?:Session; parentButton:ReactNode; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
+type Props = { childrenButton?:ReactNode, tasks:Dispatch[], top:number, own?:Session; parentButton:ReactNode; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
 
 export function ExternalChat(props: Props) {
   return <MessageBoundary text="原会话显示失败，请重新打开。未接管原会话。"><ExternalBody key={props.session.session} {...props}/></MessageBoundary>
@@ -25,7 +25,7 @@ export function ForkOrigin({original,open}:{original:boolean,open():void}) {
   </Pressable>
 }
 
-function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, connection }: Props) {
+function ExternalBody({ childrenButton,tasks,top, client, session, onLink, own, parentButton, connection }: Props) {
   const id = session.session
   const [bottom,measure]=useState(0)
   const key = 'external/' + id
@@ -59,7 +59,6 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
   useEffect(() => {
     if (!client.online || sending) {setSyncing(false); setSynced(false); return}
     const controller=new AbortController()
-    let indicator:ReturnType<typeof setTimeout>
     if(client.contentEnabled)version.current=undefined
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
@@ -73,9 +72,7 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
     client.externalUpdates.add(wake)
     async function load() {
       pending=true
-      indicator=setTimeout(()=>setSyncing(true),400)
       const page = await client.history(id,0,undefined,version.current,undefined,controller.signal,original)
-      clearTimeout(indicator)
       pending=false
       if (cancelled) return
       setSyncing(false)
@@ -92,7 +89,7 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
       timer=setTimeout(load,delay)
     }
     void load()
-    return () => { cancelled = true; controller.abort(); clearTimeout(indicator); client.externalUpdates.delete(wake); clearTimeout(timer) }
+    return () => { cancelled = true; controller.abort(); client.externalUpdates.delete(wake); clearTimeout(timer) }
   }, [id, client.online, own?.attempt, sending, revision, original])
   async function earlier(){
     if (history?.next == null) return
@@ -131,13 +128,10 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
   const active=last?.status==='running' || !!history?.live?.active
   const children=useTurnTasks(client,history && history.driver!=='gemini'?id:'',active,tasks)
   const retry=()=>{setSyncing(true);version.current=undefined; refresh(r=>r+1)}
-  const action = status.action==='connect' ? connection : status.action==='retry' ? retry :
-    status.action==='stop' && own && client.canDecide ? () => confirmStop(client,own) : undefined
-  const label=status.canSend ? synced ? driverName+' · 外部会话' : '正在核对会话' : status.label
-  const detail=client.online && !problem && !synced && recent ? '缓存 · 同步中' : status.reason
+  const placeholder=blocked ? [status.label,status.reason?.replace(/^仅可查看，/,'')].filter(Boolean).join('，') : '继续外部会话（发送前需确认）…'
   return <View style={{ flex: 1 }}>
     {children.panel}
-    <Recorded driver={history?.driver} pending={!!own && client.summary.decisions.some(d=>d.sessionId===own.session && d.decision.state.status==='pending')} loadingHistory={!history} revision={history?.revision} agent={children.agent} tasks={children.indicator} bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
+    <Recorded refreshing={syncing} onPullUpRefresh={client.online && !sending ? retry : undefined} driver={history?.driver} pending={!!own && client.summary.decisions.some(d=>d.sessionId===own.session && d.decision.state.status==='pending')} loadingHistory={!history} revision={history?.revision} agent={children.agent} tasks={children.indicator} bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
       note={!turns.length && history?'暂无可显示的对话':undefined}
       more={history?.next!=null?earlier:undefined}
       process={async(processTurn,before)=>{
@@ -158,18 +152,9 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
       {parentButton}
       {!!history?.copyAt && <Text style={[s.caption,{paddingHorizontal:14,paddingVertical:4}]}>原记录已清理，正在查看 Clef 副本</Text>}
       {!!failed && <Text style={[s.caption,{color:colors.red,paddingHorizontal:14,paddingVertical:4}]}>{failed}</Text>}
-      <ComposerCard client={client} id={key} session={own} external disabled={blocked || !draft.trim()} send={confirm} connection={connection}
-        field={{editable:!blocked,placeholder:blocked?'仅可查看':'继续外部会话…',value:draft,maxLength:32000,onChangeText:change}}>
-        <View style={[s.row,{gap:8}]}>
-          <Text numberOfLines={1} style={[s.modelName,{flex:1},!!problem && {color:colors.red}]}>{[label,detail].filter(Boolean).join(' · ')}</Text>
-          {client.online && !sending && status.action!=='retry' &&
-            <Pressable style={[s.tap,{minHeight:32,minWidth:32}]} accessibilityLabel="刷新外部会话" accessibilityRole="button" disabled={syncing} onPress={retry}>
-              <Icon name="arrow.clockwise" size={16} color={syncing?colors.dim:colors.blue}/>
-            </Pressable>}
-          {action && <Pressable accessibilityRole="button" style={[s.tap,{minHeight:32,minWidth:32}]} onPress={action}>
-            <Text style={[s.modelName,{color:status.action==='stop'?colors.red:colors.blue}]}>{status.action==='connect'?'连接':status.title}</Text>
-          </Pressable>}
-        </View>
+      <ComposerCard childrenButton={childrenButton} client={client} id={key} session={own} external disabled={blocked || !draft.trim()} send={confirm} connection={connection}
+        field={{editable:!blocked,placeholder,value:draft,maxLength:32000,onChangeText:change}}>
+        <Text numberOfLines={1} style={s.modelName}>{[history?.driver?driverName:session.provider,session.execution?.model].filter(Boolean).join(' · ')}</Text>
       </ComposerCard>
     </Dock>
     {confirmation&&<Sheet title="在 Clef 中继续对话？" close={()=>ask(undefined)}>

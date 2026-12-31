@@ -15,21 +15,22 @@ export function confirmStop(client:Client,session?:Session) {
 }
 
 export function ComposerCard({client,session,id,field,input,attachments,add,children,quick,external,connection,
-  model,importing,disabled,send,steer,hint}:{
-  model?():void
+  childrenButton,direct,stopDirect,importing,disabled,send,steer,hint}:{
+  childrenButton?:ReactNode, direct?:boolean,stopDirect?():void
   importing?:boolean
   client:Client,session?:Session,id:string,field:TextInputProps,input?:Ref<React.ComponentRef<typeof TextInput>>,attachments?:ReactNode,
   add?:ReactNode,children:ReactNode,quick?:Quick,external?:boolean,connection():void,
   disabled:boolean,send():void,steer?():void,hint?:string
 }) {
   const {height,fontScale} = useWindowDimensions()
-  const voice = useDictation(client, id, field)
+  const voice = useDictation(direct?undefined:client, id, field)
   const card = useRef<React.ComponentRef<typeof View>>(null)
   const [menu,position] = useState<number>()
-  const task = external ? undefined : session
-  const action = importing ? 'disabled' : primaryAction(!!task && active(task) && client.canDecide, !disabled, !!task && client.stopping(task))
+  const readOnly = external && field.editable===false
+  const task=external && !client.canDecide ? undefined : session
+  const action = stopDirect ? 'stop' : importing ? 'disabled' : primaryAction(!!task && active(task) && client.canDecide, !disabled, !!task && client.stopping(task))
   const stopping = action==='stopping'
-  const stop = () => confirmStop(client,session)
+  const stop = stopDirect ?? (() => confirmStop(client,session))
   const stopPrimary = action==='stop'
   const longPress = action==='queue'
   const stopButton = (longPress || stopPrimary && voice.state) && <Tap accessibilityLabel="停止当前任务" style={[s.navButton,{width:32,height:40}]} onPress={stop}>
@@ -44,7 +45,7 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
     card.current?.measureInWindow((_x,y)=>position(y))
   }
   return <View style={{flexShrink:1}}>
-    <ComposerStatus client={client} session={session} id={id} quick={quick} external={external} connection={connection}/>
+    {!direct && <ComposerStatus client={client} session={session} id={id} quick={quick} external={external} connection={connection}/>}
     {attachments && <View style={{marginHorizontal:10,marginTop:8}}>{attachments}</View>}
     <View style={[s.modelBar,s.row]}>
       <View style={{flex:1}}>{children}</View>
@@ -56,15 +57,12 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
         style={[s.navButton,{width:34,height:40},!voice.enabled && {opacity:0.35}]} onPress={voice.start}>
         <Icon name="mic.circle" size={28}/>
       </Tap>}
-      <View style={[s.fieldBox,external && field.editable===false && {opacity:0.35}]}>
-        <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={colors.dim} {...field}
+      <View style={[s.fieldBox,readOnly && {backgroundColor:colors.policy}]}>
+        <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={readOnly?colors.muted:colors.dim} {...field}
           selection={voice.restore} onSelectionChange={event=>voice.select(event.nativeEvent.selection)}
-          style={s.field}/>
+          style={[s.field,readOnly && {fontSize:13,color:colors.muted}]}/>
       </View>
-      {(model || external) && action==='disabled' && !importing && <Tap accessibilityLabel="模型与权限" disabled={external}
-        style={[s.navButton,{width:34,height:40},external && {opacity:0.35}]} onPress={model}>
-        <Icon name="square.3.layers.3d" size={25}/>
-      </Tap>}
+      {childrenButton}
       {external ? <Tap disabled accessibilityLabel="添加内容" style={[s.navButton,{width:34,height:40,opacity:0.35}]}>
         <Icon name="plus.circle" size={28}/>
       </Tap> : add}

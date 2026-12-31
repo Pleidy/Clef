@@ -11,8 +11,11 @@ export type Dispatch = {
   state: Filter, issue?: string, startedAt?: number, endedAt?: number, native?: NativeThread, session?: Session,
 }
 export type TaskList = { parent: string, expanded: boolean, query: string, offset: number, searching: boolean }
-export function openList(parent: string, _tasks: Dispatch[]): TaskList {
-  return { parent, expanded: false, query: '', offset: 0, searching: false }
+export function openList(parent: string, tasks: Dispatch[]): TaskList {
+  return { parent, expanded: tasks.length>0 && tasks.every(t=>t.state==='已完成'), query: '', offset: 0, searching: false }
+}
+export function toggleCompleted(list:TaskList) {
+  return {...list,expanded:!list.expanded}
 }
 export const current = (t: Dispatch) => t.state === '进行中' || (t.state === '待处理' && !t.endedAt && !t.issue)
 export function compactTokens(value?: number) {

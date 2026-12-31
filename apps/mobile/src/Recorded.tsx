@@ -24,6 +24,7 @@ export class MessageBoundary extends Component<{text:string,children:ReactNode}>
 type Props={
   revision?:string
   driver?:string
+  onPullUpRefresh?():void, refreshing?:boolean
   loadingHistory?:boolean, pending?:boolean, title?:string, agent?(id:string):void, tasks?:ReactNode, bars?:Bars,position?:ReadingPosition,client:Client,session:string,turns:ExternalTurn[],live?:ExternalLive,children?:ReactNode,note?:string,
   more?():Promise<void>,process(turn:number,before:number):Promise<TurnPage|undefined>,
   replace(turn:ExternalTurn):void,onLink?(id:string,turn?:string):void
@@ -57,7 +58,7 @@ const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,ses
     <Turn divider={divider} spaced={spaced}>
       {missing && <Text style={s.caption}>{missingHistory}</Text>}
       {turn.cleared && <Text style={s.caption}>对话已清空</Text>}
-      <RecordedPrompt text={turn.user} images={turn.images} client={client} session={session}/>
+      <RecordedPrompt id={String(turn.number)} text={turn.user} images={turn.images} client={client} session={session}/>
       <Process client={client} session={session} routeId={driver} turn={externalTurn(turn)} running={running && !follow?.blocked} startedAt={startedAt} onLink={onLink} agent={agent}
         deliveries={turn.deliveries?.map(item=><Delivery key={item.index} client={client} session={session} item={item}/>)}
         earlier={turn.omittedProcess?earlier:undefined} reply={reply} tasks={tasks}/>
@@ -74,7 +75,7 @@ const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,ses
 },(a,b)=>a.turn===b.turn && a.running===b.running && a.startedAt===b.startedAt && a.revision===b.revision && a.tasks===b.tasks && a.divider===b.divider && a.spaced===b.spaced &&
   a.latest===b.latest && a.reply===b.reply && a.session===b.session && a.driver===b.driver && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
 
-export function Recorded({client,loadingHistory,revision,driver,pending,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink}:Props) {
+export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,refreshing,pending,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink}:Props) {
   const position=useRef<ReadingPosition>({}).current
   const [loading,load]=useState(false)
   const fetching=useRef(false)
@@ -106,7 +107,7 @@ export function Recorded({client,loadingHistory,revision,driver,pending,agent,ta
       tasks={turn===last && !pending?tasks:undefined} client={client} session={session} agent={agent} onLink={onLink}
       process={process} replace={replace}/>
   })
-  return <Reader loading={loadingHistory || needsPage || loading} earlier={more?older:undefined} activeId={last?.status==='running'?String(last.number):undefined} bars={bars} position={saved ?? position} latest={latest}>
+  return <Reader onPullUpRefresh={onPullUpRefresh} refreshing={refreshing} loading={loadingHistory || needsPage || loading} earlier={more?older:undefined} activeId={last?.status==='running'?String(last.number):undefined} bars={bars} position={saved ?? position} latest={latest}>
     {children}
     {more && <Button key="older" quiet title={loading?'加载中…':'加载更早对话'} disabled={loading||!client.online}
       onPress={older}/>}

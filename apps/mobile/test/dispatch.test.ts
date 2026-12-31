@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { PhoneSummary } from '@clef/contracts'
-import { pollAgents, runningChildren, turnChildren, dispatches, elapsed, filterTasks, openList } from '../src/dispatch'
+import { pollAgents, runningChildren, turnChildren, dispatches, elapsed, filterTasks, openList, toggleCompleted } from '../src/dispatch'
 import { Timeline } from '../src/timeline'
 
 it('scopes children to a parent, separates pending and history, filters by route or model and freezes timers', () => {
@@ -23,7 +23,10 @@ it('scopes children to a parent, separates pending and history, filters by route
   expect(filterTasks(tasks, { ...list, query: 'pending' })).toHaveLength(1)
   expect(elapsed(tasks[1], 3662000)).toBe('01:01:01')
   expect(elapsed(tasks[2], 3662000)).toBe('01:06')
-  expect(openList('main', [tasks[2]]).expanded).toBe(false)
+  expect(list.expanded).toBe(false)
+  const done=openList('main',[tasks[2]])
+  expect(done.expanded).toBe(true)
+  expect(toggleCompleted(done).expanded).toBe(false)
 })
 
 it('anchors root agents to the dispatch turn and leaves grandchildren for their parent',()=>{

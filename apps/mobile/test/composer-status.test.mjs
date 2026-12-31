@@ -50,3 +50,20 @@ it.each([false,true])('keeps progress out of the dock and stop inside the compos
   Alert.alert.mock.lastCall[2][1].onPress()
   expect(client.stop).toHaveBeenCalledWith(session)
 })
+
+it('places child sessions before add and confirms stop on the external continuation',()=>{
+  taps.clear()
+  useDictation.mockReturnValue({})
+  const session={session:'continuation',state:'running',continuation:true}
+  const client={online:true,canDecide:true,summary:{decisions:[]},local:{catalog:{}},
+    receiptsFor:()=>[],stopping:()=>false,lastSend:0,stop:vi.fn()}
+  const html=renderToStaticMarkup(createElement(ComposerCard,{
+    client,session,external:true,id:'external/original',field:{value:'',editable:false},disabled:true,
+    children:'Claude Code',childrenButton:'子会话',
+  }))
+  expect(html).toMatch(/Claude Code.*子会话.*添加内容.*停止当前任务/)
+  taps.get('停止当前任务')()
+  expect(client.stop).not.toHaveBeenCalled()
+  Alert.alert.mock.lastCall[2][1].onPress()
+  expect(client.stop).toHaveBeenCalledWith(session)
+})

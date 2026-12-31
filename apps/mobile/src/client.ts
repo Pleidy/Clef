@@ -61,6 +61,7 @@ export class Client {
   updated?: number
   summary: PhoneSummary = { type: 'phone.summary', sessions: [], decisions: [], more: false }
   newChat=false
+  launchKey?:string
   selected?: string
   branch?: string
   lastSend = 0
@@ -556,7 +557,7 @@ export class Client {
     clearTimeout(this.modelWarmup)
     const routes = this.local.catalog.routes ?? []
     const selected = this.summary.sessions.find(s=>s.session===this.selected)
-    const id = selected?.execution?.routeId ?? this.local.drafts[this.selected ?? launchKey(this.local.project)]?.execution?.routeId
+    const id = selected?.execution?.routeId ?? this.local.drafts[this.selected ?? this.launchKey ?? launchKey(this.local.project)]?.execution?.routeId
       ?? this.local.catalog.profiles[0]?.routeId
     if (id) this.requestModels(id)
     const others = routes.filter(r=>r.id!==id)
@@ -1637,7 +1638,7 @@ export class Client {
               const launches=this.local.launches??={}
               launches[key]=result.sessionId
               this.bindLaunches(this.summary.sessions)
-              if (temporary || !this.ephemeral && !this.selected && (!this.local.project || key===launchKey(this.local.project))) this.view(result.sessionId)
+              if (temporary || !this.ephemeral && !this.selected && (this.launchKey ? key===this.launchKey : !this.local.project || key===launchKey(this.local.project))) this.view(result.sessionId)
               if (!session) this.refreshList()
             }
             if (data.type === 'receipt' && data.result.status === 'accepted' && data.result.turnId)

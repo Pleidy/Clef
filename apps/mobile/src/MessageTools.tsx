@@ -1,6 +1,7 @@
+import { exceedsLines } from './conversation'
 import { Avatar } from './Avatar'
 import { type ReactNode, useContext, useEffect, useState, useRef, useCallback } from 'react'
-import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
+import { Pressable, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { Sheet, anchorAt } from './Sheet'
 import { MessageActions } from './ChatMenus'
@@ -67,16 +68,40 @@ export function messageActions(menu?:(e?:GestureResponderEvent)=>void) {
     onAccessibilityAction:()=>menu()} : {selectable:true}
 }
 
-export function ReplyFooter({text,onMenu,children}:{text:string,onMenu?:MessageMenu,children?:ReactNode}) {
-  const {menu,panel}=useMessageMenu(text,onMenu)
-  return <View style={[s.row,{gap:2}]}>
-    <Copy text={text} label="复制回复"/>
-    <Pressable hitSlop={6} accessibilityLabel="更多消息选项" accessibilityRole="button" style={s.tap} onPress={menu}>
-      <Icon name="ellipsis" color={colors.muted} size={16}/>
-    </Pressable>
-    {children}
-    {panel}
+export type ReplyActions={select?():void,insert?():void,diff?():void,fork?():void,rollback?():void}
+export function ReplyFooter({text,actions={}}:{text:string,actions?:ReplyActions}) {
+  const {copy,notice}=useCopy()
+  const [select,show]=useState(false)
+  const buttons=[
+    [notice || '复制','doc.on.doc',()=>copy(text)],
+    ['选字','textformat',actions.select ?? (()=>show(true))],
+    ['填入','square.and.pencil',actions.insert],
+    ['差异','doc.badge.plus',actions.diff],
+    ['分支','arrow.triangle.branch',actions.fork],
+    ['回退','arrow.uturn.backward',actions.rollback],
+  ] as const
+  return <View style={[s.row,{gap:0,height:49,borderTopWidth:.5,borderColor:colors.line}]}>
+    {buttons.map(([label,icon,press])=>press && <Pressable key={icon} accessibilityRole="button" onPress={press}
+      style={{width:57,flexShrink:1,height:49,alignItems:'center',justifyContent:'center',gap:3}}>
+      <Icon name={icon} size={15} color={colors.muted} weight="regular"/>
+      <Text style={{fontSize:11,color:colors.muted}}>{label}</Text>
+    </Pressable>)}
+    {select && <Sheet full title="选择文字" close={()=>show(false)}><Text selectable style={s.text}>{text}</Text></Sheet>}
   </View>
+}
+
+export function ReplyBody({id,text,children}:{id:string,text:string,children:ReactNode}){
+  const {width,fontScale}=useWindowDimensions()
+  const [full,toggle]=useDisclosure('reply/'+id)
+  const long=exceedsLines(text,10,(width-48)/fontScale)
+  return <>
+    <View style={[{gap:8},long && !full && {maxHeight:252*fontScale,overflow:'hidden'}]}>{children}</View>
+    {long && <Pressable accessibilityRole="button" accessibilityState={{expanded:full}}
+      style={[s.row,{gap:4,minHeight:32}]} onPress={toggle}>
+      <Text style={[s.muted,{color:colors.blue}]}>{full?'收起':'展开全文'}</Text>
+      <Icon name={full?'chevron.up':'chevron.down'} size={11} color={colors.blue}/>
+    </Pressable>}
+  </>
 }
 
 export function SteerLabel() {
@@ -115,15 +140,17 @@ export function LocalFile({path,menu,input}:{path:string,menu?():void,input?:boo
   </Pressable>
 }
 
-export function Prompt({ text, onMenu }: { text: string, onMenu?:MessageMenu }) {
+export function Prompt({ id,text, onMenu }: { id?:string,text: string, onMenu?:MessageMenu }) {
   const {menu,panel}=useMessageMenu(text,onMenu)
   return <View style={[s.row,{alignItems:'flex-start',justifyContent:'flex-end',gap:10}]}>
     <View style={{flexShrink:1,gap:6}}>{panel}{fileSections(text).map(({path,text},i)=>path ? <LocalFile key={i} path={path} input menu={menu}/> :
-    <Bubble key={i} text={text} menu={menu}/>)}</View><Avatar user/></View>
+    <Bubble key={i} id={id && (i?id+'/'+i:id)} text={text} menu={menu}/>)}</View><Avatar user/></View>
 }
-function Bubble({text,menu}:{text:string,menu:ReturnType<typeof useMessageMenu>['menu']}) {
-  const [open, toggle] = useDisclosure()
-  const [long, setLong] = useState(false)
+function Bubble({id,text,menu}:{id?:string,text:string,menu:ReturnType<typeof useMessageMenu>['menu']}) {
+  const [open, toggle] = useDisclosure(id && 'user/'+id)
+  const {width,fontScale}=useWindowDimensions()
+  const content=promptText(text)
+  const long=exceedsLines(content,10,(Math.min(255,width-74)-24)/fontScale)
   const bubble=useRef<React.ComponentRef<typeof View>>(null)
   function showMenu(e?:GestureResponderEvent) {
     const frame=bubble.current?.getBoundingClientRect()
@@ -133,8 +160,7 @@ function Bubble({text,menu}:{text:string,menu:ReturnType<typeof useMessageMenu>[
   }
   return <View ref={bubble} collapsable={false} style={s.prompt}>
     <View style={[s.tail,{right:-3.5,backgroundColor:colors.promptBackground}]}/>
-    <Text {...messageActions(showMenu)} style={s.promptText} numberOfLines={long && !open ? 10 : undefined}
-      onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 10) setLong(true) }}>{promptText(text)}</Text>
+    <Text {...messageActions(showMenu)} style={s.promptText} numberOfLines={long && !open ? 10 : undefined}>{content}</Text>
     {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4 }]} onPress={toggle}>
       <Text style={[s.caption, { color: colors.promptInk }]}>{open ? '收起' : '展开全文'}</Text>
       <Icon name={open ? 'chevron.up' : 'chevron.down'} size={11} color={colors.promptInk}/>

@@ -24,7 +24,7 @@ vi.mock('../src/Activity',()=>({Attachments:()=>null}))
 vi.mock('../src/Outgoing',()=>({Outgoing:()=>null}))
 vi.mock('../src/Acknowledgement',()=>({Acknowledgement:()=>'已了解'}))
 vi.mock('../src/MessageTools',()=>({Turn:({children})=>children,Prompt:({text})=>text,
-  Entry:({label})=>label,ReplyFooter:()=>null,Failure:({text,children})=>createElement('div',null,text,children)}))
+  Entry:({label})=>label,ReplyBody:({children})=>children,ReplyFooter:()=>null,Failure:({text,children})=>createElement('div',null,text,children)}))
 vi.mock('../src/Markdown',()=>({Response:({text})=>text}))
 vi.mock('../src/ui',()=>({Button:({title})=>title,Icon:()=>null,s:{}}))
 vi.mock('../src/attachments',()=>({}))

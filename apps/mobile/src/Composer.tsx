@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Alert, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { Execution } from '@clef/contracts'
 import type { Client } from './client'
@@ -20,14 +20,15 @@ import { composerInset, modelWidth } from './layout'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, Icon, s, Tap } from './ui'
 
-export function Composer({ client, session, tools, focusRequest, connection }: { connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
+export function Composer({ client, session, tools, focusRequest, connection, childrenButton, lightChat, directChoices, inTab }: {
+  childrenButton?:ReactNode,lightChat?:boolean,directChoices?:ReactNode,inTab?:boolean, connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
   const [menu, setMenu] = useState('')
   const [search, setSearch] = useState('')
   const { projects, routes } = client.local.catalog
   const labels = useMemo(() => projectLabels(projects), [projects])
   const ephemeral=client.ephemeral
   const drafts=ephemeral?.drafts ?? client.local.drafts
-  const project = ephemeral && !session ? temporary : session?.temporary ? temporary : session?.projectId ??
+  const project = lightChat || ephemeral && !session ? temporary : session?.temporary ? temporary : session?.projectId ??
     (projects.some(p=>p.id===client.local.project) ? client.local.project : client.enhanced ? temporary : projects[0]?.id ?? client.local.project)
   const [target,destination]=useState<Execution>()
   const [targetPermission,setTargetPermission]=useState<ApprovalMode>()
@@ -64,6 +65,12 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   }
   const selected = projects.find(p => p.id === project)
   const key = session?.session ?? ephemeral?.key ?? launchKey(project)
+  useLayoutEffect(()=>{
+    if(!session && !ephemeral){
+      client.launchKey=key
+      return ()=>{client.launchKey=undefined}
+    }
+  },[client,session,ephemeral,key])
   const draft = useSyncExternalStore(client.subscribeDraft,()=>drafts[key]) ?? { text: '' }
   const input = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [focused, focus] = useState(false)
@@ -177,9 +184,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const steer = client.online && queued && client.timeline?.steer && !draft.override
   const disabled = importing || block || !session && !execution?.permissionMode || !draft.text.trim() && !photos.length
   return <>
-    {ephemeral && !session && !launching && <View style={{flex:1,paddingTop:20,alignItems:'center'}}>
-      <Text style={s.caption}>临时会话不进入历史列表，退出后自动销毁</Text>
-    </View>}
+    {ephemeral && !session && !launching && <View style={{flex:1}}/>}
     {launching && <ScrollView key={key} style={{flex:1}} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
       contentContainerStyle={{paddingHorizontal:sizes.margin,paddingTop:25,paddingBottom:12,gap:12}}>
       <Outgoing client={client} id={key}/>
@@ -188,14 +193,14 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
         contentContainerStyle={{ flexGrow: 1, alignItems:'center', justifyContent:'center', paddingVertical:12 }}>
         <Image source={require('../icon.png')} style={s.hero}/>
-        <Text style={[s.heading,s.greeting]}>想做点什么？</Text>
-        <Pressable onPress={() => { Keyboard.dismiss(); toggle('选择项目') }} style={[s.row, { minHeight:48,maxWidth:'94%',gap:6 }]}>
+        <Text style={[s.heading,s.greeting]}>{lightChat?'想聊点什么？':'想做点什么？'}</Text>
+        {lightChat ? <Text style={s.muted}>使用 Mac 模型聊天，无需选择项目</Text> : <Pressable onPress={() => { Keyboard.dismiss(); toggle('选择项目') }} style={[s.row, { minHeight:48,maxWidth:'94%',gap:6 }]}>
           <Icon name={project===temporary ? 'desktopcomputer' : 'folder'} size={15} color={colors.muted}/>
           <Text numberOfLines={1} style={[s.muted,{flexShrink:1}]}>{project===temporary?'临时工作区':(project && labels.get(project)) ?? selected?.name ?? project ?? '选择项目'}</Text>
           <Icon name="chevron.down" color={colors.muted} size={10}/>
-        </Pressable>
+        </Pressable>}
       </ScrollView>
-      {suggestions && !block && <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
+      {!lightChat && suggestions && !block && <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
         style={{flexGrow:0, minHeight:48,marginBottom:14}} keyboardShouldPersistTaps="handled">
         {['检查最近的代码变更','帮我熟悉这个项目','运行测试并修复失败项'].map((t,i)=>
           <Pressable key={t} style={[s.row,{width:screenWidth-safe.left-safe.right,paddingHorizontal:33}]} onPress={()=>{change({text:t});input.current?.focus()}}>
@@ -205,8 +210,8 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           </Pressable>)}
       </ScrollView>}
     </>}
-    <View style={!session ? {backgroundColor:colors.rail,paddingBottom:composerInset(safe.bottom),flexShrink:1} : {flexShrink:1}}>
-    <ComposerCard client={client} id={key} session={session} input={input} model={block?undefined:showModels} importing={importing} disabled={disabled} connection={connection}
+    <View style={!session ? {backgroundColor:colors.rail,paddingBottom:inTab?0:composerInset(safe.bottom),flexShrink:1} : {flexShrink:1}}>
+    <ComposerCard client={client} id={key} session={session} input={input} childrenButton={childrenButton} importing={importing} disabled={disabled} connection={connection}
       quick={quick} send={()=>sending('queue')} steer={steer ? ()=>sending('steer') : undefined}
       hint={importing ? '正在导入附件…' : option ? '回答：'+option : undefined}
       attachments={!!photos.length && <DraftFiles client={client} photos={photos} available={available} remove={readOnly ? undefined : p=>{
@@ -247,7 +252,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           ()=>{close();tools({kind:'delegate',session,text:draft.text})} : undefined}/></ScrollView>}
 
     </View>
-    {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}/> :
+    {menu === '选择模型' ? <ModelSheet session={!!session} directChoices={directChoices} client={client} initial={execution} close={close} apply={choose}/> :
       !!menu && !adding && <Sheet title={menu} close={close} scrollable={menu !== '选择项目'}
         back={menu==='引用文件'||menu==='引用会话' ? (fromAdd ? showAttachments : ()=>setMenu('引用内容')) : undefined}>
       {menu==='引用内容' && client.enhanced && <>

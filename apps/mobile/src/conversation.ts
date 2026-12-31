@@ -2,7 +2,45 @@ import type { ExternalTurn, ExternalImage, MessageBlock, PhoneActivity, PhoneSte
 import { fitSummary, tally, mobileOmission, ProcessLog, recordedProcess, toolCategory, type ProcessSegment, type ProcessStep, type TurnProcess } from '@clef/product/process'
 import type { NativeThread, Timeline, PhoneProcess } from './timeline'
 import { prependProcess, type TurnPage, groupFiles, stopReceipt } from './reading'
-import type { Session } from './tasks'
+import { active, type Session } from './tasks'
+import type { Client } from './client'
+
+export function exceedsLines(text:string,maxLines:number,width:number){
+  let lines=1, used=0
+  for(const ch of text){
+    if(ch==='\n'){lines++;used=0}
+    else {
+      const size=ch==='\t'?32:ch.charCodeAt(0)>255?16:8
+      if(used && used+size>width){lines++;used=0}
+      used+=size
+    }
+    if(lines>maxLines)return true
+  }
+  return false
+}
+
+export type TurnInfo = {
+  turnId:string, input?:string, status:string, checkpoint?:string, fileCount?:number, canUndo?:boolean, restored?:boolean
+}
+
+export function turnOptions(client:Client,row:Session|undefined,focus?:string,hasFiles=false,turns:TurnInfo[]=[]){
+  const index=turns.findIndex(t=>t.turnId===focus)
+  const t=turns[index]
+  const connected=client.online && client.enhanced && !row?.external
+  const editable=connected && client.canDecide && row && !row.continuation && !row.closed && !active(row) && t?.status==='ended'
+  const routeId=row?.execution?.routeId || row?.provider || ''
+  const driver=routeId && (client.local.catalog.routes?.find(r=>r.id===routeId)?.driver || row?.provider || routeId)
+  const native=driver==='codex'||driver==='claude'
+  const files=t?.checkpoint==='committed' ? (t.fileCount ?? Number(hasFiles))>0 : hasFiles
+  const undo=editable && files && t.canUndo && !t.restored
+  const rewind=editable && (index===0||native) && turns.slice(index).every(item=>item.checkpoint==='committed'&&item.status==='ended')
+  const insert=row && client.device?.access==='control' && !row.closed && !row.external && !row.continuation &&
+    !client.summary.decisions.some(d=>d.sessionId===row.session && d.decision.prompt.kind==='worktree') ? (text:string)=>{
+      const draft=(client.ephemeral?.drafts ?? client.local.drafts)[row.session] ?? {text:''}
+      client.draft(row.session,{...draft,text:[draft.text,text].filter(Boolean).join('\n')})
+    } : undefined
+  return {t,routeId,insert,availableDiff:files && connected,fork:editable && native,undo,rewind}
+}
 
 export type Group = NonNullable<PhoneActivity['questions']>[number]
 export type Question = { turnId: string, group: Group, body: string }

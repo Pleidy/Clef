@@ -66,7 +66,8 @@ function ComputerCard({ client, computer }: { client: Client, computer: Computer
   </View>
 }
 
-export function MeTab({client,active,control,path,pair}:{
+export function MeTab({client,active,control,path,pair,settings,modelName}:{
+  settings():void,modelName?:string,
   client:Client,active:boolean,control(id:string):void,path:string,pair():void
 }){
   const [page,show]=useState('')
@@ -91,17 +92,19 @@ export function MeTab({client,active,control,path,pair}:{
       <Pressable style={[s.row,{backgroundColor:colors.surface,paddingTop:18,paddingBottom:24,paddingHorizontal:24,gap:18}]} onPress={()=>show(lines)}>
         <Image source={require('../icon.png')} style={{width:64,height:64,borderRadius:8}}/>
         <View style={{flex:1,gap:7}}>
-          <Text style={{fontSize:20,lineHeight:29,fontWeight:'600',color:colors.ink}} numberOfLines={1}>{current?computerName(current,client.computers):'选择电脑'}</Text>
+          <Text style={{fontSize:20,lineHeight:29,fontWeight:'600',color:colors.ink}} numberOfLines={1}>{current?computerName(current,client.computers):'未配对电脑'}</Text>
           {current && <Text style={[s.muted,{color:colors.secondary}]}>配对编号 {pairingLabel(current.deviceId)} · {path}{client.online?' · 已加密':''}</Text>}
           <View style={[s.row,{gap:6,alignSelf:'flex-start',height:26,paddingHorizontal:10,borderRadius:13,borderWidth:.5,borderColor:colors.line}]}>
             <View style={{width:7,height:7,borderRadius:3.5,backgroundColor:client.online?colors.green:colors.muted}}/>
-            <Text style={[s.caption,{color:colors.soft}]}>{client.online?'已连接':client.connectionInfo[0]}</Text>
+            <Text style={[s.caption,{color:colors.soft}]}>{!current?'未配对':client.online?'已连接':client.connectionInfo[0]}</Text>
           </View>
         </View>
         <Icon name="chevron.right" color={colors.dim} size={12}/>
       </Pressable>
       {row('控制电脑','desktopcomputer',colors.green,remoteLabel(current),()=>current?control(current.deviceId):show(lines))}
       <View style={{backgroundColor:colors.surface}}>
+        {row('直连模型','cpu',colors.green,modelName?modelName+' · 已配置':'未配置',settings)}
+        {divider}
         {row(usage,'chart.pie',colors.amber,quota?quota.rows[0].window+' 剩余 '+quota.rows[0].remaining+'%':'')}
         {divider}
         {row('配对新电脑','viewfinder',colors.green,'',pair)}
@@ -110,7 +113,7 @@ export function MeTab({client,active,control,path,pair}:{
     </ScrollView>
     {!!page && <Sheet title={page} close={close}>
       {page===usage && (quota && model?<QuotaDetails rows={quota.rows} name={routeName(local.catalog,model.routeId)}/>:<Text style={s.muted}>暂无额度数据</Text>)}
-      {page===lines && <View style={{gap:12}}>{client.computers.map(computer=>
+      {page===lines && <View style={{gap:12}}>{!client.computers.length && <Text style={s.muted}>暂无已配对电脑</Text>}{client.computers.map(computer=>
         <ComputerCard key={computer.deviceId} client={client} computer={computer}/>)}</View>}
       {page===about && <View style={s.card}>
         <Text style={s.text}>Clef iOS {Constants.nativeAppVersion} ({Constants.nativeBuildVersion})</Text>

@@ -5,15 +5,15 @@ import { Process } from './Process'
 import { reminderId } from '@clef/contracts'
 import { Outgoing } from './Outgoing'
 import { Acknowledgement } from './Acknowledgement'
-import { replyContext, bodyTurns, streamingTurn, timeDivider, type ConversationTurn } from './conversation'
+import { turnOptions, type TurnInfo, replyContext, bodyTurns, streamingTurn, timeDivider, type ConversationTurn } from './conversation'
 import { anchorAt } from './Sheet'
 import type { ToolsPage } from './ChatTools'
 import { Response } from './Markdown'
-import { Entry, Turn, Prompt, type MessageMenu } from './MessageTools'
+import { Entry, Turn, Prompt, type MessageMenu, type ReplyActions } from './MessageTools'
 import { ChatPreview } from './ChatPreview'
 import { Reader, type Bars } from './Reader'
 import { Attachments } from './Activity'
-import { Fragment, memo, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Alert, Pressable, Text, View } from 'react-native'
 import type { Decision } from '@clef/contracts'
 import { choice, decisionKey, reviewState, type Client } from './client'
@@ -75,9 +75,9 @@ function notice(row:Row,client:Client,menu:MessageMenu,onLink:TaskProps['onLink'
   return row.state!=='completion' && row.kind!=='error' && row.text ? <Response text={row.text} onMenu={menu} onLink={onLink}/> : null
 }
 
-type TaskProps={bars:Bars,tasks:Dispatch[],client:Client,session:Session,tools(page:ToolsPage):void,onLink(id:string,turn?:string):void}
+type TaskProps={onInsert():void,bars:Bars,tasks:Dispatch[],client:Client,session:Session,tools(page:ToolsPage):void,onLink(id:string,turn?:string):void}
 type CellProps=Pick<TaskProps,'client'|'session'|'tools'|'onLink'> & {
-  running:boolean; turn:ConversationTurn; divider?:string|false; spaced:boolean; reply:boolean; current:boolean; located:boolean;
+  actions?:ReplyActions; running:boolean; turn:ConversationTurn; divider?:string|false; spaced:boolean; reply:boolean; current:boolean; located:boolean;
   messages:ReturnType<typeof replyContext>; notices?:Row[]; agent(id:string):void; indicator?:ReactNode; online:boolean
 }
 const idle=()=>()=>{}
@@ -97,7 +97,7 @@ function RetryTask({client,session}:{client:Client,session:Session}){
     {text:'取消',style:'cancel'},{text:'确认',onPress:retry}])}/>
 }
 
-const Cell=memo(function Cell({client,session,running,turn,divider,spaced,reply,current,located,messages,notices,tools,onLink,agent,indicator}:CellProps) {
+const Cell=memo(function Cell({client,session,running,turn,divider,spaced,reply,current,located,messages,notices,tools,onLink,agent,indicator,actions}:CellProps) {
   const {id,user}=turn
   const history=client.timeline!
   const live=current && (turn.status==='running' || turn.status==='waiting')
@@ -115,8 +115,8 @@ const Cell=memo(function Cell({client,session,running,turn,divider,spaced,reply,
     {user==null && <MissingBody client={client} id={id}/>}
     {messages.headings.has(id) && <Text style={s.text}>{messages.headings.get(id)}</Text>}
     <Attachments client={client} activity={client.inputs(id)} onMenu={menu} input/>
-    {!!user && <Prompt text={messages.bubbles.get(id) ?? user} onMenu={menu}/>}
-    <Process client={client} session={session.session} turn={turn} running={running} startedAt={session.startedAt} agent={agent} reply={reply} tasks={indicator} decisions={decisions}
+    {!!user && <Prompt id={id} text={messages.bubbles.get(id) ?? user} onMenu={menu}/>}
+    <Process client={client} session={session.session} turn={turn} running={running} startedAt={session.startedAt} agent={agent} reply={reply} actions={actions} tasks={indicator} decisions={decisions}
       menu={menu} onLink={onLink} activity={client.timeline!.activity.get(id)} bubbles={messages.bubbles} headings={messages.headings}
       historyNotes={historyNotes} historical={!current}
       tail={turn.status==='failed' && current && session.state==='failed' && !session.closed && !session.continuation && client.enhanced && client.canDecide ?
@@ -124,12 +124,12 @@ const Cell=memo(function Cell({client,session,running,turn,divider,spaced,reply,
         <Pressable style={s.tap} accessibilityRole="button" onPress={()=>client.continueSession(session)}><Text style={[s.text,{color:colors.blue}]}>继续</Text></Pressable>:null}/>
     {tail}
   </Turn>
-},(a,b)=>a.turn===b.turn && a.running===b.running && a.reply===b.reply && a.current===b.current && a.located===b.located &&
+},(a,b)=>a.turn===b.turn && a.running===b.running && a.reply===b.reply && a.actions===b.actions && a.current===b.current && a.located===b.located &&
   a.divider===b.divider && a.spaced===b.spaced && a.notices===b.notices && a.indicator===b.indicator &&
   a.online===b.online && a.messages.bubbles.get(a.turn.id)===b.messages.bubbles.get(b.turn.id) &&
   a.messages.headings.get(a.turn.id)===b.messages.headings.get(b.turn.id) && (!a.current || a.session===b.session))
 
-export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) {
+export function Task({ client, session, tools, onLink, tasks, bars, onInsert }:TaskProps) {
   const history=client.timeline!
   const messages=useMemo(()=>replyContext(history),[history,history.revision,history.activityVersion])
   const pending=messages.pending
@@ -152,6 +152,25 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
   const latest=turns.at(-1)?.id
   const running=active(session)
   const last=turns.findLast(t=>t.result.length>0 && t.status!=='running') ?? turns.at(-1)
+  const [info,setInfo]=useState<TurnInfo[]>()
+  const connected=client.online && client.enhanced
+  useEffect(()=>{
+    setInfo(undefined)
+    if(!connected || running || !last)return
+    let live=true
+    client.sessionInfo(session).then(value=>{if(live)setInfo(value.turns)},()=>{})
+    return ()=>{live=false}
+  },[connected,running,session.attempt,session.currentTurn,last?.id,history.revision])
+  let actions:ReplyActions|undefined
+  if(last?.status==='completed'){
+    const text=last.result.join('\n\n')
+    const options=turnOptions(client,session,last.id,last.fileCount>0,info)
+    const open=(quick:ToolsPage['quick'])=>()=>tools({kind:'turn',session,turn:last.id,text,hasFiles:options.availableDiff,quick})
+    const {insert}=options
+    actions={select:open('选择文字'),insert:insert?()=>{insert(text);onInsert()}:undefined,
+      diff:options.availableDiff?open('差异'):undefined,fork:options.fork?open('分支'):undefined,
+      rollback:options.undo||options.rewind?open('撤销与回退'):undefined}
+  }
   const progress=client.online && running && !waiting && session.state!=='waiting' &&
     !client.summary.decisions.some(d=>d.sessionId===session.session && d.decision.state.status==='pending')
   const current=session.currentTurn ?? latest
@@ -164,7 +183,7 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
     const held=turn.collapsible && (turn.id===waiting || client.summary.decisions.some(d=>d.decision.turnId===turn.id))
     return <Cell key={turn.id} turn={held ? {...turn,collapsible:false} : turn} client={client} session={session} tools={tools} onLink={onLink}
       located={client.jump===turn.id} current={turn.id===current} running={progress && session.state!=='queued' && turn.id===current} spaced={!!i} divider={divider} online={client.online}
-      notices={notes.get(turn.id)} messages={messages} reply={turn===last}
+      notices={notes.get(turn.id)} messages={messages} reply={turn===last} actions={turn===last?actions:undefined}
       agent={children.agent} indicator={turn.id===latest?children.indicator:undefined}/>
   })
   const preview=!turns.length && !history.revision && client.savedChat(session.session)

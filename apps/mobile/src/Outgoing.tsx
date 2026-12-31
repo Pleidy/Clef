@@ -86,7 +86,7 @@ function Delivery({ client, m, session }: { client: Client, m: Message, session?
   function choose(fn:()=>void) { open(undefined); fn() }
   return <Sent><View style={{gap:8,marginTop:session?12:0}}>
     <Attachments input client={client} photos={m.draft.photos ?? []} upload={upload}/>
-    {!!m.draft.text && <Prompt text={m.draft.text}/>}
+    {!!m.draft.text && <Prompt id={m.id} text={m.draft.text}/>}
     {awaitingReceipt && <Text style={[s.caption,{alignSelf:'flex-end'}]}>等待电脑确认</Text>}
     {!upload && !awaitingReceipt && <Pressable accessibilityRole={clickable?'button':'text'} accessibilityLabel={transfer && !m.failure ?
       '上传中 '+percent+'%，'+(transfer.current?.name ?? '附件')+'，取消上传' : label}
@@ -114,7 +114,7 @@ export function Outgoing({client, session, id}: {client:Client, session?:Session
     {(history || client.selected) && [...client.confirmed].map(([turn, item]) => !history?.rows.has(turn) && !seen.has(turn) &&
       <View key={turn} style={{gap:8}}>
         <Attachments input client={client} activity={item.activity}/>
-        {!!item.text && <Prompt text={item.text}/>}
+        {!!item.text && <Prompt id={turn} text={item.text}/>}
       </View>)}
     {client.local.messages.filter(m => m.key === id && !waiting(client,m)).map(m =>
       <Delivery key={m.id} client={client} session={session} m={m}/>)}

@@ -9,7 +9,7 @@ import type { Client } from './client'
 import { Prompt } from './MessageTools'
 import { Dock, Reader } from './Reader'
 import { Attachments } from './Activity'
-import { current, elapsed, filters, filterTasks, compactTokens, type Dispatch, type TaskList } from './dispatch'
+import { current, elapsed, filters, filterTasks, toggleCompleted, compactTokens, type Dispatch, type TaskList } from './dispatch'
 import { colors, sizes } from './theme'
 import { Button, Fade, Glass, Icon, s, Tap } from './ui'
 
@@ -33,7 +33,7 @@ export function DispatchButton({ tasks, open }: { tasks: Dispatch[], open(): voi
   const waiting = tasks.filter(t => t.state === '待处理').length
   if (!tasks.length) return null
   const badge = waiting || running
-  return <Tap accessibilityLabel={'子会话，' + waiting + ' 个待处理，' + running + ' 个进行中'} style={s.tap} onPress={open}>
+  return <Tap accessibilityLabel={'子会话，' + waiting + ' 个待处理，' + running + ' 个进行中'} style={[s.navButton,{width:34,height:40}]} onPress={open}>
     <Icon name="arrow.triangle.branch" size={21}/>
     {badge > 0 && <View style={{ position: 'absolute', right: -1, top: 0, minWidth: 17, height: 17, borderRadius: 10,
       backgroundColor: waiting ? colors.amber : blue, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' }}>
@@ -71,7 +71,7 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
         {task.startedAt!=null && <Text style={[s.caption,{alignSelf:'center'}]}>{timeDivider(task.startedAt)}</Text>}
         <Text style={[s.caption,{alignSelf:'flex-end'}]}>主会话派发</Text>
         <Attachments input client={client} activity={activity}/>
-        {!!turn.user && <Prompt text={turn.user}/>}
+        {!!turn.user && <Prompt id={turn.id} text={turn.user}/>}
       </View>
       <Process key={turn.id} client={client} session={client.selected!} routeId={info.routeId} model={info.model}
         turn={turn} activity={activity} running={running} startedAt={task.startedAt} reply/>
@@ -142,7 +142,7 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
             renderItem={({ item }) => 'heading' in item ?
               <Pressable disabled={item.heading !== '已完成' || !!list.query.trim()} style={[s.row, { minHeight: 44, gap: 8 }]}
                 accessibilityState={item.heading === '已完成' ? { expanded } : {}}
-                onPress={() => update({ ...list, expanded: !expanded })}>
+                onPress={() => update(toggleCompleted(list))}>
                 <Text style={[s.caption, { color: item.heading === '待处理' ? colors.amber : item.heading === '进行中' ? blue : item.heading === '失败' ? colors.red : colors.muted }]}>{item.heading}</Text>
                 <Text style={s.caption}>{item.count}</Text>
                 {item.heading === '已完成' && <Icon name={expanded ? 'chevron.down' : 'chevron.right'} size={11}/>}

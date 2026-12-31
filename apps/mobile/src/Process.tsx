@@ -12,7 +12,7 @@ import { Attachments } from './Activity'
 import { counts, FileChanges } from './FileChanges'
 import { Response } from './Markdown'
 import { parseMessage } from './reading'
-import { Failure, Entry, Prompt, ReplyFooter, SteerLabel, type MessageMenu } from './MessageTools'
+import { Failure, Entry, Prompt, ReplyBody, ReplyFooter, SteerLabel, type MessageMenu, type ReplyActions } from './MessageTools'
 import { Running } from './Running'
 import { ChecklistCard, ChecklistRows } from './Checklist'
 import { useRound, useReadingModal, useDisclosure } from './Reader'
@@ -36,6 +36,7 @@ type Props={
   running?:boolean
   startedAt?:number
   reply?:boolean
+  actions?:ReplyActions
   tasks?:ReactNode
   decisions?:ReactNode
   deliveries?:ReactNode
@@ -222,8 +223,6 @@ export const Process=memo(function Process(data:Props) {
   const {turn,client,session,menu,onLink,activity}=data
   const live=turn.status==='running' || turn.status==='waiting'
   const [open,toggle]=useDisclosure()
-  const [full,toggleFull]=useDisclosure()
-  const [long,setLong]=useState(false)
   const plan=!live && turn.checklist
   const fold=turn.collapsible || !!plan && turn.status==='completed' && !turn.error && turn.finalStart===0 && !!turn.result.length
   const round=useRound(turn.id,live,fold)
@@ -288,11 +287,11 @@ export const Process=memo(function Process(data:Props) {
     const exchange=part.exchange
     const indices=groups.get(i)
     if(!indices && !exchange && !part.text && !part.truncated)return null
-    const input=exchange && ('kind' in exchange ? <Exchange client={client} session={session} item={exchange}/> :
+    const input=exchange && ('kind' in exchange ? <Exchange id={turn.id+'/'+i} client={client} session={session} item={exchange}/> :
         <View style={{gap:8}}>
           {!!data.headings?.get(exchange.messageId) && <Text style={s.text}>{data.headings.get(exchange.messageId)}</Text>}
           <Attachments client={client} input activity={client.inputs(exchange.messageId)} onMenu={menu}/>
-          <Prompt text={data.bubbles?.get(exchange.messageId) ?? exchange.prompt.replace(/^(?:照片附件|附件) · .*$/gm,'').trim()} onMenu={menu}/>
+          <Prompt id={exchange.messageId} text={data.bubbles?.get(exchange.messageId) ?? exchange.prompt.replace(/^(?:照片附件|附件) · .*$/gm,'').trim()} onMenu={menu}/>
           <SteerLabel/>
         </View>)
     return {input,output:<View key={i} style={{gap:6}}>
@@ -320,21 +319,9 @@ export const Process=memo(function Process(data:Props) {
   }
   const before=append(body.slice(end))
   const result=parts.splice(before)
-  const clipped=long && !full
   parts.push(<View key="result" collapsable={false} ref={round.result} style={{gap:8}}>
       {data.deliveries}
-      {!live && text && result.length ? <>
-        <View style={clipped && {maxHeight:252,overflow:'hidden'}}>
-          <View style={{gap:8,flexShrink:0}} onLayout={clipped ? undefined : e=>setLong(e.nativeEvent.layout.height>260)}>
-            {result}
-          </View>
-        </View>
-        {long && <Pressable accessibilityRole="button" accessibilityState={{expanded:full}}
-          style={[s.row,{gap:4,minHeight:32}]} onPress={toggleFull}>
-          <Text style={[s.muted,{color:colors.blue}]}>{full?'收起':'展开全文'}</Text>
-          <Icon name={full?'chevron.up':'chevron.down'} size={11} color={colors.blue}/>
-        </Pressable>}
-      </> : result}
+      {!live && text && result.length ? <ReplyBody id={turn.id} text={text}>{result}</ReplyBody> : result}
       {plan && !fold && <>
         <Summary items={[{category:'plan',text:'任务清单 · 已完成 '+plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]}
           expanded={open} toggle={toggle}/>
@@ -344,7 +331,7 @@ export const Process=memo(function Process(data:Props) {
       {turn.status==='stopped' && <View style={[s.row,{marginTop:-6}]}><View style={{flex:1}}><Entry name="stop.fill" label="已停止"/></View>{data.tail}</View>}
       {records.length>0 && <HistoryDetails notes={records}/>}
       {turn.status==='failed' && !data.historical && <Failure text={turn.error} onMenu={menu} reason={failureReason(turn.error)}>{data.tail}</Failure>}
-      {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} onMenu={menu}/>}
+      {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} actions={data.actions}/>}
       {data.tasks}
       {!merged && <>{checklist}{status}</>}
     </View>)
