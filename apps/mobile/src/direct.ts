@@ -6,8 +6,10 @@ import { orderedEfforts } from '../../../packages/providers/src/efforts.ts'
 import { randomId } from './crypto'
 
 export type DirectChoice = { id:string, model:string, effort?:string, fast?:boolean }
+export type DirectPrefs = { chatMode?:'direct'|'mac', chat?:DirectChoice, ephemeral?:DirectChoice }
 export type DirectCapability = { efforts:string[], fast:boolean, declared?:boolean }
 export type DirectModel = PhoneService & {
+  hiddenModels?:string[]
   source:'local'|'sync', host?:string, hasKey:boolean, hasRemoteKey:boolean, isDefault:boolean
 }
 type Legacy = {id:string,name:string,baseUrl:string,model:string,protocol:'openai'|'anthropic',isDefault:boolean}
@@ -41,6 +43,26 @@ export function directModelCapability(service:DirectModel,modelId:string,catalog
   const efforts=/embedding|tts|whisper|dall-e|moderation/i.test(modelId)?[]:
     ['low','medium','high',service.protocol==='anthropic-messages'?'max':'xhigh']
   return {efforts,fast:false,declared:false}
+}
+
+export function normalizeHiddenModels(models:string[],hidden?:string[]):string[]|undefined{
+  const ids=new Set(hidden?.filter(id=>models.includes(id)))
+  if(models.length && models.every(id=>ids.has(id)))ids.delete(models[0])
+  return ids.size?[...ids]:undefined
+}
+
+export function shownModels(service:Pick<DirectModel,'models'|'hiddenModels'>):string[]{
+  const shown=service.models.filter(id=>!service.hiddenModels?.includes(id))
+  return shown.length?shown:service.models
+}
+
+export function defaultServiceModel(service:Pick<DirectModel,'models'|'hiddenModels'>):string|undefined{
+  return shownModels(service)[0] ?? service.models[0]
+}
+
+export function toggleModelVisibility(models:string[],hidden:string[],target:string):string[]{
+  if(hidden.includes(target))return hidden.filter(id=>id!==target)
+  return models.some(id=>id!==target && !hidden.includes(id))?[...hidden,target]:hidden
 }
 
 export function visibleModels(models:string[],query:string,expanded:boolean){
@@ -186,6 +208,8 @@ export class Direct {
   private configs=new File(Paths.document,'direct-models.json')
   private history=new File(Paths.document,'direct-chats.json')
   private temporaryFile=new File(Paths.document,'direct-temporary.json')
+  private prefsFile=new File(Paths.document,'direct-prefs.json')
+  prefs:DirectPrefs=this.prefsFile.exists?JSON.parse(this.prefsFile.textSync()):{}
   models:DirectModel[]=[]
   capabilities=new Map<string,Record<string,DirectCapability>>()
   chats:LocalChat[]=this.history.exists?JSON.parse(this.history.textSync()):[]
@@ -215,6 +239,25 @@ export class Direct {
     }
   }
   get defaultModel(){return this.models.find(m=>m.isDefault && m.hasKey) ?? this.models.find(m=>m.hasKey)}
+  remember(bucket:'chat'|'ephemeral',choice:DirectChoice){
+    this.prefs[bucket]=choice
+    this.prefsFile.writeSync(JSON.stringify(this.prefs))
+    this.changed()
+  }
+  rememberChatMode(mode:'direct'|'mac'){
+    this.prefs.chatMode=mode
+    this.prefsFile.writeSync(JSON.stringify(this.prefs))
+    this.changed()
+  }
+  resolveChoice(bucket:'chat'|'ephemeral'):DirectChoice|undefined{
+    const choice=this.prefs[bucket]
+    if(!choice)return
+    const service=this.models.find(m=>m.id===choice.id && m.hasKey)
+    if(!service)return
+    if(service.models.includes(choice.model))return choice
+    const model=defaultServiceModel(service)
+    if(model)return {id:service.id,model}
+  }
   private store(models:DirectModel[]){
     this.models=models
     this.configs.writeSync(JSON.stringify(models))
@@ -231,7 +274,8 @@ export class Direct {
       const old=next[index]
       const hasKey=!!old?.hasKey && old.baseUrl===service.baseUrl
       if(old?.hasKey && !hasKey)void SecureStore.deleteItemAsync(key(service.id),access)
-      const model:DirectModel={...service,source:'sync',host,hasRemoteKey,hasKey,isDefault:!!old?.isDefault}
+      const model:DirectModel={...service,source:'sync',host,hasRemoteKey,hasKey,isDefault:!!old?.isDefault,
+        hiddenModels:normalizeHiddenModels(service.models,old?.hiddenModels)}
       if(JSON.stringify(old)===JSON.stringify(model))continue
       this.capabilities.delete(service.id)
       if(old)next[index]=model
@@ -239,14 +283,18 @@ export class Direct {
     }
     if(next.length!==this.models.length || next.some((m,i)=>m!==this.models[i]))this.store(next)
   }
-  async saveModel({id,name,protocol,baseUrl,models,credentialType}:PhoneService,apiKey:string){
+  async saveModel({id,name,protocol,baseUrl,models,credentialType}:PhoneService,apiKey:string,hiddenModels?:string[]){
     const old=this.models.find(m=>m.id===id)
     if(!apiKey && old?.hasKey && old.baseUrl!==baseUrl)throw Error('服务地址已改变，请重新输入密钥')
     if(apiKey)await SecureStore.setItemAsync(key(id),apiKey,access)
     this.capabilities.delete(id)
     const service:DirectModel={id,name,protocol,baseUrl,models,credentialType,isDefault:true,
+      hiddenModels:normalizeHiddenModels(models,hiddenModels ?? old?.hiddenModels),
       source:old?.source ?? 'local',host:old?.host,hasKey:!!apiKey || !!old?.hasKey,hasRemoteKey:!!old?.hasRemoteKey}
     this.store([service,...this.models.filter(m=>m.id!==id).map(m=>({...m,isDefault:false}))])
+  }
+  setHiddenModels(id:string,hiddenModels:string[]){
+    this.store(this.models.map(m=>m.id===id?{...m,hiddenModels:normalizeHiddenModels(m.models,hiddenModels)}:m))
   }
   async deleteModel(id:string){
     await SecureStore.deleteItemAsync(key(id),access)
@@ -259,8 +307,9 @@ export class Direct {
     this.active=chat
     this.changed()
   }
-  create(modelId:string,temporary=false){
-    const chat:LocalChat={id:randomId(),modelId,title:'新建聊天',updatedAt:Date.now(),pinned:false,archived:false,messages:[]}
+  create(modelId:string,temporary=false,choice?:DirectChoice){
+    const chat:LocalChat={id:randomId(),modelId:choice?.id ?? modelId,model:choice?.model,effort:choice?.effort,fast:choice?.fast,
+      title:'新建聊天',updatedAt:Date.now(),pinned:false,archived:false,messages:[]}
     if(temporary){
       if(this.temporary)this.requests.get(this.temporary.id)?.abort()
       this.temporary=chat
@@ -277,6 +326,18 @@ export class Direct {
     }
     this.changed()
   }
+  rollback(chat:LocalChat,messageId:string):DirectMessage|undefined{
+    const index=chat.messages.findIndex(m=>m.id===messageId)
+    if(index<0)return
+    this.requests.get(chat.id)?.abort()
+    this.requests.delete(chat.id)
+    const removed=chat.messages[index]
+    chat.messages=chat.messages.slice(0,index)
+    if(!chat.messages.length)chat.title='新建聊天'
+    chat.updatedAt=Date.now()
+    this.save(chat)
+    return removed
+  }
   remove(chat:LocalChat){
     this.requests.get(chat.id)?.abort()
     this.chats=this.chats.filter(c=>c!==chat)
@@ -286,7 +347,7 @@ export class Direct {
   }
   async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[]){
     if(!chat.model || !model.models.includes(chat.model)){
-      chat.model=model.models[0]
+      chat.model=defaultServiceModel(model)
       chat.effort=undefined
       chat.fast=undefined
     }
@@ -300,16 +361,17 @@ export class Direct {
     const prompt=chat.messages.at(-1)!
     delete prompt.error
     this.save(chat)
+    let answer:string|undefined
     try{
-      const answer=await requestDirect(model,chat.messages.filter(m=>!m.error),request.signal,undefined,chat.model,
+      answer=await requestDirect(model,chat.messages.filter(m=>!m.error),request.signal,undefined,chat.model,
         {effort:chat.effort,fast:chat.fast,sessionId:chat.id})
-      chat.messages.push({id:randomId(),role:'assistant',text:answer,createdAt:Date.now()})
     } catch(e){
       prompt.error=request.signal.aborted?'已停止':(e as Error).message
-    } finally {
-      this.requests.delete(chat.id)
-      chat.updatedAt=Date.now()
-      this.save(chat)
     }
+    if(this.requests.get(chat.id)!==request)return
+    this.requests.delete(chat.id)
+    chat.updatedAt=Date.now()
+    if(answer)chat.messages.push({id:randomId(),role:'assistant',text:answer,createdAt:chat.updatedAt})
+    this.save(chat)
   }
 }

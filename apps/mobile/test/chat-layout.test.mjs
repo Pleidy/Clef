@@ -49,9 +49,11 @@ it('uses the same landscape safe width and scaled ten-line limit for prompts and
   expect(ten).not.toContain('展开全文')
   const long=render('字'.repeat(351))
   expect(long).toContain('data-lines="10"')
-  expect(long).not.toContain('linear-gradient')
+  expect(ten).not.toContain('linear-gradient')
+  expect(long).toContain('linear-gradient(to bottom, #FFFFFF00, #FFFFFFd8 65%, #FFFFFF)')
+  expect(long).not.toContain('...')
   expect(long).toContain('data-card="true"')
-  expect(long).toMatch(/\.\.\..*展开全文.*chevron\.right/)
+  expect(long).toMatch(/linear-gradient.*展开全文.*chevron\.right/)
   expect(ten).toContain('data-card="false"')
   expect(long.match(/展开全文/g)).toHaveLength(2)
 })
@@ -59,10 +61,11 @@ it('uses the same landscape safe width and scaled ten-line limit for prompts and
 it('places compact semibold actions before the completion time outside the reply',()=>{
   const when=new Date()
   when.setHours(9,4)
-  const footer=renderToStaticMarkup(h(ReplyFooter,{text:'完成',endedAt:when.getTime()}))
-  expect(footer.match(/data-weight="semibold" data-size="17"/g)).toHaveLength(2)
-  expect(footer).toMatch(/doc\.on\.doc.*textformat.*09:04/)
-  expect(footer).not.toMatch(/展开全文|收起|ellipsis/)
+  const actions={diff:vi.fn(),fork:vi.fn(),rollback:vi.fn(),insert:vi.fn()}
+  const footer=renderToStaticMarkup(h(ReplyFooter,{text:'完成',endedAt:when.getTime(),actions}))
+  expect(footer.match(/data-weight="semibold" data-size="17"/g)).toHaveLength(4)
+  expect(footer).toMatch(/doc\.on\.doc.*doc\.badge\.plus.*arrow\.triangle\.branch.*arrow\.uturn\.backward.*09:04/)
+  expect(footer).not.toMatch(/展开全文|收起|ellipsis|选字|textformat|填入|square\.and\.pencil/)
 })
 
 it('keeps a just-finished live reply expanded without expanding paged history',()=>{
@@ -79,7 +82,7 @@ it('keeps a just-finished live reply expanded without expanding paged history',(
   expect(current).toContain('data-card="false"')
   expect(current).toMatch(/收起.*chevron\.up/)
   expect(current).not.toContain('...')
-  expect(render(true)).toContain('展开全文')
+  expect(render(true)).toMatch(/展开全文.*doc\.on\.doc/)
 })
 
 it.each([{running:true},{tasks:'等待子会话'}])('never folds completed text while the session is still busy %j',progress=>{

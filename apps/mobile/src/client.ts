@@ -8,7 +8,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { utf8ToBytes } from '@noble/hashes/utils.js'
 import { connect, invitation, type Computer, type Transport } from './transport'
 import { Transfer } from './photos'
-import { ephemeralExecution, hiddenSession, persistentState, active, command, empty, heads, rejection, launchKey, settle, type Draft, type Local, type Message, type Session } from './tasks'
+import { ephemeralExecution, hiddenSession, persistentState, active, command, empty, heads, rejection, launchKey, settle, type Draft, type Local, type Message, type SavedModel, type Session, type SessionBucket } from './tasks'
 import type { storage as deviceStorage } from './storage'
 import { connectionHint, failureCause, needsAction, type Cause } from './connection'
 import { Downloads } from './downloads'
@@ -365,7 +365,7 @@ export class Client {
       const draft=drafts[key]
       if ((draft?.text || draft?.photos?.length) && !drafts[id]) {
         drafts[id]={text:draft.text,photos:draft.photos}
-        drafts[key]={...draft,text:'',photos:undefined}
+        drafts[key]={text:'',project:draft.project}
       }
       delete local.launches![key]
     }
@@ -411,7 +411,7 @@ export class Client {
     local.listQueue = local.listQueue?.filter(({patch})=>Object.keys(patch.chats??{}).length || patch.order?.length ||
       patch.mode || patch.sort || patch.folders || patch.noted?.length)
     for (const key of Object.keys(local.drafts)) {
-      if (key==='new'||key.startsWith('new:')) continue
+      if (key==='new'||key.startsWith('new:')||key.startsWith('chat:')) continue
       if (deleted?.has(key.replace(/^external\//,''))) {
         for (const p of local.drafts[key].photos ?? []) this.files?.remove(p)
         delete local.drafts[key]
@@ -625,6 +625,10 @@ export class Client {
   private flushActivity() {
     if ((this.activityDirty || this.saveTimer || this.savingLocal) && this.current) this.writeLocal()
   }
+  rememberModel(bucket: SessionBucket, saved: SavedModel) {
+    (this.local.lastModel ??= {})[bucket] = saved
+    this.persist()
+  }
   draft(key: string, draft: Draft) {
     this.drafts[key] = draft
     if(!this.ephemeralOpen)this.scheduleSave()
@@ -686,7 +690,7 @@ export class Client {
     this.flush()
   }
   issue(text: string) { this.error = text; this.changed() }
-  send(draft: Draft, session?: Session, retry?: Message, mode?: 'steer' | 'queue') {
+  send(draft: Draft, session?: Session, retry?: Message, mode?: 'steer' | 'queue', draftKey?: string) {
     if (this.device?.access === 'readOnly') return
     if (session && !retry) {
       const history = this.histories.get(session.session)
@@ -696,14 +700,14 @@ export class Client {
       }
     }
     this.lastSend = Date.now()
-    const key = session?.session ?? this.activeEphemeral?.key ?? launchKey(draft.project)
+    const key = draftKey ?? session?.session ?? this.activeEphemeral?.key ?? launchKey(draft.project)
     if(!session && this.ephemeralOpen && draft.execution)
       draft={...draft,execution:ephemeralExecution(draft.execution,draft.requestedPermission)}
     const m: Message = { draft, key, sent: false, id: randomId(), attempt: session?.attempt, mode }
     if (retry) this.local.messages.splice(this.local.messages.indexOf(retry), 1, m)
     else {
       this.local.messages.push(m)
-      this.drafts[key] = { text: '', project: draft.project, execution: draft.execution }
+      this.drafts[key] = session ? { text: '', project: draft.project, execution: draft.execution } : { text: '', project: draft.project }
     }
     this.error = ''
     this.persist()

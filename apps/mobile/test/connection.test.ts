@@ -1015,10 +1015,14 @@ it('opens a Mac Chat receipt without replacing the Task project or its draft',as
   const {client,events}=await connected()
   client.project('work')
   client.draft(launchKey('work'),{text:'项目草稿'})
-  client.launchKey=launchKey(temporaryDraft.project)
+  const task=launchKey(temporaryDraft.project)
+  client.draft(task,{text:'临时工作区草稿'})
+  client.launchKey=launchKey(temporaryDraft.project,true)
   client.draft(client.launchKey,temporaryDraft)
-  const first=client.send(temporaryDraft)!
-  expect(client.local.messages[0].key).toBe('new:clef:temporary')
+  const first=client.send(temporaryDraft,undefined,undefined,'queue',client.launchKey)!
+  expect(client.local.messages[0].key).toBe('chat:clef:temporary')
+  expect(client.local.drafts[client.launchKey]).toEqual({text:'',project:temporaryDraft.project})
+  expect(client.local.drafts[task].text).toBe('临时工作区草稿')
   events.message(accepted(first))
   expect(client.selected).toBe('s')
   expect(client.local.project).toBe('work')

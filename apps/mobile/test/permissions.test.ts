@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { approvalModes, composerExecution, permissionLabel } from '../src/permissions'
-import { command, type Draft } from '../src/tasks'
+import { command, empty, ephemeralExecution, launchKey, persistentState, type Draft } from '../src/tasks'
 
 const profiles = ['默认', '编排', '63A'].map((profile, i) => ({
   routeId: 'codex', profile, model: 'model-' + i, permissionMode: 'full-access',
@@ -78,4 +78,29 @@ it.each(['ask', 'assisted'] as const)('keeps a pending model and explicit %s acr
   expect(composerExecution({ ...loading, routes: [{ ...loading.routes[0], models: [] }] }, draft))
     .toMatchObject({ model: 'ordinary', permissionMode: requestedPermission })
   expect(composerExecution(loading, { text: '' })?.permissionMode).toBe('full-access')
+})
+
+it('restores separate launch models while keeping temporary Chat and Task drafts distinct', () => {
+  const temporary = 'clef:temporary'
+  expect(launchKey(temporary, true)).toBe('chat:clef:temporary')
+  expect(launchKey(temporary, false)).toBe(launchKey(temporary))
+  expect(launchKey(temporary, true)).not.toBe(launchKey(temporary, false))
+  const local = empty()
+  local.lastModel = {
+    ephemeral: { execution: { ...profiles[0], effort: 'low' }, selectedProfile: profiles[0].profile },
+    chat: { execution: { ...profiles[1], fast: true }, selectedProfile: profiles[1].profile, requestedPermission: 'ask' },
+    task: { execution: { ...profiles[2], effort: 'high' }, selectedProfile: profiles[2].profile, requestedPermission: 'assisted' },
+  }
+  const saved = persistentState(local).lastModel!
+  const draft = { text: '' }
+  const temp = composerExecution(catalog, draft, undefined, saved.ephemeral)!
+  expect(ephemeralExecution(temp, saved.ephemeral?.requestedPermission))
+    .toMatchObject({ model: 'model-0', effort: 'low', permissionMode: 'read-only' })
+  expect(composerExecution(catalog, draft, undefined, saved.chat))
+    .toMatchObject({ model: 'model-1', fast: true, permissionMode: 'ask' })
+  expect(composerExecution(catalog, draft, undefined, saved.task))
+    .toMatchObject({ model: 'model-2', effort: 'high', permissionMode: 'assisted' })
+  expect(composerExecution(catalog, { ...draft, ...saved.task }, undefined, saved.chat)?.model).toBe('model-2')
+  expect(composerExecution(catalog, draft, session, saved.chat)).toEqual(session.execution)
+  expect(composerExecution(catalog, draft, undefined, { execution: { routeId: 'removed' } })?.model).toBe('model-0')
 })

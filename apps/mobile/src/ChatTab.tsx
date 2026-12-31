@@ -5,7 +5,7 @@ import { Composer } from './Composer'
 import { DirectChat } from './DirectChat'
 import type { ToolsPage } from './ChatTools'
 import type { Client } from './client'
-import type { Direct, DirectChoice } from './direct'
+import type { Direct } from './direct'
 import { KeyboardPadding } from './Motion'
 import { Option } from './Sheet'
 import { colors } from './theme'
@@ -15,8 +15,10 @@ export function ChatTab({active,client,direct,settings,pair,tools,connection}:{
   active:boolean,client:Client,direct:Direct,settings():void,pair():void,tools(page:ToolsPage):void,connection():void
 }){
   const [mode,set]=useState<'Chat'|'Task'>('Chat')
-  const [choice,choose]=useState<'mac'|DirectChoice>()
-  const model=choice==='mac'?undefined:direct.models.find(m=>m.id===choice?.id && m.hasKey) ?? direct.defaultModel
+  const mac=direct.prefs.chatMode==='mac'
+  const choice=direct.resolveChoice('chat')
+  const model=direct.models.find(m=>m.id===choice?.id) ?? direct.defaultModel
+  const switchToDirect=()=>direct.rememberChatMode('direct')
   const chat=mode==='Chat'
   const safe=useSafeAreaInsets()
   if(!active)return null
@@ -30,16 +32,16 @@ export function ChatTab({active,client,direct,settings,pair,tools,connection}:{
         </Pressable>)}
       </View>
     </View>
-    {chat && model?<DirectChat client={client} direct={direct} model={model} selected={choice!=='mac'?choice:undefined} choose={choose}
-      mac={client.online?()=>choose('mac'):undefined} settings={settings}/>:
+    {chat && !mac && model?<DirectChat client={client} direct={direct} model={model} selected={choice} choose={value=>direct.remember('chat',value)}
+      mac={client.online?()=>direct.rememberChatMode('mac'):undefined} settings={settings}/>:
       (chat?client.online:client.current)?<Composer key={mode} inTab lightChat={chat} client={client} connection={connection} tools={tools}
-        directChoices={chat && direct.defaultModel && <View style={s.group}>
-          <Option icon="cloud" title="切换本机模型服务" detail={direct.defaultModel.name} next onPress={()=>choose(undefined)}/>
+        directChoices={chat && model && <View style={s.group}>
+          <Option icon="cloud" title="切换本机模型服务" detail={model.name} next onPress={switchToDirect}/>
         </View>}/>:
         <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:16}}>
           <Text style={s.muted}>{chat?'使用模型服务，或连接电脑开始聊天':'配对电脑后即可选择项目并执行任务'}</Text>
-          {chat && <Button title="去配置模型服务" onPress={()=>{choose(undefined);settings()}}/>}
-          {chat && choice==='mac' && direct.defaultModel && <Button title="使用模型服务" onPress={()=>choose(undefined)}/>}
+          {chat && <Button title="去配置模型服务" onPress={()=>{switchToDirect();settings()}}/>}
+          {chat && mac && model && <Button title="使用模型服务" onPress={switchToDirect}/>}
           <Button quiet={chat} title={client.current?'连接电脑':'去配对电脑'} onPress={client.current?connection:pair}/>
         </View>}
   </KeyboardPadding>

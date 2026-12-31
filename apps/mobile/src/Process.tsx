@@ -36,7 +36,6 @@ type Props={
   agent?(id:string):void
   running?:boolean
   startedAt?:number
-  reply?:boolean
   actions?:ReplyActions
   tasks?:ReactNode
   decisions?:ReactNode
@@ -342,7 +341,7 @@ export const Process=memo(function Process(data:Props) {
     </>}>{result.length ? result : null}</ReplyBody>)
   return <View style={{gap:14,marginTop:6}}>
     {blocks}
-    {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} endedAt={turn.endedAt ?? turn.startedAt} actions={data.actions}/>}
+    {!live && !!text && turn.status==='completed' && <ReplyFooter text={text} endedAt={turn.endedAt ?? turn.startedAt} actions={data.actions}/>}
     {selected!=null && pictures[selected] && <Gallery pictures={pictures} start={selected} close={()=>select(undefined)}/>}
   </View>
 })

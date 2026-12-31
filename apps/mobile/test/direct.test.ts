@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { sessionList, homeSections, defaultView } from '../src/session-list'
 import { empty } from '../src/tasks'
-import { addModels, Direct, directModelCapability, fetchDirectCapabilities, preferModel, requestDirect,
-  serviceHostname, testDirect, visibleModels, type DirectModel } from '../src/direct'
+import { addModels, defaultServiceModel, Direct, directModelCapability, fetchDirectCapabilities, normalizeHiddenModels,
+  preferModel, requestDirect, serviceHostname, shownModels, testDirect, toggleModelVisibility, visibleModels, type DirectModel } from '../src/direct'
 
 const files = new Map<string,string>()
 const secrets = new Map<string,string>()
@@ -149,7 +149,7 @@ it('sends saved chat options and clears them when retrying after model removal',
   expect(JSON.parse(String(init.body))).toEqual({...payload,model:'second',reasoning_effort:'high',service_tier:'priority'})
   expect(new Direct(()=>{}).chats[0]).toMatchObject({model:'second',effort:'high',fast:true})
   const retry=respond({choices:[{message:{content:'pong'}}]})
-  await direct.send(chat,{...go,models:['model-id']})
+  await direct.send(chat,{...go,models:['hidden','model-id'],hiddenModels:['hidden']})
   expect(JSON.parse(String(retry.mock.calls[0][1].body))).toEqual(payload)
   expect(chat.model).toBe('model-id')
   expect(chat.effort).toBeUndefined()
@@ -280,4 +280,74 @@ it('syncs metadata independently and drops the local key when the Mac changes th
   expect(direct.models[0].hasKey).toBe(false)
   direct.sync('host',[])
   expect(direct.models).toEqual([])
+})
+
+it('rolls back an in-flight image prompt and clears the title when removing the first round',async()=>{
+  const direct=new Direct(()=>{})
+  await direct.saveModel(config,'secret')
+  const chat=direct.create(config.id)
+  respond({choices:[{message:{content:'pong'}}]})
+  await direct.send(chat,config,'ping')
+  const pending=direct.send(chat,config,'',['photo'])
+  const request=direct.requests.get(chat.id)!
+  const image=chat.messages[2]
+  expect(direct.rollback(chat,'missing')).toBeUndefined()
+  expect(request.signal.aborted).toBe(false)
+  expect(direct.rollback(chat,image.id)).toBe(image)
+  expect(request.signal.aborted).toBe(true)
+  expect(direct.requests.has(chat.id)).toBe(false)
+  await pending
+  expect(chat.messages.map(m=>m.text)).toEqual(['ping','pong'])
+  expect(chat.title).toBe('ping')
+  expect(direct.rollback(chat,chat.messages[0].id)?.text).toBe('ping')
+  expect(new Direct(()=>{}).chats[0]).toMatchObject({title:'新建聊天',messages:[]})
+})
+
+it('persists the Chat mode and separate model choices and resolves them against keyed services',async()=>{
+  const direct=new Direct(()=>{})
+  const chat={id:config.id,model:'old',effort:'high',fast:true}
+  const ephemeral={id:config.id,model:'second',effort:'low',fast:false}
+  await direct.saveModel({...config,models:['first','second','old']},'secret',['first'])
+  direct.rememberChatMode('mac')
+  direct.remember('chat',chat)
+  direct.remember('ephemeral',ephemeral)
+  expect(JSON.parse(files.get('direct-prefs.json')!)).toEqual({chatMode:'mac',chat,ephemeral})
+  const restored=new Direct(()=>{})
+  expect(restored.prefs.chatMode).toBe('mac')
+  expect(restored.resolveChoice('chat')).toEqual(chat)
+  expect(restored.resolveChoice('ephemeral')).toEqual(ephemeral)
+  await restored.saveModel({...config,models:['first','second']},'')
+  expect(restored.resolveChoice('chat')).toEqual({id:config.id,model:'second'})
+  restored.models[0].hasKey=false
+  expect(restored.resolveChoice('chat')).toBeUndefined()
+  await restored.deleteModel(config.id)
+  expect(restored.resolveChoice('ephemeral')).toBeUndefined()
+})
+
+it('keeps one visible model and uses the first visible model as the default',()=>{
+  const models=['a','b','c']
+  expect(normalizeHiddenModels(models,['removed'])).toBeUndefined()
+  expect(normalizeHiddenModels(models,['a','b','b','removed','c'])).toEqual(['b','c'])
+  const hidden=toggleModelVisibility(models,['a'],'b')
+  expect(hidden).toEqual(['a','b'])
+  expect(toggleModelVisibility(models,hidden,'c')).toBe(hidden)
+  expect(toggleModelVisibility(models,hidden,'a')).toEqual(['b'])
+  expect(shownModels({models,hiddenModels:hidden})).toEqual(['c'])
+  expect(defaultServiceModel({models,hiddenModels:hidden})).toBe('c')
+  expect(shownModels({models,hiddenModels:models})).toEqual(models)
+})
+
+it('keeps visibility local without changing the default service and handles removal of the only visible model',()=>{
+  const direct=new Direct(()=>{})
+  const {id,name,protocol,baseUrl,credentialType}=config
+  const service={id,name,protocol,baseUrl,credentialType,models:['a','b','c'],hasKey:true}
+  direct.sync('host',[service])
+  direct.setHiddenModels(id,['b','c','removed'])
+  const restored=new Direct(()=>{})
+  expect(restored.models[0]).toMatchObject({isDefault:false,hiddenModels:['b','c']})
+  restored.sync('host',[service])
+  expect(shownModels(restored.models[0])).toEqual(['a'])
+  restored.sync('host',[{...service,models:['b','c']}])
+  expect(restored.models[0]).toMatchObject({isDefault:false,hiddenModels:['c']})
+  expect(shownModels(restored.models[0])).toEqual(['b'])
 })

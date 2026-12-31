@@ -97,7 +97,7 @@ function Delivery({ client, m, session }: { client: Client, m: Message, session?
     {menu && <Sheet title="未送达" close={()=>open(false)}>
       <Text style={[s.caption,{padding:12}]}>{m.failure}</Text>
       <MenuItem title={m.failedFile!=null?'仅重试失败附件':m.retryQueued?'重新排队发送':'重试'} icon="arrow.clockwise" onPress={()=>choose(()=>
-        m.failedFile != null ? client.retryFile(m,false) : client.send(m.draft,session,m,m.mode))}/>
+        m.failedFile != null ? client.retryFile(m,false) : client.send(m.draft,session,m,m.mode,m.key))}/>
       <MenuItem title={m.failedFile != null?'移除失败附件':'移除'} icon="trash" danger onPress={()=>choose(()=>
         m.failedFile != null ? client.retryFile(m,true) : client.edit(m))}/>
       <MenuItem title="放回输入框" icon="pencil" onPress={()=>choose(()=>client.cancelUpload(m))}/>

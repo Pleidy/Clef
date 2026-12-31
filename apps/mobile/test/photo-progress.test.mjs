@@ -39,7 +39,7 @@ vi.mock('../src/DocumentViewer',()=>({}))
 
 const photo=i=>({name:i+'.png',extension:'png',file:String(i),size:100})
 it('shows the Chat placeholder immediately and clears only whitespace in a restored draft',()=>{
-  const key='new:clef:temporary'
+  const key='chat:clef:temporary'
   const draft={text:' \n\n',photos:[photo(1)],selectedProfile:'work'}
   const local={catalog:{projects:[],profiles:[]},drafts:{[key]:draft},messages:[]}
   const client={local,draft:vi.fn()}

@@ -27,6 +27,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
   const { projects, routes } = client.local.catalog
   const labels = useMemo(() => projectLabels(projects), [projects])
   const ephemeral=client.activeEphemeral
+  const bucket=ephemeral?'ephemeral':lightChat?'chat':'task'
   const drafts=ephemeral?.drafts ?? client.local.drafts
   const project = lightChat || ephemeral && !session ? temporary : session?.temporary ? temporary : session?.projectId ??
     (projects.some(p=>p.id===client.local.project) ? client.local.project : client.enhanced ? temporary : projects[0]?.id ?? client.local.project)
@@ -63,7 +64,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
     client.view()
   }
   const selected = projects.find(p => p.id === project)
-  const key = session?.session ?? ephemeral?.key ?? launchKey(project)
+  const key = session?.session ?? ephemeral?.key ?? launchKey(project,!!lightChat)
   useLayoutEffect(()=>{
     if(!session && !ephemeral){
       client.launchKey=key
@@ -89,8 +90,10 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
     lastFocus.current = focusRequest
     input.current?.focus()
   }, [focusRequest])
-  const base = composerExecution(client.local.catalog, draft, session)
-  const execution = ephemeral && !session && base ? ephemeralExecution(base,draft.requestedPermission) : base
+  const remembered = client.local.lastModel?.[bucket]
+  const { selectedProfile, requestedPermission } = !session && !draft.execution && remembered ? remembered : draft
+  const base = composerExecution(client.local.catalog, draft, session, remembered)
+  const execution = ephemeral && !session && base ? ephemeralExecution(base,requestedPermission) : base
   const current = routes?.find(r => r.id === execution?.routeId)
   const capability = currentModel(current, execution)
   const levels = effortLevels(capability)
@@ -100,7 +103,8 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
   }, [client, current?.id, needsCatalog, client.online])
   const photos = draft.photos ?? []
   const readOnly = client.device?.access === 'readOnly'
-  const change = (fields: Partial<Draft>) => client.draft(key, { ...draft, project, execution, ...fields })
+  const modelFields = { execution, selectedProfile, requestedPermission }
+  const change = (fields: Partial<Draft>) => client.draft(key, { ...draft, project, ...modelFields, ...fields })
   const toggle = (name: string) => setMenu(menu === name ? '' : name)
   const block = readOnly
   const [answer, setAnswer] = useState<{key:string,id:string}>()
@@ -108,7 +112,8 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
     if (disabled) return
     Keyboard.dismiss()
     setMenu('')
-    const id = client.send({ ...draft, project: project || undefined, execution }, session, undefined, mode)
+    if (!session && execution) client.rememberModel(bucket, { execution, selectedProfile, requestedPermission })
+    const id = client.send({ ...draft, project: project || undefined, ...modelFields }, session, undefined, mode, key)
     if (quick && id) setAnswer({key:quick.key,id})
   }
   const [importing,setImporting]=useState(false)
@@ -127,7 +132,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
       const id=target()
       const current = drafts[id] ?? (id===key ? draft : {text:''})
       const {photos, errors} = selectFiles(current.photos ?? [], added, storage.remove)
-      client.draft(id, { ...(id===key ? {project,execution} : {}), ...current, photos })
+      client.draft(id, { ...(id===key ? {project,...modelFields} : {}), ...current, photos })
       if (errors.length) Alert.alert('已跳过以下附件', errors.join('\n'))
     } catch (error) { client.issue(error instanceof Error && error.message.includes('相机') ? error.message : '附件读取失败，请重新选择。') }
     finally { setImporting(false) }
@@ -146,8 +151,10 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
       if(client.enhanced)void brief(session)
       return
     }
-    change({ execution: preset, selectedProfile: preset.profile, override: !!session,
-      requestedPermission: permission ?? (execution?.routeId === preset.routeId ? draft.requestedPermission : undefined) })
+    const saved = { execution: preset, selectedProfile: preset.profile,
+      requestedPermission: permission ?? (execution?.routeId === preset.routeId ? requestedPermission : undefined) }
+    change({ ...saved, override: !!session })
+    if (!session) client.rememberModel(bucket, saved)
     close()
   }
   const sourceLabel = (value?:Execution) => {

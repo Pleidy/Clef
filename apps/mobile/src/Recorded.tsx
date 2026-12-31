@@ -46,9 +46,9 @@ function Delivery({client,session,item}:{client:Client;session:string;item:NonNu
 
 type RecordedProps=Pick<Props,'client'|'session'|'driver'|'agent'|'tasks'|'onLink'|'process'|'replace'|'revision'> & {
   defaultExpanded?:boolean
-  running:boolean, startedAt?:number, turn:ExternalTurn, divider?:string|false, spaced:boolean, reply:boolean, latest:boolean
+  running:boolean, startedAt?:number, turn:ExternalTurn, divider?:string|false, spaced:boolean, latest:boolean
 }
-const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,session,driver,agent,tasks,process,replace,onLink,divider,spaced,reply,latest,defaultExpanded}:RecordedProps){
+const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,session,driver,agent,tasks,process,replace,onLink,divider,spaced,latest,defaultExpanded}:RecordedProps){
   async function earlier(indices:number[],display:Parameters<typeof withEarlierSteps>[3]){
     const {turn:loaded,missing}=await withEarlierSteps(turn,indices,process,display)
     if(loaded!==turn)replace(loaded)
@@ -64,7 +64,7 @@ const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,ses
       <Process client={client} session={session} routeId={driver} turn={externalTurn(turn)} running={running && !follow?.blocked} startedAt={startedAt} onLink={onLink} agent={agent}
         historical={!latest} defaultExpanded={defaultExpanded}
         deliveries={turn.deliveries?.map(item=><Delivery key={item.index} client={client} session={session} item={item}/>)}
-        earlier={turn.omittedProcess?earlier:undefined} reply={reply} tasks={tasks}/>
+        earlier={turn.omittedProcess?earlier:undefined} tasks={tasks}/>
       {latest && follow?.blocked && turn.status==='completed' && <View style={{gap:10,borderWidth:0.5,borderColor:colors.line,borderRadius:14,padding:14}}>
         {!!follow.recap && <Text selectable style={s.caption}>{follow.recap}</Text>}
         <Text selectable style={[s.text,{fontWeight:'600'}]}>{follow.title}</Text>
@@ -76,7 +76,7 @@ const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,ses
     </Turn>
   </MessageBoundary>
 },(a,b)=>a.turn===b.turn && a.running===b.running && a.startedAt===b.startedAt && a.revision===b.revision && a.tasks===b.tasks && a.divider===b.divider && a.spaced===b.spaced &&
-  a.defaultExpanded===b.defaultExpanded && a.latest===b.latest && a.reply===b.reply && a.session===b.session && a.driver===b.driver && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
+  a.defaultExpanded===b.defaultExpanded && a.latest===b.latest && a.session===b.session && a.driver===b.driver && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
 
 export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,refreshing,pending,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink,watched}:Props) {
   const position=useRef<ReadingPosition>({}).current
@@ -98,14 +98,13 @@ export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,
   },[needsPage,turns[0]?.number,client.online])
   const last=turns.at(-1)
   const running=!pending && (last?.status==='running' || !!live?.active)
-  const reply=turns.findLast(t=>!!t.answer) ?? last
   const latest=[last?.number,last?.answer?.length,last?.processCount,last?.status].join('/')
   let previous:number|undefined
   const cells=turns.map((turn,i)=>{
     const at=turn.startedAt ?? turn.endedAt
     const divider=at!=null && timeDivider(at,previous)
     previous=turn.endedAt ?? at ?? previous
-    return <RecordedCell revision={revision} driver={driver} key={turn.number} turn={turn} divider={divider} spaced={!!i} reply={turn===reply} latest={turn===last}
+    return <RecordedCell revision={revision} driver={driver} key={turn.number} turn={turn} divider={divider} spaced={!!i} latest={turn===last}
       defaultExpanded={watched?.has(turn.number)}
       running={turn===last && running} startedAt={turn===last ? live?.startedAt : undefined}
       tasks={turn===last && !pending?tasks:undefined} client={client} session={session} agent={agent} onLink={onLink}

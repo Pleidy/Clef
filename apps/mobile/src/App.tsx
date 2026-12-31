@@ -229,7 +229,7 @@ function Screens() {
   const ephemeral=useCallback(()=>{
     if(client.current)return client.beginEphemeral()
     if(direct.temporary)return direct.open(direct.temporary)
-    if(direct.defaultModel)return direct.create(direct.defaultModel.id,true)
+    if(direct.defaultModel)return direct.create(direct.defaultModel.id,true,direct.resolveChoice('ephemeral'))
     Alert.alert('临时会话','请先配置模型服务或配对电脑。',[
       {text:'去配置模型服务',onPress:configure},{text:'去配对电脑',onPress:pair},{text:'取消',style:'cancel'},
     ])
@@ -321,7 +321,7 @@ function Screens() {
     </KeyboardPadding>:previewChat ? <ScrollView contentContainerStyle={s.content}><ChatPreview chat={previewChat}/></ScrollView> :
     selected?.external ? <ExternalChat childrenButton={childrenButton} tasks={tasks} top={top} own={own} parentButton={parentButton} connection={()=>showConnection(true)} onLink={onLink} key={selected.session} client={client} session={selected}/> :
     selected && client.timeline ? <>
-      <Task onInsert={focusComposer} bars={{top,bottom}} tasks={tasks} onLink={onLink} key={selected.session} client={client} session={selected} tools={openTools}/>
+      <Task bars={{top,bottom}} tasks={tasks} onLink={onLink} key={selected.session} client={client} session={selected} tools={openTools}/>
       <Dock top={top} measure={measureBottom}>{composer}</Dock>
     </> : chatting && <KeyboardPadding style={{flex:1}} bottom={safe.bottom}>{composer}</KeyboardPadding>}
     {alert && <Pressable style={[s.row,{position:'absolute',top:floating?top:safe.top,left:12,right:12,minHeight:48,zIndex:4,padding:10,borderRadius:12,backgroundColor:colors.selection}]}

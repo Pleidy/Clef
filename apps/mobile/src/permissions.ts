@@ -1,5 +1,5 @@
 import { CHAT_APPROVAL_MODES, DEFAULT_CHAT_APPROVAL, type Catalog, type ChatApprovalMode, type Execution } from '@clef/contracts'
-import type { Draft, Session } from './tasks'
+import type { Draft, SavedModel, Session } from './tasks'
 import { chooseEffort } from '@clef/client-runtime'
 import { currentModel } from './models'
 
@@ -18,25 +18,26 @@ export function permissionLabel(value?: string) {
 }
 
 // Saved drafts from older clients can contain an automatically selected profile.
-// Only a profile selected in this draft may opt a new chat into its instructions.
-export function composerExecution(catalog: Catalog, draft: Draft, session?: Session): Execution | undefined {
+// Only an explicitly selected profile may opt a new chat into its instructions.
+export function composerExecution(catalog: Catalog, draft: Draft, session?: Session, remembered?: SavedModel): Execution | undefined {
   const { profiles, routes } = catalog
-  const saved = draft.execution
+  const { execution: saved, selectedProfile, requestedPermission } =
+    !session && !draft.execution && remembered?.execution ? remembered : draft
   if (session) {
     if (!draft.override || !saved) return session.execution
-    return { ...saved, permissionMode: draft.requestedPermission ?? session.execution?.permissionMode }
+    return { ...saved, permissionMode: requestedPermission ?? session.execution?.permissionMode }
   }
-  const available = saved && (!saved.profile || draft.selectedProfile === saved.profile) &&
+  const available = saved && (!saved.profile || selectedProfile === saved.profile) &&
     profiles.some(p => p.routeId === saved.routeId && p.profile === saved.profile &&
       ((p.model === saved.model && p.serviceId === saved.serviceId) ||
        routes?.some(r => r.id === saved.routeId && (!r.models || r.models.some(m => m.id === saved.model && m.serviceId === saved.serviceId)))))
   const base = available ? saved : profiles.find(p => !p.profile && p.routeId === saved?.routeId)
     ?? profiles.find(p => !p.profile) ?? profiles[0]
   if (!base) return
-  const choice = CHAT_APPROVAL_MODES.find(mode => mode === draft.requestedPermission)
+  const choice = CHAT_APPROVAL_MODES.find(mode => mode === requestedPermission)
   const template = profiles.find(p => p.routeId === base.routeId && p.profile === base.profile)
   const restricted = template?.permissionMode === 'plan' || template?.permissionMode === 'read-only'
-  const preset = base.profile && draft.selectedProfile === base.profile ? template?.permissionMode : undefined
+  const preset = base.profile && selectedProfile === base.profile ? template?.permissionMode : undefined
   const sameModel = template?.model === base.model && template?.serviceId === base.serviceId
   const route = routes?.find(r => r.id === base.routeId)
   const model = currentModel(route, base)

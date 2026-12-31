@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { PhoneService } from '@clef/contracts'
 import type { Client } from './client'
-import { addModels, preferModel, serviceHostname, serviceId, serviceKey, testDirect, visibleModels, type Direct } from './direct'
+import { addModels, normalizeHiddenModels, preferModel, serviceHostname, serviceId, serviceKey,
+  shownModels, testDirect, toggleModelVisibility, visibleModels, type Direct } from './direct'
 import { KeyboardPadding } from './Motion'
 import { Option, Sheet } from './Sheet'
 import { colors } from './theme'
@@ -43,6 +44,7 @@ export function DirectModelSettings({direct,client,back}:Props){
         <View style={card}>
           {direct.models.map((m,index)=>{
             const host=serviceHostname(m.baseUrl)
+            const shown=shownModels(m)
             const logo=m.protocol==='anthropic-messages'?require('../assets/avatars/claude.png'):
               host.includes('openai.com') || /openai/i.test(m.name)?require('../assets/avatars/codex.png'):undefined
             return <Pressable key={m.id} onPress={()=>select(m)} style={[s.row,{height:76,paddingHorizontal:15,gap:13}]}>
@@ -60,7 +62,7 @@ export function DirectModelSettings({direct,client,back}:Props){
                   <Text style={[s.badge,{backgroundColor:colors.folder}]}>{protocols[m.protocol].replace('OpenAI ','')}</Text>
                   {m.isDefault && <Text style={[s.badge,{backgroundColor:colors.selection,color:colors.green}]}>默认</Text>}
                 </View>
-                <Text numberOfLines={1} style={s.caption}>{host} · {m.models.length} 个模型 · {m.hasKey?'密钥就绪':m.hasRemoteKey?'未同步密钥':'未配置密钥'}</Text>
+                <Text numberOfLines={1} style={s.caption}>{host} · {shown.length<m.models.length?'已选 '+shown.length+'/':''}{m.models.length} 个模型 · {m.hasKey?'密钥就绪':m.hasRemoteKey?'未同步密钥':'未配置密钥'}</Text>
               </View>
               <Icon name="chevron.right" size={12} color={colors.dim}/>
             </Pressable>
@@ -87,6 +89,17 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
   const modelTop=useRef(0)
   const {id,name,protocol,credentialType,baseUrl,models}=draft
   const saved=direct.models.find(m=>m.id===id)
+  const [hidden,setHidden]=useState(saved?.hiddenModels ?? [])
+  const [selectedOnly,filter]=useState(false)
+  const [warning,warn]=useState(false)
+  useEffect(()=>{
+    if(!warning)return
+    const timer=setTimeout(()=>warn(false),1500)
+    return ()=>clearTimeout(timer)
+  },[warning])
+  const shown=shownModels({models,hiddenModels:hidden})
+  const list=selectedOnly?shown:models
+  const visibilityChanged=hidden.length!==(saved?.hiddenModels?.length ?? 0) || hidden.some(id=>!saved?.hiddenModels?.includes(id))
   const remote=saved?.source==='sync'
   const control=client.online && client.supportsServices && client.canDecide && (!remote || saved.host===client.current?.host)
   const editable=!remote || control
@@ -94,7 +107,20 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
   const valid=PhoneService.safeParse({id,name,protocol,credentialType,baseUrl:baseUrl.trim(),models})
   const service=valid.success?valid.data:undefined
   const ready=!!service?.models.length && !busy
+  const canSave=ready && (editable || visibilityChanged || !!secret)
+  function save(){
+    if(visibilityChanged && !secret && (!editable || draft===initial)){
+      direct.setHiddenModels(id,hidden)
+      back()
+    }else void perform('save')
+  }
+  function toggle(model:string){
+    const next=toggleModelVisibility(models,hidden,model)
+    if(next===hidden)return warn(true)
+    setHidden(next)
+  }
   function edit(fields:Partial<PhoneService>){
+    if(fields.models)setHidden(normalizeHiddenModels(fields.models,hidden) ?? [])
     setDraft({...draft,...fields})
     setTest('未测试')
   }
@@ -126,7 +152,7 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
         }else if(action==='sync'||remote && control){
           await client.tool({kind:'saveService',service})
         }
-        await direct.saveModel(service,token)
+        await direct.saveModel(service,token,hidden)
       }
       back()
     }catch(e){
@@ -146,8 +172,8 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
     <View style={nav}>
       <Tap style={backButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
       <Text numberOfLines={1} style={[s.navTitle,{flex:1}]}>{name.trim() || (saved?'编辑服务':'添加服务')}</Text>
-      <Tap style={s.navButton} disabled={!ready} onPress={()=>perform('save')}>
-        <Text style={{fontSize:16,fontWeight:'600',color:ready?colors.green:colors.dim}}>保存</Text>
+      <Tap style={s.navButton} disabled={!canSave} onPress={save}>
+        <Text style={{fontSize:16,fontWeight:'600',color:canSave?colors.green:colors.dim}}>保存</Text>
       </Tap>
     </View>
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
@@ -184,7 +210,13 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
         {actionRow('test','waveform.path.ecg','测试连接',test)}
       </View>
       <View style={heading} onLayout={e=>{modelTop.current=e.nativeEvent.layout.y}}>
-        <Text style={section}>可用模型 · {models.length}</Text>
+        <Text style={section}>可用模型 · {hidden.length?shown.length+'/':''}{models.length}</Text>
+        <Tap style={{justifyContent:'center',height:40}} onPress={()=>filter(!selectedOnly)}>
+          <Text style={{fontSize:13,color:colors.blue}}>{selectedOnly?'全部':'仅看已选'}</Text>
+        </Tap>
+        {!!hidden.length && <Tap style={{justifyContent:'center',height:40}} onPress={()=>setHidden([])}>
+          <Text style={{fontSize:13,color:colors.blue}}>全选</Text>
+        </Tap>}
         <Tap style={[s.row,{gap:4,height:40}]} disabled={!editable} onPress={()=>{enter('');show('添加模型')}}>
           <Icon name="plus" size={15} color={editable?colors.blue:colors.dim}/>
           <Text style={{fontSize:14,color:editable?colors.blue:colors.dim}}>添加</Text>
@@ -198,23 +230,29 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
             placeholder={'搜索 '+models.length+' 个模型…'} placeholderTextColor={colors.subtitle} autoCapitalize="none"
             autoCorrect={false} style={{flex:1,fontSize:14,color:colors.ink,paddingVertical:0}}/>
         </View>
-        {visibleModels(models,query,expanded).map((model,index)=>
-          <Pressable key={model} disabled={!editable} style={[row,{height:42},index>0 && divider]}
-            accessibilityHint={editable && models.length>1?'轻点设为默认，长按移除':undefined}
-            onPress={()=>{
-              edit({models:preferModel(models,model)})
-              if(expanded || query.trim())scroll.current?.scrollTo({y:modelTop.current})
-            }}
-            onLongPress={models.length>1?()=>Alert.alert('移除模型？',model,[{text:'取消',style:'cancel'},
-              {text:'移除',style:'destructive',onPress:()=>edit({models:models.filter(id=>id!==model)})}]):undefined}>
-            <Text numberOfLines={1} style={{flex:1,fontSize:15,color:colors.ink}}>{model}</Text>
-            {model===models[0] && <>
-              <Text style={[s.caption,{color:colors.green}]}>默认</Text>
-              <Icon name="checkmark" size={15} color={colors.green}/>
-            </>}
-          </Pressable>)}
-        {!query.trim() && models.length>4 && <Pressable style={[row,divider,{height:43,justifyContent:'center',gap:7}]} onPress={()=>expand(!expanded)}>
-          <Text style={{fontSize:14,color:colors.blue}}>{expanded?'收起模型列表':'展开全部 '+models.length+' 个模型'}</Text>
+        {visibleModels(list,query,expanded).map((model,index)=>{
+          const checked=!hidden.includes(model)
+          return <View key={model} style={[row,{height:42,gap:0},index>0 && divider]}>
+            <Tap accessibilityRole="checkbox" accessibilityLabel={model} accessibilityState={{checked}}
+              style={{width:34,height:42,justifyContent:'center'}} onPress={()=>toggle(model)}>
+              <Icon name={checked?'checkmark.circle.fill':'circle'} size={20} color={checked?colors.green:colors.dim}/>
+            </Tap>
+            <Pressable disabled={!editable} style={[s.row,{flex:1,height:42}]}
+              accessibilityHint={editable && models.length>1?'轻点设为默认，长按移除':undefined}
+              onPress={()=>{
+                edit({models:preferModel(models,model)})
+                if(!checked)setHidden(hidden.filter(id=>id!==model))
+                if(expanded || query.trim())scroll.current?.scrollTo({y:modelTop.current})
+              }}
+              onLongPress={models.length>1?()=>Alert.alert('移除模型？',model,[{text:'取消',style:'cancel'},
+                {text:'移除',style:'destructive',onPress:()=>edit({models:models.filter(id=>id!==model)})}]):undefined}>
+              <Text numberOfLines={1} style={{flex:1,fontSize:15,color:checked?colors.ink:colors.muted}}>{model}</Text>
+              {model===shown[0] && <Text style={[s.caption,{color:colors.green}]}>默认</Text>}
+            </Pressable>
+          </View>
+        })}
+        {!query.trim() && list.length>4 && <Pressable style={[row,divider,{height:43,justifyContent:'center',gap:7}]} onPress={()=>expand(!expanded)}>
+          <Text style={{fontSize:14,color:colors.blue}}>{expanded?'收起模型列表':'展开全部 '+list.length+' 个模型'}</Text>
           <Icon name={expanded?'chevron.up':'chevron.down'} size={12} color={colors.blue}/>
         </Pressable>}
       </View>
@@ -224,6 +262,8 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
         <Text style={[s.text,{color:colors.red}]}>删除服务</Text>
       </Tap>}
     </ScrollView>
+    {warning && <Text accessibilityLiveRegion="polite" style={[s.caption,{position:'absolute',bottom:24,alignSelf:'center',
+      padding:10,borderRadius:10,overflow:'hidden',backgroundColor:colors.rail}]}>至少保留一个展示模型</Text>}
     {sheet==='协议' && <Sheet title="协议" close={()=>show(undefined)} done={()=>show(undefined)}>
       {(Object.keys(protocols) as PhoneService['protocol'][]).map(key=>
         <Option key={key} title={protocols[key]} selected={protocol===key} onPress={()=>{

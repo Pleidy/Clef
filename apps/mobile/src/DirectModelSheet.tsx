@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Switch, Text, TextInput, View } from 'react-native'
 import { chooseEffort } from '@clef/client-runtime'
 import type { Client } from './client'
-import { directModelCapability, fetchDirectCapabilities, serviceHostname, visibleModels, type Direct, type DirectChoice, type DirectModel } from './direct'
+import { defaultServiceModel, directModelCapability, fetchDirectCapabilities, serviceHostname, shownModels, visibleModels, type Direct, type DirectChoice, type DirectModel } from './direct'
 import { EffortSlider } from './ModelSheet'
 import { useDismissal } from './Motion'
 import { Option, Sheet } from './Sheet'
@@ -33,7 +33,7 @@ export function DirectModelSheet({client,direct,initial,close,apply,mac,settings
     levels.includes(pending.effort ?? '')?pending.effort:undefined
   const draft:DirectChoice={id:service.id,model:pending.model,effort,fast:cap.fast && pending.fast}
   const back=()=>{open(undefined);search('')}
-  function select(next:DirectModel,model=next.models[0],reset=false){
+  function select(next:DirectModel,model=defaultServiceModel(next)!,reset=false){
     setDraft({id:next.id,model,autoEffort:true,effort:!reset && next.id===draft.id?draft.effort:undefined,
       fast:!reset && draft.fast})
     back()
@@ -43,22 +43,23 @@ export function DirectModelSheet({client,direct,initial,close,apply,mac,settings
   const settingsButton=<Tap style={tool} onPress={configure}>
     <Icon name="gearshape" size={15} color={colors.blue}/><Text style={[s.muted,{color:colors.blue}]}>模型服务设置</Text>
   </Tap>
-  const filtered=visibleModels(service.models,query,true)
+  const models=shownModels(service)
+  const filtered=visibleModels(models,query,true)
   return <Sheet modal={modal} title={page==='模型服务'?page:'选择模型'} close={close} back={page?back:undefined}
     height={page==='模型'?'86%':undefined}
-    detail={page==='模型' && <Text style={[s.caption,{textAlign:'center',marginTop:-6,marginBottom:9}]}>{service.name} · {service.models.length} 个模型</Text>}
+    detail={page==='模型' && <Text style={[s.caption,{textAlign:'center',marginTop:-6,marginBottom:9}]}>{service.name} · {models.length} 个模型</Text>}
     done={page?undefined:()=>dismiss(()=>{close();apply(draft)})}>
     {page==='模型服务'?<>
       <View style={[s.group,{paddingVertical:6}]}>
         {direct.models.filter(m=>m.hasKey).map(m=><Option key={m.id} title={m.name} selected={service.id===m.id}
-          detail={`${serviceHostname(m.baseUrl)} · ${m.models.length} 个模型`} onPress={()=>m.id===service.id?back():select(m)}/>)}
+          detail={`${serviceHostname(m.baseUrl)} · ${shownModels(m).length} 个模型`} onPress={()=>m.id===service.id?back():select(m)}/>)}
       </View>
       <View style={{alignSelf:'center'}}>{settingsButton}</View>
     </>:page==='模型'?<>
       <View style={[s.row,{backgroundColor:colors.surface,borderRadius:10,paddingHorizontal:13,gap:6,marginBottom:14}]}>
         <Icon name="magnifyingglass" size={16} color={colors.muted}/>
         <TextInput style={[s.field,{flex:1,height:40,fontSize:15}]} placeholderTextColor={colors.muted}
-          placeholder={`搜索 ${service.name} 的 ${service.models.length} 个模型…`} autoCorrect={false} autoCapitalize="none"
+          placeholder={`搜索 ${service.name} 的 ${models.length} 个模型…`} autoCorrect={false} autoCapitalize="none"
           clearButtonMode="while-editing" value={query} onChangeText={search}/>
       </View>
       {filtered.length?<View style={[s.group,{paddingVertical:6}]}>

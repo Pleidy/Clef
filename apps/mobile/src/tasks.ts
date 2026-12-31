@@ -5,6 +5,8 @@ import type { ListView } from './session-list'
 export type Session = PhoneSummary['sessions'][number]
 export type Photo = { name?: string; revision?: string; file: string, size: number, extension: Extract<Upload['part'], { kind: 'begin' }>['extension'] }
 export type Permission = Extract<Command['body'], { kind: 'resume' }>['requestedPermission']
+export type SessionBucket = 'ephemeral' | 'chat' | 'task'
+export type SavedModel = { execution: Execution, selectedProfile?: string, requestedPermission?: Permission }
 export type Draft = { selectedProfile?: string, requestedPermission?: Permission, override?: boolean, text: string, project?: string, execution?: Execution, photos?: Photo[] }
 export type Message = {
   retryQueued?: boolean, mode?: 'queue' | 'steer', failedFile?: number, id: string, key: string, draft: Draft, attempt?: string, sent: boolean, failure?: string, attachments?: string[]
@@ -14,6 +16,7 @@ export type SavedChat = {
   lines:{user?:string,answer?:string}[]
 }
 export type Local = {
+  lastModel?: Partial<Record<SessionBucket, SavedModel>>
   autoCollapse?: boolean
   ephemeralIds?: string[] // Retained parent first, then its children.
   ephemeralOp?: string
@@ -80,7 +83,7 @@ export function routeName(catalog: Catalog, id: string) {
   return builtins[id] ?? route?.name ??
     (/^[0-9a-f-]{32,}$/i.test(id) ? '自定义执行端' : id)
 }
-export const launchKey = (project?: string) => 'new:' + (project ?? '')
+export const launchKey = (project?: string, chat = false) => (chat ? 'chat:' : 'new:') + (project ?? '')
 export const isolation = { project: '项目目录', shared: '共享目录', worktree: '独立工作树' }
 export function policy(project: Catalog['projects'][number]) {
   if (project.isolation && project.isolation !== 'auto') return isolation[project.isolation]

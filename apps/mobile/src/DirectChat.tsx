@@ -3,19 +3,21 @@ import { Alert, Image, Keyboard, Pressable, Text, TextInput, View } from 'react-
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from 'expo-image-picker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Client } from './client'
-import { directModelCapability, type Direct, type DirectChoice, type DirectModel, type LocalChat } from './direct'
+import { defaultServiceModel, directModelCapability, type Direct, type DirectMessage, type DirectChoice, type DirectModel, type LocalChat } from './direct'
 import { Avatar } from './Avatar'
 import { ComposerCard } from './ComposerCard'
 import { DirectModelSheet } from './DirectModelSheet'
 import { EphemeralChat } from './EphemeralChat'
 import { Response } from './Markdown'
-import { Prompt, ReplyBody, ReplyFooter } from './MessageTools'
+import { MessageActions } from './ChatMenus'
+import { useDismissal } from './Motion'
+import { Prompt, ReplyBody, ReplyFooter, useCopy, type MessageMenu } from './MessageTools'
 import { Reader } from './Reader'
 import { Running } from './Running'
-import { Option, Sheet } from './Sheet'
+import { anchorAt, MenuItem, Option, Sheet } from './Sheet'
 import { colors } from './theme'
 import { Icon, s, Tap } from './ui'
-import { composerInset } from './layout'
+import { composerInset, type MessageAnchor } from './layout'
 
 export function deleteDirect(direct:Direct,chat:LocalChat){
   Alert.alert('永久删除会话？',chat.title,[{text:'取消',style:'cancel'},{text:'删除',style:'destructive',onPress:()=>direct.remove(chat)}])
@@ -27,30 +29,52 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
   const [text,edit]=useState('')
   const [photo,attach]=useState<string>()
   const [menu,show]=useState('')
+  const [popup,setPopup]=useState<{message:DirectMessage,anchor?:MessageAnchor}>()
+  const {modal,dismiss}=useDismissal()
+  const {copy,notice}=useCopy()
   const input=useRef<React.ComponentRef<typeof TextInput>>(null)
   const position=useRef({}).current
   const [history]=useState(()=>new Set(chat?.messages.filter(m=>m.role==='assistant').map(m=>m.id)))
   const safe=useSafeAreaInsets()
   const selection=chat ?? (selected?.id===model?.id?selected:undefined)
   const current=selection?.model && model?.models.includes(selection.model)?selection:undefined
-  const name=current?.model ?? model?.models[0]
+  const name=current?.model ?? (model && defaultServiceModel(model))
   const {effort,fast}=current ?? {}
   const showFast=fast && model && name && directModelCapability(model,name,client.local.catalog,direct.capabilities.get(model.id)).fast
-  const initial=model?.hasKey && name?{id:model.id,model:name,effort,fast}:
-    direct.defaultModel && {id:direct.defaultModel.id,model:direct.defaultModel.models[0]}
+  const bucket=chat && chat===direct.temporary?'ephemeral':'chat'
+  const choice=model?.hasKey && name?{id:model.id,model:name,effort,fast}:undefined
+  const fallback=direct.defaultModel
+  const initial=choice ?? (fallback && {id:fallback.id,model:defaultServiceModel(fallback)!})
   const request=chat && direct.requests.get(chat.id)
   const close=()=>show('')
   const back=()=>direct.open()
+  const onMenu=(message:DirectMessage):MessageMenu=>(_,event,bubble)=>{
+    setPopup({message,anchor:{message:event?anchorAt(event):{x:24,y:120},bubble}})
+  }
+  function confirmRollback(message:DirectMessage){
+    if(!chat)return
+    const previous=chat.messages[chat.messages.indexOf(message)-1]
+    const targetId=message.role==='assistant' && previous?.role==='user'?previous.id:message.id
+    Alert.alert('回退到此处？','将删除此条及之后的对话记录。',[
+      {text:'取消',style:'cancel'},{text:'回退',style:'destructive',onPress:()=>{
+        const removed=direct.rollback(chat,targetId)
+        if(removed?.role==='user' && removed.text && !text.trim())edit(removed.text)
+      }},
+    ])
+  }
   function apply(choice:DirectChoice){
     if(!chat)return choose?.(choice)
+    direct.remember(bucket,choice)
     chat.modelId=choice.id
     chat.model=choice.model
     chat.effort=choice.effort
     chat.fast=choice.fast
     direct.save(chat)
   }
-  function send(){
+  function send(retry=false){
     if(!model)return
+    if(choice)direct.remember(bucket,choice)
+    if(retry && chat)return void direct.send(chat,model)
     Keyboard.dismiss()
     const target=chat ?? direct.create(model.id)
     target.model=name
@@ -68,7 +92,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
     if(!image.canceled)attach(image.assets[0].base64!)
   }
   return <>
-    {chat && (chat===direct.temporary?<EphemeralChat back={back} reset={()=>direct.create(chat.modelId,true)}/>:
+    {chat && (chat===direct.temporary?<EphemeralChat back={back} reset={()=>direct.create(chat.modelId,true,direct.resolveChoice('ephemeral'))}/>:
       <View style={[s.top,{paddingHorizontal:8}]}>
         <Tap style={s.navButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
         <Text style={[s.navTitle,{flex:1}]} numberOfLines={1}>{chat.title}</Text>
@@ -76,18 +100,19 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
       </View>)}
     {chat?<Reader position={position} latest={chat.messages.at(-1)?.id ?? ''}>
       {chat.messages.map(m=>m.role==='user'?<View key={m.id} style={{gap:6}}>
-        {m.images?.map((data,i)=><Image key={i} source={{uri:'data:image/jpeg;base64,'+data}}
-          style={{width:160,height:160,borderRadius:8,alignSelf:'flex-end'}}/>)}
-        {!!m.text && <Prompt id={m.id} text={m.text}/>}
+        {m.images?.map((data,i)=><Pressable key={i} style={{alignSelf:'flex-end'}} onLongPress={e=>onMenu(m)(m.text,e)}>
+          <Image source={{uri:'data:image/jpeg;base64,'+data}} style={{width:160,height:160,borderRadius:8}}/>
+        </Pressable>)}
+        {!!m.text && <Prompt id={m.id} text={m.text} onMenu={onMenu(m)}/>}
         {!!m.error && <View style={[s.row,{alignItems:'center'}]}>
           <Text style={[s.caption,{flex:1,textAlign:'right'}]}>{m.error}</Text>
-          {m===chat.messages.at(-1) && model && <Tap style={s.tap} onPress={()=>void direct.send(chat,model)}><Text style={s.kicker}>重试</Text></Tap>}
+          {m===chat.messages.at(-1) && model && <Tap style={s.tap} onPress={()=>send(true)}><Text style={s.kicker}>重试</Text></Tap>}
         </View>}
       </View>:<View key={m.id} style={{gap:6}}>
         <View style={[s.row,{gap:7}]}><Avatar size={26} route={model?.protocol==='anthropic-messages'?'claude':model?.name}/>
           <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model?model.name+' · '+name:'模型服务'}</Text></View>
-        <ReplyBody id={m.id} text={m.text} defaultExpanded={!history.has(m.id)}><Response text={m.text}/></ReplyBody>
-        <ReplyFooter text={m.text} endedAt={m.createdAt} actions={{insert:()=>{edit(t=>[t,m.text].filter(Boolean).join('\n'));input.current?.focus()}}}/>
+        <ReplyBody id={m.id} text={m.text} defaultExpanded={!history.has(m.id)}><Response text={m.text} onMenu={onMenu(m)}/></ReplyBody>
+        <ReplyFooter text={m.text} endedAt={m.createdAt} actions={{rollback:()=>confirmRollback(m)}}/>
       </View>)}
       {request && <Running key="running" label="思考中"/>}
     </Reader>:<>
@@ -101,8 +126,9 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
       </View>
     </>}
     <View style={{backgroundColor:colors.rail,paddingBottom:chat?composerInset(safe.bottom):0}}>
+      {!!notice && <Text style={s.caption} accessibilityLiveRegion="polite">{notice}</Text>}
       <ComposerCard client={client} id={chat?.id ?? 'direct'} direct input={input} connection={settings}
-        stopDirect={request?()=>request.abort():undefined} disabled={!model?.hasKey || !name || !text.trim() && !photo} send={send}
+        stopDirect={request?()=>request.abort():undefined} disabled={!model?.hasKey || !name || !text.trim() && !photo} send={()=>send()}
         field={{value:text,placeholder:'发消息…',onChangeText:edit}}
         attachments={photo && <Pressable accessibilityLabel="移除图片" onPress={()=>attach(undefined)} style={{alignSelf:'flex-start'}}>
           <Image source={{uri:'data:image/jpeg;base64,'+photo}} style={[s.draft,{width:68}]}/>
@@ -117,6 +143,15 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
         </Tap>
       </ComposerCard>
     </View>
+    {popup && <Sheet title={popup.anchor?'消息选项':'选择文字'} modal={modal} anchor={popup.anchor} full={!popup.anchor} close={()=>setPopup(undefined)}>
+      {popup.anchor?<MessageActions copy={popup.message.text?()=>{setPopup(undefined);void copy(popup.message.text)}:undefined}
+        select={()=>setPopup({message:popup.message})}>
+        <MenuItem icon="arrow.uturn.backward" title="回退" danger onPress={()=>dismiss(()=>{
+          setPopup(undefined)
+          confirmRollback(popup.message)
+        })}/>
+      </MessageActions>:<Text selectable style={s.text}>{popup.message.text}</Text>}
+    </Sheet>}
     {menu==='选择模型' && initial?<DirectModelSheet client={client} direct={direct} initial={initial}
       close={close} apply={apply} mac={mac} settings={settings}/>:!!menu && <Sheet title={menu} close={close}>
       {menu==='添加图片'?<>

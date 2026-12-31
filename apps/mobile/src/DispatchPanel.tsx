@@ -75,7 +75,7 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
         {!!turn.user && <Prompt id={turn.id} text={turn.user}/>}
       </View>
       <Process key={turn.id} client={client} session={client.selected!} routeId={info.routeId} model={info.model}
-        turn={turn} activity={activity} running={running} startedAt={task.startedAt} reply/>
+        turn={turn} activity={activity} running={running} startedAt={task.startedAt}/>
     </Reader>
     <Dock top={top} measure={measureBottom}>
     <Glass style={{gap:8,padding:12}}>

@@ -1,12 +1,12 @@
 import { exceedsLines, timeDivider } from './conversation'
 import { Avatar } from './Avatar'
 import { createContext, type Ref, type ReactNode, useContext, useEffect, useState, useRef, useCallback } from 'react'
-import { Pressable, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
+import { Pressable, Text, View, useColorScheme, useWindowDimensions, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Sheet, anchorAt } from './Sheet'
 import { MessageActions } from './ChatMenus'
-import { colors, sizes } from './theme'
+import { colors, dark, light, sizes } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 import { promptText } from './reading'
 import { fileSections, type BubbleFrame, type MessageAnchor } from './layout'
@@ -69,14 +69,11 @@ export function messageActions(menu?:(e?:GestureResponderEvent)=>void) {
     onAccessibilityAction:()=>menu()} : {selectable:true}
 }
 
-export type ReplyActions={select?():void,insert?():void,diff?():void,fork?():void,rollback?():void}
+export type ReplyActions={diff?():void,fork?():void,rollback?():void}
 export function ReplyFooter({text,endedAt,actions={}}:{text:string,endedAt?:number,actions?:ReplyActions}) {
   const {copy,notice}=useCopy()
-  const [select,show]=useState(false)
   const buttons=[
     ['复制',notice==='已复制'?'checkmark':'doc.on.doc',()=>copy(text)],
-    ['选字','textformat',actions.select ?? (()=>show(true))],
-    ['填入','square.and.pencil',actions.insert],
     ['差异','doc.badge.plus',actions.diff],
     ['分支','arrow.triangle.branch',actions.fork],
     ['回退','arrow.uturn.backward',actions.rollback],
@@ -88,7 +85,6 @@ export function ReplyFooter({text,endedAt,actions={}}:{text:string,endedAt?:numb
     </Pressable>)}
     {endedAt!=null && <Text style={{fontSize:12,color:colors.muted}}>{timeDivider(endedAt)}</Text>}
     {!!notice && <Text accessibilityLiveRegion="polite" style={s.caption}>{notice}</Text>}
-    {select && <Sheet full title="选择文字" close={()=>show(false)}><Text selectable style={s.text}>{text}</Text></Sheet>}
   </View>
 }
 
@@ -104,6 +100,7 @@ export function ReplyBody({id,text,children,defaultExpanded,compact,header,deliv
   const [full,toggle]=useDisclosure('reply/'+id,defaultExpanded)
   const long=exceedsLines(text,10,(contentWidth-24)/fontScale)
   const collapsed=long && !full
+  const bg=useColorScheme()==='dark'?dark.surface:light.surface
   return <Pressable accessible={false} disabled={!collapsed} onPress={collapsed?toggle:undefined}
     style={[{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:9,gap:6},
       compact?{alignSelf:'flex-start',maxWidth:contentWidth}:{width:contentWidth}]}>
@@ -111,10 +108,13 @@ export function ReplyBody({id,text,children,defaultExpanded,compact,header,deliv
     <View ref={resultRef} collapsable={false} style={{gap:8}}>
       {deliveries}
       {children && <ExpandReply.Provider value={collapsed?toggle:undefined}>
-        <View style={[{gap:8},collapsed && {maxHeight:252*fontScale,overflow:'hidden'}]}>{children}</View>
+        <View style={[{gap:8},collapsed && {maxHeight:252*fontScale,overflow:'hidden'}]}>
+          {children}
+          {collapsed && <View pointerEvents="none" style={{position:'absolute',left:0,right:0,bottom:0,height:42,
+            backgroundImage:'linear-gradient(to bottom, '+bg+'00, '+bg+'d8 65%, '+bg+')'}}/>}
+        </View>
       </ExpandReply.Provider>}
       {long && <View>
-        {collapsed && <Text style={s.summary}>...</Text>}
         <Pressable accessibilityRole="button" accessibilityState={{expanded:full}}
           style={[s.row,{alignSelf:'flex-start',gap:4,minHeight:30}]} onPress={toggle}>
           <Text style={s.summary}>{full?'收起':'展开全文'}</Text>
