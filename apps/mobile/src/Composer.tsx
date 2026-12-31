@@ -73,6 +73,10 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
   const draft = useSyncExternalStore(client.subscribeDraft,()=>drafts[key]) ?? { text: '' }
   const input = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [focused, focus] = useState(false)
+  const value = !focused && !draft.text.trim() ? '' : draft.text
+  useEffect(()=>{
+    if(value!==draft.text)client.draft(key,{...draft,text:value})
+  },[client,key,draft,value])
   const [fromAdd,setFromAdd]=useState(false)
   function showAttachments(){
     Keyboard.dismiss()
@@ -168,7 +172,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
   // The launch draft clears before the first upload finishes. The session row
   // may also arrive after the receipt, while the confirmed input is already available.
   const launching = !session && (!!client.selected || client.local.messages.some(m=>m.key===key))
-  const suggestions = !focused && !draft.text && !photos.length
+  const suggestions = !focused && !value && !photos.length
   const provider = routeName(client.local.catalog, execution?.routeId ?? session?.provider ?? '执行端')
   const strength = levels.length === 1 ? levels[0] : effort
   const permission = ephemeral && execution?.permissionMode==='read-only' ? '临时只读' : !execution?.permissionMode ? '选择权限' : execution.permissionMode === 'full-access' ? '完全访问' : permissionLabel(execution.permissionMode)
@@ -220,7 +224,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
         style={[s.navButton,{width:34,height:40}]} disabled={block || importing} onPress={adding?close:showAttachments}>
         <Icon name={adding?'xmark.circle':'plus.circle'} size={28}/></Tap>}
       field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':ephemeral?'发送临时消息…':'给 Clef 发送消息…',
-        editable:!readOnly,value:draft.text,onFocus:()=>{focus(true);close()},onBlur:()=>focus(false),onChangeText:text=>{
+        editable:!readOnly,value,onFocus:()=>{focus(true);close()},onBlur:()=>focus(false),onChangeText:text=>{
           if(client.enhanced && text===draft.text+'@'){setFromAdd(false);setSearch('');toggle('引用内容');return}
           change({text})
         }}}>

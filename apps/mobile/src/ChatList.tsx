@@ -204,15 +204,17 @@ export function ChatList({client,direct,scope,back,go,create,connection,pending=
     const {session}=latest.row
     const external=isExternal(latest.row)
     const phone=chat?.direct
-    const badge=!chat ? group.rows.length+' 个会话' : phone ? phone.model : external ? undefined :
-      [getProvider(chat.row),chat.row.execution?.model].filter(Boolean).join(' · ')
+    const badge=!chat ? group.rows.length+' 个会话' : phone ? phone.model : external ? undefined : getProvider(chat.row)
     const idle=!chat && group.key==='idle'
     const pinned=phone?.pinned ?? !!chats[session]?.pinned
     const title=chat?.title ?? group.name
     const running=chat?chat.running:group.rows.some(r=>r.running)
     const activity=activityLabel(latest)
-    const summaryText=latest.direct?.messages.at(-1)?.text || (/^(运行中|进行中|已完成|已结束)$/.test(activity)?(chat && !external ? undefined : latest.row.execution?.model):activity)
-    const subtitle=[!chat && latest.title,summaryText,chat && projects.find(p=>p.id===latest.row.projectId)?.name].filter(Boolean).join(' · ')
+    const status=/^(运行中|进行中|已完成|已结束)$/.test(activity)?undefined:activity
+    const model=latest.row.execution?.model
+    const summaryText=latest.direct?.messages.at(-1)?.text || status
+    const subtitle=(!chat ? [latest.title,summaryText ?? model] :
+      [summaryText,projects.find(p=>p.id===chat.row.projectId)?.name,!external && !phone && model]).filter(Boolean).join(' · ')
     const options = (event?:GestureResponderEvent) => {
       if(phone)return deleteDirect(direct,phone)
       if(event){

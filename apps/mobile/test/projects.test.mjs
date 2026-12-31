@@ -76,17 +76,26 @@ it('moves only visible projects with the same pin and opens new chat directly',(
   expect(renderToStaticMarkup(h(ProjectPicker,{client,labels:new Map()}))).toContain('空项目')
 })
 
-it('labels only Clef sessions with provider and model and keeps the connection line short',()=>{
+it('shows only the provider badge on Clef chats and puts the model after the project',()=>{
   const {client,render}=screen(ChatList)
   client.online=true
   client.current={name:'Mac'}
   client.local.catalog.routes=[{id:'custom',name:'OX-ocgo'}]
-  client.visibleSummary.sessions[0].execution={routeId:'custom',model:'gpt-5.4'}
-  client.visibleSummary.sessions[1].external=true
+  const [clef,external,temporary]=client.visibleSummary.sessions
+  clef.execution={routeId:'custom',model:'gpt-5.4'}
+  external.external=true
+  external.execution={routeId:'codex',model:'external-model'}
+  temporary.projectId=undefined
+  temporary.execution={routeId:'codex',model:'deepseek-v4.1-flash'}
   const html=render()
   expect(html).toContain('已连接 Mac<')
-  expect(html).toContain('OX-ocgo · gpt-5.4')
-  expect(html).not.toContain('>外部<')
+  expect(html).toContain('>OX-ocgo<')
+  expect(buttons.has('置顶项目，置顶项目 · gpt-5.4')).toBe(true)
+  expect(buttons.has('乙，deepseek-v4.1-flash')).toBe(true)
+  expect(buttons.has('甲，甲')).toBe(true)
+  expect(html).not.toMatch(/>外部<|external-model/)
+  clef.state='failed'
+  expect(render()).toContain('执行失败 · 置顶项目 · gpt-5.4')
 })
 
 it('offers existing destinations and original ownership without creating folders',()=>{

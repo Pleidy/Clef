@@ -8,9 +8,10 @@ import { useDictation } from '../src/useDictation'
 const taps = new Map()
 vi.mock('../modules/clef-remote', () => ({ nativeRemote: vi.fn() }))
 vi.mock('react-native', () => {
-  const block = ({ children }) => createElement('div', null, children)
+  const block = ({ children, style }) => createElement('div',
+    {'data-height':Array.isArray(style)?Object.assign({},...style).height:style?.height},children)
   return {
-    Animated: { Value: class {}, View: block }, ScrollView: block, TextInput: () => null, Text: block, View: block,
+    Animated: { Value: class {}, View: block }, ScrollView: block, TextInput: () => createElement('input'), Text: block, View: block,
     Alert: { alert: vi.fn() }, DynamicColorIOS: ({ light }) => light,
     useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   }
@@ -31,6 +32,15 @@ vi.mock('../src/ui', () => ({
     return createElement('button',null,accessibilityLabel)
   },
 }))
+
+it('fixes only the empty field at 40pt and lets multiline messages grow',()=>{
+  useDictation.mockReturnValue({})
+  const render=value=>renderToStaticMarkup(createElement(ComposerCard,{
+    client:{},direct:true,id:'chat',field:{value},disabled:true,
+  }))
+  expect(render('')).toContain('data-height="40"><input')
+  expect(render('一行\n二行')).not.toContain('data-height="40"><input')
+})
 
 it.each([false,true])('keeps progress out of the dock and stop inside the composer (dictation %s)', voice => {
   taps.clear()

@@ -1,4 +1,4 @@
-import { createElement } from 'react'
+import { createElement, useEffect } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRequire } from 'node:module'
 import { afterAll, expect, it, vi } from 'vitest'
@@ -9,10 +9,12 @@ const assets=createRequire(import.meta.url)
 const icon=assets.resolve('../icon.png')
 assets.cache[icon]={loaded:true,exports:1}
 afterAll(()=>{delete assets.cache[icon]})
-vi.mock('react',async importActual=>({...await importActual(),useSyncExternalStore:(_,snapshot)=>snapshot()}))
+vi.mock('react',async importActual=>({...await importActual(),useEffect:vi.fn(),useSyncExternalStore:(_,snapshot)=>snapshot()}))
 vi.mock('../src/ChatTools',()=>({}))
 vi.mock('../src/ModelSheet',()=>({}))
-vi.mock('../src/ComposerCard',()=>({ComposerCard:()=>null}))
+vi.mock('../src/ComposerCard',()=>({ComposerCard:({field})=>createElement('input',{
+  readOnly:true,value:field.value,placeholder:field.placeholder,
+})}))
 
 vi.mock('react-native',()=> {
   const block=({children,accessibilityLabel,accessibilityRole})=>
@@ -36,6 +38,19 @@ vi.mock('../src/client',()=>({}))
 vi.mock('../src/DocumentViewer',()=>({}))
 
 const photo=i=>({name:i+'.png',extension:'png',file:String(i),size:100})
+it('shows the Chat placeholder immediately and clears only whitespace in a restored draft',()=>{
+  const key='new:clef:temporary'
+  const draft={text:' \n\n',photos:[photo(1)],selectedProfile:'work'}
+  const local={catalog:{projects:[],profiles:[]},drafts:{[key]:draft},messages:[]}
+  const client={local,draft:vi.fn()}
+  useEffect.mockClear()
+  const html=renderToStaticMarkup(createElement(Composer,{client,lightChat:true,inTab:true}))
+  expect(html).toContain('placeholder="给 Clef 发送消息…"')
+  expect(html).toContain('value=""')
+  for(const [effect] of useEffect.mock.calls)effect()
+  expect(client.draft).toHaveBeenCalledWith(key,{...draft,text:''})
+})
+
 it('replaces the welcome screen with a full-width chat during the first photo send and receipt handoff',()=>{
   const file=photo(1)
   const message={key:'new:work',id:'first',draft:{photos:[file],text:'这是什么鸟'},sent:false}

@@ -57,7 +57,7 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
         style={[s.navButton,{width:34,height:40},!voice.enabled && {opacity:0.35}]} onPress={voice.start}>
         <Icon name="mic.circle" size={28}/>
       </Tap>}
-      <View style={[s.fieldBox,readOnly && {backgroundColor:colors.policy}]}>
+      <View style={[s.fieldBox,!field.value && {height:40},readOnly && {backgroundColor:colors.policy}]}>
         <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={readOnly?colors.muted:colors.dim} {...field}
           selection={voice.restore} onSelectionChange={event=>voice.select(event.nativeEvent.selection)}
           style={[s.field,readOnly && {fontSize:13,color:colors.muted}]}/>
