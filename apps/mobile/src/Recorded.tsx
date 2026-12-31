@@ -7,7 +7,8 @@ import { colors } from './theme'
 import type { ExternalLive, ExternalTurn } from '@clef/contracts'
 import type { Client } from './client'
 import { externalTurn, timeDivider, withEarlierSteps } from './conversation'
-import { Running } from './Running'
+import { routeName } from './tasks'
+import { ThinkingBubble } from './Running'
 import { Turn } from './MessageTools'
 import { Process } from './Process'
 import { Reader, type Bars } from './Reader'
@@ -98,6 +99,8 @@ export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,
   },[needsPage,turns[0]?.number,client.online])
   const last=turns.at(-1)
   const running=!pending && (last?.status==='running' || !!live?.active)
+  const row=running && !last ? client.summary.sessions.find(r=>r.session===session) : undefined
+  const provider=driver ?? row?.execution?.routeId ?? row?.provider
   const latest=[last?.number,last?.answer?.length,last?.processCount,last?.status].join('/')
   let previous:number|undefined
   const cells=turns.map((turn,i)=>{
@@ -117,6 +120,8 @@ export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,
     {cells}
     {note==='没有留下记录' ? <EmptyState key="note" compact icon="bubble.left" title={note}/> :
       !!note && <Text key="note" style={s.caption}>{note}</Text>}
-    {running && !last && <Running key="running" label="正在处理" startedAt={live?.startedAt}/>}
+    {running && !last && <ThinkingBubble key="running" route={driver}
+      title={[provider && routeName(client.local.catalog,provider),row?.execution?.model].filter(Boolean).join(' · ')}
+      label="正在处理" startedAt={live?.startedAt}/>}
   </Reader>
 }

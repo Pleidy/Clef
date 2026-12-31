@@ -224,6 +224,27 @@ it('stores the key only in SecureStore and removes it with its model',async()=>{
   expect(new Direct(()=>{}).models).toEqual([])
 })
 
+it('keeps text and photos across model mode changes and clears only the sent draft',async()=>{
+  const direct=new Direct(()=>{})
+  await direct.saveModel(config,'secret',config.models)
+  const temporary=direct.create(config.id,true)
+  const chat={text:'chat',photo:'image'}
+  const draft={text:'private',photo:'photo'}
+  direct.drafts.set('chat',chat)
+  direct.drafts.set(temporary.id,draft)
+  direct.rememberChatMode('mac')
+  direct.open()
+  direct.rememberChatMode('direct')
+  direct.open(temporary)
+  expect(direct.drafts.get(temporary.id)).toEqual(draft)
+  respond({choices:[{message:{content:'pong'}}]})
+  await direct.send(temporary,direct.models[0],draft.text,[draft.photo])
+  expect(direct.drafts.has(temporary.id)).toBe(false)
+  expect(direct.drafts.get('chat')).toEqual(chat)
+  await direct.send(direct.create(config.id),direct.models[0],chat.text,[chat.photo],'chat')
+  expect(direct.drafts.size).toBe(0)
+})
+
 it('resumes a separate temporary chat and aborts its old request on reset',async()=>{
   const direct=new Direct(()=>{})
   await direct.saveModel(config,'secret',config.models)

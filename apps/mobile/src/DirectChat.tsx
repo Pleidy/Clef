@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { Alert, Image, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from 'expo-image-picker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { Execution } from '@clef/contracts'
+import type { ApprovalMode } from './permissions'
 import type { Client } from './client'
 import { defaultServiceModel, directModelCapability, shownModels, type Direct, type DirectMessage, type DirectChoice, type DirectModel, type LocalChat } from './direct'
 import { Avatar } from './Avatar'
@@ -13,7 +15,7 @@ import { MessageActions } from './ChatMenus'
 import { useDismissal } from './Motion'
 import { Prompt, ReplyBody, ReplyFooter, useCopy, type MessageMenu } from './MessageTools'
 import { Reader } from './Reader'
-import { Running } from './Running'
+import { ThinkingBubble } from './Running'
 import { anchorAt, MenuItem, Option, Sheet } from './Sheet'
 import { colors } from './theme'
 import { Icon, s, Tap } from './ui'
@@ -23,11 +25,19 @@ export function deleteDirect(direct:Direct,chat:LocalChat){
   Alert.alert('永久删除会话？',chat.title,[{text:'取消',style:'cancel'},{text:'删除',style:'destructive',onPress:()=>direct.remove(chat)}])
 }
 
-export function DirectChat({client,direct,chat,model,selected,choose,mac,settings}:{
-  client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:DirectChoice,choose?(choice:DirectChoice):void,mac?():void,settings():void
+export function DirectChat({client,direct,chat,model,selected,choose,macInitial,macSession,switchMac,settings}:{
+  client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:DirectChoice,choose?(choice:DirectChoice):void,settings():void
+  macInitial?:Execution,macSession?:boolean,switchMac?(value:Execution,permission?:ApprovalMode):void
 }){
-  const [text,edit]=useState('')
-  const [photo,attach]=useState<string>()
+  const draftKey=chat?.id ?? 'chat'
+  const [{text,photo},setDraft]=useState(()=>direct.drafts.get(draftKey) ?? {text:''})
+  function change(fields:{text?:string,photo?:string}){
+    const draft={text,photo,...fields}
+    direct.drafts.set(draftKey,draft)
+    setDraft(draft)
+  }
+  const edit=(text:string)=>change({text})
+  const attach=(photo?:string)=>change({photo})
   const [menu,show]=useState('')
   const [popup,setPopup]=useState<{message:DirectMessage,anchor?:MessageAnchor}>()
   const {modal,dismiss}=useDismissal()
@@ -46,6 +56,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
   const fallback=direct.defaultModel
   const initial=model?.hasKey?{id:model.id,model:name,effort,fast}:fallback && {id:fallback.id,model:defaultServiceModel(fallback)}
   const request=chat && direct.requests.get(chat.id)
+  const route=model?.protocol==='anthropic-messages'?'claude':model?.name
   const close=()=>show('')
   const back=()=>direct.open()
   const onMenu=(message:DirectMessage):MessageMenu=>(_,event,bubble)=>{
@@ -80,9 +91,8 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
     target.model=name
     target.effort=effort
     target.fast=fast
-    void direct.send(target,model,text.trim(),photo?[photo]:undefined)
-    edit('')
-    attach(undefined)
+    void direct.send(target,model,text.trim(),photo?[photo]:undefined,draftKey)
+    setDraft({text:''})
   }
   async function pick(camera:boolean){
     close()
@@ -109,12 +119,12 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
           {m===chat.messages.at(-1) && model?.hasKey && !!name && <Tap style={s.tap} onPress={()=>send(true)}><Text style={s.kicker}>重试</Text></Tap>}
         </View>}
       </View>:<View key={m.id} style={{gap:6}}>
-        <View style={[s.row,{gap:7}]}><Avatar size={26} route={model?.protocol==='anthropic-messages'?'claude':model?.name}/>
+        <View style={[s.row,{gap:7}]}><Avatar size={26} route={route}/>
           <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model && name?model.name+' · '+name:model?.name ?? '模型服务'}</Text></View>
         <ReplyBody id={m.id} text={m.text} defaultExpanded={!history.has(m.id)}><Response text={m.text} onMenu={onMenu(m)}/></ReplyBody>
         <ReplyFooter text={m.text} endedAt={m.createdAt} actions={{rollback:()=>confirmRollback(m)}}/>
       </View>)}
-      {request && <Running key="running" label="思考中"/>}
+      {request && <ThinkingBubble key="running" route={route} title={model?model.name+' · '+name:'模型服务'} label="思考中"/>}
     </Reader>:<>
       <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:14}}>
         <Image source={require('../icon.png')} style={{width:68,height:68,borderRadius:14}}/>
@@ -153,7 +163,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
       </MessageActions>:<Text selectable style={s.text}>{popup.message.text}</Text>}
     </Sheet>}
     {menu==='选择模型' && initial?<DirectModelSheet client={client} direct={direct} initial={initial}
-      close={close} apply={apply} mac={mac} settings={settings}/>:!!menu && <Sheet title={menu} close={close}>
+      close={close} apply={apply} macInitial={macInitial} macSession={macSession} switchMac={switchMac} settings={settings}/>:!!menu && <Sheet title={menu} close={close}>
       {menu==='添加图片'?<>
         <Option icon="photo" title="照片" onPress={()=>void pick(false)}/>
         <Option icon="camera" title="拍照" onPress={()=>void pick(true)}/>

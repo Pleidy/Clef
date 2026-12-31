@@ -1,6 +1,6 @@
 import { useTurnTasks } from './TurnTasks'
 import { type Dispatch } from './dispatch'
-import { Running } from './Running'
+import { ThinkingBubble } from './Running'
 import { Process } from './Process'
 import { reminderId } from '@clef/contracts'
 import { Outgoing } from './Outgoing'
@@ -20,7 +20,7 @@ import { choice, decisionKey, reviewState, type Client } from './client'
 import { Decide } from './Decide'
 import { approval } from './approval'
 import type { Timeline } from './timeline'
-import { active, type Session } from './tasks'
+import { active, routeName, type Session } from './tasks'
 import { colors } from './theme'
 import { Button, EmptyState, Icon, s, Status } from './ui'
 
@@ -181,6 +181,9 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
     session.state,session.closed,session.continuation,session.external,session.provider,session.execution?.routeId])
   const progress=client.online && running && !waiting && session.state!=='waiting' &&
     !client.summary.decisions.some(d=>d.sessionId===session.session && d.decision.state.status==='pending')
+  const provider=session.execution?.routeId ?? session.provider
+  const driver=provider && (client.local.catalog.routes?.find(r=>r.id===provider)?.driver ?? provider)
+  const nickname=[provider && routeName(client.local.catalog,provider),session.execution?.model].filter(Boolean).join(' · ')
   const current=session.currentTurn ?? latest
   const children=useTurnTasks(client,session.session,running,tasks)
   let previous:number|undefined
@@ -203,7 +206,7 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
     {session.state && !running && !['succeeded','ended','stopped','archived','failed'].includes(session.state) && <View style={{alignSelf:'flex-start'}}><Status value={session.state}/></View>}
     <Outgoing key="outgoing" client={client} session={session} id={session.session}/>
     {progress && (session.state==='queued' || !turns.some(t=>t.id===current)) &&
-      <Running key="running" label={session.state==='queued'?'排队中':'正在处理'} startedAt={session.startedAt}/>}
+      <ThinkingBubble key="running" route={driver} title={nickname} label={session.state==='queued'?'排队中':'正在处理'} startedAt={session.startedAt}/>}
   </Reader>
     {turns.length>=4 && <Pressable accessibilityRole="button" accessibilityLabel={'会话汇总，共'+turns.length+'轮'}
       onPress={()=>tools({kind:'summary',session})}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Animated, Easing, Text, View } from 'react-native'
 import { elapsed } from '@clef/product/process'
+import { Avatar } from './Avatar'
 import { useEffects, useForeground } from './Motion'
 import { useStatusVisibility } from './Reader'
 import { colors } from './theme'
@@ -38,5 +39,17 @@ export function Running({label,startedAt,children}:{label:string,startedAt?:numb
     <Text numberOfLines={1} style={[s.summary,{flexShrink:1}]}>{label}</Text>
     {startedAt!=null && <Elapsed start={startedAt}/>}
     {children}
+  </View>
+}
+
+export function ThinkingBubble({route,title,label,startedAt}:{route?:string,title?:string,label:string,startedAt?:number}){
+  return <View style={{gap:6}}>
+    <View style={[s.row,{gap:7}]}>
+      <Avatar size={26} route={route}/>
+      {!!title && <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:14,flexShrink:1}]}>{title}</Text>}
+    </View>
+    <View style={{alignSelf:'flex-start',backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:5}}>
+      <Running label={label} startedAt={startedAt}/>
+    </View>
   </View>
 }

@@ -226,6 +226,7 @@ export class Direct {
   chats:LocalChat[]=this.history.exists?JSON.parse(this.history.textSync()):[]
   active?:LocalChat
   temporary?:LocalChat=this.temporaryFile.exists?JSON.parse(this.temporaryFile.textSync()):undefined
+  drafts=new Map<string,{text:string,photo?:string}>()
   requests=new Map<string,AbortController>()
   constructor(private changed:()=>void){
     if(!this.configs.exists)return
@@ -334,7 +335,10 @@ export class Direct {
     const chat:LocalChat={id:randomId(),modelId:choice?.id ?? modelId,model:choice?.model,effort:choice?.effort,fast:choice?.fast,
       title:'新建聊天',updatedAt:Date.now(),pinned:false,archived:false,messages:[]}
     if(temporary){
-      if(this.temporary)this.requests.get(this.temporary.id)?.abort()
+      if(this.temporary){
+        this.requests.get(this.temporary.id)?.abort()
+        this.drafts.delete(this.temporary.id)
+      }
       this.temporary=chat
       this.temporaryFile.writeSync(JSON.stringify(chat))
     } else this.chats=[chat,...this.chats]
@@ -362,13 +366,14 @@ export class Direct {
     return removed
   }
   remove(chat:LocalChat){
+    this.drafts.delete(chat.id)
     this.requests.get(chat.id)?.abort()
     this.chats=this.chats.filter(c=>c!==chat)
     if(this.active===chat)this.active=undefined
     this.history.writeSync(JSON.stringify(this.chats))
     this.changed()
   }
-  async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[]){
+  async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[],draftKey=chat.id){
     const shown=shownModels(model)
     if(!chat.model || !shown.includes(chat.model)){
       chat.model=shown[0]
@@ -386,6 +391,7 @@ export class Direct {
       this.save(chat)
       return
     }
+    const submitted=text!=null && this.drafts.get(draftKey)
     const prompt=chat.messages.at(-1)!
     const request=new AbortController()
     this.requests.set(chat.id,request)
@@ -401,7 +407,10 @@ export class Direct {
     if(this.requests.get(chat.id)!==request)return
     this.requests.delete(chat.id)
     chat.updatedAt=Date.now()
-    if(answer)chat.messages.push({id:randomId(),role:'assistant',text:answer,createdAt:chat.updatedAt})
+    if(answer){
+      if(submitted && this.drafts.get(draftKey)===submitted)this.drafts.delete(draftKey)
+      chat.messages.push({id:randomId(),role:'assistant',text:answer,createdAt:chat.updatedAt})
+    }
     this.save(chat)
   }
 }

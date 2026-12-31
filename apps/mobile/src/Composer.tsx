@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Alert, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { Execution } from '@clef/contracts'
 import type { Client } from './client'
+import type { Direct, DirectChoice } from './direct'
+import type { DirectDraft } from './DirectModelSheet'
 import { preview, pick, storage } from './storage'
 import { active, ephemeralExecution, launchKey, routeName, type Draft, selectFiles, type Session } from './tasks'
 import { Lookup, type ToolsPage } from './ChatTools'
@@ -20,8 +22,9 @@ import { composerInset, modelWidth } from './layout'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, Icon, s, Tap } from './ui'
 
-export function Composer({ client, session, tools, focusRequest, connection, childrenButton, lightChat, switchDirect, inTab }: {
-  childrenButton?:ReactNode,lightChat?:boolean,switchDirect?():void,inTab?:boolean, connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
+export function Composer({ client, session, tools, focusRequest, connection, childrenButton, lightChat, direct, directInitial, switchDirect, settings, inTab }: {
+  direct?:Direct,directInitial?:DirectDraft,switchDirect?(choice:DirectChoice):void,settings?():void
+  childrenButton?:ReactNode,lightChat?:boolean,inTab?:boolean, connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
   const [menu, setMenu] = useState('')
   const [search, setSearch] = useState('')
   const { projects, routes } = client.local.catalog
@@ -155,7 +158,6 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
       requestedPermission: permission ?? (execution?.routeId === preset.routeId ? requestedPermission : undefined) }
     change({ ...saved, override: !!session })
     if (!session) client.rememberModel(bucket, saved)
-    close()
   }
   const sourceLabel = (value?:Execution) => {
     const route=routes?.find(r=>r.id===value?.routeId)
@@ -262,7 +264,8 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
           ()=>{close();tools({kind:'delegate',session,text:draft.text})} : undefined}/></ScrollView>}
 
     </View>
-    {menu === '选择模型' ? <ModelSheet session={!!session} switchDirect={switchDirect} client={client} initial={execution} close={close} apply={choose}/> :
+    {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}
+      direct={direct} directInitial={directInitial} switchDirect={switchDirect} settings={settings}/> :
       !!menu && !adding && <Sheet title={menu} close={close} scrollable={menu !== '选择项目'}
         back={menu==='引用文件'||menu==='引用会话' ? (fromAdd ? showAttachments : ()=>setMenu('引用内容')) : undefined}>
       {menu==='引用内容' && client.enhanced && <>

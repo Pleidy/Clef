@@ -8,7 +8,9 @@ import { Dock } from './Reader'
 import { messageLink } from './reading'
 import { ChatTools, type ToolsPage } from './ChatTools'
 import { ProjectsTab } from './ProjectsTab'
-import { Direct } from './direct'
+import type { Execution } from '@clef/contracts'
+import { Direct, defaultServiceModel, type DirectChoice } from './direct'
+import { composerExecution, type ApprovalMode } from './permissions'
 import { DirectModelSettings } from './DirectModelSettings'
 import { DirectChat } from './DirectChat'
 import { ChatTab } from './ChatTab'
@@ -23,7 +25,7 @@ import { modelName } from 'expo-device'
 import { addNetworkStateListener, getNetworkStateAsync, NetworkStateType } from 'expo-network'
 import { Client } from './client'
 import { Sheet } from './Sheet'
-import { active } from './tasks'
+import { active, ephemeralExecution } from './tasks'
 import { colors, sizes } from './theme'
 import { storage, preview } from './storage'
 import { ExternalChat } from './ExternalChat'
@@ -226,17 +228,44 @@ function Screens() {
   }
   const pair=()=>{client.disconnect();setPairMode(true)}
   const configure=()=>showSettings(true)
-  const openDirectEphemeral=useCallback(()=>{
+  const openDirectEphemeral=useCallback((choice?:DirectChoice)=>{
     direct.rememberEphemeralMode('direct')
+    if(choice)direct.remember('ephemeral',choice)
     if(client.ephemeralOpen)client.closeEphemeral()
-    if(direct.temporary)return direct.open(direct.temporary)
-    if(direct.defaultModel)return direct.create(direct.defaultModel.id,true,direct.resolveChoice('ephemeral'))
+    const chat=direct.temporary
+    if(chat){
+      if(choice){
+        chat.modelId=choice.id
+        chat.model=choice.model
+        chat.effort=choice.effort
+        chat.fast=choice.fast
+        direct.save(chat)
+      }
+      return direct.open(chat)
+    }
+    if(direct.defaultModel)direct.create(direct.defaultModel.id,true,choice ?? direct.resolveChoice('ephemeral'))
   },[client,direct])
-  const openMacEphemeral=useCallback(()=>{
+  const mac=client.ephemeral
+  const existingSession=mac?.session ? client.summary.sessions.find(row=>row.session===mac.session) : undefined
+  const openMacEphemeral=useCallback((execution?:Execution,permission?:ApprovalMode)=>{
     direct.rememberEphemeralMode('mac')
     if(direct.active)direct.open()
+    if(execution){
+      const saved={execution,selectedProfile:execution.profile,requestedPermission:permission}
+      client.rememberModel('ephemeral',saved)
+      if(mac?.session){
+        const previous=existingSession?.execution
+        if(previous?.routeId===execution.routeId && previous.serviceId===execution.serviceId){
+          const old=mac.drafts[mac.session]
+          mac.drafts[mac.session]={...(old ?? {text:''}),...saved,override:true,
+            requestedPermission:permission ?? old?.requestedPermission}
+        }else if(previous)client.destroyEphemeral()
+      }else if(mac){
+        mac.drafts[mac.key]={...(mac.drafts[mac.key] ?? {text:''}),...saved}
+      }
+    }
     client.beginEphemeral()
-  },[client,direct])
+  },[client,direct,mac,existingSession])
   const ephemeral=useCallback(()=>{
     const wantsDirect=direct.prefs.ephemeralMode==='direct' || !client.current
     if(wantsDirect && (direct.temporary || direct.defaultModel))return openDirectEphemeral()
@@ -261,9 +290,17 @@ function Screens() {
   const childrenButton=grouped?<DispatchButton tasks={tasks} open={()=>setPanel(openList(selected.session,tasks))}/>:undefined
   const side=sizes.tap
   const parentButton=closedChild && parent ? <Button title="回到主会话" quiet onPress={() => onLink(parent.session)}/> : null
-  const ephemeralModel=direct.models.find(m=>m.id===direct.resolveChoice('ephemeral')?.id) ?? direct.defaultModel
+  const ephemeralChoice=direct.resolveChoice('ephemeral')
+  const ephemeralModel=direct.models.find(m=>m.id===ephemeralChoice?.id) ?? direct.defaultModel
+  const macDraft=(mac && mac.drafts[mac.session ?? mac.key]) ?? {text:''}
+  const remembered=client.local.lastModel?.ephemeral
+  const base=direct.active && direct.active===direct.temporary ?
+    composerExecution(client.local.catalog,macDraft,existingSession,remembered) : undefined
+  const macInitial=base && !mac?.session ? ephemeralExecution(base,macDraft.execution?macDraft.requestedPermission:remembered?.requestedPermission) : base
   const composer=parentButton ??
     <Composer childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools}
+      direct={direct} settings={configure}
+      directInitial={ephemeralChoice ?? (ephemeralModel && {id:ephemeralModel.id,model:defaultServiceModel(ephemeralModel)})}
       switchDirect={client.ephemeralOpen && !parent && ephemeralModel ? openDirectEphemeral : undefined}
       key={selected?.session ?? client.activeEphemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
   return <PictureConnection.Provider value={client.online?client.device:undefined}><ContentClient.Provider value={client}><View style={{flex:1}}>
@@ -332,7 +369,8 @@ function Screens() {
       <Pair client={client}/>
     </ScrollView></KeyboardPadding> : direct.active?<KeyboardPadding key={direct.active.id} style={{flex:1}} bottom={safe.bottom}>
       <DirectChat client={client} direct={direct} chat={direct.active} settings={configure}
-        mac={direct.active===direct.temporary && client.current?openMacEphemeral:undefined}
+        macInitial={macInitial} macSession={!!client.ephemeral?.session}
+        switchMac={direct.active===direct.temporary && client.current?openMacEphemeral:undefined}
         model={direct.models.find(m=>m.id===direct.active?.modelId)}/>
     </KeyboardPadding>:previewChat ? <ScrollView contentContainerStyle={s.content}><ChatPreview chat={previewChat}/></ScrollView> :
     selected?.external ? <ExternalChat childrenButton={childrenButton} tasks={tasks} top={top} own={own} parentButton={parentButton} connection={()=>showConnection(true)} onLink={onLink} key={selected.session} client={client} session={selected}/> :

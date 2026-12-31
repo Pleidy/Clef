@@ -1,33 +1,49 @@
 import { useEffect, useState } from 'react'
 import { Switch, Text, TextInput, View } from 'react-native'
 import { chooseEffort } from '@clef/client-runtime'
+import type { Execution } from '@clef/contracts'
+import type { ApprovalMode } from './permissions'
 import type { Client } from './client'
 import { defaultServiceModel, directModelCapability, fetchDirectCapabilities, serviceHostname, shownModels, visibleModels, type Direct, type DirectChoice, type DirectModel } from './direct'
-import { EffortSlider } from './ModelSheet'
+import { EffortSlider, useMacModelPicker } from './MacModelPicker'
 import { useDismissal } from './Motion'
 import { Option, Sheet } from './Sheet'
 import { colors } from './theme'
 import { Button, EmptyState, Icon, s, Tap } from './ui'
 
-type Draft={id:string,model?:string,effort?:string,fast?:boolean}
+export type DirectDraft={id:string,model?:string,effort?:string,fast?:boolean}
 
-export function DirectModelSheet({client,direct,initial,close,apply,mac,settings}:{
-  client:Client,direct:Direct,initial:Draft,close():void,apply(choice:DirectChoice):void,mac?():void,settings():void
+export function DirectModelSheet({client,direct,initial,close,apply,macInitial,macSession,switchMac,settings}:{
+  client:Client,direct:Direct,initial:DirectDraft,close():void,apply(choice:DirectChoice):void,settings():void
+  macInitial?:Execution,macSession?:boolean,switchMac?(value:Execution,permission?:ApprovalMode):void
 }){
   const {modal,dismiss}=useDismissal()
+  const [mode,setMode]=useState<'direct'|'mac'>('direct')
+  const local=useDirectModelPicker({active:mode==='direct',client,direct,initial,dismiss,close,apply,settings,
+    onSwitchMac:switchMac && (()=>setMode('mac'))})
+  const mac=useMacModelPicker({active:mode==='mac',client,session:!!macSession,initial:macInitial,dismiss,close,
+    apply:switchMac,onSwitchDirect:()=>setMode('direct')})
+  const picker=mode==='direct'?local:mac
+  return picker && <Sheet modal={modal} {...picker}/>
+}
+
+export function useDirectModelPicker({active,client,direct,initial,dismiss,close,apply,onSwitchMac,settings}:{
+  active:boolean,client:Client,direct?:Direct,initial?:DirectDraft,dismiss(action:()=>void):void,close():void
+  apply?(choice:DirectChoice):void,onSwitchMac?():void,settings?():void
+}){
   const [page,open]=useState<'模型服务'|'模型'>()
   const [query,search]=useState('')
-  const [pending,setDraft]=useState<Draft & {autoEffort?:boolean}>(initial)
+  const [pending,setDraft]=useState<DirectDraft & {autoEffort?:boolean} | undefined>(initial)
   const [,refresh]=useState(0)
-  const service=direct.models.find(m=>m.id===pending.id) ?? direct.defaultModel ?? direct.models[0]
+  const service=direct?.models.find(m=>m.id===pending?.id) ?? direct?.defaultModel ?? direct?.models[0]
   useEffect(()=>{
-    if(!service?.hasKey || direct.capabilities.has(service.id))return
+    if(!active || !direct || !service?.hasKey || direct.capabilities.has(service.id))return
     void fetchDirectCapabilities(service).then(live=>{
       direct.capabilities.set(service.id,live)
       refresh(n=>n+1)
     })
-  },[direct,service])
-  if(!service)return null
+  },[active,direct,service])
+  if(!active || !direct || !service || !pending)return null
   const capability=(id:string)=>directModelCapability(service,id,client.local.catalog,direct.capabilities.get(service.id))
   const models=shownModels(service)
   const model=pending.model && models.includes(pending.model)?pending.model:undefined
@@ -35,24 +51,20 @@ export function DirectModelSheet({client,direct,initial,close,apply,mac,settings
   const levels=cap?.efforts ?? []
   const effort=pending.autoEffort?(cap?.declared?chooseEffort(levels,pending.effort):undefined):
     levels.includes(pending.effort ?? '')?pending.effort:undefined
-  const draft:Draft={id:service.id,model,effort,fast:cap?.fast && pending.fast}
+  const draft:DirectDraft={id:service.id,model,effort,fast:cap?.fast && pending.fast}
   const back=()=>{open(undefined);search('')}
   function select(next:DirectModel,model=defaultServiceModel(next),reset=false){
     setDraft({id:next.id,model,autoEffort:true,effort:!reset && next.id===draft.id?draft.effort:undefined,
       fast:!reset && draft.fast})
     back()
   }
-  const configure=()=>dismiss(()=>{close();settings()})
+  const configure=()=>dismiss(()=>{close();settings?.()})
   const tool=[s.row,{gap:6,minHeight:44}]
-  const settingsButton=<Tap style={tool} onPress={configure}>
+  const settingsButton=settings && <Tap style={tool} onPress={configure}>
     <Icon name="gearshape" size={15} color={colors.blue}/><Text style={[s.muted,{color:colors.blue}]}>模型服务设置</Text>
   </Tap>
   const filtered=visibleModels(models,query,true)
-  return <Sheet modal={modal} title={page==='模型服务'?page:'选择模型'} close={close} back={page?back:undefined}
-    height={page==='模型'?'86%':undefined}
-    detail={page==='模型' && <Text style={[s.caption,{textAlign:'center',marginTop:-6,marginBottom:9}]}>{service.name} · {models.length} 个模型</Text>}
-    disabled={!draft.model} done={page?undefined:()=>dismiss(()=>{close();if(model)apply({...draft,model})})}>
-    {page==='模型服务'?<>
+  const children=page==='模型服务'?<>
       <View style={[s.group,{paddingVertical:6}]}>
         {direct.models.filter(m=>m.hasKey).map(m=><Option key={m.id} title={m.name} selected={service.id===m.id}
           detail={`${serviceHostname(m.baseUrl)} · 已选 ${shownModels(m).length} 个模型`} onPress={()=>m.id===service.id?back():select(m)}/>)}
@@ -113,11 +125,17 @@ export function DirectModelSheet({client,direct,initial,close,apply,mac,settings
         <Tap style={tool} onPress={()=>select(direct.defaultModel ?? service,undefined,true)}>
           <Icon name="arrow.counterclockwise" size={15} color={colors.soft}/><Text style={[s.muted,{color:colors.soft}]}>恢复默认</Text>
         </Tap>
-        {mac && <Tap style={tool} onPress={()=>dismiss(()=>{close();mac()})}>
+        {onSwitchMac && <Tap style={tool} onPress={onSwitchMac}>
           <Icon name="desktopcomputer" size={15} color={colors.blue}/><Text style={[s.muted,{color:colors.blue}]}>切换 Mac 模型</Text>
         </Tap>}
         {settingsButton}
       </View>
-    </>}
-  </Sheet>
+    </>
+  return {
+    title:page==='模型服务'?page:'选择模型',close,back:page?back:undefined,
+    height:page==='模型'?'86%' as const:undefined,
+    detail:page==='模型' && <Text style={[s.caption,{textAlign:'center',marginTop:-6,marginBottom:9}]}>{service.name} · {models.length} 个模型</Text>,
+    disabled:!model,done:page?undefined:()=>dismiss(()=>{close();if(model)apply?.({...draft,model})}),
+    children
+  }
 }
