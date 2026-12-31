@@ -101,9 +101,16 @@ export function useRound(id:string,active:boolean,collapsible:boolean) {
 }
 
 const Hold = createContext(() => {})
-export function useDisclosure(key?:string) {
+export function useDisclosure(key?:string,initialOpen=false) {
   const reader=useContext(ReadingContext)
-  const [open, set] = useState(()=>!!key && !!reader?.choices.get(key))
+  const [open, set] = useState(()=>{
+    if(key && reader){
+      const saved=reader.choices.get(key)
+      if(saved!==undefined)return saved
+      if(initialOpen)reader.choices.set(key,true)
+    }
+    return initialOpen
+  })
   const hold = useContext(Hold)
   return [open, () => {
     hold()

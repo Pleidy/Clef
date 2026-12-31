@@ -9,14 +9,13 @@ import { SearchHits } from './SearchHits'
 import { useLookup } from './useLookup'
 import type { Client } from './client'
 import { routeName, type Session } from './tasks'
-import { randomId } from './crypto'
 import { colors, sizes } from './theme'
-import { Button, Icon, s } from './ui'
+import { Button, EmptyState, Icon, s } from './ui'
 import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './Sheet'
 import { Avatar } from './Avatar'
 import { Receipt } from './Outgoing'
 import { computerName } from './transport'
-import { groupHits, activityLabel, canClassify, isExternal, filters, homeSections, calendar, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
+import { groupHits, activityLabel, canClassify, isExternal, isTemporary, filters, homeSections, calendar, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
 
 type GroupEntry = { group: Section, chat?: ListChat, snippets?:SearchHit[] }
 type Entry = GroupEntry | { heading: string } | { hits: SearchHit[], title: string }
@@ -89,14 +88,13 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
   const { local } = client
   const summary=client.visibleSummary
   const { projects } = local.catalog
-  const folders = local.folders ?? {}
   const chats = local.chats ?? {}
   const getTitle = (row: Session) => row.external && chats[row.session]?.name || row.title
   const getProvider = (row: Session) => routeName(local.catalog, row.execution?.routeId ?? row.provider)
   const query=useDeferredValue(search)
   const now = new Date()
   const minute=Math.floor(now.getTime()/60000)
-  const { ids, name, groups, matching, view, sort, order } = useMemo(
+  const { ids, name, counts, groups, matching, view, sort, order } = useMemo(
     ()=>sessionList(local, summary, query, archived, now, filter,client.device?.access==='readOnly',editing?undefined:direct),
     [local,summary,local.listView,client.device?.access,client.listRevision,projects,query,archived,minute,filter,local.folded,direct.chats,direct.models,editing])
   const { mode } = view
@@ -119,7 +117,7 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
     if (!group.collapsed) for (const chat of group.rows) {
       if(scope?.project && (chat.project!==scope.project || chat.row.discovered))continue
       if(scope?.external && !isExternal(chat.row))continue
-      if(scope?.temporary && !chat.row.temporary)continue
+      if(scope?.temporary && !isTemporary(chat))continue
       const snippets=bySession.get(chat.row.session)?.filter(h=>h.source!=='title')
       list.push({ group, chat, snippets })
       bySession.delete(chat.row.session)
@@ -178,20 +176,11 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
       <Icon name="line.3.horizontal" size={15} color={colors.muted}/>
     </View>
   }
-  function save() {
-    Object.assign(local, { folders, chats })
-    client.persist()
-  }
   const close = () => { setForm(undefined); setMenu('') }
-  function folder(id: string, changes: typeof folders[string]) {
-    client.organize({ folders: { [id]: changes } })
-    folders[id] = { ...folders[id], ...changes }
-    save()
-  }
   function chat(changes: typeof chats[string]) {
     chats[target] = { ...chats[target], ...changes }
+    local.chats=chats
     client.organize({ chats: { [target]: changes } })
-    save()
     close()
   }
   function rename(title: string, initial: string, accept: (value: string) => void) {
@@ -326,7 +315,8 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
       keyExtractor={entry => 'heading' in entry ? 'label/' + entry.heading : 'hits' in entry ?
         'hit/' + entry.hits[0].sessionId :
         entry.chat ? 'chat/' + entry.chat.row.session : 'header/' + entry.group.key}
-      ListEmptyComponent={!note && !more ? <Text style={s.muted}>{searching ? '没有匹配结果' : '暂无聊天'}</Text> : null}
+      ListEmptyComponent={!note && !more ? <EmptyState icon={searching?'magnifyingglass':'bubble.left.and.bubble.right'}
+        title={searching?'没有匹配结果':'暂无聊天'}/> : null}
       ListFooterComponent={note ? <Text style={[s.caption, { paddingVertical: 8 }]}>{note}</Text> :
         more ? <Button quiet title="更多结果" onPress={loadMore}/> : null}
       renderItem={({ item,index }) => render(item,index)}/>
@@ -358,14 +348,9 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
       </>}
       {menu === '移动到分组' && row && !readOnly && <>
         <Text style={s.muted}>同步调整会话分组，执行目录保持不变。</Text>
-        <Option icon="arrow.counterclockwise" detail={name(row.projectId ?? 'other')} title="恢复原归属" onPress={()=>chat({folder:"clef:original"})}/>
-        {ids.map(id => <Option key={id} icon="folder" title={name(id)} detail={id===(row.projectId ?? 'other')?'原归属':id.startsWith('local/')?'自定义分组':''}
+        <Option icon="arrow.counterclockwise" detail={row.projectId && projects.some(p=>p.id===row.projectId)?name(row.projectId):undefined} title="恢复原归属" onPress={()=>chat({folder:"clef:original"})}/>
+        {ids.filter(id=>id!=='other' && counts.get(id)).map(id => <Option key={id} icon="folder" title={name(id)} detail={id===row.projectId?'原归属':id.startsWith('local/')?'自定义分组':''}
           selected={id===(ids.includes(chats[target]?.folder ?? '')?chats[target].folder:row.projectId ?? 'other')} onPress={() => chat({ folder: id })}/>)}
-        <Option title="＋ 新建分组并移入" onPress={()=>rename('新建分组','',value=>{
-          const id='local/'+randomId()
-          folder(id,{name:value})
-          chat({folder:id})
-        })}/>
       </>}
       </>}
     </Sheet>}

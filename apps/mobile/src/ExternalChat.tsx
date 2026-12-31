@@ -12,7 +12,7 @@ import { ComposerCard } from './ComposerCard'
 import { Dock } from './Reader'
 import { Sheet } from './Sheet'
 import { colors } from './theme'
-import { Button, s } from './ui'
+import { Button, EmptyState, s } from './ui'
 
 type Props = { childrenButton?:ReactNode, tasks:Dispatch[], top:number, own?:Session; parentButton:ReactNode; connection():void; client: Client; session: Session; onLink(id: string, turn?: string): void }
 
@@ -126,13 +126,24 @@ function ExternalBody({ childrenButton,tasks,top, client, session, onLink, own, 
   const turns=useMemo(()=>history?historyTurns(history):[],[history])
   const last=turns.at(-1)
   const active=last?.status==='running' || !!history?.live?.active
+  const watched=useRef(new Set<number>()).current
+  const newest=useRef<number | undefined>(undefined)
+  if(last && active)watched.add(last.number)
+  if(history && synced){
+    // Only the newest edge advances when polling. Older pages prepend smaller numbers.
+    const previous=newest.current
+    if(previous!=null && last && last.number>previous){
+      for(const turn of turns)if(turn.number>previous)watched.add(turn.number)
+    }
+    newest.current=last?.number ?? -1
+  }
   const children=useTurnTasks(client,history && history.driver!=='gemini'?id:'',active,tasks)
   const retry=()=>{setSyncing(true);version.current=undefined; refresh(r=>r+1)}
   const placeholder=blocked ? [status.label,status.reason?.replace(/^仅可查看，/,'')].filter(Boolean).join('，') : '继续外部会话（发送前需确认）…'
   return <View style={{ flex: 1 }}>
     {children.panel}
     <Recorded refreshing={syncing} onPullUpRefresh={client.online && !sending ? retry : undefined} driver={history?.driver} pending={!!own && client.summary.decisions.some(d=>d.sessionId===own.session && d.decision.state.status==='pending')} loadingHistory={!history} revision={history?.revision} agent={children.agent} tasks={children.indicator} bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
-      note={!turns.length && history?'暂无可显示的对话':undefined}
+      key={String(original)} watched={watched}
       more={history?.next!=null?earlier:undefined}
       process={async(processTurn,before)=>{
         const page=await client.history(id,0,undefined,undefined,{processTurn,before},undefined,original)
@@ -143,10 +154,13 @@ function ExternalBody({ childrenButton,tasks,top, client, session, onLink, own, 
         {...last,turns:last.turns?.map(t=>t.number===turn.number?turn:t)}:last)}>
       {(original || history?.fork) && <ForkOrigin original={original} open={()=>{
         version.current=undefined
+        newest.current=undefined
+        watched.clear()
         setHistory(undefined)
         showOriginal(!original)
       }}/>}
       {!history && !original && saved && <ChatPreview key="saved" chat={saved}/>}
+      {history && !turns.length && !active && <EmptyState icon="bubble.left" title="暂无可显示的对话"/>}
     </Recorded>
     <Dock top={top} measure={measure}>
       {parentButton}

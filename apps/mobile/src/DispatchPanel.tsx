@@ -12,7 +12,7 @@ import { Dock, Reader } from './Reader'
 import { Attachments } from './Activity'
 import { current, elapsed, filters, filterTasks, toggleCompleted, compactTokens, type Dispatch, type TaskList } from './dispatch'
 import { colors, sizes } from './theme'
-import { Button, Fade, Glass, Icon, s, Tap } from './ui'
+import { Button, EmptyState, Fade, Glass, Icon, s, Tap } from './ui'
 
 const blue = colors.blue
 function useTime(running: boolean) {
@@ -138,7 +138,8 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
             keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" keyExtractor={row => row.key}
             contentOffset={{ x: 0, y: offset.current }}
             onScroll={e => { offset.current = Math.max(0, e.nativeEvent.contentOffset.y) }} scrollEventThrottle={60}
-            ListEmptyComponent={<Text style={[s.caption, { textAlign: 'center', marginTop: 60 }]}>{list.query ? '没有匹配的子会话' : '暂无子会话'}</Text>}
+            ListEmptyComponent={<EmptyState compact icon={list.query?'magnifyingglass':'arrow.triangle.branch'}
+              title={list.query?'没有匹配的子会话':'暂无子会话'}/>}
             ListFooterComponent={more ? <Button quiet title="加载更多记录" onPress={load}/> : undefined}
             renderItem={({ item }) => 'heading' in item ?
               <Pressable disabled={item.heading !== '已完成' || !!list.query.trim()} style={[s.row, { minHeight: 44, gap: 8 }]}

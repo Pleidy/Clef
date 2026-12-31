@@ -7,7 +7,7 @@ import type { Client } from './client'
 import { computerName, type Computer } from './transport'
 import type { DirectModel } from './direct'
 import { colors } from './theme'
-import { Button, Icon, s, type SymbolName } from './ui'
+import { Button, EmptyState, Icon, s, type SymbolName } from './ui'
 import { Option, Sheet } from './Sheet'
 
 function remoteLabel(computer?: Computer) {
@@ -108,7 +108,7 @@ export function MeTab({client,control,path,pair,settings,models,quota}:{
       {row(about,'gearshape',colors.classify,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
     </ScrollView>
     {!!page && <Sheet title={page} close={close}>
-      {page===lines && <View style={{gap:12}}>{!client.computers.length && <Text style={s.muted}>暂无已配对电脑</Text>}{client.computers.map(computer=>
+      {page===lines && <View style={{gap:12}}>{!client.computers.length && <EmptyState compact icon="desktopcomputer" title="暂无已配对电脑"/>}{client.computers.map(computer=>
         <ComputerCard key={computer.deviceId} client={client} computer={computer}/>)}</View>}
       {page===about && <View style={s.card}>
         <Text style={s.text}>Clef iOS {Constants.nativeAppVersion} ({Constants.nativeBuildVersion})</Text>

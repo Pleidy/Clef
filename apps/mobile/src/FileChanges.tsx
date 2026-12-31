@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native'
 import type { Client } from './client'
 import { diffBlocks } from './reading'
 import { colors } from './theme'
-import { Icon, s } from './ui'
+import { EmptyState, Icon, s } from './ui'
 
 type Change = {path:string,from?:string,additions?:number|null,deletions?:number|null,patch?:string}
 type Origin = {client?:Client,session?:string,turn?:string,merge?:boolean}
@@ -36,15 +36,16 @@ function FileRow({file,client,session,turn,merge}:Origin & {file:Change}) {
       {file.additions===null ? <Text style={s.caption}>二进制</Text> : counts([file])}
       <Icon name={open?'chevron.down':'chevron.right'} size={12} color={colors.muted}/>
     </Pressable>
-    {open && (diff ? <>
+    {open && (diff && diff!=='暂无可显示的差异' ? <>
       <View style={[s.block,{paddingVertical:10}]}>{diffBlocks(diff).map(({kind,text},i)=>
         <Text selectable key={i} style={[s.mono,{paddingHorizontal:10,backgroundColor:kind && colors[kind]}]}>{text}</Text>)}</View>
       {patch?.more && <Text style={s.caption}>仅显示部分改动</Text>}
     </> : note==='读取失败，点按重试' ? <Pressable accessibilityRole="button" style={s.tap} onPress={press}><Text style={s.caption}>{note}</Text></Pressable> :
-      <Text style={s.caption}>{note || '暂无可显示的差异'}</Text>)}
+      note ? <Text style={s.caption}>{note}</Text> : <EmptyState compact icon="doc.text" title="暂无可显示的差异"/>)}
   </View>
 }
 export function FileChanges({files,total,...origin}:Origin & {files:Change[],total?:number}) {
+  if(!files.length)return <EmptyState compact icon="doc.text" title="暂无可显示的差异"/>
   return <View>
     {!origin.merge && <Text style={s.caption}>共 {total ?? files.length} 个文件{total && total>files.length ? ' · 仅显示 '+files.length+' 个' : ''}</Text>}
     {files.map(file=><FileRow key={file.path} file={file} {...origin}/>)}

@@ -9,7 +9,7 @@ import { Blocks } from './Markdown'
 import { Copy } from './MessageTools'
 import { parseMessage } from './reading'
 import { colors } from './theme'
-import { Icon, s } from './ui'
+import { EmptyState, Icon, s } from './ui'
 
 const TableLine = ({ row, widths, number, select }: {
   row: string[], widths: number[], number: number, select?: (address: string, text: string) => void
@@ -37,9 +37,8 @@ function SheetGrid({ sheet }: { sheet: Sheet }) {
   const grid = useMemo(() => {
     try { return sheet.read() } catch { return null }
   }, [sheet])
-  if (!grid || !grid.rows.length) return <Text style={[s.muted, { padding: 20 }]}>
-    {grid && !grid.clipped ? '空白工作表' : '此工作表请查看原件。'}
-  </Text>
+  if (!grid || !grid.rows.length) return <EmptyState compact icon="tablecells"
+    title={grid && !grid.clipped ? '空白工作表' : '此工作表请查看原件。'}/>
   return <View style={{ flex: 1 }}>
     {cell && <View style={[s.row, { paddingLeft: 15, gap: 6, minHeight: 44, borderTopWidth: 0.5, borderColor: colors.line }]}>
       <Text style={s.kicker}>{cell.address}</Text>

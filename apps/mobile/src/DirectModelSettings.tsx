@@ -5,7 +5,7 @@ import type { Client } from './client'
 import { requestDirect, serviceId, serviceKey, type Direct } from './direct'
 import { KeyboardPadding } from './Motion'
 import { colors } from './theme'
-import { Button, Icon, s, Tap } from './ui'
+import { Button, EmptyState, Icon, s, Tap } from './ui'
 
 const protocols={'openai-responses':'OpenAI Responses','openai-chat':'OpenAI Chat','anthropic-messages':'Anthropic'}
 const card={backgroundColor:colors.surface,borderRadius:10,paddingHorizontal:16}
@@ -91,6 +91,7 @@ export function DirectModelSettings({direct,client,back}:{direct:Direct,client:C
         <Icon name="arrow.triangle.2.circlepath" size={15} color={colors.green}/>
         <Text style={[s.muted,{flex:1}]}>与 Mac 同步</Text><Text style={s.caption}>{status}</Text>
       </View>
+      {!draft && !direct.models.length && <EmptyState icon="square.3.layers.3d" title="暂无模型服务" detail="点右上角添加服务，或连接 Mac 同步。"/>}
       {!draft?direct.models.map(m=><Pressable key={m.id} onPress={()=>select(m)} style={[card,{gap:12,paddingVertical:15}]}>
         <View style={s.row}>
           <Text style={[s.title,{flex:1}]}>{m.name}</Text>

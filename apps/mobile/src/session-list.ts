@@ -150,7 +150,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
       parent.running = !parent.waiting && (parent.running || item.running)
       continue
     }
-    counts.set(item.project, (counts.get(item.project) ?? 0) + 1)
+    if(!item.row.discovered)counts.set(item.project, (counts.get(item.project) ?? 0) + 1)
     roots.push(item)
   }
   // The engine emits sessions in first-creation order, even after a resume.
@@ -204,7 +204,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
     } else {
       const group = mode === 'status' ? statuses[item.waiting ? 1 : item.running ? 0 : 2]
         : mode === 'time' ? periods[calendar(item.at, now).period]
-        : mode === 'environment' ? environments[row.isolation === 'worktree' ? 1 : row.temporary === false || row.projectId ? 0 : 2]
+        : mode === 'environment' ? environments[isTemporary(item) ? 2 : row.isolation === 'worktree' ? 1 : 0]
         : '全部会话'
       add(mode + '/' + group, group).rows.push(item)
     }
@@ -264,5 +264,8 @@ export function homeSections(groups:Section[], mode:ListView['mode'], autoCollap
 }
 
 export const isExternal=(row:Session)=>!!(row.external || row.discovered)
+
+export const isTemporary=({row,direct}:ListChat)=>row.temporary ??
+  (!row.projectId && !isExternal(row) && !direct && row.isolation!=='worktree')
 
 export const canClassify = (row:Session) => !row.discovered

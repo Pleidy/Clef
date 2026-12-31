@@ -28,6 +28,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
   const [menu,show]=useState('')
   const input=useRef<React.ComponentRef<typeof TextInput>>(null)
   const position=useRef({}).current
+  const [history]=useState(()=>new Set(chat?.messages.filter(m=>m.role==='assistant').map(m=>m.id)))
   const safe=useSafeAreaInsets()
   const selection=chat?.model ?? selected
   const name=selection && model?.models.includes(selection)?selection:model?.models[0]
@@ -60,7 +61,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
     {chat?<Reader position={position} latest={chat.messages.at(-1)?.id ?? ''}>
       {chat.messages.map(m=>m.role==='user'?<View key={m.id} style={{gap:6}}>
         {m.images?.map((data,i)=><Image key={i} source={{uri:'data:image/jpeg;base64,'+data}}
-          style={{width:160,height:160,borderRadius:8,alignSelf:'flex-end',marginRight:50}}/>)}
+          style={{width:160,height:160,borderRadius:8,alignSelf:'flex-end'}}/>)}
         {!!m.text && <Prompt id={m.id} text={m.text}/>}
         {!!m.error && <View style={[s.row,{justifyContent:'flex-end'}]}>
           <Text style={s.caption}>{m.error}</Text>
@@ -70,7 +71,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
         <View style={[s.row,{gap:7}]}><Avatar size={26} route={model?.protocol==='anthropic-messages'?'claude':model?.name}/>
           <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model?model.name+' · '+name:'模型服务'}</Text></View>
         <View style={{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:10,gap:8}}>
-          <ReplyBody id={m.id} text={m.text}><Response text={m.text}/></ReplyBody>
+          <ReplyBody id={m.id} text={m.text} defaultExpanded={!history.has(m.id)}><Response text={m.text}/></ReplyBody>
         </View>
         <ReplyFooter text={m.text} actions={{insert:()=>{edit(t=>[t,m.text].filter(Boolean).join('\n'));input.current?.focus()}}}/>
       </View>)}

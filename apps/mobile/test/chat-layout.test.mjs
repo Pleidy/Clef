@@ -1,0 +1,84 @@
+import { createElement as h, useState } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it, vi } from 'vitest'
+import { EmptyState } from '../src/ui'
+import { Prompt, ReplyBody } from '../src/MessageTools'
+import { Reader, useDisclosure } from '../src/Reader'
+import { Process } from '../src/Process'
+
+vi.mock('react-native',()=>({
+  DynamicColorIOS:({light})=>light,StyleSheet:{create:s=>s},
+  Animated:{createAnimatedComponent:c=>c},
+  useWindowDimensions:()=>({width:844,height:390,fontScale:1.25}),
+  View:({children,style})=>{
+    const s=Array.isArray(style)?Object.assign({},...style):style
+    return h('div',{'data-width':s?.width,'data-max':s?.maxWidth,'data-align':s?.alignItems,'data-pad':s?.paddingVertical},children)
+  },
+  Text:({children,numberOfLines})=>h('span',{'data-lines':numberOfLines},children),
+  Pressable:({children})=>h('button',null,children),
+}))
+vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({left:47,right:47})}))
+vi.mock('@shopify/flash-list',()=>({FlashList:({data})=>data.map(item=>item.node)}))
+vi.mock('expo',()=>({}))
+vi.mock('expo-glass-effect',()=>({isGlassEffectAPIAvailable:()=>false}))
+vi.mock('expo-blur',()=>({}))
+vi.mock('expo-symbols',()=>({SymbolView:({name})=>h('i',null,name)}))
+vi.mock('../src/Motion',()=>({useEffects:()=>({})}))
+vi.mock('../src/Avatar',()=>({Avatar:({user,size})=>user?'user'+size:null}))
+vi.mock('../src/ChatMenus',()=>({}))
+vi.mock('../src/Sheet',()=>({}))
+vi.mock('../src/Activity',()=>({Attachments:()=>null}))
+vi.mock('../src/attachments',()=>({}))
+vi.mock('../src/Pictures',()=>({}))
+vi.mock('../src/FileChanges',()=>({}))
+vi.mock('../src/Checklist',()=>({}))
+vi.mock('../src/Markdown',()=>({Response:({text})=>text}))
+vi.mock('../src/Running',()=>({}))
+vi.mock('../src/Steps',()=>({}))
+
+it('uses the same landscape safe width and scaled ten-line limit for prompts and replies',()=>{
+  // 844 - 2*47 - 24 = 726, with room for 35 scaled CJK characters per line.
+  const render=text=>renderToStaticMarkup(h('main',null,h(Prompt,{id:'a',text}),h(ReplyBody,{id:'a',text},text)))
+  const ten=render('字'.repeat(350))
+  expect(ten).toContain('user26')
+  expect(ten).toContain('data-max="726"')
+  expect(ten).not.toContain('展开全文')
+  const long=render('字'.repeat(351))
+  expect(long).toContain('data-lines="10"')
+  expect(long.match(/展开全文/g)).toHaveLength(2)
+})
+
+it('keeps a just-finished live reply expanded without expanding paged history',()=>{
+  function Finish({historical}){
+    const [done,finish]=useState(false)
+    if(!done)finish(true)
+    const text='答'.repeat(400)
+    const turn={id:'a',status:done?'completed':'running',result:[text],segments:[{text,counts:[]}],finalStart:0}
+    return Process.type({turn,historical,session:'s',client:{summary:{sessions:[]},local:{catalog:{}}}})
+  }
+  const render=historical=>renderToStaticMarkup(h(Reader,{position:{},latest:'a'},h(Finish,{historical,key:'a'})))
+  const current=render(false)
+  expect(current).toContain('data-width="726"')
+  expect(current).toContain('收起')
+  expect(render(true)).toContain('展开全文')
+})
+
+it('remembers automatic expansion and a later manual collapse across cell remounts',()=>{
+  function Cell({initial,close}){
+    const [open,toggle]=useDisclosure('reply/a',initial)
+    if(close && open)toggle()
+    return open?'开':'关'
+  }
+  const html=renderToStaticMarkup(h(Reader,{position:{},latest:'a'},
+    h(Cell,{key:1,initial:true}),h(Cell,{key:2}),h(Cell,{key:3,close:true}),h(Cell,{key:4,initial:true})))
+  expect(html).toContain('开开关关')
+})
+
+it('centers both full and compact empty states and renders optional detail and action',()=>{
+  const render=compact=>renderToStaticMarkup(h(EmptyState,{title:'暂无聊天',detail:'说明',action:h('button',null,'新建聊天'),compact}))
+  expect(render(false)).toContain('data-align="center" data-pad="84"')
+  const compact=render(true)
+  expect(compact).toContain('data-align="center" data-pad="36"')
+  expect(compact).toContain('data-width="42"')
+  expect(compact).toMatch(/暂无聊天.*说明.*新建聊天/)
+})

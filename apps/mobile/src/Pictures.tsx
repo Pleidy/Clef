@@ -103,11 +103,11 @@ export function PictureRow({pictures,left,onMenu,upload}:{
   pictures:Picture[],left?:boolean,onMenu?:MessageMenu,upload?:PhotoUpload
 }) {
   const {width}=useWindowDimensions()
-  const marginRight=left?0:50
-  const [available,measure]=useState(width-12*2-marginRight)
+  const safe=useSafeAreaInsets()
+  const [available,measure]=useState(width-safe.left-safe.right-24)
   const {visible,side,extra,columns}=imageGrid(pictures.length,available)
   const align=left?'flex-start':'flex-end'
-  return <View style={{alignItems:align,marginRight}} onLayout={e=>measure(e.nativeEvent.layout.width)}>
+  return <View style={{alignItems:align}} onLayout={e=>measure(e.nativeEvent.layout.width)}>
     <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:align,gap:sizes.imageGap,
       width:side*columns+sizes.imageGap*(columns-1)}}>
     {pictures.slice(0,visible).map((_,slot)=>{

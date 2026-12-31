@@ -7,7 +7,7 @@ import { PercentRing } from './PercentRing'
 import { colors, sizes } from './theme'
 import { Avatar } from './Avatar'
 import { routeName } from './tasks'
-import { Icon, s, Tap } from './ui'
+import { EmptyState, Icon, s, Tap } from './ui'
 
 const labels={ '5h':'5 小时', weekly:'本周', pool:'共享额度' }
 
@@ -158,7 +158,7 @@ export function QuotaScreen({client,back}:{client:Client,back():void}){
     return ()=>{live=false}
   },[client,offline,client.local.catalog,revision])
   const reload=()=>refresh(v=>v+1)
-  const message=offline || error || (!cards.length && !loading?'暂无额度记录，请确认电脑端已开启用量扩展并等待同步。':'')
+  const message=offline || error || (!cards.length && !loading?'暂无额度记录':'')
   return <>
     <View style={[s.top,{paddingHorizontal:8}]}>
       <Tap style={s.navButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
@@ -167,7 +167,8 @@ export function QuotaScreen({client,back}:{client:Client,back():void}){
     </View>
     <ScrollView contentContainerStyle={{padding:14,gap:12,paddingBottom:48}}
       refreshControl={<RefreshControl refreshing={loading && !offline} onRefresh={reload}/>}>
-      {message?<Text style={[s.muted,{padding:16,textAlign:'center'}]}>{message}</Text>:cards.map((card,i)=>
+      {message?<EmptyState icon={client.online?'chart.pie':'wifi.slash'} title={message}
+        detail={offline || error ? undefined : '请确认电脑端已开启用量扩展并等待同步。'}/>:cards.map((card,i)=>
         <View key={i} style={{backgroundColor:colors.surface,borderRadius:10}}><QuotaDetails {...card}/></View>)}
     </ScrollView>
   </>

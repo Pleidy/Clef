@@ -21,7 +21,7 @@ import { compactTokens } from './dispatch'
 import { Sheet, Option } from './Sheet'
 import { ActionRow, MessageActions } from './ChatMenus'
 import type { MessageAnchor } from './layout'
-import { s, Button, muted } from './ui'
+import { s, Button, EmptyState, muted } from './ui'
 import { randomId } from './crypto'
 
 export type ToolsPage = {kind:'summary'|'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean,quick?:'选择文字'|'差异'|'分支'|'撤销与回退'}
@@ -37,13 +37,15 @@ export function Lookup({client,session,project,initial='',files=false,choose}:{
   const [text,type]=useState(initial)
   const {hits,note,more,loadMore}=useLookup(client,text,session?.session,files,project)
   const visible=!session && !files ? new Set(client.visibleSummary.sessions.map(row=>row.session)) : undefined
+  const results=visible?hits.filter(h=>visible.has(h.sessionId)):hits
   return <View style={{gap:8}}>
     <TextInput placeholderTextColor={muted} autoFocus autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={s.input} maxLength={512}
       placeholder={files?'输入文件名或路径':'搜索标题、消息、工具或路径'} value={text} onChangeText={type}/>
     {files ? hits.map((h,i)=><Option key={i} title={h.path || '文件'} detail={h.line?'第 '+h.line+' 行':''} onPress={()=>choose(h)}/>) :
-      [...groupHits(hits.filter(h=>!visible || visible.has(h.sessionId)))].map(([id,items])=><SearchHits key={text+'/'+id} hits={items} choose={choose}
+      [...groupHits(results)].map(([id,items])=><SearchHits key={text+'/'+id} hits={items} choose={choose}
         title={client.local.chats?.[id]?.name || client.summary.sessions.find(r=>r.session===id)?.title || '会话'}/>)}
-    {(!!note || !hits.length && (files || !!text.trim())) && <Text style={s.muted}>{note || '没有匹配结果'}</Text>}
+    {note ? <Text style={s.muted}>{note}</Text> : !results.length && (files || !!text.trim()) &&
+      <EmptyState compact icon="magnifyingglass" title="没有匹配结果"/>}
     {more&&!note&&<Button quiet title="更多结果" onPress={loadMore}/>}
   </View>
 }
@@ -167,7 +169,8 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
   const divider=<View style={{height:.5,marginLeft:7,backgroundColor:colors.line}}/>
   return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文字'||page.kind==='details'}
     anchor={menu && page.anchor ? {...page.anchor,bars} : undefined} back={page.quick && !preview ? undefined : section||diff||preview||merge||convert?back:undefined}>
-    {!!error&&<Text style={[s.muted,{padding:12}]}>{error}</Text>}
+    {error==='暂无可显示的差异' ? <EmptyState compact icon="doc.text" title={error}/> :
+      !!error && <Text style={[s.muted,{padding:12}]}>{error}</Text>}
     {busy&&<Text style={s.muted}>正在处理…</Text>}
     <View pointerEvents={busy?'none':'auto'}>
       {page.kind==='search'||section==='搜索当前会话'?<Lookup client={client} session={row} initial={page.text} choose={h=>go(h.sessionId,h.turnId)}/>:

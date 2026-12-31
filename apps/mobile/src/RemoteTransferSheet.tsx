@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Icon, s, Tap, type SymbolName } from './ui'
+import { EmptyState, Icon, s, Tap, type SymbolName } from './ui'
 import { colors as c, sizes } from './theme'
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -80,12 +80,7 @@ export function RemoteTransferSheet({
               </Text>
             )}
             <Text style={s.kicker}>本次传输 · {items.length}</Text>
-            {!items.length && (
-              <View style={[s.panel, { alignItems: 'center' }]}>
-                <Icon name="tray" color={c.soft} size={28} />
-                <Text style={s.muted}>从手机发送，或在电脑托盘中选择「传文件」。</Text>
-              </View>
-            )}
+            {!items.length && <EmptyState compact title="暂无传输记录" detail="从手机发送，或在电脑托盘中选择「传文件」。"/>}
             {items.map((item) => {
               const { id, state, outgoing, offset, size } = item
               const done = state === 'done'

@@ -6,7 +6,7 @@ import { compactTokens } from './dispatch'
 import { duration } from './reading'
 import { Sheet } from './Sheet'
 import { colors } from './theme'
-import { s } from './ui'
+import { EmptyState, s } from './ui'
 
 export function TurnSummarySheet({client,turns,info,go,close,back}:{
   client:Client,turns:ConversationTurn[],info?:{totals?:{durationMs?:number},context?:{contextUsed?:number,contextLimit?:number}},
@@ -21,6 +21,8 @@ export function TurnSummarySheet({client,turns,info,go,close,back}:{
   const files=new Set(turns.flatMap(t=>t.files.map(f=>f.path)))
   const ms=info?.totals?.durationMs
   const text=query.trim().toLowerCase()
+  const visible=filters[filter].filter(({turn})=>!text || [turn.user,turn.result.join('\n') || turn.error || turn.running,
+    ...turn.files.map(f=>f.path)].some(v=>v?.toLowerCase().includes(text)))
   return <Sheet title={'会话汇总 · 共 '+rows.length+' 轮'} close={close} back={back} height="84%">
     <TextInput style={[s.search,{marginHorizontal:0}]} value={query} onChangeText={type} clearButtonMode="while-editing"
       placeholderTextColor={colors.muted} placeholder="搜索本会话的提问、结论或文件"/>
@@ -38,9 +40,9 @@ export function TurnSummarySheet({client,turns,info,go,close,back}:{
           <Text style={[s.caption,{color:i===filter?'white':colors.soft}]}>{name} {i && incomplete && !filters[i].length?'—':filters[i].length}</Text>
         </Pressable>)}
     </View>
-    {filters[filter].toReversed().map(({turn,number,changed,decision,child})=>{
+    {!visible.length && <EmptyState compact icon="magnifyingglass" title="没有匹配的轮次"/>}
+    {visible.toReversed().map(({turn,number,changed,decision,child})=>{
       const answer=turn.result.join('\n') || turn.error || turn.running
-      if(text && ![turn.user,answer,...turn.files.map(f=>f.path)].some(v=>v?.toLowerCase().includes(text)))return null
       return <Pressable key={turn.id} accessibilityRole="button" accessibilityHint="跳到这一轮"
         style={[s.card,{padding:12,gap:5,marginBottom:8}]} onPress={()=>go(turn.id)}>
         <View style={s.row}>

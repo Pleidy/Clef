@@ -8,7 +8,7 @@ import { PermissionChoices } from './PermissionChoices'
 import { permissionLabel, type ApprovalMode } from './permissions'
 import { routeName } from './tasks'
 import { colors, shadow } from './theme'
-import { Icon, s } from './ui'
+import { EmptyState, Icon, s } from './ui'
 import { Sheet, Option } from './Sheet'
 
 function EffortSlider({levels,value,change}:{levels:string[],value?:string,change:(v:string)=>void}){
@@ -82,6 +82,7 @@ export function ModelSheet({ client, initial, close, apply, session, directChoic
   const fresh=health&&!health.paused&&Date.now()-health.generated<35*60000
   const status = !client.online ? '已离线，显示缓存的模型' : loading ? '正在刷新模型目录…' :
     route?.failed ? '模型目录刷新失败' : !route?.models?.length ? '暂无可用模型' : ''
+  const emptyModels=!route?.models?.length && !loading
   const permissions=!!id && (!session || !!catalog.routes)
   const modelTitle = model?.serviceName ? model.serviceName + ' · ' + model.id :
     model?.label || execution.model || route?.defaultModel || (loading ? '正在读取…' : '选择模型')
@@ -90,13 +91,15 @@ export function ModelSheet({ client, initial, close, apply, session, directChoic
     {!page && directChoices}
     {page === '执行权限' ? <PermissionChoices execution={execution} session={session} close={back}
       change={mode=>{setPermission(mode);setDraft({...execution,permissionMode:mode});back()}}/> :
-    page === '执行端' ? providers.map(key => <Option key={key} selected={key === id} title={routeName(catalog,key)}
+    page === '执行端' ? providers.length ? providers.map(key => <Option key={key} selected={key === id} title={routeName(catalog,key)}
       onPress={() => { if(key !== id) {setPermission(undefined);setDraft(key === initial?.routeId ? initial : providerDefault(catalog,key))} back() }}/>) :
+      <EmptyState compact icon="terminal" title="暂无执行端"/> :
     page === '模型' ? <>
       <TextInput placeholderTextColor={colors.muted} style={s.input} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing"
         placeholder="搜索模型或服务" value={query} onChangeText={search}/>
-      {!!status && <Text style={[s.caption,{marginVertical:10}]}>{status}</Text>}
-      {!filtered.length && !!route?.models?.length && <Text style={[s.muted,{padding:12}]}>没有匹配的模型</Text>}
+      {emptyModels ? <EmptyState compact icon="cube" title={status}/> :
+        !!status && <Text style={[s.caption,{marginVertical:10}]}>{status}</Text>}
+      {!filtered.length && !!route?.models?.length && <EmptyState compact icon="magnifyingglass" title="没有匹配的模型"/>}
       {filtered.map((m,i) => <View key={JSON.stringify([m.serviceId,m.id])}>
         {i === 0 || filtered[i-1].serviceId !== m.serviceId ? <Text style={[s.caption,{marginTop:18,marginBottom:6}]}>{m.serviceName || routeName(catalog,id)}</Text> : null}
         <Option title={m.serviceName ? m.id : m.label} selected={model === m} onPress={()=>{
@@ -110,7 +113,7 @@ export function ModelSheet({ client, initial, close, apply, session, directChoic
       <Option next icon="terminal" title="执行端" detail={id ? routeName(catalog,id) : '暂无执行端'} onPress={()=>open('执行端')}/>
       <View style={s.line}/>
       <Option next icon="cube" title="模型" detail={modelTitle} onPress={()=>open('模型')}/>
-      {!!status && <Text style={s.caption}>{status}</Text>}
+      {emptyModels ? <EmptyState compact icon="cube" title={status}/> : !!status && <Text style={s.caption}>{status}</Text>}
       {score!=null&&<Text style={s.caption}>五轴参考分 {Math.round(score*10)/10} · {level||'default'} · <Text accessibilityRole="link" style={{color:colors.blue}}
         onPress={()=>void Linking.openURL('https://modeldial.com/leaderboard/coding')}>ModelDial ↗</Text></Text>}
       {platform&&fresh&&<Text style={s.caption}>官方{platform.stale?'已过期':platform.official==='operational'?'正常':platform.official==='unknown'?'未知':'异常'} · 群体实测{health.stale||Date.now()-health.observed>45*60000?'已过期':platform.full==null?(platform.calibrating?'校准中':'样本不足'):platform.full+'%'} · <Text

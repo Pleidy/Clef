@@ -4,7 +4,7 @@ import type { Catalog } from '@clef/contracts'
 import type { Client } from './client'
 import { policy } from './tasks'
 import { colors } from './theme'
-import { Icon, s } from './ui'
+import { EmptyState, Icon, s } from './ui'
 
 export const temporary = 'clef:temporary'
 type Project = Catalog['projects'][number]
@@ -86,13 +86,12 @@ export function ProjectPicker({ client, project, labels, close }: {
           list.current?.scrollTo({y:0,animated:false})
         }}/>
     </View>}
-    <ScrollView ref={list} style={{height,flexGrow:0,flexShrink:1}} keyboardDismissMode="interactive"
+    <ScrollView ref={list} style={{height:showTemporary || filtered.length ? height : Math.max(height,148),flexGrow:0,flexShrink:1}} keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}>
       {showTemporary && option()}
       {hasDivider && <View style={{height:9,justifyContent:'center',marginHorizontal:9}}><View style={s.line}/></View>}
       {filtered.map(p => option(p))}
-      {!showTemporary && !filtered.length && <Text accessibilityLiveRegion="polite"
-        style={[s.muted,{textAlign:'center',paddingVertical:14}]}>没有匹配的项目</Text>}
+      {!showTemporary && !filtered.length && <EmptyState compact icon="magnifyingglass" title="没有匹配的项目"/>}
     </ScrollView>
   </>
 }

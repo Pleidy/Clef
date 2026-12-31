@@ -16,6 +16,7 @@ vi.mock('react-native',()=>({
   Text:({children})=>createElement('span',null,children),
   Pressable:({children})=>createElement('button',null,children),
 }))
+vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({left:0,right:0})}))
 vi.mock('../src/TurnTasks',()=>({useTurnTasks:()=>({})}))
 vi.mock('../src/Reader',()=>({Reader:({children})=>children,
   useDisclosure:()=>[false,vi.fn()],useRound:()=>({expanded:true}),useReadingModal:vi.fn()}))

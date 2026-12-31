@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PhoneSummary } from '@clef/contracts'
 import { empty, type Local, type Session } from '../src/tasks'
-import { isExternal, canClassify, homeSections, groupHits, activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
+import { isExternal, isTemporary, canClassify, homeSections, groupHits, activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
 
 const now = new Date(2026, 11, 13, 0, 10)
 const day = (offset = 0) => new Date(2026, 11, 13 - offset, 0, 5).getTime()
@@ -183,4 +183,17 @@ it('keeps today expanded in time mode and collects older idle rows last',()=>{
 it('counts both linked and discovered sessions in the external list',()=>{
   const sessions=[chat('linked',{external:true}),chat('found',{discovered:true}),chat('regular')]
   expect(sessions.filter(isExternal).map(s=>s.session)).toEqual(['linked','found'])
+})
+
+it('uses the explicit temporary flag first and excludes non-workspace chats on older engines',()=>{
+  const local=fixture({mode:'environment'})
+  const rows=[
+    chat('new',{projectId:'a',temporary:true}),chat('normal',{projectId:undefined,temporary:false}),
+    chat('legacy',{projectId:undefined}),chat('external',{projectId:undefined,external:true}),
+    chat('worktree',{projectId:undefined,isolation:'worktree'}),chat('project'),
+  ]
+  const {groups}=show(local,rows)
+  expect(groups.find(g=>g.name==='临时工作区')!.rows.map(r=>r.title)).toEqual(['legacy','new'])
+  const legacy=groups.flatMap(g=>g.rows).find(r=>r.title==='legacy')!
+  expect(isTemporary({...legacy,direct:{id:'local',modelId:'svc',title:'chat',messages:[],updatedAt:0,pinned:false,archived:false}})).toBe(false)
 })

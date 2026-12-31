@@ -22,11 +22,11 @@ import { approval } from './approval'
 import type { Timeline } from './timeline'
 import { active, type Session } from './tasks'
 import { colors } from './theme'
-import { Button, Icon, s, Status } from './ui'
+import { Button, EmptyState, Icon, s, Status } from './ui'
 
 export function Decisions({ client }: { client: Client }) {
   const {requests,blocked}=client.needs
-  if (!requests.length && !blocked.length) return <View style={s.panel}><Text style={s.text}>暂时没有待处理的请求</Text></View>
+  if (!requests.length && !blocked.length) return <EmptyState icon="checkmark.circle" title="暂时没有待处理的请求"/>
   return <>{blocked.map(({row:r,text})=><View style={s.card} key={r.session}><Pressable style={s.option}
     onPress={()=>client.view(r.continuation ? r.parentSessionId ?? r.session : r.session)}>
     <Text style={[s.text,{flex:1}]} numberOfLines={2}>{client.local.chats?.[r.session]?.name||r.title}</Text>

@@ -3,6 +3,7 @@ import { Avatar } from './Avatar'
 import { type ReactNode, useContext, useEffect, useState, useRef, useCallback } from 'react'
 import { Pressable, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Sheet, anchorAt } from './Sheet'
 import { MessageActions } from './ChatMenus'
 import { colors, sizes } from './theme'
@@ -90,10 +91,12 @@ export function ReplyFooter({text,actions={}}:{text:string,actions?:ReplyActions
   </View>
 }
 
-export function ReplyBody({id,text,children}:{id:string,text:string,children:ReactNode}){
-  const {width,fontScale}=useWindowDimensions()
-  const [full,toggle]=useDisclosure('reply/'+id)
-  const long=exceedsLines(text,10,(width-48)/fontScale)
+export function ReplyBody({id,text,children,defaultExpanded}:{id:string,text:string,children:ReactNode,defaultExpanded?:boolean}){
+  const {width:screenWidth,fontScale}=useWindowDimensions()
+  const safe=useSafeAreaInsets()
+  const contentWidth=screenWidth-safe.left-safe.right-24
+  const [full,toggle]=useDisclosure('reply/'+id,defaultExpanded)
+  const long=exceedsLines(text,10,(contentWidth-24)/fontScale)
   return <>
     <View style={[{gap:8},long && !full && {maxHeight:252*fontScale,overflow:'hidden'}]}>{children}</View>
     {long && <Pressable accessibilityRole="button" accessibilityState={{expanded:full}}
@@ -105,7 +108,7 @@ export function ReplyBody({id,text,children}:{id:string,text:string,children:Rea
 }
 
 export function SteerLabel() {
-  return <Text style={[s.caption,{alignSelf:'flex-end',marginRight:50}]}>插话</Text>
+  return <Text style={[s.caption,{alignSelf:'flex-end'}]}>插话</Text>
 }
 
 export function fileIcon(path:string):SymbolName {
@@ -142,15 +145,20 @@ export function LocalFile({path,menu,input}:{path:string,menu?():void,input?:boo
 
 export function Prompt({ id,text, onMenu }: { id?:string,text: string, onMenu?:MessageMenu }) {
   const {menu,panel}=useMessageMenu(text,onMenu)
-  return <View style={[s.row,{alignItems:'flex-start',justifyContent:'flex-end',gap:10}]}>
-    <View style={{flexShrink:1,gap:6}}>{panel}{fileSections(text).map(({path,text},i)=>path ? <LocalFile key={i} path={path} input menu={menu}/> :
-    <Bubble key={i} id={id && (i?id+'/'+i:id)} text={text} menu={menu}/>)}</View><Avatar user/></View>
+  return <View style={{gap:6}}>
+    <View style={[s.row,{justifyContent:'flex-end'}]}><Avatar user size={26}/></View>
+    {panel}
+    {fileSections(text).map(({path,text},i)=>path ? <LocalFile key={i} path={path} input menu={menu}/> :
+      <Bubble key={i} id={id && (i?id+'/'+i:id)} text={text} menu={menu}/>)}
+  </View>
 }
 function Bubble({id,text,menu}:{id?:string,text:string,menu:ReturnType<typeof useMessageMenu>['menu']}) {
   const [open, toggle] = useDisclosure(id && 'user/'+id)
-  const {width,fontScale}=useWindowDimensions()
+  const {width:screenWidth,fontScale}=useWindowDimensions()
+  const safe=useSafeAreaInsets()
+  const contentWidth=screenWidth-safe.left-safe.right-24
   const content=promptText(text)
-  const long=exceedsLines(content,10,(Math.min(255,width-74)-24)/fontScale)
+  const long=exceedsLines(content,10,(contentWidth-24)/fontScale)
   const bubble=useRef<React.ComponentRef<typeof View>>(null)
   function showMenu(e?:GestureResponderEvent) {
     const frame=bubble.current?.getBoundingClientRect()
@@ -158,8 +166,7 @@ function Bubble({id,text,menu}:{id?:string,text:string,menu:ReturnType<typeof us
     const {x,y,width,height}=frame
     menu(e,{x,y,width,height})
   }
-  return <View ref={bubble} collapsable={false} style={s.prompt}>
-    <View style={[s.tail,{right:-3.5,backgroundColor:colors.promptBackground}]}/>
+  return <View ref={bubble} collapsable={false} style={[s.prompt,{maxWidth:contentWidth}]}>
     <Text {...messageActions(showMenu)} style={s.promptText} numberOfLines={long && !open ? 10 : undefined}>{content}</Text>
     {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4 }]} onPress={toggle}>
       <Text style={[s.caption, { color: colors.promptInk }]}>{open ? '收起' : '展开全文'}</Text>

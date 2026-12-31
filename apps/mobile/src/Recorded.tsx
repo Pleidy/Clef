@@ -13,7 +13,7 @@ import { Process } from './Process'
 import { Reader, type Bars } from './Reader'
 import { type ReadingPosition, type TurnPage } from './reading'
 import { RecordedPrompt } from './Steps'
-import { Button, s } from './ui'
+import { Button, EmptyState, s } from './ui'
 
 export class MessageBoundary extends Component<{text:string,children:ReactNode}> {
   override state={failed:false}
@@ -23,6 +23,7 @@ export class MessageBoundary extends Component<{text:string,children:ReactNode}>
 
 type Props={
   revision?:string
+  watched?:ReadonlySet<number>
   driver?:string
   onPullUpRefresh?():void, refreshing?:boolean
   loadingHistory?:boolean, pending?:boolean, title?:string, agent?(id:string):void, tasks?:ReactNode, bars?:Bars,position?:ReadingPosition,client:Client,session:string,turns:ExternalTurn[],live?:ExternalLive,children?:ReactNode,note?:string,
@@ -44,9 +45,10 @@ function Delivery({client,session,item}:{client:Client;session:string;item:NonNu
 }
 
 type RecordedProps=Pick<Props,'client'|'session'|'driver'|'agent'|'tasks'|'onLink'|'process'|'replace'|'revision'> & {
+  defaultExpanded?:boolean
   running:boolean, startedAt?:number, turn:ExternalTurn, divider?:string|false, spaced:boolean, reply:boolean, latest:boolean
 }
-const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,session,driver,agent,tasks,process,replace,onLink,divider,spaced,reply,latest}:RecordedProps){
+const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,session,driver,agent,tasks,process,replace,onLink,divider,spaced,reply,latest,defaultExpanded}:RecordedProps){
   async function earlier(indices:number[],display:Parameters<typeof withEarlierSteps>[3]){
     const {turn:loaded,missing}=await withEarlierSteps(turn,indices,process,display)
     if(loaded!==turn)replace(loaded)
@@ -60,6 +62,7 @@ const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,ses
       {turn.cleared && <Text style={s.caption}>对话已清空</Text>}
       <RecordedPrompt id={String(turn.number)} text={turn.user} images={turn.images} client={client} session={session}/>
       <Process client={client} session={session} routeId={driver} turn={externalTurn(turn)} running={running && !follow?.blocked} startedAt={startedAt} onLink={onLink} agent={agent}
+        historical={!latest} defaultExpanded={defaultExpanded}
         deliveries={turn.deliveries?.map(item=><Delivery key={item.index} client={client} session={session} item={item}/>)}
         earlier={turn.omittedProcess?earlier:undefined} reply={reply} tasks={tasks}/>
       {latest && follow?.blocked && turn.status==='completed' && <View style={{gap:10,borderWidth:0.5,borderColor:colors.line,borderRadius:14,padding:14}}>
@@ -73,9 +76,9 @@ const RecordedCell=memo(function RecordedCell({turn,running,startedAt,client,ses
     </Turn>
   </MessageBoundary>
 },(a,b)=>a.turn===b.turn && a.running===b.running && a.startedAt===b.startedAt && a.revision===b.revision && a.tasks===b.tasks && a.divider===b.divider && a.spaced===b.spaced &&
-  a.latest===b.latest && a.reply===b.reply && a.session===b.session && a.driver===b.driver && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
+  a.defaultExpanded===b.defaultExpanded && a.latest===b.latest && a.reply===b.reply && a.session===b.session && a.driver===b.driver && a.client===b.client && a.agent===b.agent && !a.turn.omittedProcess)
 
-export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,refreshing,pending,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink}:Props) {
+export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,refreshing,pending,agent,tasks,session,bars,position:saved,turns,live,children,note,more,process,replace,onLink,watched}:Props) {
   const position=useRef<ReadingPosition>({}).current
   const [loading,load]=useState(false)
   const fetching=useRef(false)
@@ -103,6 +106,7 @@ export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,
     const divider=at!=null && timeDivider(at,previous)
     previous=turn.endedAt ?? at ?? previous
     return <RecordedCell revision={revision} driver={driver} key={turn.number} turn={turn} divider={divider} spaced={!!i} reply={turn===reply} latest={turn===last}
+      defaultExpanded={watched?.has(turn.number)}
       running={turn===last && running} startedAt={turn===last ? live?.startedAt : undefined}
       tasks={turn===last && !pending?tasks:undefined} client={client} session={session} agent={agent} onLink={onLink}
       process={process} replace={replace}/>
@@ -112,7 +116,8 @@ export function Recorded({client,loadingHistory,revision,driver,onPullUpRefresh,
     {more && <Button key="older" quiet title={loading?'加载中…':'加载更早对话'} disabled={loading||!client.online}
       onPress={older}/>}
     {cells}
-    {!!note && <Text key="note" style={s.caption}>{note}</Text>}
+    {note==='没有留下记录' ? <EmptyState key="note" compact icon="bubble.left" title={note}/> :
+      !!note && <Text key="note" style={s.caption}>{note}</Text>}
     {running && !last && <Running key="running" label="正在处理" startedAt={live?.startedAt}/>}
   </Reader>
 }

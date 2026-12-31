@@ -28,8 +28,7 @@ export const s = StyleSheet.create({
   modelName: { fontSize:12.5, lineHeight:18, color:muted, flexShrink:1 },
   statusBar: { minHeight:52, justifyContent:'center', paddingHorizontal:12 },
   prompt: { alignSelf: 'flex-end', borderRadius:5, backgroundColor: c.promptBackground,
-    maxWidth:255, flexShrink:1, paddingVertical: 9, paddingHorizontal: 12 },
-  tail: {position:'absolute',top:14,width:8,height:8,borderRadius:1,transform:[{rotate:'45deg'}]},
+    paddingVertical: 9, paddingHorizontal: 12 },
   search: {height:36,marginHorizontal:16,marginVertical:6,paddingHorizontal:12,backgroundColor:c.surface,borderRadius:6,color:ink,fontSize:16},
   searchHint: {position:'absolute',left:28,right:28,top:6,height:36,flexDirection:'row',gap:6,alignItems:'center',justifyContent:'center'},
   listRow: {height:56,flexDirection:'row',alignItems:'center',gap:13,paddingHorizontal:16,backgroundColor:c.surface},
@@ -99,6 +98,19 @@ export function Icon({ name, color = ink, size = 20, weight = 'medium' }: {
   name: SymbolName, color?: ColorValue, size?: number, weight?: 'regular' | 'medium' | 'semibold'
 }) {
   return <SymbolView name={name} size={size} tintColor={color} weight={weight} />
+}
+export function EmptyState({icon='tray',title,detail,action,compact}:{
+  icon?:SymbolName,title:string,detail?:string,action?:ReactNode,compact?:boolean
+}) {
+  const size=compact?42:52
+  return <View style={{width:'100%',alignItems:'center',justifyContent:'center',paddingHorizontal:32,paddingVertical:compact?36:84,gap:10}}>
+    <View style={{width:size,height:size,borderRadius:size/2,backgroundColor:c.active,alignItems:'center',justifyContent:'center'}}>
+      <Icon name={icon} size={compact?20:24} color={c.muted} weight="regular"/>
+    </View>
+    <Text accessibilityLiveRegion="polite" style={{fontSize:15,fontWeight:'500',color:c.secondary,textAlign:'center'}}>{title}</Text>
+    {!!detail && <Text style={{fontSize:13,lineHeight:19,color:c.muted,textAlign:'center'}}>{detail}</Text>}
+    {action}
+  </View>
 }
 const nativeGlass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable()
 export function Glass({children,radius=sizes.status,style,frosted=false}:{children:ReactNode,radius?:number,style?:StyleProp<ViewStyle>,frosted?:boolean}) {

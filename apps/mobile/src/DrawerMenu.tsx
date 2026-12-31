@@ -21,9 +21,9 @@ function Choice({ label, icon, selected, detail, expanded, onPress }: {
   </Pressable>
 }
 
-export function ViewOptions({ view, setView, edit, manage, collapse, toggle }: {
+export function ViewOptions({ view, setView, edit, collapse, toggle }: {
   collapse:boolean,toggle(value:boolean):void
-  view: ListView, setView(change: Partial<ListView>): void, edit?: () => void, manage(): void
+  view: ListView, setView(change: Partial<ListView>): void, edit?: () => void
 }) {
   const locked = view.mode === 'time' || view.mode === 'status'
   const sort = effectiveSort(view)
@@ -56,13 +56,9 @@ export function ViewOptions({ view, setView, edit, manage, collapse, toggle }: {
         <Choice label={labels[key]} icon={icons[key]} selected={sort===key} onPress={locked ? undefined : ()=>setView({sort:key})}/>
       </View>)}
     </View>
-    <View style={[styles.group,{marginTop:12}]}>
-      {sort === 'manual' && edit && <>
-        <Choice icon="line.3.horizontal" label="调整顺序" onPress={edit}/>
-        <View style={styles.divider}/>
-      </>}
-      <Choice icon="folder" label="管理项目与自定义分组" onPress={manage}/>
-    </View>
+    {sort === 'manual' && edit && <View style={[styles.group,{marginTop:12}]}>
+      <Choice icon="line.3.horizontal" label="调整顺序" onPress={edit}/>
+    </View>}
   </>
 }
 

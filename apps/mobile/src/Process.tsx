@@ -1,6 +1,7 @@
 import { Avatar } from './Avatar'
 import { routeName } from './tasks'
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { PhoneActivity } from '@clef/contracts'
 import { formatCounts, processHeading, type ProcessCount, type ProcessStep } from '@clef/product/process'
@@ -42,6 +43,7 @@ type Props={
   deliveries?:ReactNode
   historyNotes?:string[]
   historical?:boolean
+  defaultExpanded?:boolean
   tail?:ReactNode
   bubbles?:Map<string,string>
   headings?:Map<string,string>
@@ -222,6 +224,8 @@ function heading(turn:ConversationTurn) {
 export const Process=memo(function Process(data:Props) {
   const {turn,client,session,menu,onLink,activity}=data
   const live=turn.status==='running' || turn.status==='waiting'
+  const wasLive=useRef<string | undefined>(undefined)
+  if(live && !data.historical)wasLive.current=turn.id
   const [open,toggle]=useDisclosure()
   const plan=!live && turn.checklist
   const fold=turn.collapsible || !!plan && turn.status==='completed' && !turn.error && turn.finalStart===0 && !!turn.result.length
@@ -258,7 +262,8 @@ export const Process=memo(function Process(data:Props) {
   const nickname=[provider && routeName(client.local.catalog,provider),data.model ?? row?.execution?.model].filter(Boolean).join(' · ')
   const wide=!!(turn.fileCount || turn.checklist || text.includes('```') || activity?.assets.length)
   const {width:screenWidth}=useWindowDimensions()
-  const fullWidth=screenWidth-24
+  const safe=useSafeAreaInsets()
+  const contentWidth=screenWidth-safe.left-safe.right-24
   // Rich content needs a fixed width on the first FlashList measurement.
   const short=turn.status==='completed' && !data.tasks && !records.length &&
     !wide && !round.heading && !groups.size && !plan && !data.deliveries &&
@@ -275,7 +280,7 @@ export const Process=memo(function Process(data:Props) {
         {!!nickname && <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:14,flexShrink:1}]}>{nickname}</Text>}
       </View>
       <View style={[{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:9,gap:6},
-        compact?{alignSelf:'flex-start',maxWidth:fullWidth}:{width:fullWidth}]}>
+        compact?{alignSelf:'flex-start',maxWidth:contentWidth}:{width:contentWidth}]}>
         {parts}
       </View>
     </View>)
@@ -321,7 +326,8 @@ export const Process=memo(function Process(data:Props) {
   const result=parts.splice(before)
   parts.push(<View key="result" collapsable={false} ref={round.result} style={{gap:8}}>
       {data.deliveries}
-      {!live && text && result.length ? <ReplyBody id={turn.id} text={text}>{result}</ReplyBody> : result}
+      {!live && text && result.length ? <ReplyBody id={turn.id} text={text}
+        defaultExpanded={data.defaultExpanded || wasLive.current===turn.id}>{result}</ReplyBody> : result}
       {plan && !fold && <>
         <Summary items={[{category:'plan',text:'任务清单 · 已完成 '+plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]}
           expanded={open} toggle={toggle}/>

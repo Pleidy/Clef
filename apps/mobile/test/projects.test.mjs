@@ -1,0 +1,85 @@
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { ProjectsTab } from '../src/ProjectsTab'
+import { ChatList } from '../src/ChatList'
+import { ProjectPicker } from '../src/ProjectPicker'
+import { empty } from '../src/tasks'
+
+const buttons=new Map(),longPress=[],state=[]
+let slot
+// Keep the screen's choices between static renders after each button press.
+vi.mock('react',async load=>({...await load(),useState:initial=>{
+  const i=slot++
+  if(!(i in state))state[i]=initial
+  return [state[i],value=>{state[i]=value}]
+}}))
+vi.mock('react-native',()=>{
+  const block=({children})=>h('div',null,children)
+  return {DynamicColorIOS:({light})=>light,StyleSheet:{create:s=>s},PanResponder:{create:()=>({})},
+    useWindowDimensions:()=>({width:390}),TextInput:()=>null,View:block,ScrollView:block,Text:block,
+    Pressable:({onPress,onLongPress,children,accessibilityLabel})=>{
+      if(onLongPress)longPress.push(onLongPress)
+      if(accessibilityLabel)buttons.set(accessibilityLabel,onPress)
+      return block({children})
+    }}
+})
+vi.mock('../src/ui',()=>({s:{},Icon:()=>null,EmptyState:({title})=>title,Tap:({accessibilityLabel,onPress})=>{
+  buttons.set(accessibilityLabel,onPress)
+  return null
+}}))
+vi.mock('../src/Sheet',()=>({
+  Sheet:({children})=>children,MenuBreak:()=>null,
+  MenuItem:({title,onPress})=>{buttons.set(title,onPress);return title},
+  Option:({title,onPress})=>{buttons.set(title,onPress);return title}
+}))
+vi.mock('@shopify/flash-list',()=>({FlashList:({data,renderItem})=>data.map((item,index)=>h('div',{key:index},renderItem({item,index})))}))
+vi.mock('../src/Avatar',()=>({Avatar:()=>null}))
+vi.mock('../src/DirectChat',()=>({}))
+vi.mock('../src/delete',()=>({}))
+vi.mock('../src/Outgoing',()=>({}))
+vi.mock('../src/SearchHits',()=>({}))
+vi.mock('../src/transport',()=>({}))
+vi.mock('../src/useLookup',()=>({useLookup:()=>({hits:[]})}))
+
+beforeEach(()=>{state.length=0})
+function screen(component){
+  const local=empty()
+  local.catalog.projects=['置顶项目','甲','空项目','乙'].map(id=>({id,name:id}))
+  local.folders={'置顶项目':{pinned:true},'local/group':{name:'原分组'}}
+  const sessions=['置顶项目','甲','乙'].map(projectId=>({projectId,title:projectId,session:projectId,provider:'codex',state:'succeeded',updatedAt:Date.now()}))
+  const client={local,visibleSummary:{sessions,decisions:[]},organize:vi.fn()}
+  const create=vi.fn()
+  const render=()=>{
+    slot=0
+    longPress.length=0
+    buttons.clear()
+    return renderToStaticMarkup(h(component,{client,create,direct:{chats:[]}}))
+  }
+  return {client,render,create}
+}
+
+it('moves only visible projects with the same pin and opens new chat directly',()=>{
+  const {client,render,create}=screen(ProjectsTab)
+  expect(render()).not.toMatch(/空项目|无文件夹|自定义分类|原分组|新建.*分组/)
+  buttons.get('新建聊天')()
+  expect(create).toHaveBeenCalledWith()
+  longPress[1]()
+  expect(render()).not.toContain('上移')
+  buttons.get('下移')()
+  expect(client.organize).toHaveBeenCalledWith({folders:{乙:{order:0},空项目:{order:1},甲:{order:2}}})
+  expect(render()).toMatch(/置顶项目.*乙.*甲/)
+  expect(renderToStaticMarkup(h(ProjectPicker,{client,labels:new Map()}))).toContain('空项目')
+})
+
+it('offers existing destinations and original ownership without creating folders',()=>{
+  const {render}=screen(ChatList)
+  render()
+  longPress[0]()
+  render()
+  buttons.get('移动到分组')()
+  const html=render()
+  expect(html).toContain('恢复原归属')
+  expect(buttons.has('乙')).toBe(true)
+  expect(html).not.toMatch(/新建分组|无文件夹|空项目|原分组/)
+})
