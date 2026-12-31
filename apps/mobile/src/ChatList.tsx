@@ -1,6 +1,6 @@
 import { confirmDelete } from './delete'
 import { useCallback, useEffect, useRef, useState, useMemo, useDeferredValue } from 'react'
-import { Alert, Keyboard, Modal, ScrollView, useWindowDimensions, StyleSheet, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
+import { Alert, Keyboard, ScrollView, useWindowDimensions, StyleSheet, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import type { SearchHit } from '@clef/contracts'
 import { SearchHits } from './SearchHits'
@@ -12,7 +12,6 @@ import { colors, sizes } from './theme'
 import { Button, Icon, s } from './ui'
 import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './Sheet'
 import { Avatar } from './Avatar'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Receipt } from './Outgoing'
 import { computerName } from './transport'
 import { groupHits, activityLabel, canClassify, filters, homeSections, calendar, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
@@ -25,7 +24,7 @@ const rowHeight = sizes.drawerRow
 export type Scope={title:string,project?:string,group?:string,archived?:boolean,editing?:boolean,temporary?:boolean,discovered?:boolean}
 type Props={
   client:Client, scope?:Scope, back?():void, go(id:string,turn?:string):void, create?(project?:string):void,
-  pair?():void, remote?():void, path?:string, connection?():void
+  path?:string, connection?():void
 }
 
 function Swipe({children,pinned,pin,move,archive,openRowRef}:{
@@ -48,14 +47,12 @@ function Swipe({children,pinned,pin,move,archive,openRowRef}:{
   </ScrollView>
 }
 
-export function ChatList({client,scope,back,go,create,pair,remote,path,connection}:Props){
+export function ChatList({client,scope,back,go,create,path,connection}:Props){
   const openRowRef=useRef<(()=>void)|undefined>(undefined)
   const [sub,enter]=useState<Scope>()
-  const [plus,showPlus]=useState(false)
   const [receipts,showReceipts]=useState(false)
   const unconfirmed=client.local.unconfirmed?.filter(id=>client.local.pending[id]) ?? []
   useEffect(()=>{if(!unconfirmed.length)showReceipts(false)},[unconfirmed.length])
-  const safe=useSafeAreaInsets()
   const [search,setSearch]=useState('')
   const [searching,showSearch]=useState(false)
   const [menu, setMenu] = useState('')
@@ -69,7 +66,6 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
   const [, tick] = useState(0)
   const { local } = client
   const summary=client.visibleSummary
-  const teams=useMemo(()=>new Set(summary.sessions.filter(r=>r.parentSessionId && !r.continuation).map(r=>r.parentSessionId)),[summary])
   const { projects } = local.catalog
   const folders = local.folders ?? {}
   const chats = local.chats ?? {}
@@ -97,7 +93,7 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
   const sections=homeSections(groups,mode,home && local.autoCollapse!==false,home?now:undefined)
   const shown=scope?.group ? homeSections(sections.filter(g=>g.key===scope.group),mode,false) : sections
   for (const group of shown) {
-    if (group.collapsed || !searching && !group.pinned && mode!=='none' && (!scope || editing))list.push({group})
+    if (group.collapsed || group.name && !searching && !group.pinned && mode!=='none' && (!scope || editing))list.push({group})
     if (!group.collapsed) for (const chat of group.rows) {
       if(scope?.project && (chat.project!==scope.project || chat.row.discovered))continue
       if(scope?.discovered && !chat.row.discovered)continue
@@ -208,8 +204,7 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
         onPress={()=>!chat ? enter({title,group:group.key}) : editing && changeable ? options() : go(session)}
         onLongPress={changeable?options:undefined} accessibilityActions={changeable?[{name:'showMenu',label:'聊天选项'}]:[]}
         onAccessibilityAction={changeable?()=>options():undefined}>
-        <Avatar size={48} route={getProvider(latest.row)} group={!chat && group.key!=='external'} external={external}
-          team={!!chat && !external && teams.has(session)}
+        <Avatar size={48} route={chat && external ? chat.row.provider : undefined}
           dot={chat?chat.waiting:group.rows.some(r=>r.waiting)}/>
         <View style={{flex:1,height:rowHeight,gap:4,justifyContent:'center',paddingRight:16,borderColor:colors.line,borderBottomWidth:divider ? .5 : 0}}>
           <View style={[s.row,{gap:6}]}>
@@ -240,7 +235,7 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
       <Text numberOfLines={1} style={[s.navTitle,{flex:1}]}>{scope?.title ?? 'Clef'}</Text>
       {scope?<Pressable style={s.navButton} onPress={editing?back:scope.temporary?()=>create?.('clef:temporary'):undefined}>
         {editing?<Text style={s.kicker}>完成</Text>:scope.temporary?<Icon name="plus"/>:null}
-      </Pressable>:<Pressable accessibilityLabel="添加" style={s.navButton} onPress={()=>showPlus(true)}><Icon name="plus.circle" size={23}/></Pressable>}
+      </Pressable>:<Pressable accessibilityLabel="新建聊天" style={s.navButton} onPress={()=>create?.()}><Icon name="plus.circle" size={23}/></Pressable>}
     </View>
     {!scope && <>
       <View style={[s.row,{gap:0}]}>
@@ -278,18 +273,6 @@ export function ChatList({client,scope,back,go,create,pair,remote,path,connectio
     {receipts && unconfirmed.length>0 && <Sheet title="核对操作" close={()=>showReceipts(false)}>
       {unconfirmed.map(id=><Receipt key={id} client={client} id={id}/>)}
     </Sheet>}
-    {plus && <Modal transparent animationType="fade" onRequestClose={()=>showPlus(false)}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={()=>showPlus(false)}/>
-      <View style={{position:'absolute',top:safe.top+46,right:10,width:158,backgroundColor:'#4C4C4C',borderRadius:7}}>
-        <View style={[s.tail,{width:12,height:12,top:-5,right:14,backgroundColor:'#4C4C4C'}]}/>
-        {([['新建聊天','bubble.left',()=>create?.()],['扫一扫配对','viewfinder',pair],['控制电脑','desktopcomputer',remote]] as const).map(([name,icon,press],i)=>
-          <Pressable key={name} style={[s.row,{height:51,paddingHorizontal:16,gap:12}]}
-            onPress={()=>{showPlus(false);press?.()}}>
-            {i>0 && <View style={[s.rowLine,{left:48,backgroundColor:'rgba(255,255,255,.14)'}]}/>}
-            <Icon name={icon} color="white" weight="regular"/><Text style={[s.text,{color:'white'}]}>{name}</Text>
-          </Pressable>)}
-      </View>
-    </Modal>}
     <FlashList refreshing={client.refreshing} onRefresh={()=>client.refreshList()} key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag" scrollEnabled={!drag} maintainVisibleContentPosition={{ disabled: true }}
       getItemType={entry => 'heading' in entry ? 'heading' : 'hits' in entry ? 'hit' : entry.chat ? 'chat' : 'header'}

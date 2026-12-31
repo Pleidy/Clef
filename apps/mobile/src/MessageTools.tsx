@@ -133,8 +133,8 @@ function Bubble({text,menu}:{text:string,menu:ReturnType<typeof useMessageMenu>[
   }
   return <View ref={bubble} collapsable={false} style={s.prompt}>
     <View style={[s.tail,{right:-3.5,backgroundColor:colors.promptBackground}]}/>
-    <Text {...messageActions(showMenu)} style={s.promptText} numberOfLines={long && !open ? 5 : undefined}
-      onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 5) setLong(true) }}>{promptText(text)}</Text>
+    <Text {...messageActions(showMenu)} style={s.promptText} numberOfLines={long && !open ? 10 : undefined}
+      onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 10) setLong(true) }}>{promptText(text)}</Text>
     {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4 }]} onPress={toggle}>
       <Text style={[s.caption, { color: colors.promptInk }]}>{open ? '收起' : '展开全文'}</Text>
       <Icon name={open ? 'chevron.up' : 'chevron.down'} size={11} color={colors.promptInk}/>

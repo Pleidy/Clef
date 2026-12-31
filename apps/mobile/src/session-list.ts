@@ -242,7 +242,10 @@ export function homeSections(groups:Section[], mode:ListView['mode'], autoCollap
       }
       return true
     }) : group.rows
-    if(rows.length)sections.push({...group,rows,collapsed:autoCollapse && mode!=='none' && !group.pinned && rows.length>3})
+    if(!rows.length)continue
+    const recent=now && mode==='status' && group.key==='status/'+statuses[2]
+    sections.push({...group,rows,name:recent?'':group.name,
+      collapsed:!recent && autoCollapse && mode!=='none' && !group.pinned && rows.length>3})
   }
   if(idle.length)sections.push({key:'idle',name:'空闲会话',rows:idle,collapsed:true})
   return sections

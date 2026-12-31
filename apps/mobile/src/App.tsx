@@ -274,8 +274,7 @@ function Screens() {
     </View>
     <View key={client.current?.deviceId} style={{flex:1,display:pairing || chatting?'none':'flex'}}>
       <View style={{flex:1,display:tab==='会话'?'flex':'none'}}>
-        <ChatList client={client} path={path} go={onLink} create={create} connection={()=>showConnection(true)}
-          remote={()=>control(client.current?.deviceId)} pair={()=>pair(true)}/>
+        <ChatList client={client} path={path} go={onLink} create={create} connection={()=>showConnection(true)}/>
       </View>
       <View style={{flex:1,display:tab==='项目'?'flex':'none'}}><ProjectsTab client={client} create={create} go={onLink}/></View>
       <View style={{flex:1,display:tab==='待办'?'flex':'none'}}>

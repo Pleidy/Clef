@@ -25,6 +25,8 @@ import { Button, Icon, s } from './ui'
 type Props={
   client:Client
   session:string
+  routeId?:string
+  model?:string
   turn:ConversationTurn
   activity?:PhoneActivity
   menu?:MessageMenu
@@ -220,6 +222,8 @@ export const Process=memo(function Process(data:Props) {
   const {turn,client,session,menu,onLink,activity}=data
   const live=turn.status==='running' || turn.status==='waiting'
   const [open,toggle]=useDisclosure()
+  const [full,toggleFull]=useDisclosure()
+  const [long,setLong]=useState(false)
   const plan=!live && turn.checklist
   const fold=turn.collapsible || !!plan && turn.status==='completed' && !turn.error && turn.finalStart===0 && !!turn.result.length
   const round=useRound(turn.id,live,fold)
@@ -250,11 +254,12 @@ export const Process=memo(function Process(data:Props) {
   const records=!turn.fileCount && !groups.size ? [...data.historyNotes ?? []] : []
   if(turn.status==='failed' && data.historical && turn.error)records.push(turn.error)
   const row=client.summary.sessions.find(r=>r.session===session)
-  const provider=row?.execution?.routeId ?? row?.provider
-  const nickname=[provider && routeName(client.local.catalog,provider),row?.execution?.model].filter(Boolean).join(' · ')
+  const provider=data.routeId ?? row?.execution?.routeId ?? row?.provider
+  const driver=provider && (client.local.catalog.routes?.find(r=>r.id===provider)?.driver ?? provider)
+  const nickname=[provider && routeName(client.local.catalog,provider),data.model ?? row?.execution?.model].filter(Boolean).join(' · ')
   const wide=!!(turn.fileCount || turn.checklist || text.includes('```') || activity?.assets.length)
   const {width:screenWidth}=useWindowDimensions()
-  const maxBubble=Math.max(200,Math.min(wide?296:262,screenWidth-12*2-40-10-12))
+  const fullWidth=screenWidth-24
   // Rich content needs a fixed width on the first FlashList measurement.
   const short=turn.status==='completed' && !data.tasks && !records.length &&
     !wide && !round.heading && !groups.size && !plan && !data.deliveries &&
@@ -265,15 +270,14 @@ export const Process=memo(function Process(data:Props) {
   let parts:ReactNode[]=[]
   function bubble(){
     if(!parts.length)return
-    blocks.push(<View key={'agent'+blocks.length} style={[s.row,{alignItems:'flex-start',gap:10}]}>
-      <Avatar route={provider} external={row?.external}/>
-      <View style={{flexShrink:1,gap:4,maxWidth:maxBubble}}>
-        {!!nickname && <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:14}]}>{nickname}</Text>}
-        <View style={[{backgroundColor:colors.surface,borderRadius:5,paddingHorizontal:12,paddingVertical:9,gap:6},
-          compact?{alignSelf:'flex-start',maxWidth:maxBubble}:{width:maxBubble}]}>
-          <View style={[s.tail,{left:-3.5,backgroundColor:colors.surface}]}/>
-          {parts}
-        </View>
+    blocks.push(<View key={'agent'+blocks.length} style={{gap:6}}>
+      <View style={[s.row,{gap:7}]}>
+        <Avatar size={26} route={driver}/>
+        {!!nickname && <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:14,flexShrink:1}]}>{nickname}</Text>}
+      </View>
+      <View style={[{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:9,gap:6},
+        compact?{alignSelf:'flex-start',maxWidth:fullWidth}:{width:fullWidth}]}>
+        {parts}
       </View>
     </View>)
     parts=[]
@@ -298,25 +302,39 @@ export const Process=memo(function Process(data:Props) {
     </View>}
   })
   function append(items:typeof body){
+    let start=parts.length
     for(const item of items)if(item){
       if(item.input){
         bubble()
+        start=0
         blocks.push(<View key={'exchange'+blocks.length}>{item.input}</View>)
       }
       parts.push(item.output)
     }
+    return start
   }
   if(round.expanded){
     append(body.slice(0,end))
     if(!merged && data.decisions)parts.push(data.decisions)
     if(plan && fold)parts.push(<ChecklistRows key="plan" plan={plan} still/>)
   }
-  const before=parts.length
-  append(body.slice(end))
-  const result=parts.splice(Math.min(before,parts.length))
+  const before=append(body.slice(end))
+  const result=parts.splice(before)
+  const clipped=long && !full
   parts.push(<View key="result" collapsable={false} ref={round.result} style={{gap:8}}>
       {data.deliveries}
-      {result}
+      {!live && text && result.length ? <>
+        <View style={clipped && {maxHeight:252,overflow:'hidden'}}>
+          <View style={{gap:8,flexShrink:0}} onLayout={clipped ? undefined : e=>setLong(e.nativeEvent.layout.height>260)}>
+            {result}
+          </View>
+        </View>
+        {long && <Pressable accessibilityRole="button" accessibilityState={{expanded:full}}
+          style={[s.row,{gap:4,minHeight:32}]} onPress={toggleFull}>
+          <Text style={[s.muted,{color:colors.blue}]}>{full?'收起':'展开全文'}</Text>
+          <Icon name={full?'chevron.up':'chevron.down'} size={11} color={colors.blue}/>
+        </Pressable>}
+      </> : result}
       {plan && !fold && <>
         <Summary items={[{category:'plan',text:'任务清单 · 已完成 '+plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]}
           expanded={open} toggle={toggle}/>

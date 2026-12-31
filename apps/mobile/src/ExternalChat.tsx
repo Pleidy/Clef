@@ -137,7 +137,7 @@ function ExternalBody({ tasks,top, client, session, onLink, own, parentButton, c
   const detail=client.online && !problem && !synced && recent ? '缓存 · 同步中' : status.reason
   return <View style={{ flex: 1 }}>
     {children.panel}
-    <Recorded pending={!!own && client.summary.decisions.some(d=>d.sessionId===own.session && d.decision.state.status==='pending')} loadingHistory={!history} revision={history?.revision} agent={children.agent} tasks={children.indicator} bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
+    <Recorded driver={history?.driver} pending={!!own && client.summary.decisions.some(d=>d.sessionId===own.session && d.decision.state.status==='pending')} loadingHistory={!history} revision={history?.revision} agent={children.agent} tasks={children.indicator} bars={{top,bottom}} position={position} client={client} session={id} turns={turns} live={history?.live} onLink={onLink}
       note={!turns.length && history?'暂无可显示的对话':undefined}
       more={history?.next!=null?earlier:undefined}
       process={async(processTurn,before)=>{

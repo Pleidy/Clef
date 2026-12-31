@@ -157,3 +157,16 @@ it('collects idle chats after 24 hours before collapsing groups and expands the 
   expect(idle.collapsed).toBe(false)
   expect(idle.rows.map(r=>r.title).sort()).toEqual(['day','old','unknown'])
 })
+
+it('shows recent completed chats inline with a single idle summary in status mode',()=>{
+  const recent=['a','b','c','d','e']
+  const {groups}=show(fixture({mode:'status'}),[
+    ...recent.map(id=>chat(id,{updatedAt:day()})),chat('old',{updatedAt:day(2)}),chat('undated'),
+  ])
+  const sections=homeSections(groups,'status',true,now)
+  expect(sections.map(g=>[g.name,g.collapsed])).toEqual([['',false],['空闲会话',true]])
+  expect(sections[0].rows.map(r=>r.title).sort()).toEqual(recent)
+  expect(sections[1].key).toBe('idle')
+  expect(sections[1].rows.map(r=>r.title)).toEqual(['old','undated'])
+  expect(homeSections(groups,'status').map(g=>[g.name,g.collapsed])).toEqual([['空闲',true]])
+})
