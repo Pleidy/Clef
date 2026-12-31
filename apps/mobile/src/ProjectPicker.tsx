@@ -36,7 +36,7 @@ export function ProjectPicker({ client, project, labels, close }: {
   const recent = useMemo(() => {
     const result = new Map<string, { title: string, at: number }>()
     if (!labels.size) return result
-    for (const row of client.summary.sessions) {
+    for (const row of client.visibleSummary.sessions) {
       const id = row.projectId
       const pref = chats?.[row.session]
       if (!id || !labels.has(id) || row.parentSessionId || row.continuation || pref?.archived) continue

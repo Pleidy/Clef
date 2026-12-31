@@ -6,7 +6,7 @@ import { currentStep } from './conversation'
 import { useReadingModal } from './Reader'
 import { useEffects } from './Motion'
 import { Sheet } from './Sheet'
-import { colors, sizes } from './theme'
+import { colors } from './theme'
 import { Icon, s } from './ui'
 
 function ProgressRing() {
@@ -50,7 +50,7 @@ export function ChecklistCard({plan}:{plan:Checklist}) {
   const [start,end]=checklistRange(plan.steps.length,current<0 ? plan.steps.length-1 : current)
   return <>
     <Pressable accessibilityRole="button" accessibilityHint="查看全部步骤" onPress={()=>show(true)}
-      style={{borderWidth:0.5,borderColor:colors.line,borderRadius:sizes.file,padding:14,marginVertical:6}}>
+      style={{borderWidth:0.5,borderColor:colors.line,backgroundColor:colors.checklist,borderRadius:12,paddingVertical:12,paddingHorizontal:14,marginVertical:6}}>
       <ChecklistRows plan={plan} start={start} end={end}/>
       {plan.steps.length>end-start && <Text style={s.caption}>查看全部 {plan.steps.length} 步</Text>}
     </Pressable>

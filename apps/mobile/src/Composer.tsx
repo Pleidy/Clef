@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { useDismissal } from './Motion'
 import { Alert, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { Execution } from '@clef/contracts'
 import type { Client } from './client'
 import { preview, pick, storage } from './storage'
-import { active, launchKey, routeName, type Draft, selectFiles, type Session } from './tasks'
+import { active, ephemeralExecution, launchKey, routeName, type Draft, selectFiles, type Session } from './tasks'
 import { Lookup, type ToolsPage } from './ChatTools'
 import { DraftFiles, Outgoing } from './Outgoing'
 import { ModelSheet } from './ModelSheet'
@@ -22,12 +21,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, Icon, s, Tap } from './ui'
 
 export function Composer({ client, session, tools, focusRequest, connection }: { connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
-  const {modal,dismiss}=useDismissal()
   const [menu, setMenu] = useState('')
   const [search, setSearch] = useState('')
   const { projects, routes } = client.local.catalog
   const labels = useMemo(() => projectLabels(projects), [projects])
-  const project = session?.temporary ? temporary : session?.projectId ??
+  const ephemeral=client.ephemeral
+  const drafts=ephemeral?.drafts ?? client.local.drafts
+  const project = ephemeral && !session ? temporary : session?.temporary ? temporary : session?.projectId ??
     (projects.some(p=>p.id===client.local.project) ? client.local.project : client.enhanced ? temporary : projects[0]?.id ?? client.local.project)
   const [target,destination]=useState<Execution>()
   const [targetPermission,setTargetPermission]=useState<ApprovalMode>()
@@ -35,7 +35,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const [loading,wait]=useState(false)
   const source=session
   function append(text:string){
-    const latest=client.local.drafts[key]??draft
+    const latest=drafts[key]??draft
     change({text:[latest.text,text].filter(Boolean).join('\n')})
     close()
   }
@@ -44,7 +44,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
     wait(true)
     try{
       const info=await client.tool({kind:'info',session:row.session})
-      if(host!==client.local)return
+      if(host!==client.local || client.ephemeral!==ephemeral)return
       const text=['@'+(client.local.chats?.[row.session]?.name||row.title),...info.turns.slice(-2).map((t:any)=>
         [t.input?.slice(0,1000),t.result?.slice(0,1400)].filter(Boolean).join('\n'))].join('\n')
       if(insert)append(text);else edit(text)
@@ -52,21 +52,22 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   }
   function handoff(include:boolean){
     if(!target)return
-    if(project)client.project(project)
-    const fresh=launchKey(project)
-    const existing=client.local.drafts[fresh]
+    if(ephemeral){client.destroyEphemeral();client.beginEphemeral()}
+    if(project && !ephemeral)client.project(project)
+    const fresh=client.ephemeral?.key ?? launchKey(project)
+    const existing=client.drafts[fresh]
     client.draft(fresh,{...existing,project,execution:target,selectedProfile:target.profile,requestedPermission:targetPermission,
       text:[existing?.text,include&&summary.trim(),draft.text].filter(Boolean).join('\n\n')})
     close()
+    client.newChat=true
     client.view()
   }
   const selected = projects.find(p => p.id === project)
-  const key = session?.session ?? launchKey(project)
-  const draft = useSyncExternalStore(client.subscribeDraft,()=>client.local.drafts[key]) ?? { text: '' }
+  const key = session?.session ?? ephemeral?.key ?? launchKey(project)
+  const draft = useSyncExternalStore(client.subscribeDraft,()=>drafts[key]) ?? { text: '' }
   const input = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [focused, focus] = useState(false)
   const [fromAdd,setFromAdd]=useState(false)
-  const [barHeight,measureBar]=useState(sizes.capsule+sizes.model)
   function showAttachments(){
     Keyboard.dismiss()
     setFromAdd(true)
@@ -78,7 +79,8 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
     lastFocus.current = focusRequest
     input.current?.focus()
   }, [focusRequest])
-  const execution = composerExecution(client.local.catalog, draft, session)
+  const base = composerExecution(client.local.catalog, draft, session)
+  const execution = ephemeral && !session && base ? ephemeralExecution(base,draft.requestedPermission) : base
   const current = routes?.find(r => r.id === execution?.routeId)
   const capability = currentModel(current, execution)
   const levels = effortLevels(capability)
@@ -107,12 +109,13 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
     try {
       const added = await pick(source)
       if (!added.length) return
-      if (client.local !== host) {
+      if (client.local !== host || client.ephemeral!==ephemeral) {
         for (const item of added) if ('file' in item) storage.remove(item)
         return
       }
+      if(ephemeral)for(const item of added)if('file' in item)storage.temporary(item,client.current!.deviceId)
       const id=target()
-      const current = client.local.drafts[id] ?? (id===key ? draft : {text:''})
+      const current = drafts[id] ?? (id===key ? draft : {text:''})
       const {photos, errors} = selectFiles(current.photos ?? [], added, storage.remove)
       client.draft(id, { ...(id===key ? {project,execution} : {}), ...current, photos })
       if (errors.length) Alert.alert('已跳过以下附件', errors.join('\n'))
@@ -121,7 +124,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   }
   function close() { setMenu('') }
   const adding=menu==='添加内容'
-  const pickAfterDismiss=(source:Parameters<typeof pick>[0])=>()=>dismiss(()=>{close();void attach(source)})
+  const chooseFile=(source:Parameters<typeof pick>[0])=>()=>{close();void attach(source)}
   const referenceFile=()=>toggle('引用文件')
   const referenceSession=()=>{setSearch('');toggle('引用会话')}
   const choose = (preset: Execution, permission?: ApprovalMode) => {
@@ -162,7 +165,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const suggestions = !focused && !draft.text && !photos.length
   const provider = routeName(client.local.catalog, execution?.routeId ?? session?.provider ?? '执行端')
   const strength = levels.length === 1 ? levels[0] : effort
-  const permission = !execution?.permissionMode ? '选择权限' : execution.permissionMode === 'full-access' ? '完全访问' : permissionLabel(execution.permissionMode)
+  const permission = ephemeral && execution?.permissionMode==='read-only' ? '临时只读' : !execution?.permissionMode ? '选择权限' : execution.permissionMode === 'full-access' ? '完全访问' : permissionLabel(execution.permissionMode)
   const history = session && client.timeline
   const pending = useMemo(()=>history && replyContext(history).pending,[history,history?.revision,history?.activityVersion])
   const replyKey = pending && JSON.stringify([key,pending.turnId,pending.group.id])
@@ -174,11 +177,14 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
   const steer = client.online && queued && client.timeline?.steer && !draft.override
   const disabled = importing || block || !session && !execution?.permissionMode || !draft.text.trim() && !photos.length
   return <>
+    {ephemeral && !session && !launching && <View style={{flex:1,paddingTop:20,alignItems:'center'}}>
+      <Text style={s.caption}>临时会话不进入历史列表，退出后自动销毁</Text>
+    </View>}
     {launching && <ScrollView key={key} style={{flex:1}} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
       contentContainerStyle={{paddingHorizontal:sizes.margin,paddingTop:25,paddingBottom:12,gap:12}}>
       <Outgoing client={client} id={key}/>
     </ScrollView>}
-    {!session && !launching && <>
+    {!ephemeral && !session && !launching && <>
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
         contentContainerStyle={{ flexGrow: 1, alignItems:'center', justifyContent:'center', paddingVertical:12 }}>
         <Image source={require('../icon.png')} style={s.hero}/>
@@ -199,26 +205,26 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           </Pressable>)}
       </ScrollView>}
     </>}
-    <View style={!session ? {paddingHorizontal:sizes.margin,marginBottom:composerInset(safe.bottom)-safe.bottom,flexShrink:1} : {flexShrink:1}}>
-    <ComposerCard client={client} id={key} session={session} input={input} measureBar={measureBar} importing={importing} disabled={disabled} connection={connection}
+    <View style={!session ? {backgroundColor:colors.rail,paddingHorizontal:10,paddingBottom:composerInset(safe.bottom),flexShrink:1} : {flexShrink:1}}>
+    <ComposerCard client={client} id={key} session={session} input={input} model={block?undefined:showModels} importing={importing} disabled={disabled} connection={connection}
       quick={quick} send={()=>sending('queue')} steer={steer ? ()=>sending('steer') : undefined}
       hint={importing ? '正在导入附件…' : option ? '回答：'+option : undefined}
       attachments={!!photos.length && <DraftFiles client={client} photos={photos} available={available} remove={readOnly ? undefined : p=>{
         change({photos:photos.filter(f=>f!==p)}); storage.remove(p)
       }}/>}
       add={<Tap accessibilityLabel={adding?'收起添加菜单':'添加内容'} accessibilityState={{expanded:adding}}
-        style={s.navButton} disabled={block || importing} onPress={adding?close:showAttachments}>
-        <Icon name={adding?'xmark':'plus'} size={adding?18:21}/></Tap>}
-      field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':'给 Clef 发送消息…',
-        editable:!readOnly,value:draft.text,onFocus:()=>focus(true),onBlur:()=>focus(false),onChangeText:text=>{
+        style={[s.navButton,{width:34}]} disabled={block || importing} onPress={adding?close:showAttachments}>
+        <Icon name={adding?'xmark.circle':'plus.circle'} size={28}/></Tap>}
+      field={{placeholder:quick?'也可以直接输入回答…':session?'继续对话…':ephemeral?'快速问一句，退出即焚…':'给 Clef 发送消息…',
+        editable:!readOnly,value:draft.text,onFocus:()=>{focus(true);close()},onBlur:()=>focus(false),onChangeText:text=>{
           if(client.enhanced && text===draft.text+'@'){setFromAdd(false);setSearch('');toggle('引用内容');return}
           change({text})
         }}}>
       <View style={[s.row,{gap:0,justifyContent:'space-between'}]}>
         <Tap accessibilityLabel={['选择模型',provider,model,strength,permission,execution?.fast && '快速模式'].filter(Boolean).join('，')}
-          disabled={block} onPress={showModels} style={[s.model,session ? {flexShrink:1,flexWrap:'wrap',alignContent:'center'} : {maxWidth:modelSpace}]}>
-          <Text numberOfLines={session?undefined:1} style={[s.modelName,!session && {maxWidth:modelWidth(modelSpace,suffix)}]}>{model}</Text>
-          <View style={[s.row,{gap:4,paddingLeft:6},session ? {maxWidth:'100%',flexWrap:'wrap'} : {maxWidth:modelSpace-sizes.modelInset}]}
+          disabled={block} onPress={showModels} style={[s.model,{flexShrink:1,maxWidth:modelSpace}]}>
+          <Text numberOfLines={1} style={[s.modelName,!session && {maxWidth:modelWidth(modelSpace,suffix)}]}>{model}</Text>
+          <View style={[s.row,{gap:4,paddingLeft:6},{maxWidth:modelSpace-sizes.modelInset}]}
             onLayout={session?undefined:e=>measure(e.nativeEvent.layout.width)}>
             {capability?.fast && execution?.fast && <Icon name="bolt.fill" size={12}/>}
             {strength && <Text style={s.caption}>· {strength}</Text>}
@@ -231,17 +237,19 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
         {quota && <QuotaButton key={quota.key} name={capability?.serviceName || provider} rows={quota.rows}/>}
       </View>
     </ComposerCard>
-    </View>
-    {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}/> :
-      !!menu && <Sheet modal={modal} title={menu} close={close} scrollable={menu !== '选择项目'} anchor={adding?{barHeight}:undefined}
-        back={menu==='引用文件'||menu==='引用会话' ? (fromAdd ? showAttachments : ()=>setMenu('引用内容')) : undefined}>
-      {adding && <AttachmentMenu camera={pickAfterDismiss('camera')} library={pickAfterDismiss('library')}
-        files={client.enhanced ? pickAfterDismiss('files') : undefined}
-        paste={preview().hasImage() ? pickAfterDismiss('paste') : undefined}
+      {adding && <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0,maxHeight:238}}><AttachmentMenu camera={chooseFile('camera')} library={chooseFile('library')}
+        files={client.enhanced ? chooseFile('files') : undefined}
+        paste={preview().hasImage() ? chooseFile('paste') : undefined}
         fileReference={client.enhanced && (source||selected) ? referenceFile : undefined}
         sessionReference={client.enhanced ? referenceSession : undefined}
+        model={showModels} search={client.enhanced ? ()=>{close();tools({kind:'search',session})}:undefined}
         delegate={client.enhanced && session && client.canDecide && !session.closed ?
-          ()=>dismiss(()=>{close();tools({kind:'delegate',session,text:draft.text})}) : undefined}/>}
+          ()=>{close();tools({kind:'delegate',session,text:draft.text})} : undefined}/></ScrollView>}
+
+    </View>
+    {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}/> :
+      !!menu && !adding && <Sheet title={menu} close={close} scrollable={menu !== '选择项目'}
+        back={menu==='引用文件'||menu==='引用会话' ? (fromAdd ? showAttachments : ()=>setMenu('引用内容')) : undefined}>
       {menu==='引用内容' && client.enhanced && <>
         {(source||selected)&&<MenuItem icon="doc.text" title="引用文件" onPress={referenceFile}/>}
         <MenuItem icon="bubble.left.and.bubble.right" title="引用会话" onPress={referenceSession}/>
@@ -251,7 +259,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
       {menu==='引用会话'&&<>
         <TextInput placeholderTextColor={colors.muted} value={search} placeholder="按标题筛选" onChangeText={setSearch} style={s.input}/>
         <Text style={s.caption}>{loading?'正在读取…':'选中后将最近两轮摘要插入草稿，可编辑后发送。'}</Text>
-        {!loading&&client.summary.sessions.filter(r=>!r.external&&!r.continuation&&r.session!==session?.session&&
+        {!loading&&client.visibleSummary.sessions.filter(r=>!r.external&&!r.continuation&&r.session!==session?.session&&
           (client.local.chats?.[r.session]?.name||r.title).toLowerCase().includes(search.trim().toLowerCase())).map(r=>
           <Option key={r.session} title={client.local.chats?.[r.session]?.name||r.title} onPress={()=>brief(r,true)}/>)}
       </>}
@@ -260,7 +268,7 @@ export function Composer({ client, session, tools, focusRequest, connection }: {
           <Text style={s.caption}>当前会话</Text><Text style={s.text}>{sourceLabel(session?.execution)}</Text>
           <Text style={s.caption}>新会话</Text><Text style={s.text}>{sourceLabel(target)}</Text>
         </View>
-        <Text style={s.muted}>将新建聊天，保留原会话和原草稿。可将以下内容一起带入新草稿，发送前请检查。</Text>
+        <Text style={s.muted}>{ephemeral?'切换会销毁当前临时会话，并新建临时会话。':'将新建聊天，保留原会话和原草稿。'}可将以下内容一起带入新草稿，发送前请检查。</Text>
         <TextInput placeholderTextColor={colors.muted} style={[s.input,{minHeight:110,maxHeight:240}]} multiline editable={!loading} placeholder={loading?'正在生成摘要…':'可填写交接摘要'} value={summary} onChangeText={edit}/>
         <Button title="带入摘要" disabled={loading||!summary.trim()} onPress={()=>handoff(true)}/>
         <Button quiet title="不带摘要" onPress={()=>handoff(false)}/>

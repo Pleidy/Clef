@@ -1,3 +1,7 @@
+import { TurnSummarySheet } from './TurnSummarySheet'
+import { bodyTurns } from './conversation'
+import { Avatar } from './Avatar'
+import { colors } from './theme'
 import { SearchHits } from './SearchHits'
 import { groupHits, stateLabel } from './session-list'
 import { checkLabel } from './timeline'
@@ -6,7 +10,7 @@ import { confirmDelete } from './delete'
 import { useDismissal } from './Motion'
 import { useLookup } from './useLookup'
 import { useEffect, useState } from 'react'
-import { Alert, Pressable, Text, TextInput, View } from 'react-native'
+import { Alert, Pressable, Switch, Text, TextInput, View } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { File, Paths } from 'expo-file-system'
 import type { SearchHit, PhoneAction } from '@clef/contracts'
@@ -21,7 +25,7 @@ import type { MessageAnchor } from './layout'
 import { s, Button, muted } from './ui'
 import { randomId } from './crypto'
 
-export type ToolsPage = {kind:'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean}
+export type ToolsPage = {kind:'summary'|'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean}
 type Job={routeId:string,profile?:string,prompt:string,after:number[]}
 const message = (e:unknown)=>e instanceof Error ? e.message : '操作未完成'
 const show = (n?:number)=>n==null?'—':n.toLocaleString()
@@ -33,11 +37,12 @@ export function Lookup({client,session,project,initial='',files=false,choose}:{
 }){
   const [text,type]=useState(initial)
   const {hits,note,more,loadMore}=useLookup(client,text,session?.session,files,project)
+  const visible=!session && !files ? new Set(client.visibleSummary.sessions.map(row=>row.session)) : undefined
   return <View style={{gap:8}}>
     <TextInput placeholderTextColor={muted} autoFocus autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={s.input} maxLength={512}
       placeholder={files?'输入文件名或路径':'搜索标题、消息、工具或路径'} value={text} onChangeText={type}/>
     {files ? hits.map((h,i)=><Option key={i} title={h.path || '文件'} detail={h.line?'第 '+h.line+' 行':''} onPress={()=>choose(h)}/>) :
-      [...groupHits(hits)].map(([id,items])=><SearchHits key={text+'/'+id} hits={items} choose={choose}
+      [...groupHits(hits.filter(h=>!visible || visible.has(h.sessionId)))].map(([id,items])=><SearchHits key={text+'/'+id} hits={items} choose={choose}
         title={client.local.chats?.[id]?.name || client.summary.sessions.find(r=>r.session===id)?.title || '会话'}/>)}
     {(!!note || !hits.length && (files || !!text.trim())) && <Text style={s.muted}>{note || '没有匹配结果'}</Text>}
     {more&&!note&&<Button quiet title="更多结果" onPress={loadMore}/>}
@@ -76,7 +81,6 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
 }){
   const row=client.summary.sessions.find(s=>s.session===page.session?.session)??page.session
   const id=row?.session||''
-  const title=row && (client.local.chats?.[id]?.name||row.title)
   const {dismiss,modal}=useDismissal()
   const [info,set]=useState<any>()
   const [busy,hold]=useState(false)
@@ -129,7 +133,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
   const text = page.text ?? t?.input ?? ''
   const peers=client.summary.sessions.filter(r=>r.run===row?.run && !r.continuation && !r.external)
   const pending=client.summary.decisions.filter(d=>peers.some(r=>r.session===d.sessionId)&&d.decision.prompt.kind==='worktree')
-  const names={details:'会话详情',turn:'消息选项',search:row?'搜索当前会话':'全文搜索',files:'引用文件',delegate:'派发子会话',run:'任务管理'}
+  const names={summary:'会话汇总',details:'会话详情',turn:'消息选项',search:row?'搜索当前会话':'全文搜索',files:'引用文件',delegate:'派发子会话',run:'任务管理'}
   const can=connected && client.canDecide && !row?.continuation
   const editable=can && row && !row.closed && !active(row) && !!t && t.status==='ended'
   const routeId=row?.execution?.routeId||row?.provider||''
@@ -151,7 +155,10 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
     try{ await requireNativeModule('ClefPreview').copyText(value);close();notify('已复制') }
     catch{report('复制失败，请选择文字后重试')}
   }
-  return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文字'||section==='对话记录'}
+  const visible=row && client.timeline && (page.kind==='details'||page.kind==='summary') ? bodyTurns(client.timeline,row,client.local.prompts) : []
+  if(page.kind==='summary'||section==='对话记录')return <TurnSummarySheet client={client} turns={visible} info={info}
+    close={close} back={section?back:undefined} go={turn=>{close();go(id,turn)}}/>
+  return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文字'||page.kind==='details'}
     anchor={menu && page.anchor ? {...page.anchor,bars} : undefined} back={section||diff||preview||merge||convert?back:undefined}>
     {!!error&&<Text style={[s.muted,{padding:12}]}>{error}</Text>}
     {busy&&<Text style={s.muted}>正在处理…</Text>}
@@ -184,7 +191,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
       </>:focus?<MessageActions copy={text ? ()=>copy(text) : undefined} select={()=>visit('选择文字')}
         insert={text && client.device?.access==='control' && !row.closed && !row.external && !row.continuation &&
           !client.summary.decisions.some(d=>d.sessionId===id&&d.decision.prompt.kind==='worktree') ? ()=>{
-            const d=client.local.drafts[id]||{text:''}
+            const d=(client.ephemeral?.drafts ?? client.local.drafts)[id]||{text:''}
             client.draft(id,{...d,text:[d.text,text].filter(Boolean).join('\n')})
             dismiss(()=>{close();onInsert()})
           } : undefined}>
@@ -198,12 +205,6 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
       </MessageActions>:section==='导出会话'?<>
         <Text style={s.muted}>包含对话和工具记录，不含附件。</Text>
         {can&&(['markdown','json'] as const).map(format=><Option key={format} icon="square.and.arrow.up" title={format==='json'?'导出 JSON':'导出 Markdown'} onPress={()=>action({kind:'export',format,session:id})}/>)}
-      </>:section==='对话记录'?<>
-        {turns.slice().reverse().map((v:any,i:number)=><Pressable key={v.turnId} accessibilityRole="button"
-          accessibilityHint="跳到这一轮" style={{gap:4,paddingVertical:12}} onPress={()=>go(id,v.turnId)}>
-          <Text numberOfLines={2} style={s.text}>{v.input||'第 '+(turns.length-i)+' 轮'}</Text>
-          {!!v.result&&<Text numberOfLines={2} style={s.muted}>{v.result}</Text>}
-        </Pressable>)}
       </>:section==='任务管理'||page.kind==='run'?<View style={{gap:12}}>
           {peers.map(r=><View key={r.session}>
             <Option title={client.local.chats?.[r.session]?.name||r.title} detail={stateLabel(r.state)} onPress={()=>go(r.session)}/>
@@ -213,32 +214,59 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
           {can&&peers.some(active)&&<Button danger quiet title="停止整批任务" onPress={()=>prompt('停止整批任务？','此操作会停止同批运行的主会话和子任务。',()=>action({kind:'stopRun',session:id,attempt:row.attempt}),true)}/>}
           {can&&pending.length>0&&<Option title={'审阅并批量合并 · '+pending.length} onPress={()=>merging(true)}/>}
           {can&&!peers.some(active)&&!pending.length&&<Option title="结案当前批次" onPress={()=>prompt('确认结案？','尚未结束的任务会阻止结案。',()=>action({kind:'finishRun',session:id,attempt:row.attempt}))}/>}
-      </View>:<View style={{gap:6}}>
-        <Text style={s.title}>{title}</Text>
-        {client.online && client.selected===id && !!client.branch && <View style={s.row}>
-          <Text style={s.caption}>Git 分支</Text>
-          <Text selectable style={[s.mono,{flex:1}]}>{client.branch}</Text>
-          <Copy text={client.branch} label="复制分支名"/>
-        </View>}
-        <Text selectable style={s.muted}>{[routeName(client.local.catalog,routeId),row.execution?.model,row.execution?.effort].filter(Boolean).join(' · ')}</Text>
-        {info&&<View style={[s.inset,{marginVertical:10}]}>
-          <View style={s.row}>{[['输入',compactTokens(info.totals?.input)],['输出',compactTokens(info.totals?.output)],['用时',info.totals?.durationMs!=null?duration(Math.round(info.totals.durationMs/1000)):'—']].map(([label,value])=>
-            <View key={label} style={s.col}><Text style={s.caption}>{label}</Text><Text style={s.text}>{value}</Text></View>)}</View>
-          <Text style={s.caption}>上下文　{show(info.context?.contextUsed)} / {show(info.context?.contextLimit)}</Text>
-        </View>}
-        <Option icon="link" title="复制会话链接" onPress={()=>copy('clef://session/'+id)}/>
-        {client.device?.access!=='readOnly' && <Option icon="archivebox" title={client.local.chats?.[id]?.archived?'取消归档':'归档'}
-          onPress={()=>{client.archive(id,!client.local.chats?.[id]?.archived);close()}}/>}
-        {row.external&&<Text style={s.muted}>外部主会话 · 在原客户端占用期间仅可查看。</Text>}
-        {!connected&&!row.external&&<Text style={s.caption}>连接新版电脑端后可查看用量和对话记录。</Text>}
-        {connected&&<Option next icon="magnifyingglass" title="搜索当前会话" onPress={()=>visit('搜索当前会话')}/>}
-        {!!turns.length&&<Option next icon="clock" title="对话记录" detail={String(turns.length)} onPress={()=>visit('对话记录')}/>}
-        {childrenList&&<Option next icon="arrow.triangle.branch" title="子会话" onPress={()=>dismiss(childrenList)}/>}
-        {can&&!row.closed&&<Option next icon="plus" title="派发子会话" onPress={()=>visit('派发子会话')}/>}
-        {connected&&peers.length>0&&<Option next icon="tray" title="任务管理" detail={String(peers.length)} onPress={()=>visit('任务管理')}/>}
-        {row.temporary&&can&&!row.closed&&<Option next icon="folder" title="转为项目" onPress={()=>converting(true)}/>}
-        {can&&<Option next icon="square.and.arrow.up" title="导出会话" onPress={()=>visit('导出会话')}/>}
-        {can&&<Button danger quiet title="永久删除" onPress={()=>confirmDelete(client,row,close)}/>}
+      </View>:<View style={{gap:8}}>
+        <View style={[s.wrap,{backgroundColor:colors.surface,padding:14,gap:12}]}>
+          {client.summary.sessions.filter(r=>r.session===id || r.session===row.parentSessionId || r.parentSessionId===id).map(r=>
+            <Pressable key={r.session} style={{width:64,alignItems:'center',gap:6}} onPress={()=>go(r.session)}>
+              <Avatar size={48} route={r.execution?.routeId ?? r.provider} external={r.external}/>
+              <Text style={s.caption} numberOfLines={1}>{r.parentSessionId?r.title:'主会话'}</Text>
+            </Pressable>)}
+          {can&&!row.closed&&<Pressable style={{width:64,alignItems:'center',gap:6}} onPress={()=>visit('派发子会话')}>
+            <View style={{width:48,height:48,borderWidth:1,borderColor:colors.line,borderRadius:5,alignItems:'center',justifyContent:'center'}}>
+              <Text style={s.title}>＋</Text>
+            </View>
+            <Text style={s.caption}>派发</Text>
+          </Pressable>}
+        </View>
+        <View style={{backgroundColor:colors.surface,paddingHorizontal:8}}>
+          {client.online && client.selected===id && !!client.branch && <View style={s.option}>
+            <Text style={s.text}>Git 分支</Text>
+            <Text selectable style={[s.mono,{flex:1,textAlign:'right'}]}>{client.branch}</Text>
+            <Copy text={client.branch} label="复制分支名"/>
+          </View>}
+          <View style={s.line}/>
+          <View style={s.option}>
+            <Text style={s.text}>执行端与模型</Text>
+            <View style={[s.col,{alignItems:'flex-end'}]}>
+              <Text selectable style={s.muted}>{[routeName(client.local.catalog,routeId),row.execution?.model,row.execution?.effort].filter(Boolean).join(' · ')}</Text>
+              {info && <Text style={s.caption}>上下文 {compactTokens(info.context?.contextUsed)} / {compactTokens(info.context?.contextLimit)}</Text>}
+            </View>
+          </View>
+          {info && <Text style={s.caption}>输入 {compactTokens(info.totals?.input)} · 输出 {compactTokens(info.totals?.output)} · 用时 {info.totals?.durationMs!=null?duration(Math.round(info.totals.durationMs/1000)):'—'}</Text>}
+          {row.external&&<Text style={s.muted}>外部主会话 · 在原客户端占用期间仅可查看。</Text>}
+        </View>
+        <View style={{backgroundColor:colors.surface,paddingHorizontal:8}}>
+          {connected&&<Option next title="搜索当前会话" onPress={()=>visit('搜索当前会话')}/>}
+          {!!visible.length&&<Option next title={'对话记录 ('+visible.length+')'} onPress={()=>visit('对话记录')}/>}
+          {childrenList&&<Option next title="子会话" onPress={()=>dismiss(childrenList)}/>}
+          {connected&&peers.length>0&&<Option next title={'任务管理 ('+peers.length+')'} onPress={()=>visit('任务管理')}/>}
+          {row.temporary&&can&&!row.closed&&<Option next title="转为项目" onPress={()=>converting(true)}/>}
+        </View>
+        <View style={{backgroundColor:colors.surface,paddingHorizontal:8}}>
+          {client.device?.access!=='readOnly' && !row.discovered && <>
+            <View style={s.option}>
+              <Text style={[s.text,{flex:1}]}>置顶聊天</Text>
+              <Switch accessibilityLabel="置顶聊天" trackColor={{true:colors.green}} value={!!client.local.chats?.[id]?.pinned}
+                onValueChange={value=>client.pin(id,value)}/>
+            </View>
+            <Option next title={client.local.chats?.[id]?.archived?'取消归档':'归档会话'} onPress={()=>{client.archive(id,!client.local.chats?.[id]?.archived);close()}}/>
+          </>}
+          <Option next title="复制会话链接" onPress={()=>copy('clef://session/'+id)}/>
+          {can&&<Option next title="导出会话" onPress={()=>visit('导出会话')}/>}
+        </View>
+        {can&&<Pressable style={[s.tap,{backgroundColor:colors.surface,minHeight:56}]} onPress={()=>confirmDelete(client,row,close)}>
+          <Text style={[s.text,{color:colors.red}]}>永久删除会话</Text>
+        </Pressable>}
         {can&&row.state==='failed'&&(!focus||focus===row.currentTurn)&&<Button title="重试失败任务" onPress={()=>prompt('重试失败任务？','将重新执行上次失败的任务。',()=>action({kind:'retry',session:id,attempt:row.attempt}))}/>}
       </View>)}
     </View>

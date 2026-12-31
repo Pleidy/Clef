@@ -9,26 +9,29 @@ import { colors as c, sizes, shadow, light, dark } from './theme'
 
 export const { ink, accent, amber: orange, muted } = c
 const edge={outlineWidth:0.5,outlineColor:c.line}
-const surface={...edge,backgroundColor:c.surface,borderRadius:sizes.card,boxShadow:shadow.surface}
+const surface={...edge,backgroundColor:c.surface,borderRadius:sizes.card}
 const digits={fontVariant:['tabular-nums']} satisfies TextStyle
 export const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.page },
   content: { paddingHorizontal: 18, paddingBottom: 28, gap: 16 },
   chatContent: { paddingHorizontal: sizes.margin, paddingBottom: 16, gap: 12 },
-  dock: { position:'absolute', bottom:0, left:0, right:0, zIndex:2, paddingHorizontal:sizes.margin },
-  capsule: { flexDirection:'row', alignItems:'flex-end', gap:6, paddingVertical:5, paddingHorizontal:6, minHeight:sizes.capsule },
-  modelBar: { marginHorizontal:-sizes.margin,paddingHorizontal:sizes.margin,backgroundColor:c.page },
-  field: { position:'absolute',bottom:10,left:0,right:0,padding:0, textAlign:'left', fontSize:16, lineHeight:24, color:ink },
-  model: { alignSelf:'flex-start', flexDirection:'row', alignItems:'center', paddingLeft:sizes.modelInset, maxWidth:'100%', minHeight:sizes.model },
+  dock: { position:'absolute', bottom:0, left:0, right:0, zIndex:2, paddingHorizontal:10,backgroundColor:c.rail },
+  capsule: { flexDirection:'row', alignItems:'flex-end', gap:4, paddingVertical:5, paddingHorizontal:0, minHeight:sizes.capsule },
+  modelBar: { backgroundColor:c.rail,borderTopWidth:.5,borderColor:c.line },
+  field: { position:'absolute',bottom:10,left:0,right:0,padding:0,paddingHorizontal:9, textAlign:'left', fontSize:16, lineHeight:24, color:ink },
+  model: { alignSelf:'flex-start', flexDirection:'row', alignItems:'center', paddingLeft:5, maxWidth:'100%', minHeight:32 },
   send: {width:36,height:36,borderRadius:18,alignItems:'center',justifyContent:'center'},
   hero: { boxShadow:shadow.surface,width:60, height:60, borderRadius:16, marginBottom:20 },
   greeting: {fontSize:26,lineHeight:36,letterSpacing:-.65,marginLeft:12},
   modelName: { fontSize:13, lineHeight:19, color:c.soft, fontWeight:'500', flexShrink:1 },
   statusBar: { minHeight:52, justifyContent:'center', paddingHorizontal:14 },
-  prompt: { ...edge, alignSelf: 'flex-end', borderRadius:sizes.card, backgroundColor: c.promptBackground,
-    maxWidth:sizes.bubble, flexShrink:1, paddingVertical: 10, paddingHorizontal: 15 },
+  prompt: { alignSelf: 'flex-end', borderRadius:5, backgroundColor: c.promptBackground,
+    maxWidth:255, flexShrink:1, paddingVertical: 9, paddingHorizontal: 12 },
+  tail: {position:'absolute',top:14,width:10,height:10,transform:[{rotate:'45deg'}]},
+  search: {height:36,marginHorizontal:16,marginVertical:8,paddingHorizontal:12,backgroundColor:c.surface,borderRadius:6,color:ink,fontSize:16},
+  listRow: {minHeight:56,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,backgroundColor:c.surface,borderBottomWidth:.5,borderColor:c.line},
   promptText: { fontSize: 16, lineHeight: 25, color: c.promptInk },
-  response: { fontSize: 17, lineHeight: 27, color: ink },
+  response: { fontSize: 16, lineHeight: 24, color: ink },
   responseTitle: { fontSize: 17, lineHeight: 27, fontWeight: '600', color: ink },
   h1:{fontSize:sizes.h1,lineHeight:30,fontWeight:'700'},
   h2:{fontSize:sizes.h2,lineHeight:27,fontWeight:'600'},
@@ -72,7 +75,7 @@ export const s = StyleSheet.create({
   inset: { padding: 13, backgroundColor: c.rail, gap: 6, borderRadius: 16 },
   circle: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.active, alignItems: 'center', justifyContent: 'center' },
   primary:{boxShadow:shadow.control},
-  action: { backgroundColor: c.send, paddingHorizontal: 16, minHeight: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  action: { backgroundColor: c.send, paddingHorizontal: 16, minHeight: 42, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   label: { fontSize: 16, fontWeight: '600', color: c.surface },
   input: { paddingHorizontal: 14, paddingVertical: 13, backgroundColor: c.rail, fontSize: 16, borderRadius: 14, color: ink },
   line: { height: StyleSheet.hairlineWidth, backgroundColor: c.line },

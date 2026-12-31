@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar'
 import { type ReactNode, useContext, useEffect, useState, useRef, useCallback } from 'react'
 import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
@@ -79,7 +80,7 @@ export function ReplyFooter({text,onMenu,children}:{text:string,onMenu?:MessageM
 }
 
 export function SteerLabel() {
-  return <Text style={[s.caption,{alignSelf:'flex-end'}]}>插话</Text>
+  return <Text style={[s.caption,{alignSelf:'flex-end',marginRight:52}]}>插话</Text>
 }
 
 export function fileIcon(path:string):SymbolName {
@@ -116,8 +117,9 @@ export function LocalFile({path,menu,input}:{path:string,menu?():void,input?:boo
 
 export function Prompt({ text, onMenu }: { text: string, onMenu?:MessageMenu }) {
   const {menu,panel}=useMessageMenu(text,onMenu)
-  return <>{panel}{fileSections(text).map(({path,text},i)=>path ? <LocalFile key={i} path={path} input menu={menu}/> :
-    <Bubble key={i} text={text} menu={menu}/>)}</>
+  return <View style={[s.row,{alignItems:'flex-start',justifyContent:'flex-end',gap:12}]}>
+    <View style={{flexShrink:1,gap:6}}>{panel}{fileSections(text).map(({path,text},i)=>path ? <LocalFile key={i} path={path} input menu={menu}/> :
+    <Bubble key={i} text={text} menu={menu}/>)}</View><Avatar user/></View>
 }
 function Bubble({text,menu}:{text:string,menu:ReturnType<typeof useMessageMenu>['menu']}) {
   const [open, toggle] = useDisclosure()
@@ -130,6 +132,7 @@ function Bubble({text,menu}:{text:string,menu:ReturnType<typeof useMessageMenu>[
     menu(e,{x,y,width,height})
   }
   return <View ref={bubble} collapsable={false} style={s.prompt}>
+    <View style={[s.tail,{right:-4,backgroundColor:colors.promptBackground}]}/>
     <Text {...messageActions(showMenu)} style={s.promptText} numberOfLines={long && !open ? 5 : undefined}
       onTextLayout={e => { if (!long && e.nativeEvent.lines.length > 5) setLong(true) }}>{promptText(text)}</Text>
     {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4 }]} onPress={toggle}>

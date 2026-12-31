@@ -12,8 +12,9 @@ export function anchorAt(e: GestureResponderEvent): Anchor {
   return { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }
 }
 
-export function Sheet({ backgroundColor, title, detail, multiline, close, children, back, done, anchor, full, disabled, modal, scrollable = true }: {
+export function Sheet({ height:sheetHeight, backgroundColor, title, detail, multiline, close, children, back, done, anchor, full, disabled, modal, scrollable = true }: {
   modal?:{visible:boolean,onDismiss:()=>void}
+  height?: `${number}%`
   backgroundColor?: ColorValue
   scrollable?: boolean
   multiline?: boolean
@@ -62,7 +63,7 @@ export function Sheet({ backgroundColor, title, detail, multiline, close, childr
       onAccessibilityEscape={back ?? close}>
       <Pressable style={{ flex: 1 }} accessibilityLabel="取消" onPress={close}/>
       <Animated.View accessibilityViewIsModal style={[full ? {backgroundColor:colors.page} : s.sheet,backgroundColor != null && {backgroundColor},{ transform:motion?[{translateY:shift}]:undefined,
-        height: full ? '100%' : multiline ? '73%' : detail ? '70%' : undefined, maxHeight: full ? '100%' : '92%', paddingHorizontal: sizes.margin,
+        height: sheetHeight ?? (full ? '100%' : multiline ? '73%' : detail ? '70%' : undefined), maxHeight: full ? '100%' : '92%', paddingHorizontal: sizes.margin,
         paddingTop: full ? safe.top : 9, paddingBottom: Math.max(20, safe.bottom) }]}>
         <View {...header.panHandlers}>
         {!full && <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: colors.dim, alignSelf: 'center', marginBottom: 4 }}/>}
@@ -73,7 +74,7 @@ export function Sheet({ backgroundColor, title, detail, multiline, close, childr
           </View> : <Text ref={heading} numberOfLines={2} accessibilityRole="header" style={[s.title,{flex:1}]}>{title}</Text>}
           {detail}
           {done ? <Pressable disabled={disabled} onPress={done} style={s.tap}>
-            <Text style={[s.text,{color:disabled?colors.muted:colors.blue,fontWeight:'600'}]}>完成</Text></Pressable> :
+            <Text style={[s.text,{color:disabled?colors.muted:colors.green,fontWeight:'600'}]}>完成</Text></Pressable> :
           <Pressable style={s.tap} accessibilityLabel="关闭" onPress={close}><Icon name="xmark" size={14} color={colors.soft}/></Pressable>}
         </View>
         </View>
@@ -98,7 +99,7 @@ export function MenuBreak() { return <View style={{height:6,backgroundColor:colo
 export function Option({ icon, title, detail, selected, onPress, compact, next }: {
   icon?: SymbolName, title: string, detail?: string, selected?: boolean, compact?: boolean, next?: boolean, onPress(): void
 }) {
-  const color = selected ? colors.blue : colors.ink
+  const color = selected ? colors.green : colors.ink
   return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
     style={({pressed})=>[compact ? [s.row, s.drawerAction] : s.option, { paddingHorizontal: 7, borderRadius: 13,
       backgroundColor: selected ? colors.selection : pressed ? colors.rail : undefined }]}>

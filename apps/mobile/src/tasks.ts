@@ -14,6 +14,10 @@ export type SavedChat = {
   lines:{user?:string,answer?:string}[]
 }
 export type Local = {
+  autoCollapse?: boolean
+  ephemeralIds?: string[]
+  pendingDeletes?: string[]
+  pendingDeleteOps?: string[]
   lastChat?: SavedChat
   project?: string
   // A dispatch can be acknowledged before its new session is in the catalog.
@@ -40,6 +44,34 @@ export type Local = {
 export function empty(): Local {
   return { drafts: {}, messages: [], prompts: {}, pending: {}, catalog: { projects: [], profiles: [] } }
 }
+export function hiddenSession(local: Local, key: string) {
+  return key.startsWith('ephemeral:') || !!local.ephemeralIds?.includes(key) || !!local.pendingDeletes?.includes(key)
+}
+
+export function persistentState(local: Local): Local {
+  const hidden = (key:string) => hiddenSession(local,key)
+  const visible = <T,>(entries:Record<string,T>, exclude:(key:string,value:T)=>boolean) =>
+    Object.fromEntries(Object.entries(entries).filter(([key,value])=>!exclude(key,value)))
+  // A killed app cannot resume a temporary dispatch. Recover its receipt only to delete it.
+  const sent = local.messages.filter(m=>m.sent && !m.attempt && hidden(m.key)).map(m=>m.id)
+  return {
+    ...local,
+    pendingDeleteOps: sent.length ? [...local.pendingDeleteOps ?? [], ...sent] : local.pendingDeleteOps,
+    messages: local.messages.filter(m=>!hidden(m.key)),
+    drafts: visible(local.drafts,hidden),
+    launches: local.launches && visible(local.launches,(key,id)=>hidden(key)||hidden(id)),
+    prompts: visible(local.prompts,id=>hidden(id) || hidden(local.promptOwners?.[id] ?? '')),
+    chats: local.chats && visible(local.chats,hidden),
+    promptOwners: local.promptOwners && visible(local.promptOwners,(_,owner)=>hidden(owner)),
+    retrieved: local.retrieved && visible(local.retrieved,(_,item)=>hidden(item.session)),
+    lastChat: local.lastChat && !hidden(local.lastChat.session) ? local.lastChat : undefined,
+  }
+}
+
+export function ephemeralExecution(execution:Execution,permission?:Permission):Execution {
+  return permission ? execution : {...execution,permissionMode:'read-only'}
+}
+
 export function routeName(catalog: Catalog, id: string) {
   const builtins: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', opencode: 'OpenCode', pi: 'Pi', dsh: 'DSH' }
   const route = catalog.routes?.find(r => r.id === id)
@@ -117,7 +149,7 @@ export function settle(store: Local, receipt: Receipt | ReceiptError) {
   if (receipt.type === 'receipt' && receipt.result.status === 'accepted') {
     store.messages.splice(index, 1)
     const { turnId, sessionId } = receipt.result
-    if (turnId && sessionId) (store.promptOwners ??= {})[turnId] = sessionId
+    if (turnId && (sessionId || hiddenSession(store,message.key))) (store.promptOwners ??= {})[turnId] = sessionId ?? message.key
     if (turnId) store.prompts[turnId] = draft.text
     return { sessionId, message }
   }

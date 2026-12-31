@@ -1,3 +1,5 @@
+import { Avatar } from './Avatar'
+import { routeName } from './tasks'
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { PhoneActivity } from '@clef/contracts'
@@ -53,7 +55,7 @@ function processPicture(client:Client,session:string,turn:string,ref:string,acti
       asset=history.pictures.get(key)
     } else if(!asset)asset=await client.externalPicture(session,ref,!small)
     if(!asset)throw Error('图片不可用')
-    const file=entry(client.current!.deviceId,turn,0,asset,!!legacy && small)
+    const file=entry(client.mediaKey,turn,0,asset,!!legacy && small)
     return fetchAttachment(client,local ? client.currentSubscription! : activity?.subscriptionId ?? 'preview',file,()=>{})
   }}
 }
@@ -189,7 +191,7 @@ function Files({client,session,turn,historyNotes}:Props) {
   const title='已修改 '+turn.fileCount+' 个文件'
   const changed=turn.files.some(f=>f.additions!=null || f.deletions!=null)
   return <>
-    <Pressable style={[s.row,s.file,{gap:10,paddingHorizontal:14,marginTop:4}]} accessibilityRole="button" accessibilityLabel={title}
+    <Pressable style={[s.row,s.file,{gap:6,paddingHorizontal:8,marginTop:4}]} accessibilityRole="button" accessibilityLabel={title}
       accessibilityState={{expanded:open}} onPress={()=>set(true)}>
       <Text style={[s.text,{flex:1,fontSize:15,fontWeight:'500'}]}>{title}</Text>
       {changed && counts(turn.files)}
@@ -246,33 +248,65 @@ export const Process=memo(function Process(data:Props) {
   </>
   const records=!turn.fileCount && !groups.size ? [...data.historyNotes ?? []] : []
   if(turn.status==='failed' && data.historical && turn.error)records.push(turn.error)
+  const row=client.summary.sessions.find(r=>r.session===session)
+  const provider=row?.execution?.routeId ?? row?.provider
+  const nickname=[provider && routeName(client.local.catalog,provider),row?.execution?.model].filter(Boolean).join(' · ')
+  const wide=!!(turn.fileCount || turn.checklist || groups.size || text.length>100 || text.includes('```') || activity?.assets.length)
+  const blocks:ReactNode[]=[]
+  let parts:ReactNode[]=[]
+  function bubble(){
+    if(!parts.length)return
+    blocks.push(<View key={'agent'+blocks.length} style={[s.row,{alignItems:'flex-start',gap:12}]}>
+      <Avatar route={provider} external={row?.external}/>
+      <View style={{flexShrink:1,gap:4,maxWidth:wide?302:255,...(wide && {flex:1})}}>
+        {!!nickname && <Text numberOfLines={1} style={s.caption}>{nickname}</Text>}
+        <View style={{backgroundColor:colors.surface,borderRadius:5,paddingHorizontal:12,paddingVertical:9,gap:6}}>
+          <View style={[s.tail,{left:-4,backgroundColor:colors.surface}]}/>
+          {parts}
+        </View>
+      </View>
+    </View>)
+    parts=[]
+  }
+  if(round.heading)parts.push(<Summary key="heading" items={heading(turn)} expanded={round.expanded} toggle={round.toggle}
+    total={round.expanded?0:pictures.length} images={round.expanded?[]:pictures} open={select} selected={selected}/>)
   const body=turn.segments.map((part,i)=>{
     const exchange=part.exchange
     const indices=groups.get(i)
     if(!indices && !exchange && !part.text && !part.truncated)return null
-    return <View key={i} style={{gap:6}}>
-      {exchange && ('kind' in exchange ? <Exchange client={client} session={session} item={exchange}/> :
+    const input=exchange && ('kind' in exchange ? <Exchange client={client} session={session} item={exchange}/> :
         <View style={{gap:8}}>
           {!!data.headings?.get(exchange.messageId) && <Text style={s.text}>{data.headings.get(exchange.messageId)}</Text>}
           <Attachments client={client} input activity={client.inputs(exchange.messageId)} onMenu={menu}/>
           <Prompt text={data.bubbles?.get(exchange.messageId) ?? exchange.prompt.replace(/^(?:照片附件|附件) · .*$/gm,'').trim()} onMenu={menu}/>
           <SteerLabel/>
-        </View>)}
+        </View>)
+    return {input,output:<View key={i} style={{gap:6}}>
       {!!part.text && <Response onMenu={menu} onLink={onLink} text={part.text} activity={activity}/>}
       {merged && i===last && <>{data.decisions}{files}{checklist}</>}
       {indices && <Section data={data} index={i} indices={indices} running={merged && i===last ? status : undefined}/>}
-    </View>
+    </View>}
   })
-  return <View style={{gap:6,marginTop:round.heading?4:6}}>
-    {round.heading && <Summary items={heading(turn)} expanded={round.expanded} toggle={round.toggle}
-      total={round.expanded?0:pictures.length} images={round.expanded?[]:pictures} open={select} selected={selected}/>}
-    {selected!=null && pictures[selected] && <Gallery pictures={pictures} start={selected} close={()=>select(undefined)}/>}
-    {round.expanded && body.slice(0,end)}
-    {round.expanded && !merged && data.decisions}
-    {plan && fold && round.expanded && <ChecklistRows plan={plan} still/>}
-    <View collapsable={false} ref={round.result} style={{gap:12}}>
+  function append(items:typeof body){
+    for(const item of items)if(item){
+      if(item.input){
+        bubble()
+        blocks.push(<View key={'exchange'+blocks.length}>{item.input}</View>)
+      }
+      parts.push(item.output)
+    }
+  }
+  if(round.expanded){
+    append(body.slice(0,end))
+    if(!merged && data.decisions)parts.push(data.decisions)
+    if(plan && fold)parts.push(<ChecklistRows key="plan" plan={plan} still/>)
+  }
+  const before=parts.length
+  append(body.slice(end))
+  const result=parts.splice(Math.min(before,parts.length))
+  parts.push(<View key="result" collapsable={false} ref={round.result} style={{gap:8}}>
       {data.deliveries}
-      {body.slice(end)}
+      {result}
       {plan && !fold && <>
         <Summary items={[{category:'plan',text:'任务清单 · 已完成 '+plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]}
           expanded={open} toggle={toggle}/>
@@ -285,6 +319,10 @@ export const Process=memo(function Process(data:Props) {
       {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} onMenu={menu}/>}
       {data.tasks}
       {!merged && <>{checklist}{status}</>}
-    </View>
+    </View>)
+  bubble()
+  return <View style={{gap:14,marginTop:6}}>
+    {blocks}
+    {selected!=null && pictures[selected] && <Gallery pictures={pictures} start={selected} close={()=>select(undefined)}/>}
   </View>
 })

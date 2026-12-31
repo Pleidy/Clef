@@ -1,43 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { Client } from './client'
-import { colors, shadow } from './theme'
-import { computerName } from './transport'
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
+import { colors } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 import { effectiveSort, labels, modes, sorts, type ListView } from './session-list'
-
-type Anchor = { x: number, y: number, width: number, height: number }
-
-function DevicePopup({ label, trigger, children }: {
-  label: string, trigger: ReactNode, children(close: () => void): ReactNode
-}) {
-  const button = useRef<React.ComponentRef<typeof Pressable>>(null)
-  const [anchor, setAnchor] = useState<Anchor>()
-  const window = useWindowDimensions(), insets = useSafeAreaInsets()
-  const close = () => setAnchor(undefined)
-  function open() {
-    Keyboard.dismiss()
-    button.current?.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height }))
-  }
-  const width = Math.min(window.width - 32, (anchor?.width ?? 0) + 54)
-  const left = anchor ? Math.max(10, Math.min(window.width - width - 10, anchor.x)) : 0
-  const bottom = anchor ? window.height - anchor.y + 5 : 0
-  return <>
-    <Pressable ref={button} accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ expanded: !!anchor }}
-      onPress={open} style={({ pressed }) => [s.drawerTap, styles.device, (pressed || !!anchor) && styles.selected]}>
-      {trigger}
-    </Pressable>
-    {anchor && <Modal transparent animationType="none" onRequestClose={close} onOrientationChange={event => {
-      if ((event.nativeEvent.orientation === 'landscape') !== (window.width > window.height)) close()
-    }}>
-      <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起菜单" onPress={close}/>
-      <View style={[styles.popup, { left, width, bottom, maxHeight: anchor.y - insets.top - 12 }]}>
-        <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>{children(close)}</ScrollView>
-      </View>
-    </Modal>}
-  </>
-}
 
 const icons: Record<ListView['mode'] | ListView['sort'], SymbolName> = {
   project: 'folder', repo: 'externaldrive', environment: 'desktopcomputer', status: 'waveform.path.ecg',
@@ -53,11 +17,12 @@ function Choice({ label, icon, selected, detail, expanded, onPress }: {
     <Text style={[s.drawerLabel, { flex: 1 }, selected && styles.strong]}>{label}</Text>
     {detail && <Text style={s.caption}>{detail}</Text>}
     {selected == null && onPress && <Icon name={expanded ? 'chevron.up' : detail ? 'chevron.down' : 'chevron.right'} size={12} color={colors.muted}/>}
-    {selected && <Icon name="checkmark" color={colors.blue} size={14}/>}
+    {selected && <Icon name="checkmark" color={colors.green} size={14}/>}
   </Pressable>
 }
 
-export function ViewOptions({ view, setView, edit, manage }: {
+export function ViewOptions({ view, setView, edit, manage, collapse, toggle, archive }: {
+  collapse:boolean,toggle(value:boolean):void,archive():void
   view: ListView, setView(change: Partial<ListView>): void, edit?: () => void, manage(): void
 }) {
   const locked = view.mode === 'time' || view.mode === 'status'
@@ -65,16 +30,20 @@ export function ViewOptions({ view, setView, edit, manage }: {
   return <>
     <Text style={[s.muted,styles.menuTitle]}>分组方式</Text>
     <View style={{gap:8}}>
-      {[modes.slice(0,3),modes.slice(3)].map(group => <View key={group[0]} style={[s.row,{gap:8}]}>
+      {[['none',...modes.slice(0,2)] as const,modes.slice(2,5)].map(group => <View key={group[0]} style={[s.row,{gap:8}]}>
         {group.map(mode => {
           const selected = view.mode === mode
-          const color = selected ? colors.blue : colors.ink
+          const color = selected ? colors.green : colors.ink
           return <Pressable key={mode} accessibilityRole="button" accessibilityState={{selected}} onPress={()=>setView({mode})}
-            style={[s.tap,{flex:1, gap:6, height:64, borderRadius:14, backgroundColor:selected ? colors.selection : colors.rail}]}>
+            style={[s.tap,{flex:1, flexDirection:'row',gap:5, height:44, borderRadius:6, backgroundColor:selected ? colors.selection : colors.surface}]}>
             <Icon name={icons[mode]} size={18} color={color}/><Text style={[s.drawerLabel,{color}]}>{labels[mode]}</Text>
           </Pressable>
         })}
       </View>)}
+    </View>
+    <View style={[s.listRow,{marginTop:10,borderRadius:10}]}>
+      <View style={s.col}><Text style={s.text}>超过 3 个会话自动收缩</Text><Text style={s.caption}>首页收拢为 1 行摘要，置顶会话单独置顶</Text></View>
+      <Switch accessibilityLabel="超过 3 个会话自动收缩" trackColor={{true:colors.green}} value={collapse} onValueChange={toggle}/>
     </View>
     <Text style={[s.muted,styles.menuTitle,{marginTop:10}]}>排序方式</Text>
     {locked && <Text style={[s.caption, styles.menuTitle]}>按{labels[view.mode]}分组时，固定按最近更新排列。</Text>}
@@ -83,52 +52,13 @@ export function ViewOptions({ view, setView, edit, manage }: {
     </View>)}
     <View style={s.line}/>
     {sort === 'manual' && edit && <Choice icon="line.3.horizontal" label="调整顺序" onPress={edit}/>}
-    <Choice icon="folder" label="管理项目与会话" onPress={manage}/>
+    <Choice icon="folder" label="管理项目与自定义分组" onPress={manage}/>
+    <Choice icon="archivebox" label="已归档会话" onPress={archive}/>
   </>
 }
 
-export function DrawerFooter({ client, path, settings }: { client: Client, path: string, settings(): void }) {
-  const name = client.current ? computerName(client.current, client.computers) : '未选择电脑'
-  const state = client.online ? '已连接' : client.recovering ? '正在恢复连接…' : client.connecting ? '连接中' : '未连接'
-  const device = <View>
-    <Icon name="laptopcomputer" size={19}/>
-    <View style={[styles.dot, { backgroundColor: client.online ? colors.green : client.connecting ? colors.amber : colors.muted }]}/>
-  </View>
-  const summary = <>{device}<Text numberOfLines={1} style={[styles.host, styles.strong]}>{name}</Text></>
-  return <View style={[s.row, styles.footer]}>
-    <DevicePopup label={name + '，' + state + (client.online ? '，' + path + '，已加密' : '') + '，查看连接详情'}
-      trigger={<>{summary}{client.online ? <Icon name="lock" size={12} color={colors.soft}/> : <Text style={s.caption}>{state}</Text>}</>}>
-      {close => <View style={{ paddingHorizontal: 8 }}>
-        <View style={s.row}>{summary}<View style={{ flex: 1 }}/><Pressable accessibilityLabel="关闭详情" style={s.tap} onPress={close}>
-          <Icon name="xmark" color={colors.muted} size={14}/></Pressable></View>
-        <View style={s.line}/>
-        <Detail icon={client.online ? 'checkmark.circle' : 'circle'} label="连接状态" value={state}/>
-        {client.online && <>
-          <Detail icon={client.route.kind === 'relay' ? 'network' : 'wifi'} label="连接方式" value={path}/>
-          <Detail icon="lock" label="传输安全" value="已加密"/>
-        </>}
-      </View>}
-    </DevicePopup>
-    <Pressable style={s.tap} accessibilityRole="button" accessibilityLabel="设置" onPress={settings}><Icon name="gearshape" size={18}/></Pressable>
-  </View>
-}
-
-function Detail({ icon, label, value }: { icon: SymbolName, label: string, value: string }) {
-  return <View style={[s.row, { minHeight: 36 }]}>
-    <Icon name={icon} size={15} color={colors.soft}/><Text style={[s.muted, { flex: 1 }]}>{label}</Text>
-    <Text style={styles.host}>{value}</Text>
-  </View>
-}
-
-const styles = StyleSheet.create({
-  popup: { position: 'absolute', backgroundColor: colors.surface, padding: 5, borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, boxShadow:shadow.menu },
-  footer: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, minHeight:56,paddingLeft:10 },
-  device: { flex: 1, flexDirection: 'row', gap: 9, minHeight: 44, justifyContent: 'flex-start' },
-  option: { paddingHorizontal: 10, minHeight: 44, borderRadius: 10 },
-  selected: { backgroundColor: colors.rail, borderRadius: 10 },
-  menuTitle: { paddingVertical: 8, paddingHorizontal: 10 },
-  dot: { position: 'absolute', width: 9, height: 9, borderRadius: 5, bottom: -1, right: -1, borderWidth: 1, borderColor: colors.surface },
-  host: { fontSize: 14, color: colors.ink, flexShrink: 1 },
-  strong: { fontWeight: '600' },
+const styles=StyleSheet.create({
+  option:{paddingHorizontal:12,minHeight:43,borderRadius:8,backgroundColor:colors.surface},
+  menuTitle:{paddingVertical:7,paddingHorizontal:8},
+  strong:{fontWeight:'600'},
 })

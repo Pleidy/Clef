@@ -125,7 +125,7 @@ export function useDictation(client: Client, id: string, field: TextInputProps) 
       run.current = undefined
       show(undefined)
       if (client.local !== local || client.selected !== session || client.device?.access === 'readOnly' ||
-          (local.drafts[id]?.text ?? '') !== value) return
+          ((client.ephemeral?.drafts ?? local.drafts)[id]?.text ?? '') !== value) return
       const text = result.text?.trim()
       if (text) {
         const { before, after, truncated } = insertSpeech(value, selection, text, field.maxLength)

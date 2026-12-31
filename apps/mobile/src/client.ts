@@ -3,10 +3,12 @@ import * as SecureStore from 'expo-secure-store'
 import { phoneNeeds } from './attention'
 import { reminderId, nearby, PROTOCOL_VERSION, WireFrame, type Decision, type DecisionResult, type Command } from '@clef/contracts'
 import { PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
-import { randomId } from './crypto'
+import { b64, randomId } from './crypto'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { utf8ToBytes } from '@noble/hashes/utils.js'
 import { connect, invitation, type Computer, type Transport } from './transport'
 import { Transfer } from './photos'
-import { active, command, empty, heads, rejection, launchKey, settle, type Draft, type Message, type Session } from './tasks'
+import { ephemeralExecution, hiddenSession, persistentState, active, command, empty, heads, rejection, launchKey, settle, type Draft, type Local, type Message, type Session } from './tasks'
 import type { storage as deviceStorage } from './storage'
 import { connectionHint, failureCause, needsAction, type Cause } from './connection'
 import { Downloads } from './downloads'
@@ -58,6 +60,7 @@ export class Client {
   error = ''
   updated?: number
   summary: PhoneSummary = { type: 'phone.summary', sessions: [], decisions: [], more: false }
+  newChat=false
   selected?: string
   branch?: string
   lastSend = 0
@@ -66,7 +69,7 @@ export class Client {
   private linked?: {session:string,turn?:string}
   openSessionLink(session:string,turn?:string) {
     if (!this.current) return this.issue('请先连接创建此会话的电脑。')
-    if (this.summary.sessions.some(row=>row.session===session)) return this.view(session,turn,true)
+    if (this.visibleSummary.sessions.some(row=>row.session===session)) return this.view(session,turn,true)
     if (this.online) return this.issue('当前电脑找不到该会话，请检查链接或切换电脑。')
     this.linked={session,turn}
     if (!this.connecting) this.retryNow()
@@ -77,7 +80,20 @@ export class Client {
     this.alerts.shift()
     this.changed()
   }
-  get needs(){return phoneNeeds(this.summary,this.local.noted,this.device?.access==='readOnly')}
+  get visibleSummary() {
+    const local=this.local
+    // A summary can beat the dispatch receipt, including on cold start. Match
+    // the run key assigned by the phone launcher, never the prompt or title.
+    const ops=[...this.local.pendingDeleteOps ?? [],...this.local.messages.filter(m=>m.sent && m.key===this.ephemeral?.key).map(m=>m.id)]
+    const runs=new Set(ops.map(id=>'run/'+b64(sha256(utf8ToBytes(JSON.stringify([this.current!.deviceId,id]))))
+      .replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')))
+    if(!runs.size && !local.ephemeralIds?.length && !local.pendingDeletes?.length)return this.summary
+    const hidden=new Set([...local.ephemeralIds ?? [],...local.pendingDeletes ?? []])
+    for(const row of this.summary.sessions)if(runs.has(row.run) || row.parentSessionId && hidden.has(row.parentSessionId))hidden.add(row.session)
+    return {...this.summary,sessions:this.summary.sessions.filter(row=>!hidden.has(row.session)),
+      decisions:this.summary.decisions.filter(d=>!hidden.has(d.sessionId))}
+  }
+  get needs(){return phoneNeeds(this.visibleSummary,this.local.noted,this.device?.access==='readOnly')}
   private reminders(){
     const activeKeys=new Set<string>()
     const add=(key:string,session:string,text:string)=>{
@@ -97,6 +113,10 @@ export class Client {
     this.alerts=this.alerts.filter(a=>activeKeys.has(a.key) && a.session!==this.selected)
   }
   openWhenReady(id:string) {
+    if(this.ephemeral && !hiddenSession(this.local,id)){
+      ;(this.local.ephemeralIds??=[]).push(id)
+      this.persist()
+    }
     if(this.summary.sessions.some(r=>r.session===id)) this.view(id)
     else this.pendingOpen=id
   }
@@ -201,6 +221,11 @@ export class Client {
       this.refreshRequest=undefined
     this.changed()
   }
+  pin(session:string,pinned:boolean){
+    const chats=this.local.chats??={}
+    chats[session]={...chats[session],pinned}
+    this.organize({chats:{[session]:{pinned}}})
+  }
   archive(session:string,archived:boolean){
     const chats=this.local.chats??={}
     chats[session]={...chats[session],archived}
@@ -229,6 +254,105 @@ export class Client {
     this.listRequest = request
     if (!this.link?.send({ type: 'phone.organize', request, patch, seed })) this.listRequest = undefined
   }
+  ephemeral?: {key:string, session?:string, drafts:Record<string,Draft>}
+  get mediaKey(){return this.ephemeral ? 'ephemeral:'+this.current!.deviceId : this.current!.deviceId}
+  beginEphemeral(){
+    this.newChat=true
+    this.ephemeral={key:'ephemeral:'+randomId(),drafts:{}}
+    this.view()
+  }
+  get drafts(){return this.ephemeral?.drafts ?? this.local.drafts}
+  keepEphemeral(){
+    const {key,session,drafts}=this.ephemeral!
+    const local=this.local
+    const imports=[...Object.values(drafts),...local.messages.filter(m=>hiddenSession(local,m.key)).map(m=>m.draft),
+      ...Object.values(local.retrieved ?? {}).filter(item=>hiddenSession(local,item.session)).map(item=>item.draft)]
+    for(const draft of imports)for(const photo of draft.photos ?? [])this.files?.keep(photo)
+    if(session) {
+      if(local.launches?.[key]){
+        const dest='new:'+key
+        if(drafts[key])drafts[dest]=drafts[key]
+        for(const m of local.messages)if(m.key===key)m.key=dest
+        local.launches[dest]=session
+        delete local.launches[key]
+      }
+      local.ephemeralIds=[]
+      Object.assign(local.drafts,drafts)
+      delete local.drafts[key]
+    } else {
+      const draft=drafts[key]
+      const dest=launchKey(draft?.project ?? local.project)
+      if(draft?.project)local.project=draft.project
+      const previous=local.drafts[dest]
+      if(draft)local.drafts[dest]={...draft,text:[previous?.text,draft.text].filter(Boolean).join('\n'),
+        photos:[...previous?.photos ?? [],...draft.photos ?? []]}
+      for(const m of local.messages)if(m.key===key)m.key=dest
+    }
+    this.files?.clearTemporary(this.current!.deviceId)
+    this.ephemeral=undefined
+    this.listRevision++
+    this.persist()
+  }
+  destroyEphemeral(){
+    const {key,session,drafts}=this.ephemeral!
+    const local=this.local
+    const ids=local.ephemeralIds ?? []
+    const own=(id:string)=>id===key || ids.includes(id)
+    const remove=(draft:Draft)=>{for(const photo of draft.photos ?? [])this.files?.remove(photo)}
+    for(const draft of Object.values(drafts))remove(draft)
+    local.messages=local.messages.filter(m=>{
+      if(!own(m.key))return true
+      if(m.sent && !m.attempt)(local.pendingDeleteOps??=[]).push(m.id)
+      this.clearReceipt(m.id)
+      local.unconfirmed=local.unconfirmed?.filter(id=>id!==m.id)
+      this.stopWatch(m)
+      this.transfers.get(m)?.cancel(this.online)
+      this.transfers.delete(m)
+      remove(m.draft)
+      return false
+    })
+    for(const [op,entry] of Object.entries(local.retrieved ?? {}))if(own(entry.session)){
+      remove(entry.draft)
+      delete local.retrieved![op]
+    }
+    for(const [turn,owner] of Object.entries(local.promptOwners ?? {}))if(own(owner)){
+      delete local.prompts[turn]
+      delete local.promptOwners![turn]
+    }
+    if(local.launches)delete local.launches[key]
+    if(session)(local.pendingDeletes??=[]).push(...ids.filter(id=>!this.summary.sessions.find(row=>row.session===id)?.parentSessionId))
+    for(const id of ids)this.histories.delete(id)
+    local.ephemeralIds=[]
+    if(this.current)this.files?.clearTemporary(this.current!.deviceId)
+    this.ephemeral=undefined
+    this.infoCache=undefined
+    this.newChat=false
+    this.view()
+    this.persist()
+    if(session)void this.deleteTemporary()
+    for(const op of local.pendingDeleteOps ?? [])this.checkReceipt(op)
+  }
+  private deleting?:Local
+  private async deleteTemporary(){
+    const local=this.local
+    if(!this.canDecide || this.deleting===local)return
+    this.deleting=local
+    // The engine deletes a parent and its queue and children in one operation.
+    const tried=new Set<string>()
+    while(this.local===local && this.canDecide){
+      const session=local.pendingDeletes?.find(id=>!tried.has(id))
+      if(!session)break
+      tried.add(session)
+      try {
+        const result=await this.tool({kind:'delete',session})
+        if(this.local!==local)break
+        const deleted=new Set<string>(result.deleted ?? [session])
+        local.pendingDeletes=local.pendingDeletes?.filter(id=>!deleted.has(id))
+        this.persist()
+      } catch { /* Keep the ID for the next connection. */ }
+    }
+    if(this.deleting===local)this.deleting=undefined
+  }
   // A picker or export may stay open across the first dispatch receipt.
   private launchDestinations=new WeakMap<Message,string>()
   attachmentTarget(key:string) {
@@ -246,10 +370,11 @@ export class Client {
         m.attempt=row.attempt
         m.mode='queue'
       }
-      const draft=local.drafts[key]
-      if ((draft?.text || draft?.photos?.length) && !local.drafts[id]) {
-        local.drafts[id]={text:draft.text,photos:draft.photos}
-        local.drafts[key]={...draft,text:'',photos:undefined}
+      const drafts=hiddenSession(local,key) ? this.drafts : local.drafts
+      const draft=drafts[key]
+      if ((draft?.text || draft?.photos?.length) && !drafts[id]) {
+        drafts[id]={text:draft.text,photos:draft.photos}
+        drafts[key]={...draft,text:'',photos:undefined}
       }
       delete local.launches![key]
     }
@@ -468,7 +593,7 @@ export class Client {
     this.savingLocal=false
     clearTimeout(this.saveTimer)
     this.saveTimer=undefined
-    if (this.current) this.files?.save(this.current.deviceId,this.local)
+    if (this.current) this.files?.save(this.current.deviceId,persistentState(this.local))
     this.activityDirty=false
   }
   private scheduleSave() {
@@ -481,7 +606,7 @@ export class Client {
       if(!id||!this.files)return
       this.savingLocal=true
       try {
-        if(this.files.stage) await this.files.stage(id,local,current)
+        if(this.files.stage) await this.files.stage(id,persistentState(local),current)
         else this.writeLocal()
       } catch {
         if(current()){
@@ -501,8 +626,8 @@ export class Client {
     if ((this.activityDirty || this.saveTimer || this.savingLocal) && this.current) this.writeLocal()
   }
   draft(key: string, draft: Draft) {
-    this.local.drafts[key] = draft
-    this.scheduleSave()
+    this.drafts[key] = draft
+    if(!this.ephemeral)this.scheduleSave()
     for(const listener of this.draftListeners)listener()
   }
   project(id: string) {
@@ -510,8 +635,8 @@ export class Client {
     this.persist()
   }
   restore(m: Message) {
-    const current = this.local.drafts[m.key]
-    this.local.drafts[m.key] = m.draft
+    const current = this.drafts[m.key]
+    this.drafts[m.key] = m.draft
     if (current?.text || current?.photos?.length) {
       m.draft = current
       m.failure = '已暂存的草稿'
@@ -571,12 +696,14 @@ export class Client {
       }
     }
     this.lastSend = Date.now()
-    const key = session?.session ?? launchKey(draft.project)
+    const key = session?.session ?? this.ephemeral?.key ?? launchKey(draft.project)
+    if(!session && this.ephemeral && draft.execution)
+      draft={...draft,execution:ephemeralExecution(draft.execution,draft.requestedPermission)}
     const m: Message = { draft, key, sent: false, id: randomId(), attempt: session?.attempt, mode }
     if (retry) this.local.messages.splice(this.local.messages.indexOf(retry), 1, m)
     else {
       this.local.messages.push(m)
-      this.local.drafts[key] = { text: '', project: draft.project, execution: draft.execution }
+      this.drafts[key] = { text: '', project: draft.project, execution: draft.execution }
     }
     this.error = ''
     this.persist()
@@ -659,7 +786,7 @@ export class Client {
     if(!this.online || this.waiting.has(id))return
     this.waiting.set(id,setTimeout(()=>{
       this.clearReceipt(id)
-      this.unconfirmed(id)
+      if(!this.local.pendingDeleteOps?.includes(id))this.unconfirmed(id)
     },12000))
     this.link?.send({type:'receipt.get',operationId:id})
     this.changed()
@@ -716,7 +843,7 @@ export class Client {
       if (!photo.revision || !photo.name) { this.files?.remove(photo); continue }
       const asset = { id: photo.file, input: true, size: photo.size, name: photo.name, revision: photo.revision }
       try {
-        this.files!.cache(this.current!.deviceId, photo, asset)
+        this.files!.cache(hiddenSession(this.local,session)?this.mediaKey:this.current!.deviceId, photo, asset)
         assets.push(asset)
       } catch { this.issue('附件已发送，手机缓存写入失败。') }
     }
@@ -729,6 +856,7 @@ export class Client {
     const { messageId } = row
     if (action === '取回修改') {
       const local = this.local
+      const temporary=this.ephemeral
       const photos: NonNullable<Draft['photos']> = []
       try {
         const { text, count } = await this.tool({kind:'queueDraft', session:sessionId, messageId})
@@ -737,7 +865,7 @@ export class Client {
         if (activity) for (const [i, asset] of activity.assets.entries()) {
           photos.push(await this.files!.recover(this, activity.subscriptionId, messageId, i, asset))
         }
-        if (local !== this.local || !this.canDecide) throw Error()
+        if (local !== this.local || !this.canDecide || this.ephemeral!==temporary) throw Error()
         const operationId = randomId()
         local.retrieved ??= {}
         local.retrieved[operationId] = {session:sessionId, draft:{text,photos}}
@@ -794,11 +922,12 @@ export class Client {
   get coldPreview() { return this.reopening ? this.local.lastChat : undefined }
   savedChat(session:string) {
     const saved=this.local.lastChat
-    return saved?.session===session && Date.now()-saved.at<86400000 ? saved : undefined
+    return !hiddenSession(this.local,session) && saved?.session===session && Date.now()-saved.at<86400000 ? saved : undefined
   }
   private rememberChat() {
+    if(this.ephemeral)return
     const row=this.summary.sessions.find(r=>r.session===this.selected)
-    if (!row || !this.current) return
+    if (!row || !this.current || hiddenSession(this.local,row.session)) return
     const id=row.session
     const external=this.recentExternal.get(id)
     const history=this.timeline
@@ -849,6 +978,8 @@ export class Client {
     this.changed()
   }
   private clearView() {
+    if(this.ephemeral)this.destroyEphemeral()
+    this.newChat=false
     this.reopening = false
     this.seenAlerts.clear()
     this.confirmed.clear()
@@ -864,6 +995,7 @@ export class Client {
     this.updated = undefined
     this.hostVersion = undefined
     this.device = undefined
+    this.newChat=false
     this.local = empty()
     for (const finish of this.historyRequests.values()) finish()
     this.histories.clear()
@@ -1048,6 +1180,11 @@ export class Client {
       this.connectionLog.length = 0
       this.clearView()
       this.local = this.files?.load(computer.deviceId) ?? empty()
+      this.files?.clearTemporary(computer.deviceId)
+      if(this.local.ephemeralIds?.length){
+        this.local.pendingDeletes=[...new Set([...this.local.pendingDeletes ?? [],...this.local.ephemeralIds])]
+        this.local.ephemeralIds=[]
+      }
       const { drafts, catalog, messages } = this.local
       if (drafts.new) {
         this.local.project = drafts.new.project ?? catalog.projects[0]?.id
@@ -1313,7 +1450,7 @@ export class Client {
         else {
           if (data.assets.some(a=>a.input) && this.timeline?.rows.has(data.turnId)) this.confirmed.delete(data.turnId)
           this.timeline?.updateActivity(data)
-          if (this.selected && rememberActivity(this.local, this.selected, data.endedAt ?? data.startedAt)) {
+          if (this.selected && !this.ephemeral && rememberActivity(this.local, this.selected, data.endedAt ?? data.startedAt)) {
             this.listRevision++
             this.activityDirty = true
           }
@@ -1332,6 +1469,8 @@ export class Client {
         if(!this.turnHistory)for(const row of data.sessions)if(row.external && row.state==='succeeded')delete row.state
         summary.push(...data.sessions)
         if (data.more) return
+        for(const row of summary)if(row.parentSessionId && this.local.ephemeralIds?.includes(row.parentSessionId) && !hiddenSession(this.local,row.session))
+          this.local.ephemeralIds.push(row.session)
         this.reconcile(summary)
         this.summary = { ...data, sessions: summary }
         this.reminders()
@@ -1343,7 +1482,7 @@ export class Client {
         if (this.linked) {
           const {session,turn}=this.linked
           this.linked=undefined
-          if (this.summary.sessions.some(r=>r.session===session)) this.view(session,turn,true)
+          if (this.visibleSummary.sessions.some(r=>r.session===session)) this.view(session,turn,true)
           else this.issue('当前电脑找不到该会话，请检查链接或切换电脑。')
         } else if (saved && !this.pendingOpen && this.summary.sessions.some(r=>r.session===saved.session)) {
           this.view(saved.session)
@@ -1360,7 +1499,8 @@ export class Client {
           this.modelRequests.clear()
           this.warmModels()
           this.connecting = false
-          const pending=[...Object.keys(this.local.pending),...this.local.messages.filter(m=>m.sent).map(m=>m.id)]
+          void this.deleteTemporary()
+          const pending=[...this.local.pendingDeleteOps ?? [],...Object.keys(this.local.pending),...this.local.messages.filter(m=>m.sent).map(m=>m.id)]
           for(const id of pending)this.checkReceipt(id)
           if(this.selected && this.summary.sessions.some(row=>row.session===this.selected))this.view(this.selected,this.jump)
         }
@@ -1428,6 +1568,15 @@ export class Client {
         const checked = this.waiting.has(operationId)
         const automatic=this.automaticChecks.has(operationId)
         this.clearReceipt(operationId)
+        if(this.local.pendingDeleteOps?.includes(operationId)){
+          if(data.type==='receipt.error')return
+          this.local.pendingDeleteOps=this.local.pendingDeleteOps.filter(id=>id!==operationId)
+          const id=data.result.status==='accepted' && data.result.sessionId
+          if(id)(this.local.pendingDeletes??=[]).push(id)
+          this.persist()
+          if(id)void this.deleteTemporary()
+          return
+        }
         if (automatic && data.type==='receipt.error' && data.code==='unknown') {
           // A slow writer can still acknowledge the original command.
           this.unconfirmed(operationId)
@@ -1452,8 +1601,9 @@ export class Client {
               delete this.local.retrieved![operationId]
               const {session, draft} = recovered
               if (accepted) {
-                const current = this.local.drafts[session]
-                this.local.drafts[session] = { ...current, text:[draft.text,current?.text].filter(Boolean).join('\n'),
+                const drafts=hiddenSession(this.local,session) ? this.drafts : this.local.drafts
+                const current = drafts[session]
+                drafts[session] = { ...current, text:[draft.text,current?.text].filter(Boolean).join('\n'),
                   photos:[...draft.photos ?? [], ...current?.photos ?? []] }
               } else for (const photo of draft.photos ?? []) this.files?.remove(photo)
             }
@@ -1477,11 +1627,17 @@ export class Client {
             if (session && !checked && !active(session)) session.state = 'starting'
             if (!result.message.attempt) {
               const key=result.message.key
+              const temporary=this.ephemeral?.key===key
+              if(temporary){
+                this.ephemeral!.session=result.sessionId
+                ;(this.local.ephemeralIds??=[]).push(result.sessionId)
+                this.listRevision++
+              }
               this.launchDestinations.set(result.message,result.sessionId)
               const launches=this.local.launches??={}
               launches[key]=result.sessionId
               this.bindLaunches(this.summary.sessions)
-              if (!this.selected && (!this.local.project || key===launchKey(this.local.project))) this.view(result.sessionId)
+              if (temporary || !this.ephemeral && !this.selected && (!this.local.project || key===launchKey(this.local.project))) this.view(result.sessionId)
               if (!session) this.refreshList()
             }
             if (data.type === 'receipt' && data.result.status === 'accepted' && data.result.turnId)
@@ -1551,6 +1707,7 @@ export class Client {
       body: { kind: 'unsubscribe', subscriptionId: this.subscription } })
     this.confirmed.clear()
     this.reopening=false
+    if(sessionId)this.newChat=false
     this.selected = sessionId
     if (this.local.lastChat && sessionId!==this.local.lastChat.session) {
       delete this.local.lastChat

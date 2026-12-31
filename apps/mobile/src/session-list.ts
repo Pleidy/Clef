@@ -1,6 +1,6 @@
 import { phoneNeeds } from './attention'
 import type { PhoneSummary, SearchHit } from '@clef/contracts'
-import { active, routeName, type Local, type Session } from './tasks'
+import { hiddenSession, active, routeName, type Local, type Session } from './tasks'
 
 export const modes = ['project', 'repo', 'environment', 'status', 'time', 'none'] as const
 export const sorts = ['manual', 'updated', 'created', 'title'] as const
@@ -110,6 +110,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
   const all = new Map<string, ListChat>()
   let hidden = 0
   for (const row of summary.sessions) {
+    if (hiddenSession(local,row.session)) continue
     const prefs = chats[row.session]
     if (!row.parentSessionId && !row.continuation) {
       if (prefs?.archived) hidden++
@@ -227,3 +228,12 @@ export function groupHits(hits:SearchHit[]) {
   }
   return sessions
 }
+
+export function homeSections(groups:Section[], mode:ListView['mode'], autoCollapse=true) {
+  return groups.filter(group=>group.rows.length).map(group=>{
+    const collapsed=autoCollapse && mode!=='none' && !group.pinned && group.rows.length>3
+    return {...group,collapsed}
+  })
+}
+
+export const canClassify = (row:Session) => !row.discovered

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { MessageBlock, PhoneActivity } from '@clef/contracts'
-import { currentStep, compactLine, detailGroups, withEarlierSteps, attachProcesses, externalTurn, nativeTurn, sessionTurns, streamingTurn, failureReason, numberedAnswer, primaryAction, sendMode, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
+import { bodyTurns, turnSummary, currentStep, compactLine, detailGroups, withEarlierSteps, attachProcesses, externalTurn, nativeTurn, sessionTurns, streamingTurn, failureReason, numberedAnswer, primaryAction, sendMode, questionText, replyContext, splitTurn, timeDivider } from '../src/conversation'
 import { Timeline } from '../src/timeline'
 import { prependProcess } from '../src/reading'
 
@@ -308,4 +308,19 @@ it('fills truncated Clef segments once and restores external exchanges outside t
   expect(turn.user).toBe('完整问题')
   expect(externalTurn(turn).segments[0].exchange).toMatchObject({kind:'steer',text:'补充'})
   expect(externalTurn(turn).result).toEqual(['完整回答'])
+})
+
+it('counts only body turns and joins changes, decisions, checks and children by turn ID',()=>{
+  const h=new Timeline('host','s')
+  const cursor=h.cursor
+  for(const id of ['one','two','three'])h.rows.set(id,{id,cursor,revision:1,kind:'state',state:'succeeded',text:id})
+  h.rows.set('change/one/0',{id:'change/one/0',cursor,revision:2,kind:'file',path:'a.ts'})
+  h.rows.set('check/two',{id:'check/two',cursor,revision:2,kind:'check',state:'passed'})
+  h.child({type:'phone.child',subscriptionId:'sub',turnId:'two',childId:'a',state:'running',title:'Child'})
+  h.queue=[{messageId:'waiting',prompt:'draft',steer:false}]
+  const turns=bodyTurns(h,{session:'s',attempt:'a',title:'S',provider:'codex',run:'r',state:'succeeded'}, {})
+  const summary=turnSummary(h,turns,[{turnId:'one'},{turnId:'two'}])
+  expect(summary.map(r=>[r.turn.id,r.number,r.changed,r.decision,r.child])).toEqual([
+    ['one',1,true,true,false],['two',2,false,true,true],['three',3,false,false,false],
+  ])
 })

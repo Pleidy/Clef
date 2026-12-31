@@ -82,7 +82,7 @@ export function QuotaButton({name,rows}:{name:string,rows:PhoneQuota}) {
   return <View ref={ref} collapsable={false}>
     <Tap style={s.navButton} accessibilityLabel={name+'，'+labels[first.window]+'剩余 '+first.remaining+'%，查看额度详情'}
       onPress={()=>ref.current?.measureInWindow((_,y)=>position(y))}>
-      <PercentRing diameter={26} percent={first.remaining} color={colors.blue} track={colors.line}/>
+      <PercentRing diameter={26} percent={first.remaining} color={colors.green} track={colors.line}/>
     </Tap>
     {anchor!=null && <Modal transparent animationType="fade" onRequestClose={close}>
       <View style={{flex:1}} onAccessibilityEscape={close}>

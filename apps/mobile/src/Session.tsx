@@ -5,7 +5,7 @@ import { Process } from './Process'
 import { reminderId } from '@clef/contracts'
 import { Outgoing } from './Outgoing'
 import { Acknowledgement } from './Acknowledgement'
-import { replyContext, sessionTurns, streamingTurn, timeDivider, type ConversationTurn } from './conversation'
+import { replyContext, bodyTurns, streamingTurn, timeDivider, type ConversationTurn } from './conversation'
 import { anchorAt } from './Sheet'
 import type { ToolsPage } from './ChatTools'
 import { Response } from './Markdown'
@@ -27,12 +27,12 @@ import { Button, Icon, s, Status } from './ui'
 export function Decisions({ client }: { client: Client }) {
   const {requests,blocked}=client.needs
   if (!requests.length && !blocked.length) return <View style={s.panel}><Text style={s.text}>暂时没有待处理的请求</Text></View>
-  return <>{blocked.map(({row:r,text})=><View key={r.session}><Pressable style={s.option}
+  return <>{blocked.map(({row:r,text})=><View style={s.card} key={r.session}><Pressable style={s.option}
     onPress={()=>client.view(r.continuation ? r.parentSessionId ?? r.session : r.session)}>
     <Text style={[s.text,{flex:1}]} numberOfLines={2}>{client.local.chats?.[r.session]?.name||r.title}</Text>
     <Text style={s.caption}>{text}</Text><Icon name="chevron.right" size={13}/>
   </Pressable></View>)}{requests.map(({ decision, sessionId: id }) =>
-    <View key={JSON.stringify(decisionKey(decision))} style={{ gap: 8 }}>
+    <View key={JSON.stringify(decisionKey(decision))} style={[s.card,{gap:8}]}>
       <Pressable onPress={() => client.view(id)} style={s.row}>
         <Text style={s.kicker}>{client.local.chats?.[id]?.name||client.summary.sessions.find(row => row.session === id)?.title}</Text><Icon name="chevron.right" size={13}/>
       </Pressable>
@@ -135,7 +135,7 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
   const pending=messages.pending
   const waiting=pending && client.showQuestions(session) && !client.replyState(JSON.stringify([session.session,pending.turnId,pending.group.id])).sent
     ? pending.turnId : undefined
-  const turns=sessionTurns(history,session,client.local.prompts).filter(t=>t.status!=='queued')
+  const turns=bodyTurns(history,session,client.local.prompts)
   const {rows,notes}=useMemo(()=>{
     const rows=[...history.rows.values()]
     const notes=new Map<string,Row[]>()
@@ -177,5 +177,12 @@ export function Task({ client, session, tools, onLink, tasks, bars }:TaskProps) 
     <Outgoing key="outgoing" client={client} session={session} id={session.session}/>
     {progress && (session.state==='queued' || !turns.some(t=>t.id===current)) &&
       <Running key="running" label={session.state==='queued'?'排队中':'正在处理'} startedAt={session.startedAt}/>}
-  </Reader>{children.panel}</>
+  </Reader>
+    {turns.length>=4 && <Pressable accessibilityRole="button" accessibilityLabel={'会话汇总，共'+turns.length+'轮'}
+      onPress={()=>tools({kind:'summary',session})}
+      style={[s.row,{position:'absolute',right:8,top:'36%',gap:5,backgroundColor:colors.surface,paddingHorizontal:10,
+        paddingVertical:5,borderRadius:16,borderWidth:.5,borderColor:colors.line}]}>
+      <Text style={s.caption}>{turns.length} 轮</Text><Icon name="line.3.horizontal" size={12} color={colors.muted}/>
+    </Pressable>}
+    {children.panel}</>
 }

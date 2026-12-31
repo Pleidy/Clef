@@ -468,3 +468,23 @@ export function compactLine(items:Parameters<typeof fitSummary>[0], pictures:num
   }
   return {text,visible,extra:visible>1?pictures-visible:0,lines}
 }
+
+export function bodyTurns(history:Timeline,session:Session,prompts:Record<string,string>){
+  return sessionTurns(history,session,prompts).filter(turn=>turn.status!=='queued' && history.rows.get(turn.id)?.kind==='state')
+}
+
+export function turnSummary(history:Timeline,turns:ConversationTurn[],decisions:{turnId:string}[]){
+  const checks=new Set(decisions.map(d=>d.turnId))
+  for(const row of history.rows.values()){
+    if(row.kind==='check')checks.add(row.id.slice('check/'.length))
+    if(row.state==='question' && row.text){
+      try {checks.add(JSON.parse(row.text).turnId)} catch { /* Decision text is still loading. */ }
+    }
+  }
+  const children=new Set([...history.children.values()].map(child=>child.info.turnId))
+  return turns.map((turn,index)=>({
+    turn,number:index+1,changed:turn.fileCount>0,
+    decision:checks.has(turn.id) || !!history.activity.get(turn.id)?.questions?.length,
+    child:children.has(turn.id),
+  }))
+}

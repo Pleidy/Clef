@@ -73,7 +73,7 @@ export function FileLinks({text,children}:{text:string,children:ReactNode}){
     if(!activity || index<0)return remotePicture(client!,session!,path)
     const asset=activity.assets[index]
     return {path,name:asset.name,load:(small=false)=>fetchAttachment(client!,activity.subscriptionId,
-      entry(client!.current!.deviceId,activity.turnId,index,asset,small),()=>{})}
+      entry(client!.mediaKey,activity.turnId,index,asset,small),()=>{})}
   }),[names,client,session,activity])
   const candidates=JSON.stringify([...new Set([...(text.match(inlinePath)??[]),...Array.from(text.matchAll(/`([^`\n]+)`/g),m=>m[1])].flatMap(v=>{
     const t=fileTarget(v)
@@ -96,7 +96,7 @@ export function FileLinks({text,children}:{text:string,children:ReactNode}){
       if(activity && (share || !client!.contentEnabled)){
         const index=activity.assets.findIndex(a=>!a.input && matchesPath(a,path))
         if(index>=0){
-          const file=entry(client!.current!.deviceId,activity.turnId,index,activity.assets[index])
+          const file=entry(client!.mediaKey,activity.turnId,index,activity.assets[index])
           const uri=await fetchAttachment(client!,activity.subscriptionId,file,()=>{})
           if(!await preview().open(uri,share))throw Error()
           return
@@ -114,7 +114,7 @@ export function FileLinks({text,children}:{text:string,children:ReactNode}){
         return
       }
       const asset:Asset=value.asset
-      const load=()=>fetchAttachment(client!,'preview',entry(client!.current!.deviceId,session!,0,asset),()=>{})
+      const load=()=>fetchAttachment(client!,'preview',entry(client!.mediaKey,session!,0,asset),()=>{})
       if(!share && /\.(png|jpe?g|gif|webp|heic)$/i.test(path))return select([remotePicture(client!,session!,path,false,asset)])
       if(!await preview().open(await load(),share))throw Error()
     } catch {

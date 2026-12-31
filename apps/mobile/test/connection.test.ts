@@ -36,19 +36,19 @@ async function welcome(host = 'one', sync = true, version: number = PROTOCOL_VER
   else await new Promise(resolve => setTimeout(resolve, 0))
   return { events, send }
 }
-async function connected() {
+async function connected(disk = new Map<string, Local>()) {
   await ready
-  const disk = new Map<string, Local>()
+  const removePhoto=vi.fn()
   const client = new Client(() => {}, {
     load(id: string) { return structuredClone(disk.get(id) ?? empty()) },
     save(id: string, value: Local) { disk.set(id, structuredClone(value)) },
     async stage(id:string,value:Local,current:()=>boolean) {
       if (current()) disk.set(id,structuredClone(value))
     },
-    cache() {}, async recover() { throw Error() }, open() { throw Error() }, remove() {}, forget() {},
+    clearTemporary() {}, temporary() {}, keep() {}, cache() {}, async recover() { throw Error() }, open() { throw Error() }, remove:removePhoto, forget() {},
   })
   client.select(computer('one'))
-  return { client, ...await welcome() }
+  return { client, disk, removePhoto, ...await welcome() }
 }
 it('offers supported phone versions and accepts a v21 host', async () => {
   const { client } = await connected()
@@ -984,5 +984,97 @@ it('clears recovered alerts and never announces diagnostics, passive reviews or 
   expect(client.alerts.map(a=>a.text)).toEqual(['有问题等你回答'])
   client.note(client.alerts[0].key)
   expect(client.alerts).toEqual([])
+  client.disconnect()
+})
+
+const temporaryDraft={text:'临时问题',project:'clef:temporary',execution:{routeId:'codex',permissionMode:'full-access'}}
+const accepted=(operationId:string)=>({type:'receipt',operationId,digest:'ok',recordedAt:1,
+  result:{status:'accepted',sessionId:'s',turnId:'t'}})
+
+it('isolates a read-only dispatch and only persists the conversation after conversion',async()=>{
+  const {client,events,send,disk}=await connected()
+  const normal=launchKey(temporaryDraft.project)
+  client.draft(normal,{text:'普通草稿'})
+  client.beginEphemeral()
+  const key=client.ephemeral!.key
+  expect(key).toMatch(/^ephemeral:/)
+  client.draft(key,temporaryDraft)
+  expect(client.local.drafts[key]).toBeUndefined()
+  const first=client.send(temporaryDraft)!
+  expect(send.mock.lastCall![0].body.execution.permissionMode).toBe('read-only')
+  expect(disk.get('one-device')?.pendingDeleteOps).toEqual([first])
+  client.draft(key,{text:'临时草稿'})
+  events.message(accepted(first))
+  expect(client.selected).toBe('s')
+  expect(client.visibleSummary.sessions).toEqual([])
+  expect(client.drafts.s.text).toBe('临时草稿')
+  client.local.retrieved={op:{session:'s',draft:{text:'临时取回'}}}
+  client.send({text:'临时排队'},session)
+  client.draft('s',{text:'临时编辑'})
+  client.pause()
+  expect(client.local.lastChat).toBeUndefined()
+  expect(JSON.stringify(disk.get('one-device'))).not.toMatch(/临时/)
+  expect(disk.get('one-device')?.ephemeralIds).toEqual(['s'])
+  client.keepEphemeral()
+  expect(client.visibleSummary.sessions[0].session).toBe('s')
+  expect(disk.get('one-device')?.prompts.t).toBe('临时问题')
+  expect(disk.get('one-device')?.drafts.s.text).toBe('临时编辑')
+  expect(client.local.drafts[normal].text).toBe('普通草稿')
+  client.disconnect()
+})
+
+it('deletes a late launch receipt without opening or binding the ordinary draft',async()=>{
+  const {client,events,send,disk,removePhoto}=await connected()
+  client.beginEphemeral()
+  const first=client.send(temporaryDraft)!
+  client.send({...temporaryDraft,text:'临时排队'})
+  const photo={file:'draft.jpg',size:3,extension:'jpg' as const}
+  client.draft(client.ephemeral!.key,{text:'临时草稿',photos:[photo]})
+  client.destroyEphemeral()
+  expect(removePhoto).toHaveBeenCalledWith(photo)
+  expect(client.local.messages).toEqual([])
+  expect(disk.get('one-device')?.pendingDeleteOps).toEqual([first])
+  events.message({type:'receipt.error',operationId:first,code:'unknown'})
+  events.message(accepted(first))
+  expect(client.selected).toBeUndefined()
+  expect(client.local.launches).toBeUndefined()
+  expect(client.local.pendingDeleteOps).toEqual([])
+  expect(client.local.pendingDeletes).toEqual(['s'])
+  const frame=send.mock.lastCall![0]
+  expect(frame.action).toEqual({kind:'delete',session:'s'})
+  events.message({type:'phone.result',request:frame.request,data:'{"deleted":["s"]}',more:false})
+  await Promise.resolve()
+  expect(client.local.pendingDeletes).toEqual([])
+  expect(client.visibleSummary.sessions).toEqual([])
+  client.disconnect()
+})
+
+it('hides an offline deletion from pending decisions and retries on reconnect',async()=>{
+  const {client,events,disk}=await connected()
+  client.beginEphemeral()
+  events.message(accepted(client.send(temporaryDraft)!))
+  events.message({...summary,sessions:[{...session,state:'waiting'}],decisions:[{sessionId:'s',decision:request}]})
+  expect(client.needs.requests).toEqual([])
+  client.pause()
+  client.destroyEphemeral()
+  expect(disk.get('one-device')?.pendingDeletes).toEqual(['s'])
+  expect(client.visibleSummary.sessions).toEqual([])
+  client.resume()
+  const {send}=await welcome()
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({action:{kind:'delete',session:'s'}}))
+  expect(client.selected).toBeUndefined()
+  client.disconnect()
+})
+
+
+it('recovers an interrupted temporary session as a hidden deletion on cold start',async()=>{
+  const first=await connected()
+  first.client.beginEphemeral()
+  first.events.message(accepted(first.client.send(temporaryDraft)!))
+  first.client.disconnect()
+  const {client,send}=await connected(first.disk)
+  expect(client.coldPreview).toBeUndefined()
+  expect(client.visibleSummary.sessions).toEqual([])
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({action:{kind:'delete',session:'s'}}))
   client.disconnect()
 })

@@ -1,18 +1,20 @@
 import { DynamicColorIOS } from 'react-native'
 import { light as base, dark as night } from '@clef/design-tokens'
 
-export const light = { ...base, page:'#F9F9FA', surface:'#FFFFFF', rail:'#F0F2F6', active:'#ECF0F5', ink:'#17191E',
-  soft:'#525967', muted:'#656D7B', blue:'#1265DA', accent:'#1265DA', selection:'#E5EFFF', promptBackground:'#E5EFFF',
-  promptInk:'#132E52', line:'rgba(31,46,70,.11)', disabled:'#E9ECF0', glass:'#FFFFFF', send:'#1265DA', dim:'#C3C8D1',
+const wechat = {accent:'#07C160', send:'#07C160', green:'#07C160', muted:'#888888', red:'#FA5151', amber:'#FA9D3B',
+  classify:'#10AEFF', pin:'#929297', onPrimary:'#FFFFFF'}
+export const light = { ...base, ...wechat, page:'#EDEDED', surface:'#FFFFFF', rail:'#F7F7F7', active:'#ECECEC', ink:'#111111',
+  soft:'#555555', blue:'#576B95', selection:'#E3F7EB', promptBackground:'#95EC69', promptInk:'#111111',
+  line:'rgba(0,0,0,0.08)', ephemeral:'#EFECE8', checklist:'#FFFFFF', disabled:'#E9ECF0', glass:'#FFFFFF', dim:'#B2B2B2',
   frost:'rgba(255,255,255,.78)', edge:'rgba(25,42,66,.13)', shine:'rgba(255,255,255,.9)',
-  add:'#E1F4E6', remove:'#FFE8E8', red:'#B52E43', amber:'#905000', green:'#12684D', purple:'#8048A6', code:'#245EAA' }
-export const dark = { ...night, page:'#141518', surface:'#222429', rail:'#2B2E35', active:'#30333A', ink:'#F3F4F7',
-  soft:'#C3C8D1', muted:'#A8AFBC', blue:'#86B9FF', accent:'#86B9FF', selection:'#1D3656', promptBackground:'#1D3656',
-  promptInk:'#E6F1FF', line:'rgba(233,239,255,.12)', disabled:'#44474E', glass:'#32353C', send:'#1265DA', dim:'#646975',
+  add:'#E1F4E6', remove:'#FFE8E8', purple:'#8048A6', code:'#245EAA' }
+export const dark = { ...night, ...wechat, page:'#111111', surface:'#2C2C2C', rail:'#191919', active:'#242529', ink:'#E5E5E5',
+  soft:'#B0B0B0', blue:'#7D90A9', selection:'#193C2A', promptBackground:'#2B9954', promptInk:'#FFFFFF',
+  line:'rgba(255,255,255,0.08)', ephemeral:'#292521', checklist:'#25262B', disabled:'#44474E', glass:'#32353C', dim:'#646975',
   frost:'rgba(50,53,60,.78)', edge:'rgba(255,255,255,.17)', shine:'rgba(255,255,255,.23)',
   purple:'#CE9BFF', code:'#90BFFF' }
 export const sizes = { h1: 22, h2: 19, body: 16, small: 13, margin:18, tap:44, navGroup:92, nav:52, modelInset:20, imageGap:6, draftGap:8, bubble:316, fade:16, dockFade:48, bodyImage:280, capsule:54, model:44,
-  picture:13, file:15, block:16, card:20, status:24, sheet:30, drawer:28, drawerRow:64, draft:68, document:122 }
+  picture:13, file:15, block:16, card:12, status:12, sheet:16, drawer:28, drawerRow:72, draft:68, document:122 }
 export const shadow = {
   light:'0 1px 3px rgba(22,38,64,.065), 0 8px 26px rgba(22,38,64,.085)',
   dark:'0 1px 3px rgba(0,0,0,.10), 0 7px 24px rgba(0,0,0,.12)',

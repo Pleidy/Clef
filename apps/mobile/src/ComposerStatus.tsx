@@ -11,7 +11,7 @@ import { Receipt } from './Outgoing'
 import { Sheet } from './Sheet'
 import type { Session } from './tasks'
 import { colors, sizes } from './theme'
-import { Glass, Icon, s } from './ui'
+import { Icon, s } from './ui'
 
 function Request({client,request,session}:{client:Client,request:Decision,session:Session}) {
   const [review, show] = useState(false)
@@ -75,9 +75,9 @@ export function ComposerStatus({client,session,id,quick,external,connection,stan
   }
   if (queue.length) rows.push(<Queue key="queue" entries={queue} online={client.online}/>)
   if (!rows.length) return null
-  return <Glass style={{zIndex:1,flexShrink:1,maxHeight:height/2,marginBottom:standalone?0:10}}>
+  return <View style={{backgroundColor:colors.surface,borderRadius:sizes.status,zIndex:1,flexShrink:1,maxHeight:height/2,marginBottom:standalone?0:10}}>
     <ScrollView style={{flexGrow:0,flexShrink:1,borderRadius:sizes.status}} contentContainerStyle={s.statusBar} keyboardShouldPersistTaps="handled"
     keyboardDismissMode="interactive" nestedScrollEnabled>
     {rows.map((row,i)=><View key={row.key ?? i}>{row}{i<rows.length-1 && <View style={s.line}/>}</View>)}
-  </ScrollView></Glass>
+  </ScrollView></View>
 }

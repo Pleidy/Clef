@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PhoneSummary } from '@clef/contracts'
 import { empty, type Local, type Session } from '../src/tasks'
-import { groupHits, activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
+import { canClassify, homeSections, groupHits, activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
 
 const now = new Date(2026, 11, 13, 0, 10)
 const day = (offset = 0) => new Date(2026, 11, 13 - offset, 0, 5).getTime()
@@ -122,4 +122,20 @@ it('keeps interleaved search snippets under one session in result order',()=>{
   const hits=['a','b','a','a','a'].map((sessionId,i)=>({sessionId,turnId:String(i),source:'prompt' as const,
     line:1,column:1,before:'',match:'match',after:''}))
   expect([...groupHits(hits)]).toEqual([['a',[hits[0],hits[2],hits[3],hits[4]]],['b',[hits[1]]]])
+})
+
+it('collapses only groups with more than three unpinned rows and excludes discovered chats from moves',()=>{
+  const local=fixture()
+  local.chats={pin:{pinned:true}}
+  const rows=['pin','a','b','c','d'].map(id=>chat(id))
+  const external=chat('x',{external:true,discovered:true})
+  const groups=show(local,[...rows,external]).groups
+  expect(homeSections(groups,'project').map(g=>[g.key,g.rows.length,g.collapsed])).toEqual([
+    ['pins',1,false],['project/a',4,true],['external',1,false],
+  ])
+  expect(homeSections(show(local,rows.slice(0,4)).groups,'project').some(g=>g.collapsed)).toBe(false)
+  expect(homeSections(groups,'project',false).some(g=>g.collapsed)).toBe(false)
+  expect(homeSections(groups,'none').some(g=>g.collapsed)).toBe(false)
+  expect(canClassify(external)).toBe(false)
+  expect(canClassify(rows[0])).toBe(true)
 })

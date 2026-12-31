@@ -10,7 +10,7 @@ vi.mock('../modules/clef-remote', () => ({ nativeRemote: vi.fn() }))
 vi.mock('react-native', () => {
   const block = ({ children }) => createElement('div', null, children)
   return {
-    Animated: { Value: class {}, View: block }, TextInput: () => null, Text: block, View: block,
+    Animated: { Value: class {}, View: block }, ScrollView: block, TextInput: () => null, Text: block, View: block,
     Alert: { alert: vi.fn() }, DynamicColorIOS: ({ light }) => light,
     useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   }
@@ -35,16 +35,15 @@ vi.mock('../src/ui', () => ({
 it.each([false,true])('keeps progress out of the dock and stop inside the composer (dictation %s)', voice => {
   taps.clear()
   const session = { session:'task', state:'running', startedAt:Date.now() }
-  const client = { online:true, canDecide:true, summary:{decisions:[]}, local:{catalog:{routes:[]}},
+  const client = { online:true, canDecide:true, summary:{decisions:[]}, local:{catalog:{}},
     receiptsFor:()=>[], stopping:()=>false, lastSend:0, stop:vi.fn() }
   useDictation.mockReturnValue(voice ? {state:{phase:'listening',text:'检查'},preview:{before:'检查',after:''}} : {})
   const html = renderToStaticMarkup(createElement(ComposerCard, {
     client, session, id:'task', field:{value:voice?'':'检查'}, disabled:voice, children:'gpt-5.4',
   }))
   expect(html).not.toContain('正在处理')
-  expect(html).toContain('<section>')
-  if (!voice) expect(html.split('</section>')[1]).toMatch(/gpt-5\.4.*将排队/)
-  expect(html.indexOf('停止当前任务')).toBeGreaterThan(html.indexOf('<section>'))
+  expect(html).toMatch(/连接新版电脑端.*gpt-5\.4.*停止当前任务/)
+  if (!voice) expect(html).toMatch(/停止当前任务.*将排队/)
   expect([...taps.keys()].slice(-2)).toEqual(['停止当前任务',voice?'完成听写':'将排队'])
   taps.get('停止当前任务')()
   expect(client.stop).not.toHaveBeenCalled()

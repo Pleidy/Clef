@@ -34,24 +34,24 @@ beforeEach(()=>{controls.clear();fontScale=1})
 const labels=()=>Array.from(controls.keys())
 
 it('keeps uploads first, with the accessible library name and a separate optional clipboard action',()=>{
-  const actions=Object.fromEntries(['camera','library','files','fileReference','sessionReference','delegate','paste'].map(k=>[k,vi.fn()]))
+  const actions=Object.fromEntries(['library','camera','files','fileReference','sessionReference','model','delegate','search','paste'].map(k=>[k,vi.fn()]))
   const html=renderToStaticMarkup(createElement(AttachmentMenu,actions))
-  expect(labels()).toEqual(['拍照','选择照片和视频','上传文件','引用文件','引用会话','派发子会话','粘贴图片'])
+  expect(labels()).toEqual(['选择照片和视频','拍照','上传文件','引用文件','引用会话','模型与权限','派发子会话','搜索记录','粘贴图片'])
   expect(html).toContain('>照片和视频<')
   expect(html.split(colors.blue)).toHaveLength(4)
   expect(controls.get('照片和视频')).toBeUndefined()
   for (const [i,button] of [...controls.values()].entries()) {
-    expect(button.style.flexBasis).toBe(i<6?'33.333%':undefined)
+    expect(button.style.flexBasis).toBe(i<8?'25%':undefined)
     button.press()
     expect(Object.values(actions)[i]).toHaveBeenCalledTimes(1)
   }
 })
 
-it('uses two columns when only four attachment actions are available',()=>{
+it('uses four columns when only four attachment actions are available',()=>{
   const fn=vi.fn()
   renderToStaticMarkup(createElement(AttachmentMenu,{camera:fn,library:fn,files:fn,sessionReference:fn}))
-  expect(labels()).toEqual(['拍照','选择照片和视频','上传文件','引用会话'])
-  for(const {style} of controls.values())expect(style.flexBasis).toBe('50%')
+  expect(labels()).toEqual(['选择照片和视频','拍照','上传文件','引用会话'])
+  for(const {style} of controls.values())expect(style.flexBasis).toBe('25%')
 })
 
 it('shows the rollback action in red and stacks text actions for larger accessibility type',()=>{

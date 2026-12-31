@@ -30,7 +30,7 @@ export function Attachments({ client, activity, body, photos, input = false, onM
     const images=assets.filter(({asset})=>isImage(asset))
     const pictures:Picture[]=images.map(({asset,index})=>{
       if(photos)return {name:asset.name,load:async()=>image(photos[index]).uri}
-      const device=client.current!.deviceId
+      const device=client.mediaKey
       const full=entry(device,activity!.turnId,index,asset)
       const thumb=entry(device,activity!.turnId,index,asset,true)
       const subscription=activity!.subscriptionId
@@ -57,7 +57,7 @@ function Attachment({ client, asset, index, activity, photo, onMenu, upload }: {
 }) {
   const menu=onMenu ? messageActions(e=>onMenu('',e)) : {}
   const subscriptionId=activity?.subscriptionId ?? ''
-  const full=entry(client.current!.deviceId,activity?.turnId ?? '',index,asset)
+  const full=entry(client.mediaKey,activity?.turnId ?? '',index,asset)
   const local=photo && image(photo).uri
   const [document, preview] = useState<string>()
   const [progress, update] = useState<number>()

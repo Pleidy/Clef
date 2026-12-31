@@ -1,5 +1,5 @@
 import { cacheUpload, clearAttachments, entry, fetchAttachment, type Asset } from './attachments'
-import { File, FileMode, Paths } from 'expo-file-system'
+import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import { requireNativeModule } from 'expo'
 import type { Client } from './client'
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync, UIImagePickerPreferredAssetRepresentationMode } from 'expo-image-picker'
@@ -9,7 +9,27 @@ import { empty, type Local, type Photo } from './tasks'
 
 const data = (id: string) => new File(Paths.document, 'messages-' + id + '.json')
 export const image = (photo: Photo) => new File(Paths.document, photo.file)
+// Picker imports live in Documents. Keep unconfirmed temporary imports together
+// so a cold start can discard them without saving a draft or a list of filenames.
+const imports = (device:string) => new Directory(Paths.document, 'clef-ephemeral-'+device)
 export const storage = {
+  temporary(photo:Photo, device:string) {
+    const dir=imports(device)
+    dir.create({idempotent:true})
+    image(photo).moveSync(new File(dir,photo.file))
+    photo.file=dir.name+'/'+photo.file
+  },
+  keep(photo:Photo) {
+    const file=image(photo)
+    const name=file.name
+    file.moveSync(new File(Paths.document,name))
+    photo.file=name
+  },
+  clearTemporary(device:string) {
+    clearAttachments('ephemeral:'+device)
+    const dir=imports(device)
+    if(dir.exists)dir.delete()
+  },
   load(id: string): Local {
     const file = data(id)
     return file.exists ? JSON.parse(file.textSync()) : empty()
@@ -29,9 +49,11 @@ export const storage = {
   },
   cache(device: string, photo: Photo, asset: Asset) { cacheUpload(device, image(photo), asset) },
   async recover(client: Client, subscription: string, turn: string, index: number, asset: Asset): Promise<Photo> {
-    const item = entry(client.current!.deviceId, turn, index, asset)
+    const item = entry(client.mediaKey, turn, index, asset)
     const uri = await fetchAttachment(client, subscription, item, () => {})
-    return preview().importPhoto(uri, asset.name)
+    const photo:Photo=await preview().importPhoto(uri, asset.name)
+    if(client.ephemeral)this.temporary(photo,client.current!.deviceId)
+    return photo
   },
   open(photo: Photo) { return image(photo).open(FileMode.ReadOnly) },
   remove(photo: Photo) {
@@ -39,7 +61,7 @@ export const storage = {
     if (file.exists) file.delete()
   },
   forget(id: string) {
-    try { clearAttachments(id) } catch { /* continue removing credentials and drafts */ }
+    try { clearAttachments(id); this.clearTemporary(id) } catch { /* continue removing credentials and drafts */ }
     const state = this.load(id)
     for (const draft of [...Object.values(state.drafts), ...state.messages.map(m => m.draft), ...Object.values(state.retrieved ?? {}).map(r=>r.draft)]) {
       for (const p of draft.photos ?? []) this.remove(p)

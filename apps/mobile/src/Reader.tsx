@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { anchorOffset, composerInset, readingSpace, foldPosition, shouldFold } from './layout'
 import { useEffects, useKeyboardInset } from './Motion'
 import { colors, sizes } from './theme'
-import { Fade, Glass, Icon, s, Tap } from './ui'
+import { Glass, Icon, s, Tap } from './ui'
 
 export type Bars = {top:number,bottom:number}
 export const ReadingBars=createContext<Bars|undefined>(undefined)
@@ -26,7 +26,6 @@ export function Dock({children,top,measure,readOnly=false}:{
   useLayoutEffect(()=>measure(content+lift),[content,lift,measure])
   return <Animated.View pointerEvents="box-none" onLayout={e=>setContent(e.nativeEvent.layout.height)}
     style={[s.dock,{bottom,maxHeight:height-top-lift,paddingBottom}]}>
-    <Fade paddingBottom={paddingBottom}/>
     {children}
   </Animated.View>
 }
@@ -266,7 +265,7 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
   return <ReadingContext.Provider value={reader}><Hold.Provider value={hold}><ReadingBars.Provider value={bars}>
     <View style={{ flex: 1 }}>
       <FlashList ref={scroll} data={data} keyExtractor={cellKey} renderItem={cellBody}
-        contentContainerStyle={{paddingHorizontal:sizes.margin}}
+        contentContainerStyle={{paddingHorizontal:12}}
         ListHeaderComponent={<View style={{height:space.start+padding}}/>}
         ListFooterComponent={<View style={{height:space.end}}/>}
         automaticallyAdjustsScrollIndicatorInsets={false} scrollIndicatorInsets={{top,bottom}}

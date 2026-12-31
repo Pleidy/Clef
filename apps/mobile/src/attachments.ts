@@ -125,7 +125,7 @@ export async function fetchAttachment(client: Client, subscription: string, item
 export type Picture = {name:string,path?:string,ratio?:number,manual?:boolean,load(small?:boolean,progress?:(n:number)=>void):Promise<string>,invalidate?(small:boolean):void}
 export function remotePicture(client:Client,session:string,path:string,uploaded=false,asset?:Asset):Picture {
   let connection=client.device
-  const cachedEntry=(value:Asset,small:boolean)=>entry(client.current!.deviceId,session,0,value,small)
+  const cachedEntry=(value:Asset,small:boolean)=>entry(client.ephemeral ? client.mediaKey : client.current!.deviceId,session,0,value,small)
   return {path,name:path.split('/').at(-1)!,
     invalidate(small){
       if(asset)discard(cachedEntry(asset,small))
