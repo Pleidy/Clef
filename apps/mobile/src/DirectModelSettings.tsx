@@ -1,58 +1,126 @@
-import { useState } from 'react'
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { useRef, useState } from 'react'
+import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { PhoneService } from '@clef/contracts'
 import type { Client } from './client'
-import { requestDirect, serviceId, serviceKey, type Direct } from './direct'
+import { addModels, preferModel, requestDirect, serviceHostname, serviceId, serviceKey, visibleModels, type Direct } from './direct'
 import { KeyboardPadding } from './Motion'
+import { Option, Sheet } from './Sheet'
 import { colors } from './theme'
-import { Button, EmptyState, Icon, s, Tap } from './ui'
+import { EmptyState, Icon, s, Tap, type SymbolName } from './ui'
 
 const protocols={'openai-responses':'OpenAI Responses','openai-chat':'OpenAI Chat','anthropic-messages':'Anthropic'}
-const card={backgroundColor:colors.surface,borderRadius:10,paddingHorizontal:16}
-const row=[s.row,{minHeight:54}]
-const line={height:.5,backgroundColor:colors.line}
+const nav=[s.top,{paddingHorizontal:6}]
+const backButton=[s.navButton,{alignItems:'flex-start' as const,paddingLeft:2}]
+const card={backgroundColor:colors.surface,borderRadius:12}
+const icon={width:40,height:40,borderRadius:10}
+const heading=[s.row,{height:40,paddingHorizontal:10,paddingTop:4}]
+const section={fontSize:13.5,color:colors.secondary,flex:1}
+const row=[s.row,{height:45,marginLeft:16,paddingRight:16}]
+const divider={borderTopWidth:.5,borderTopColor:colors.line}
+const value={flex:1,fontSize:15,color:colors.soft,textAlign:'right' as const,paddingVertical:0}
+type Props={direct:Direct,client:Client,back():void}
 
-export function DirectModelSettings({direct,client,back}:{direct:Direct,client:Client,back():void}){
-  const [draft,set]=useState<PhoneService>()
-  const [names,models]=useState('')
+export function DirectModelSettings({direct,client,back}:Props){
+  const [selected,select]=useState<PhoneService>()
+  if(selected)return <ServiceDetail direct={direct} client={client} initial={selected} back={()=>select(undefined)}/>
+
+  const synced=direct.models.filter(m=>m.host && m.host===client.current?.host).length
+  const status=!client.online?'未连接 Mac':!client.supportsServices?'请更新电脑端':
+    (client.canDecide?'':'只读 · ')+'已与 '+client.current!.name+' 同步 · '+synced+' 个服务'
+  return <View style={s.root}>
+    <View style={nav}>
+      <Tap style={backButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
+      <Text style={s.navTitle}>模型服务</Text>
+      <Tap style={s.navButton} accessibilityLabel="添加服务" onPress={()=>select({id:serviceId(),name:'',baseUrl:'',models:[],
+        protocol:'openai-responses',credentialType:'bearer'})}><Icon name="plus.circle" size={23}/></Tap>
+    </View>
+    <ScrollView contentContainerStyle={{paddingHorizontal:15,paddingBottom:16}}>
+      <View style={[s.row,{height:47,paddingHorizontal:11}]}>
+        <Icon name="arrow.triangle.2.circlepath" size={15} color={colors.green}/>
+        <Text numberOfLines={1} style={[s.muted,{flex:1,color:colors.soft}]}>{status}</Text>
+      </View>
+      {!direct.models.length?<EmptyState icon="square.3.layers.3d" title="暂无模型服务" detail="点右上角添加服务，或连接 Mac 同步。"/>:
+        <View style={card}>
+          {direct.models.map((m,index)=>{
+            const host=serviceHostname(m.baseUrl)
+            const logo=m.protocol==='anthropic-messages'?require('../assets/avatars/claude.png'):
+              host.includes('openai.com') || /openai/i.test(m.name)?require('../assets/avatars/codex.png'):undefined
+            return <Pressable key={m.id} onPress={()=>select(m)} style={[s.row,{height:76,paddingHorizontal:15,gap:13}]}>
+              {index>0 && <View style={{position:'absolute',top:0,left:0,right:0,marginLeft:68,height:.5,backgroundColor:colors.line}}/>}
+              <View style={icon}>
+                {logo?<Image source={logo} style={icon}/>:<View style={[icon,{backgroundColor:colors.serviceCloud,alignItems:'center',justifyContent:'center'}]}>
+                  <Icon name="cloud.fill" size={24} color={colors.onPrimary}/>
+                </View>}
+                <View style={{position:'absolute',right:-1,bottom:-1,width:10,height:10,borderRadius:5,
+                  borderWidth:1.5,borderColor:colors.surface,backgroundColor:m.hasKey?colors.green:colors.missingKey}}/>
+              </View>
+              <View style={{flex:1,gap:5}}>
+                <View style={[s.row,{gap:7}]}>
+                  <Text numberOfLines={1} style={{flexShrink:1,color:colors.ink,fontSize:16.5,fontWeight:'600'}}>{m.name}</Text>
+                  <Text style={[s.badge,{backgroundColor:colors.folder}]}>{protocols[m.protocol].replace('OpenAI ','')}</Text>
+                  {m.isDefault && <Text style={[s.badge,{backgroundColor:colors.selection,color:colors.green}]}>默认</Text>}
+                </View>
+                <Text numberOfLines={1} style={s.caption}>{host} · {m.models.length} 个模型 · {m.hasKey?'密钥就绪':m.hasRemoteKey?'未同步密钥':'未配置密钥'}</Text>
+              </View>
+              <Icon name="chevron.right" size={12} color={colors.dim}/>
+            </Pressable>
+          })}
+        </View>}
+      <View style={[s.row,{marginHorizontal:11,marginTop:12,gap:6}]}>
+        <Icon name="lock" size={12} color={colors.muted}/>
+        <Text style={{flex:1,fontSize:12.5,color:colors.muted}}>本机与 Mac 共用服务配置，密钥仅存各自钥匙串</Text>
+      </View>
+    </ScrollView>
+  </View>
+}
+
+function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneService}){
+  const [draft,setDraft]=useState(initial)
   const [secret,change]=useState('')
   const [busy,wait]=useState(false)
-  const saved=direct.models.find(m=>m.id===draft?.id)
-  const host=client.current?.host
-  const synced=direct.models.filter(m=>m.host && m.host===host).length
-  const online=client.online && client.supportsServices
+  const [test,setTest]=useState('未测试')
+  const [sheet,show]=useState<'协议'|'添加模型'>()
+  const [input,enter]=useState('')
+  const [query,search]=useState('')
+  const [expanded,expand]=useState(false)
+  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const modelTop=useRef(0)
+  const {id,name,protocol,credentialType,baseUrl,models}=draft
+  const saved=direct.models.find(m=>m.id===id)
   const remote=saved?.source==='sync'
-  const control=online && client.canDecide && (!remote || saved.host===host)
+  const control=client.online && client.supportsServices && client.canDecide && (!remote || saved.host===client.current?.host)
   const editable=!remote || control
-  const moved=saved && saved.baseUrl!==draft?.baseUrl.trim()
-  const status=!client.online?'未连接 Mac':!online?'请更新电脑端':(client.canDecide?'':'只读 · ')+'已同步 '+synced+' 个服务'
-  function select(service?:PhoneService){
-    change('')
-    models(service?.models.join('\n') ?? '')
-    set(service)
-  }
-  const valid=draft && PhoneService.safeParse({id:draft.id,name:draft.name,protocol:draft.protocol,
-    credentialType:draft.credentialType,baseUrl:draft.baseUrl.trim(),models:[...new Set(names.split(/[,，\n]/).map(m=>m.trim()).filter(Boolean))]})
-  const service=valid?.success?valid.data:undefined
+  const moved=saved && saved.baseUrl!==baseUrl.trim()
+  const valid=PhoneService.safeParse({id,name,protocol,credentialType,baseUrl:baseUrl.trim(),models})
+  const service=valid.success?valid.data:undefined
   const ready=!!service?.models.length && !busy
+  function edit(fields:Partial<PhoneService>){
+    setDraft({...draft,...fields})
+    setTest('未测试')
+  }
   async function perform(action:'test'|'save'|'sync'|'push'|'pull'|'delete'){
     wait(true)
     try{
       if(action==='delete'){
-        if(remote)await client.tool({kind:'deleteService',id:saved!.id})
-        await direct.deleteModel(saved!.id)
+        if(remote)await client.tool({kind:'deleteService',id})
+        await direct.deleteModel(id)
+      }else if(action==='pull' && saved){
+        const result=await client.tool({kind:'pullServiceKey',id,baseUrl:saved.baseUrl})
+        await direct.saveModel(saved,result.key)
+        change('')
+        setTest('未测试')
+        return Alert.alert('密钥已同步至本机钥匙串')
       }else if(service){
         let token=secret
+        if(action==='test')setTest('测试中…')
         if(moved && saved?.hasKey && !token)throw Error('服务地址已改变，请重新输入密钥')
         if(action==='test'){
           await requestDirect(service,[{role:'user',text:'ping'}],undefined,token)
-          return Alert.alert('连接成功',service.name)
+          setTest(status=>status==='测试中…'?'连接成功':status)
+          return
         }
-        if(action==='pull'){
-          const result=await client.tool({kind:'pullServiceKey',id:service.id,baseUrl:service.baseUrl})
-          token=result.key
-        }else if(action==='push'){
-          token=token || await serviceKey(service.id) || ''
+        if(action==='push'){
+          token=token || await serviceKey(id) || ''
           if(!token)throw Error('请先填写 API Key')
           await client.tool({kind:'pushServiceKey',service,key:token})
         }else if(action==='sync'||remote && control){
@@ -60,81 +128,121 @@ export function DirectModelSettings({direct,client,back}:{direct:Direct,client:C
         }
         await direct.saveModel(service,token)
       }
-      select()
-    }catch(e){Alert.alert(action==='test'?'连接失败':'操作失败',(e as Error).message)}
-    finally{wait(false)}
+      back()
+    }catch(e){
+      if(action==='test')setTest(status=>status==='测试中…'?'失败':status)
+      Alert.alert(action==='test'?'连接失败':'操作失败',(e as Error).message)
+    }finally{wait(false)}
   }
-  function field(title:string,id:'name'|'baseUrl'|'models'|'key',hint:string){
-    if(!draft)return
-    const value=id==='key'?secret:id==='models'?names:draft[id]
-    return <>
-      <View style={line}/>
-      <View style={row}>
-        <Text style={s.text}>{title}</Text>
-        <TextInput accessibilityLabel={title} placeholder={hint} placeholderTextColor={colors.dim}
-          editable={editable || id==='key'} value={value} secureTextEntry={id==='key'} multiline={id==='models'}
-          autoCapitalize="none" autoCorrect={false} keyboardType={id==='baseUrl'?'url':'default'}
-          style={[s.muted,{flex:1,textAlign:'right',color:colors.soft}]}
-          onChangeText={v=>id==='key'?change(v):id==='models'?models(v):set({...draft,[id]:v})}/>
-      </View>
-    </>
+  function actionRow(action:'pull'|'sync'|'push'|'test',icon:SymbolName,title:string,status=''){
+    const color=ready?colors.blue:colors.dim
+    return <Pressable disabled={!ready} style={[row,divider]} onPress={()=>perform(action)}>
+      <Icon name={icon} size={17} color={color}/>
+      <Text style={[s.text,{flex:1,color}]}>{title}</Text>
+      <Text style={[s.caption,{color:status==='连接成功'?colors.green:status==='失败'?colors.red:colors.muted}]}>{status}</Text>
+    </Pressable>
   }
-  return <KeyboardPadding style={{flex:1}}>
-    <View style={[s.top,{paddingHorizontal:12}]}>
-      <Tap style={{width:80}} accessibilityLabel="返回" onPress={()=>draft?select():back()}><Icon name="chevron.left"/></Tap>
-      <Text style={s.navTitle}>{draft?saved?'编辑服务':'添加服务':'模型服务'}</Text>
-      <View style={{width:80}}>{!draft && <Tap style={s.tap} onPress={()=>select({id:serviceId(),name:'',baseUrl:'',models:[],
-        protocol:'openai-responses',credentialType:'bearer'})}><Text style={[s.muted,{color:colors.green}]}>＋ 添加服务</Text></Tap>}</View>
+  return <KeyboardPadding style={s.root}>
+    <View style={nav}>
+      <Tap style={backButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
+      <Text numberOfLines={1} style={[s.navTitle,{flex:1}]}>{name.trim() || (saved?'编辑服务':'添加服务')}</Text>
+      <Tap style={s.navButton} disabled={!ready} onPress={()=>perform('save')}>
+        <Text style={{fontSize:16,fontWeight:'600',color:ready?colors.green:colors.dim}}>保存</Text>
+      </Tap>
     </View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:14,gap:12}}>
-      <View style={s.row}>
-        <Icon name="arrow.triangle.2.circlepath" size={15} color={colors.green}/>
-        <Text style={[s.muted,{flex:1}]}>与 Mac 同步</Text><Text style={s.caption}>{status}</Text>
+    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+      contentContainerStyle={{paddingHorizontal:15,paddingBottom:12}}>
+      <View style={[heading,{height:34,paddingTop:0}]}><Text style={section}>基本信息</Text></View>
+      <View style={card}>
+        <View style={row}>
+          <Text style={s.text}>名称</Text>
+          <TextInput accessibilityLabel="名称" style={value} value={name} editable={editable} placeholder="服务名称"
+            placeholderTextColor={colors.subtitle} autoCorrect={false} onChangeText={name=>edit({name})}/>
+        </View>
+        <Pressable disabled={!editable} style={[row,divider]} onPress={()=>show('协议')}>
+          <Text style={s.text}>协议</Text>
+          <Text style={value}>{protocols[protocol]}</Text>
+          <Icon name="chevron.right" size={12} color={colors.dim}/>
+        </Pressable>
+        <View style={[row,divider]}>
+          <Text style={s.text}>接口地址</Text>
+          <TextInput accessibilityLabel="接口地址" style={value} value={baseUrl} editable={editable} placeholder="https://…/v1"
+            placeholderTextColor={colors.subtitle} autoCapitalize="none" autoCorrect={false} keyboardType="url" onChangeText={baseUrl=>edit({baseUrl})}/>
+        </View>
       </View>
-      {!draft && !direct.models.length && <EmptyState icon="square.3.layers.3d" title="暂无模型服务" detail="点右上角添加服务，或连接 Mac 同步。"/>}
-      {!draft?direct.models.map(m=><Pressable key={m.id} onPress={()=>select(m)} style={[card,{gap:12,paddingVertical:15}]}>
-        <View style={s.row}>
-          <Text style={[s.title,{flex:1}]}>{m.name}</Text>
-          <Text style={s.caption}>{protocols[m.protocol]}</Text><Icon name="chevron.right" size={12} color={colors.dim}/>
+      <View style={heading}><Text style={section}>密钥与同步</Text></View>
+      <View style={card}>
+        <View style={row}>
+          <Text style={s.text}>API Key</Text>
+          <TextInput accessibilityLabel="API Key" style={value} value={secret} secureTextEntry autoCapitalize="none" autoCorrect={false}
+            placeholder={saved?.hasKey && !moved?'已存本机钥匙串':moved?'地址已变，请重填密钥':'未配置本机密钥'}
+            placeholderTextColor={colors.subtitle} onChangeText={v=>{change(v);setTest('未测试')}}/>
         </View>
-        <Text style={s.muted}>Base URL　{m.baseUrl}</Text>
-        <View style={[s.row,{flexWrap:'wrap'}]}>{m.models.map(id=><Text key={id} style={{backgroundColor:colors.idleRow,
-          color:colors.blue,fontSize:12,paddingHorizontal:8,lineHeight:22,borderRadius:5,overflow:'hidden'}}>{id}</Text>)}</View>
-        <View style={line}/>
-        <View style={s.row}><Icon name="key" size={15} color={m.hasKey?colors.green:colors.secondary}/>
-          <Text style={[s.caption,{flex:1}]}>{m.source==='local'?'本机 · ':''}{m.hasKey?'已配置密钥':m.hasRemoteKey?'仅同步配置，密钥需控制权限单独同步':'未配置密钥'}</Text>
-          {m.isDefault && <Text style={s.caption}>默认</Text>}
+        {control && saved?.hasRemoteKey && !moved && actionRow('pull','key','从 Mac 同步密钥','Mac 已配置')}
+        {control && !remote && actionRow('sync','arrow.triangle.2.circlepath','同步配置到 Mac')}
+        {control && (secret || (saved?.hasKey && !moved)) && actionRow('push','arrow.up.circle','推送密钥到 Mac')}
+        {actionRow('test','waveform.path.ecg','测试连接',test)}
+      </View>
+      <View style={heading} onLayout={e=>{modelTop.current=e.nativeEvent.layout.y}}>
+        <Text style={section}>可用模型 · {models.length}</Text>
+        <Tap style={[s.row,{gap:4,height:40}]} disabled={!editable} onPress={()=>{enter('');show('添加模型')}}>
+          <Icon name="plus" size={15} color={editable?colors.blue:colors.dim}/>
+          <Text style={{fontSize:14,color:editable?colors.blue:colors.dim}}>添加</Text>
+        </Tap>
+      </View>
+      <View style={card}>
+        <View style={[s.row,{marginHorizontal:12,marginTop:11,marginBottom:4,height:34,paddingHorizontal:10,
+          backgroundColor:colors.folder,borderRadius:8,gap:6}]}>
+          <Icon name="magnifyingglass" size={15} color={colors.subtitle}/>
+          <TextInput accessibilityLabel="搜索模型" value={query} onChangeText={search} clearButtonMode="always"
+            placeholder={'搜索 '+models.length+' 个模型…'} placeholderTextColor={colors.subtitle} autoCapitalize="none"
+            autoCorrect={false} style={{flex:1,fontSize:14,color:colors.ink,paddingVertical:0}}/>
         </View>
-      </Pressable>):<>
-        <View style={card}>
-          {Object.entries(protocols).map(([id,label])=><Pressable key={id} disabled={!editable} style={row} onPress={()=>set({...draft,
-            protocol:id as PhoneService['protocol'],credentialType:id==='anthropic-messages'?'api-key':'bearer'})}>
-            <Text style={[s.text,{flex:1}]}>{label}</Text>
-            {draft.protocol===id && <Icon name="checkmark" size={16} color={colors.green}/>}
+        {visibleModels(models,query,expanded).map((model,index)=>
+          <Pressable key={model} disabled={!editable} style={[row,{height:42},index>0 && divider]}
+            accessibilityHint={editable && models.length>1?'轻点设为默认，长按移除':undefined}
+            onPress={()=>{
+              edit({models:preferModel(models,model)})
+              if(expanded || query.trim())scroll.current?.scrollTo({y:modelTop.current})
+            }}
+            onLongPress={models.length>1?()=>Alert.alert('移除模型？',model,[{text:'取消',style:'cancel'},
+              {text:'移除',style:'destructive',onPress:()=>edit({models:models.filter(id=>id!==model)})}]):undefined}>
+            <Text numberOfLines={1} style={{flex:1,fontSize:15,color:colors.ink}}>{model}</Text>
+            {model===models[0] && <>
+              <Text style={[s.caption,{color:colors.green}]}>默认</Text>
+              <Icon name="checkmark" size={15} color={colors.green}/>
+            </>}
           </Pressable>)}
-          {draft.protocol==='anthropic-messages' && <View style={row}>
-            {(['api-key','bearer'] as const).map(value=><Pressable disabled={!editable} key={value} style={[s.tap,{flex:1}]}
-              onPress={()=>set({...draft,credentialType:value})}>
-              <Text style={{color:draft.credentialType===value?colors.green:colors.soft}}>{value==='api-key'?'x-api-key':'Bearer'}</Text>
-            </Pressable>)}
-          </View>}
-          {field('服务名称','name','服务名称')}
-          {field('Base URL','baseUrl','https://…/v1')}
-          {field('API Key','key',saved?.hasKey && !moved?'•••••••• · 存本机钥匙串':'输入密钥')}
-          {field('模型','models','每行一个模型 ID')}
-        </View>
-        <Text style={s.caption}>{moved?'地址已改变，请重新填写密钥。':'密钥保存在本机钥匙串，只有单独同步密钥时才会传给 Mac。'}</Text>
-        <Button quiet disabled={!ready} title="测试连接" onPress={()=>perform('test')}/>
-        <Button disabled={!ready} title={remote && control?'保存并同步配置':'保存并设为默认'} onPress={()=>perform('save')}/>
-        {control && <>
-          {!remote && <Button quiet disabled={!ready} title="同步配置到 Mac" onPress={()=>perform('sync')}/>}
-          {saved?.hasRemoteKey && !moved && <Button quiet disabled={!ready} title="从 Mac 同步密钥" onPress={()=>perform('pull')}/>}
-          <Button quiet disabled={!ready || !secret && (!saved?.hasKey || !!moved)} title="同步配置和密钥到 Mac" onPress={()=>perform('push')}/>
-        </>}
-        {saved && editable && <Button quiet danger disabled={busy} title="删除服务" onPress={()=>Alert.alert('删除服务？',
-          remote?'将从 Mac 和本机删除此服务及密钥。':saved.name,[{text:'取消',style:'cancel'},
-          {text:'删除',style:'destructive',onPress:()=>perform('delete')}])}/>}
-      </>}
+        {!query.trim() && models.length>4 && <Pressable style={[row,divider,{height:43,justifyContent:'center',gap:7}]} onPress={()=>expand(!expanded)}>
+          <Text style={{fontSize:14,color:colors.blue}}>{expanded?'收起模型列表':'展开全部 '+models.length+' 个模型'}</Text>
+          <Icon name={expanded?'chevron.up':'chevron.down'} size={12} color={colors.blue}/>
+        </Pressable>}
+      </View>
+      {saved && editable && <Tap style={[card,s.tap,{height:59,marginTop:16}]} disabled={busy} onPress={()=>Alert.alert('删除服务？',
+        remote?'将从 Mac 和本机删除此服务及密钥。':'将从本机删除此服务及密钥。',[{text:'取消',style:'cancel'},
+        {text:'删除',style:'destructive',onPress:()=>perform('delete')}])}>
+        <Text style={[s.text,{color:colors.red}]}>删除服务</Text>
+      </Tap>}
     </ScrollView>
+    {sheet==='协议' && <Sheet title="协议" close={()=>show(undefined)} done={()=>show(undefined)}>
+      {(Object.keys(protocols) as PhoneService['protocol'][]).map(key=>
+        <Option key={key} title={protocols[key]} selected={protocol===key} onPress={()=>{
+          if(protocol!==key)edit({protocol:key,credentialType:key==='anthropic-messages'?'api-key':'bearer'})
+          if(key!=='anthropic-messages')show(undefined)
+        }}/>)}
+      {protocol==='anthropic-messages' && <>
+        <Text style={[s.caption,{margin:8}]}>认证方式</Text>
+        {(['api-key','bearer'] as const).map(type=><Option key={type} title={type==='api-key'?'x-api-key':'Bearer'}
+          selected={credentialType===type} onPress={()=>edit({credentialType:type})}/>)}
+      </>}
+    </Sheet>}
+    {sheet==='添加模型' && <Sheet title="添加模型" close={()=>show(undefined)} disabled={!input.trim()} done={()=>{
+      edit({models:addModels(models,input)})
+      search('')
+      show(undefined)
+    }}>
+      <TextInput autoFocus multiline value={input} onChangeText={enter} style={[s.input,{backgroundColor:colors.surface,minHeight:100}]}
+        placeholder="输入模型 ID，多个用逗号或换行分隔" placeholderTextColor={colors.subtitle} autoCapitalize="none" autoCorrect={false}/>
+    </Sheet>}
   </KeyboardPadding>
 }

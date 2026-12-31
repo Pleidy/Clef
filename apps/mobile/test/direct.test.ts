@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { sessionList, homeSections, defaultView } from '../src/session-list'
 import { empty } from '../src/tasks'
-import { Direct, requestDirect, type DirectModel } from '../src/direct'
+import { addModels, Direct, preferModel, requestDirect, serviceHostname, visibleModels, type DirectModel } from '../src/direct'
 
 const files = new Map<string,string>()
 const secrets = new Map<string,string>()
@@ -44,6 +44,27 @@ afterEach(()=>{
   vi.unstubAllGlobals()
   secrets.clear()
   files.clear()
+})
+
+it('displays just the service hostname and keeps an unparseable address',()=>{
+  expect(serviceHostname('https://opencode.ai:8443/zen/go/v1')).toBe('opencode.ai')
+  expect(serviceHostname('api.openai.com/v1')).toBe('api.openai.com/v1')
+})
+
+it('collapses to four models and searches the entire list regardless of expansion',()=>{
+  const models=['glm-5.3','gpt-6-luna','deepseek-flash','deepseek-pro','gpt-6']
+  expect(visibleModels(models,'',false)).toEqual(models.slice(0,4))
+  expect(visibleModels(models,'',true)).toEqual(models)
+  expect(visibleModels(models,' GPT ',false)).toEqual(['gpt-6-luna','gpt-6'])
+  expect(visibleModels(models,'pro',true)).toEqual(['deepseek-pro'])
+})
+
+it('moves the preferred model to the front without reordering the others',()=>{
+  expect(preferModel(['first','second','third'],'second')).toEqual(['second','first','third'])
+})
+
+it('merges comma and newline separated model IDs once in input order',()=>{
+  expect(addModels(['first'],'second, first\nthird，second')).toEqual(['first','second','third'])
 })
 
 it('uses non-streaming OpenAI chat completions and forwards cancellation',async()=>{

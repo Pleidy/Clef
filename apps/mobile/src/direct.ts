@@ -15,6 +15,27 @@ export type LocalChat = {
   id:string, title:string, modelId:string, model?:string, updatedAt:number, pinned:boolean, archived:boolean, messages:DirectMessage[]
 }
 export const serviceId=()=> 'svc-'+uuid.v4()
+
+export function serviceHostname(baseUrl:string){
+  try{return new URL(baseUrl).hostname || baseUrl}
+  catch{return baseUrl}
+}
+
+export function visibleModels(models:string[],query:string,expanded:boolean){
+  const term=query.trim().toLowerCase()
+  if(term)return models.filter(id=>id.toLowerCase().includes(term))
+  return expanded?models:models.slice(0,4)
+}
+
+export function preferModel(models:string[],id:string){
+  return [id,...models.filter(model=>model!==id)]
+}
+
+export function addModels(models:string[],input:string){
+  const ids=input.split(/[,，\n]/).map(id=>id.trim()).filter(Boolean)
+  return [...new Set([...models,...ids])]
+}
+
 const key=(id:string)=>'clef.direct.key.'+id
 const access={keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY}
 export const serviceKey=(id:string)=>SecureStore.getItemAsync(key(id),access)

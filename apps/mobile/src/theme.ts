@@ -2,7 +2,7 @@ import { DynamicColorIOS } from 'react-native'
 import { light as base, dark as night } from '@clef/design-tokens'
 
 const wechat = {accent:'#07C160', send:'#07C160', green:'#07C160', muted:'#888888', red:'#FA5151', amber:'#FA9D3B',
-  classify:'#10AEFF', pin:'#929297', onPrimary:'#FFFFFF'}
+  classify:'#10AEFF', pin:'#929297', onPrimary:'#FFFFFF', serviceCloud:'#3B82F6', missingKey:'#B8BDC7'}
 export const light = { ...base, ...wechat, page:'#EDEDED', idleRow:'#F1F3F6', folder:'#F2F3F5', surface:'#FFFFFF', rail:'#F7F7F7', active:'#ECECEC', ink:'#111111',
   soft:'#555555', blue:'#576B95', selection:'#E3F7EB', promptBackground:'#95EC69', promptInk:'#111111',
   line:'rgba(0,0,0,0.08)', ephemeral:'#EFECE8', checklist:'#FFFFFF', disabled:'#E9ECF0', glass:'#FFFFFF', dim:'#B2B2B2',
