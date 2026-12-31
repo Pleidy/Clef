@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { PhoneService } from '@clef/contracts'
 import type { Client } from './client'
-import { addModels, preferModel, requestDirect, serviceHostname, serviceId, serviceKey, visibleModels, type Direct } from './direct'
+import { addModels, preferModel, serviceHostname, serviceId, serviceKey, testDirect, visibleModels, type Direct } from './direct'
 import { KeyboardPadding } from './Motion'
 import { Option, Sheet } from './Sheet'
 import { colors } from './theme'
@@ -115,7 +115,7 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
         if(action==='test')setTest('测试中…')
         if(moved && saved?.hasKey && !token)throw Error('服务地址已改变，请重新输入密钥')
         if(action==='test'){
-          await requestDirect(service,[{role:'user',text:'ping'}],undefined,token)
+          await testDirect(service,undefined,token)
           setTest(status=>status==='测试中…'?'连接成功':status)
           return
         }

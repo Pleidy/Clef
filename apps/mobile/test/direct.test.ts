@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { sessionList, homeSections, defaultView } from '../src/session-list'
 import { empty } from '../src/tasks'
-import { addModels, Direct, preferModel, requestDirect, serviceHostname, visibleModels, type DirectModel } from '../src/direct'
+import { addModels, Direct, preferModel, requestDirect, serviceHostname, testDirect, visibleModels, type DirectModel } from '../src/direct'
 
 const files = new Map<string,string>()
 const secrets = new Map<string,string>()
@@ -88,11 +88,26 @@ it('sends Anthropic version and token limit and joins only text blocks',async()=
   expect(JSON.parse(String(options.body))).toEqual({...payload,max_tokens:4096})
 })
 
-it('reports HTTP failures and empty completions',async()=>{
-  respond({},401)
-  await expect(requestDirect(config,messages,undefined,'secret')).rejects.toThrow('HTTP 401')
+it('reports HTTP failures with server detail and empty completions',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>({ok:false,status:400,text:async()=>JSON.stringify({error:{message:'Stream must be set to true'}})})))
+  await expect(requestDirect(config,messages,undefined,'secret')).rejects.toThrow('HTTP 400 · Stream must be set to true')
   respond({choices:[]})
   await expect(requestDirect(config,messages,undefined,'secret')).rejects.toThrow('服务未返回回复正文')
+})
+
+it('uses streaming Responses API and tests connectivity via GET /models with fallback',async()=>{
+  const sse='event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"你好"}\n\nevent: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"世界"}\n\n'
+  const send=vi.fn(async (_url:string,_options:RequestInit)=>({ok:true,status:200,text:async()=>sse}))
+  vi.stubGlobal('fetch',send)
+  const respConfig={...config,protocol:'openai-responses' as const}
+  expect(await requestDirect(respConfig,messages,undefined,'secret')).toBe('你好世界')
+  expect(JSON.parse(String(send.mock.calls[0][1].body))).toMatchObject({stream:true,store:false})
+
+  const modelsFetch=vi.fn(async (_url:string,_options:RequestInit)=>({ok:true,status:200,json:async()=>({data:[]})}))
+  vi.stubGlobal('fetch',modelsFetch)
+  await testDirect(respConfig,undefined,'secret')
+  expect(modelsFetch.mock.calls[0][0]).toBe('https://example.com/v1/models')
+  expect(modelsFetch.mock.calls[0][1]).toMatchObject({method:'GET',headers:{Authorization:'Bearer secret'}})
 })
 
 it('stores the key only in SecureStore and removes it with its model',async()=>{
@@ -155,7 +170,7 @@ it('uses Responses with the selected model and Anthropic bearer authentication',
   expect(await requestDirect({...config,protocol:'openai-responses',models:['one','two']},messages,undefined,'secret','two')).toBe('pong')
   const [url,options]=send.mock.calls[0]
   expect(url).toBe('https://example.com/v1/responses')
-  expect(JSON.parse(String(options.body))).toEqual({model:'two',input:payload.messages,stream:false,store:false})
+  expect(JSON.parse(String(options.body))).toEqual({model:'two',input:payload.messages,stream:true,store:false})
   const anthropic=respond({content:[{type:'text',text:'pong'}]})
   await requestDirect({...config,protocol:'anthropic-messages'},messages,undefined,'secret')
   expect(anthropic.mock.calls[0][1].headers).toMatchObject({Authorization:'Bearer secret'})

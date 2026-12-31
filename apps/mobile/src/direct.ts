@@ -40,16 +40,71 @@ const key=(id:string)=>'clef.direct.key.'+id
 const access={keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY}
 export const serviceKey=(id:string)=>SecureStore.getItemAsync(key(id),access)
 
+function serviceHeaders(config:PhoneService, token:string, json=true) {
+  const anthropic=config.protocol==='anthropic-messages'
+  const headers:Record<string,string>=json?{'Content-Type':'application/json'}:{}
+  if(anthropic)headers['anthropic-version']='2023-06-01'
+  if(anthropic && config.credentialType==='api-key')headers['x-api-key']=token
+  else headers.Authorization='Bearer '+token
+  return headers
+}
+
+async function httpError(response:Response) {
+  let detail=''
+  try {
+    const raw=typeof response.text==='function'?await response.text():''
+    if(raw){
+      try {
+        const parsed=JSON.parse(raw)
+        detail=String(parsed?.error?.message ?? parsed?.message ?? parsed?.detail ?? '').trim()
+      } catch { detail=raw.trim() }
+    }
+  } catch {}
+  const suffix=detail ? ' · '+detail.replace(/\s+/g,' ').slice(0,120) : ''
+  return Error('请求失败 · HTTP '+response.status+suffix)
+}
+
+function responsesText(data:{output?:{content?:{type:string,text?:string}[]}[]}) {
+  return data.output?.flatMap(item=>item.content?.filter(b=>b.type==='output_text').map(b=>b.text ?? '') ?? []).join('') ?? ''
+}
+
+function parseResponsesSSE(raw:string) {
+  let delta='', completed=''
+  for(const line of raw.split('\n')){
+    const trimmed=line.trim()
+    if(!trimmed.startsWith('data:'))continue
+    const payload=trimmed.slice(5).trim()
+    if(!payload || payload==='[DONE]')continue
+    try {
+      const event=JSON.parse(payload)
+      if(event.type==='response.output_text.delta' && typeof event.delta==='string')delta+=event.delta
+      else if(event.type==='response.completed' && event.response)completed=responsesText(event.response)
+    } catch {}
+  }
+  return delta || completed
+}
+
+export async function testDirect(config:PhoneService, signal?:AbortSignal, apiKey?:string) {
+  const token=apiKey || await serviceKey(config.id)
+  if(!token)throw Error('请填写 API Key')
+  const base=config.baseUrl.replace(/\/+$/,'')
+  const url=base+(config.protocol==='openai-responses' || /\/v1$/i.test(base)?'/models':'/v1/models')
+  const response=await fetch(url,{method:'GET',headers:serviceHeaders(config,token,false),signal})
+  if(response.ok)return
+  if(response.status===404 || response.status===405){
+    await requestDirect(config,[{role:'user',text:'ping'}],signal,token)
+    return
+  }
+  throw await httpError(response)
+}
+
 export async function requestDirect(config:PhoneService, messages:Pick<DirectMessage,'role'|'text'|'images'>[],
   signal?:AbortSignal, apiKey?:string, model=config.models[0]) {
   const token=apiKey || await serviceKey(config.id)
   if(!token)throw Error('请填写 API Key')
   const anthropic=config.protocol==='anthropic-messages'
   const responses=config.protocol==='openai-responses'
-  const headers:Record<string,string>={'Content-Type':'application/json'}
-  if(anthropic)headers['anthropic-version']='2023-06-01'
-  if(anthropic && config.credentialType==='api-key')headers['x-api-key']=token
-  else headers.Authorization='Bearer '+token
+  const headers=serviceHeaders(config,token,true)
   const input=messages.map(({role,text,images})=>{
     if(!images?.length)return {role,content:text}
     const content=images.map(data=>anthropic?
@@ -58,16 +113,20 @@ export async function requestDirect(config:PhoneService, messages:Pick<DirectMes
       {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+data}})
     return {role,content:text?[...content,{type:responses?'input_text':'text',text}]:content}
   })
-  const body={model,stream:false,...(responses?{input,store:false}:{messages:input}),...(anthropic && {max_tokens:4096})}
+  const body={model,stream:responses,...(responses?{input,store:false}:{messages:input}),...(anthropic && {max_tokens:4096})}
   const base=config.baseUrl.replace(/\/+$/,'')
   const path=anthropic?'/messages':responses?'/responses':'/chat/completions'
-  const url=base+(/\/v1$/i.test(base)?'':'/v1')+path
+  const url=(anthropic?base.replace(/\/v1(?:\/messages)?$/i,'')+'/v1':base+(/\/v1$/i.test(base)?'':'/v1'))+path
   const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})
-  if(!response.ok)throw Error('请求失败 · HTTP '+response.status)
+  if(!response.ok)throw await httpError(response)
+  if(responses){
+    const raw=typeof response.text==='function'?await response.text():JSON.stringify(await response.json())
+    const answer=raw.trimStart().startsWith('{') ? responsesText(JSON.parse(raw)) : parseResponsesSSE(raw)
+    if(!answer)throw Error('服务未返回回复正文')
+    return answer
+  }
   const data=await response.json()
-  const answer=responses ? data.output?.flatMap((item:{content?:{type:string,text:string}[]})=>
-    item.content?.filter(b=>b.type==='output_text').map(b=>b.text) ?? []).join('') :
-    anthropic ? data.content?.filter((b:{type:string})=>b.type==='text').map((b:{text:string})=>b.text).join('') :
+  const answer=anthropic ? data.content?.filter((b:{type:string})=>b.type==='text').map((b:{text:string})=>b.text).join('') :
     data.choices?.[0]?.message?.content
   if(!answer)throw Error('服务未返回回复正文')
   return answer as string
