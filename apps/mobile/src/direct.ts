@@ -9,7 +9,8 @@ export type DirectChoice = { id:string, model:string, effort?:string, fast?:bool
 export type DirectPrefs = { chatMode?:'direct'|'mac', ephemeralMode?:'direct'|'mac', chat?:DirectChoice, ephemeral?:DirectChoice }
 export type DirectCapability = { efforts:string[], fast:boolean, declared?:boolean }
 export type DirectModel = PhoneService & {
-  hiddenModels?:string[]
+  selectedModels?:string[]
+  modelsRefreshed?:boolean
   source:'local'|'sync', host?:string, hasKey:boolean, hasRemoteKey:boolean, isDefault:boolean
 }
 type Legacy = {id:string,name:string,baseUrl:string,model:string,protocol:'openai'|'anthropic',isDefault:boolean}
@@ -36,43 +37,45 @@ function isOpenCode(url:string){
 
 export function directModelCapability(service:DirectModel,modelId:string,catalog?:Catalog,live?:Record<string,DirectCapability>):DirectCapability{
   if(live?.[modelId])return live[modelId]
+  const family=service.protocol==='anthropic-messages'?'claude':'codex'
+  let serviceMatch:NonNullable<NonNullable<Catalog['routes']>[number]['models']>[number]|undefined
+  let builtinMatch:NonNullable<NonNullable<Catalog['routes']>[number]['models']>[number]|undefined
   for(const route of catalog?.routes ?? []){
-    const model=route.models?.find(m=>m.serviceId===service.id && m.id===modelId)
-    if(model && (model.efforts.length || model.fast!=null))return {efforts:model.efforts,fast:!!model.fast,declared:true}
+    serviceMatch??=route.models?.find(m=>m.serviceId===service.id && m.id===modelId)
+    if(!builtinMatch && (route.id===family || route.driver===family))
+      builtinMatch=route.models?.find(m=>!m.serviceId && m.id===modelId)
   }
+  if(serviceMatch && (serviceMatch.efforts.length || serviceMatch.fast!=null))
+    return {efforts:serviceMatch.efforts,fast:!!serviceMatch.fast || !!builtinMatch?.fast,declared:true}
+  if(builtinMatch && (builtinMatch.efforts.length || builtinMatch.fast!=null))
+    return {efforts:builtinMatch.efforts,fast:!!builtinMatch.fast,declared:true}
   const efforts=/embedding|tts|whisper|dall-e|moderation/i.test(modelId)?[]:
     ['low','medium','high',service.protocol==='anthropic-messages'?'max':'xhigh']
   return {efforts,fast:false,declared:false}
 }
 
-export function normalizeHiddenModels(models:string[],hidden?:string[]):string[]|undefined{
-  const ids=new Set(hidden?.filter(id=>models.includes(id)))
-  if(models.length && models.every(id=>ids.has(id)))ids.delete(models[0])
+export function normalizeSelectedModels(models:string[],selected?:string[]):string[]|undefined{
+  const ids=new Set(selected?.filter(id=>models.includes(id)))
   return ids.size?[...ids]:undefined
 }
 
-export function shownModels(service:Pick<DirectModel,'models'|'hiddenModels'>):string[]{
-  const shown=service.models.filter(id=>!service.hiddenModels?.includes(id))
-  return shown.length?shown:service.models
+export function shownModels(service:Pick<DirectModel,'models'|'selectedModels'>):string[]{
+  return normalizeSelectedModels(service.models,service.selectedModels) ?? []
 }
 
-export function defaultServiceModel(service:Pick<DirectModel,'models'|'hiddenModels'>):string|undefined{
-  return shownModels(service)[0] ?? service.models[0]
+export function defaultServiceModel(service:Pick<DirectModel,'models'|'selectedModels'>):string|undefined{
+  return shownModels(service)[0]
 }
 
-export function toggleModelVisibility(models:string[],hidden:string[],target:string):string[]{
-  if(hidden.includes(target))return hidden.filter(id=>id!==target)
-  return models.some(id=>id!==target && !hidden.includes(id))?[...hidden,target]:hidden
+export function toggleModelSelection(models:string[],selected:string[],target:string):string[]{
+  if(selected.includes(target))return selected.filter(id=>id!==target)
+  return models.includes(target)?[...selected,target]:selected
 }
 
 export function visibleModels(models:string[],query:string,expanded:boolean){
   const term=query.trim().toLowerCase()
   if(term)return models.filter(id=>id.toLowerCase().includes(term))
   return expanded?models:models.slice(0,4)
-}
-
-export function preferModel(models:string[],id:string){
-  return [id,...models.filter(model=>model!==id)]
 }
 
 export function addModels(models:string[],input:string){
@@ -137,12 +140,14 @@ async function requestModels(config:PhoneService, signal?:AbortSignal, apiKey?:s
   return {response,token}
 }
 
-export async function fetchDirectCapabilities(config:PhoneService,signal?:AbortSignal,apiKey?:string):Promise<Record<string,DirectCapability>>{
+export async function fetchDirectModels(config:PhoneService,signal?:AbortSignal,apiKey?:string):Promise<{models:string[],capabilities:Record<string,DirectCapability>}>{
   const {response}=await requestModels(config,signal,apiKey)
   if(!response.ok)throw await httpError(response)
-  const result:Record<string,DirectCapability>={}
+  const models=new Set<string>()
+  const capabilities:Record<string,DirectCapability>={}
   for(const item of (await response.json()).data){
     if(typeof item.id!=='string' || !item.id)continue
+    models.add(item.id)
     const reasoning=item.capabilities?.reasoning
     const levels=[reasoning?.effort,item.efforts,item.supported_reasoning_efforts]
     if([reasoning,...levels,item.fast,item.supports_fast_mode,
@@ -151,9 +156,15 @@ export async function fetchDirectCapabilities(config:PhoneService,signal?:AbortS
       item.service_tiers?.some((t:string|{id?:string,name?:string})=>typeof t==='string'?t==='fast' || t==='priority':
         t.id==='fast' || t.id==='priority' || /^fast$/i.test(t.name ?? ''))
     const efforts=reasoning?.supported===false?[]:orderedEfforts(levels.find(v=>Array.isArray(v) && v.length))
-    result[item.id]={efforts,fast:!!fast,declared:true}
+    capabilities[item.id]={efforts,fast:!!fast,declared:true}
   }
-  return result
+  if(!models.size)throw Error('服务未返回模型列表')
+  return {models:[...models],capabilities}
+}
+
+export async function fetchDirectCapabilities(config:PhoneService,signal?:AbortSignal,apiKey?:string):Promise<Record<string,DirectCapability>>{
+  try{return (await fetchDirectModels(config,signal,apiKey)).capabilities}
+  catch{return {}}
 }
 
 export async function testDirect(config:PhoneService, signal?:AbortSignal, apiKey?:string) {
@@ -238,7 +249,11 @@ export class Direct {
       for(const id of migrated)void SecureStore.deleteItemAsync(key(id),access)
     }
   }
-  get defaultModel(){return this.models.find(m=>m.isDefault && m.hasKey) ?? this.models.find(m=>m.hasKey)}
+  get defaultModel(){
+    return this.models.find(m=>m.isDefault && m.hasKey && shownModels(m).length>0) ??
+      this.models.find(m=>m.hasKey && shownModels(m).length>0) ??
+      this.models.find(m=>m.isDefault && m.hasKey) ?? this.models.find(m=>m.hasKey)
+  }
   remember(bucket:'chat'|'ephemeral',choice:DirectChoice){
     this.prefs[bucket]=choice
     this.prefsFile.writeSync(JSON.stringify(this.prefs))
@@ -259,7 +274,7 @@ export class Direct {
     if(!choice)return
     const service=this.models.find(m=>m.id===choice.id && m.hasKey)
     if(!service)return
-    if(service.models.includes(choice.model))return choice
+    if(shownModels(service).includes(choice.model))return choice
     const model=defaultServiceModel(service)
     if(model)return {id:service.id,model}
   }
@@ -279,8 +294,10 @@ export class Direct {
       const old=next[index]
       const hasKey=!!old?.hasKey && old.baseUrl===service.baseUrl
       if(old?.hasKey && !hasKey)void SecureStore.deleteItemAsync(key(service.id),access)
-      const model:DirectModel={...service,source:'sync',host,hasRemoteKey,hasKey,isDefault:!!old?.isDefault,
-        hiddenModels:normalizeHiddenModels(service.models,old?.hiddenModels)}
+      const keep=old?.modelsRefreshed && old.baseUrl===service.baseUrl && old.protocol===service.protocol
+      const models=keep?old.models:service.models
+      const model:DirectModel={...service,models,source:'sync',host,hasRemoteKey,hasKey,isDefault:!!old?.isDefault,
+        selectedModels:normalizeSelectedModels(models,old?.selectedModels),modelsRefreshed:keep || undefined}
       if(JSON.stringify(old)===JSON.stringify(model))continue
       this.capabilities.delete(service.id)
       if(old)next[index]=model
@@ -288,18 +305,19 @@ export class Direct {
     }
     if(next.length!==this.models.length || next.some((m,i)=>m!==this.models[i]))this.store(next)
   }
-  async saveModel({id,name,protocol,baseUrl,models,credentialType}:PhoneService,apiKey:string,hiddenModels?:string[]){
+  async saveModel({id,name,protocol,baseUrl,models,credentialType}:PhoneService,apiKey:string,selectedModels?:string[],modelsRefreshed?:boolean){
     const old=this.models.find(m=>m.id===id)
     if(!apiKey && old?.hasKey && old.baseUrl!==baseUrl)throw Error('服务地址已改变，请重新输入密钥')
     if(apiKey)await SecureStore.setItemAsync(key(id),apiKey,access)
-    this.capabilities.delete(id)
+    if(!modelsRefreshed)this.capabilities.delete(id)
     const service:DirectModel={id,name,protocol,baseUrl,models,credentialType,isDefault:true,
-      hiddenModels:normalizeHiddenModels(models,hiddenModels ?? old?.hiddenModels),
+      selectedModels:normalizeSelectedModels(models,selectedModels ?? old?.selectedModels),
+      modelsRefreshed:old && (old.baseUrl!==baseUrl || old.protocol!==protocol)?undefined:modelsRefreshed || old?.modelsRefreshed,
       source:old?.source ?? 'local',host:old?.host,hasKey:!!apiKey || !!old?.hasKey,hasRemoteKey:!!old?.hasRemoteKey}
     this.store([service,...this.models.filter(m=>m.id!==id).map(m=>({...m,isDefault:false}))])
   }
-  setHiddenModels(id:string,hiddenModels:string[]){
-    this.store(this.models.map(m=>m.id===id?{...m,hiddenModels:normalizeHiddenModels(m.models,hiddenModels)}:m))
+  updateServiceModels(id:string,models:string[],selectedModels:string[],modelsRefreshed?:boolean){
+    this.store(this.models.map(m=>m.id===id?{...m,models,selectedModels:normalizeSelectedModels(models,selectedModels),modelsRefreshed}:m))
   }
   async deleteModel(id:string){
     await SecureStore.deleteItemAsync(key(id),access)
@@ -351,19 +369,26 @@ export class Direct {
     this.changed()
   }
   async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[]){
-    if(!chat.model || !model.models.includes(chat.model)){
-      chat.model=defaultServiceModel(model)
+    const shown=shownModels(model)
+    if(!chat.model || !shown.includes(chat.model)){
+      chat.model=shown[0]
       chat.effort=undefined
       chat.fast=undefined
     }
-    const request=new AbortController()
-    this.requests.set(chat.id,request)
     chat.updatedAt=Date.now()
     if(text!=null){
       if(!chat.messages.length)chat.title=text.slice(0,36) || '图片'
       chat.messages.push({id:randomId(),role:'user',text,images,createdAt:chat.updatedAt})
     }
+    if(!chat.model){
+      const prompt=chat.messages.findLast(m=>m.role==='user')
+      if(prompt)prompt.error='请先在模型服务中勾选可用模型'
+      this.save(chat)
+      return
+    }
     const prompt=chat.messages.at(-1)!
+    const request=new AbortController()
+    this.requests.set(chat.id,request)
     delete prompt.error
     this.save(chat)
     let answer:string|undefined

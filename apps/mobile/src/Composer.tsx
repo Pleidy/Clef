@@ -20,8 +20,8 @@ import { composerInset, modelWidth } from './layout'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, Icon, s, Tap } from './ui'
 
-export function Composer({ client, session, tools, focusRequest, connection, childrenButton, lightChat, directChoices, inTab }: {
-  childrenButton?:ReactNode,lightChat?:boolean,directChoices?:ReactNode,inTab?:boolean, connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
+export function Composer({ client, session, tools, focusRequest, connection, childrenButton, lightChat, switchDirect, inTab }: {
+  childrenButton?:ReactNode,lightChat?:boolean,switchDirect?():void,inTab?:boolean, connection():void, focusRequest?:number, client: Client, session?: Session, tools(page:ToolsPage):void }) {
   const [menu, setMenu] = useState('')
   const [search, setSearch] = useState('')
   const { projects, routes } = client.local.catalog
@@ -262,7 +262,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
           ()=>{close();tools({kind:'delegate',session,text:draft.text})} : undefined}/></ScrollView>}
 
     </View>
-    {menu === '选择模型' ? <ModelSheet session={!!session} directChoices={directChoices} client={client} initial={execution} close={close} apply={choose}/> :
+    {menu === '选择模型' ? <ModelSheet session={!!session} switchDirect={switchDirect} client={client} initial={execution} close={close} apply={choose}/> :
       !!menu && !adding && <Sheet title={menu} close={close} scrollable={menu !== '选择项目'}
         back={menu==='引用文件'||menu==='引用会话' ? (fromAdd ? showAttachments : ()=>setMenu('引用内容')) : undefined}>
       {menu==='引用内容' && client.enhanced && <>

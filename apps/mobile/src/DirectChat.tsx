@@ -3,7 +3,7 @@ import { Alert, Image, Keyboard, Pressable, Text, TextInput, View } from 'react-
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from 'expo-image-picker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Client } from './client'
-import { defaultServiceModel, directModelCapability, type Direct, type DirectMessage, type DirectChoice, type DirectModel, type LocalChat } from './direct'
+import { defaultServiceModel, directModelCapability, shownModels, type Direct, type DirectMessage, type DirectChoice, type DirectModel, type LocalChat } from './direct'
 import { Avatar } from './Avatar'
 import { ComposerCard } from './ComposerCard'
 import { DirectModelSheet } from './DirectModelSheet'
@@ -37,14 +37,14 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
   const [history]=useState(()=>new Set(chat?.messages.filter(m=>m.role==='assistant').map(m=>m.id)))
   const safe=useSafeAreaInsets()
   const selection=chat ?? (selected?.id===model?.id?selected:undefined)
-  const current=selection?.model && model?.models.includes(selection.model)?selection:undefined
-  const name=current?.model ?? (model && defaultServiceModel(model))
+  const shown=model?shownModels(model):[]
+  const current=selection?.model && shown.includes(selection.model)?selection:undefined
+  const name=current?.model ?? shown[0]
   const {effort,fast}=current ?? {}
   const showFast=fast && model && name && directModelCapability(model,name,client.local.catalog,direct.capabilities.get(model.id)).fast
   const bucket=chat && chat===direct.temporary?'ephemeral':'chat'
-  const choice=model?.hasKey && name?{id:model.id,model:name,effort,fast}:undefined
   const fallback=direct.defaultModel
-  const initial=choice ?? (fallback && {id:fallback.id,model:defaultServiceModel(fallback)!})
+  const initial=model?.hasKey?{id:model.id,model:name,effort,fast}:fallback && {id:fallback.id,model:defaultServiceModel(fallback)}
   const request=chat && direct.requests.get(chat.id)
   const close=()=>show('')
   const back=()=>direct.open()
@@ -73,7 +73,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
   }
   function send(retry=false){
     if(!model)return
-    if(choice)direct.remember(bucket,choice)
+    if(model.hasKey && name)direct.remember(bucket,{id:model.id,model:name,effort,fast})
     if(retry && chat)return void direct.send(chat,model)
     Keyboard.dismiss()
     const target=chat ?? direct.create(model.id)
@@ -106,11 +106,11 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
         {!!m.text && <Prompt id={m.id} text={m.text} onMenu={onMenu(m)}/>}
         {!!m.error && <View style={[s.row,{alignItems:'center'}]}>
           <Text style={[s.caption,{flex:1,textAlign:'right'}]}>{m.error}</Text>
-          {m===chat.messages.at(-1) && model && <Tap style={s.tap} onPress={()=>send(true)}><Text style={s.kicker}>重试</Text></Tap>}
+          {m===chat.messages.at(-1) && model?.hasKey && !!name && <Tap style={s.tap} onPress={()=>send(true)}><Text style={s.kicker}>重试</Text></Tap>}
         </View>}
       </View>:<View key={m.id} style={{gap:6}}>
         <View style={[s.row,{gap:7}]}><Avatar size={26} route={model?.protocol==='anthropic-messages'?'claude':model?.name}/>
-          <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model?model.name+' · '+name:'模型服务'}</Text></View>
+          <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model && name?model.name+' · '+name:model?.name ?? '模型服务'}</Text></View>
         <ReplyBody id={m.id} text={m.text} defaultExpanded={!history.has(m.id)}><Response text={m.text} onMenu={onMenu(m)}/></ReplyBody>
         <ReplyFooter text={m.text} endedAt={m.createdAt} actions={{rollback:()=>confirmRollback(m)}}/>
       </View>)}
@@ -136,7 +136,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
         </Pressable>}
         add={<Tap accessibilityLabel="添加图片" style={[s.navButton,{width:34}]} onPress={()=>show('添加图片')}><Icon name="plus.circle" size={28}/></Tap>}>
         <Tap style={[s.model,{gap:5}]} disabled={!!request} onPress={()=>initial?show('选择模型'):settings()}>
-          <Text style={s.modelName} numberOfLines={1}>{model && name?model.name+' · '+name:'选择模型'}</Text>
+          <Text style={s.modelName} numberOfLines={1}>{model && name?model.name+' · '+name:model?.hasKey?model.name+' · 请勾选模型':'选择模型'}</Text>
           {showFast && <Icon name="bolt.fill" size={12} color={colors.ink}/>}
           {effort && <Text style={s.modelName}>· {effort}</Text>}
           <Icon name="chevron.right" size={11} color={colors.muted}/>

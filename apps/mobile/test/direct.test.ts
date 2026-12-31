@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { sessionList, homeSections, defaultView } from '../src/session-list'
 import { empty } from '../src/tasks'
-import { addModels, defaultServiceModel, Direct, directModelCapability, fetchDirectCapabilities, normalizeHiddenModels,
-  preferModel, requestDirect, serviceHostname, shownModels, testDirect, toggleModelVisibility, visibleModels, type DirectModel } from '../src/direct'
+import { addModels, defaultServiceModel, Direct, directModelCapability, fetchDirectCapabilities, fetchDirectModels,
+  normalizeSelectedModels, requestDirect, serviceHostname, shownModels, testDirect, toggleModelSelection, visibleModels, type DirectModel } from '../src/direct'
 
 const files = new Map<string,string>()
 const secrets = new Map<string,string>()
@@ -60,10 +60,6 @@ it('collapses to four models and searches the entire list regardless of expansio
   expect(visibleModels(models,'pro',true)).toEqual(['deepseek-pro'])
 })
 
-it('moves the preferred model to the front without reordering the others',()=>{
-  expect(preferModel(['first','second','third'],'second')).toEqual(['second','first','third'])
-})
-
 it('merges comma and newline separated model IDs once in input order',()=>{
   expect(addModels(['first'],'second, first\nthird，second')).toEqual(['first','second','third'])
 })
@@ -111,11 +107,13 @@ it('encodes selected effort per protocol and priority only for OpenAI fast mode'
 it('prefers explicit live capabilities over the same service catalog and protocol choices',async()=>{
   const send=respond({data:[
     {id:'one',capabilities:{reasoning:{supported:false}},efforts:['high']},
-    {id:'two'},
+    {id:'two'},{id:''},{id:'one'},
     {id:'three',capabilities:{reasoning:{effort:['high','low']}},service_tiers:[{id:'priority'}]},
     {id:'four',supported_reasoning_efforts:['medium'],additional_speed_tiers:['fast']},
   ]})
-  const live=await fetchDirectCapabilities(config,undefined,'secret')
+  const {models,capabilities:live}=await fetchDirectModels(config,undefined,'secret')
+  expect(models).toEqual(['one','two','three','four'])
+  expect(await fetchDirectCapabilities(config,undefined,'secret')).toEqual(live)
   expect(send.mock.calls[0]).toEqual(['https://example.com/v1/models',{method:'GET',headers:{Authorization:'Bearer secret'},signal:undefined}])
   expect(live).toEqual({
     one:{efforts:[],fast:false,declared:true},
@@ -130,14 +128,32 @@ it('prefers explicit live capabilities over the same service catalog and protoco
   expect(directModelCapability(config,'one',catalog,live)).toEqual({efforts:[],fast:false,declared:true})
   expect(directModelCapability(config,'one',catalog)).toEqual({efforts:['high'],fast:true,declared:true})
   expect(directModelCapability(config,'two',catalog,live)).toEqual({efforts:['low','medium','high','xhigh'],fast:false,declared:false})
+  const withBuiltin={projects:[],profiles:[],routes:[
+    {id:'codex',name:'Codex',driver:'codex',models:[{id:'gpt-6.3-astra',label:'GPT-6.3-Astra',efforts:['low','medium','high','xhigh'],fast:true}]},
+    {id:'claude',name:'Claude Code',driver:'claude',models:[{id:'claude-sonnet',label:'Claude Sonnet',efforts:['low','medium','high','max'],fast:true}]},
+    {id:'proxy',name:'Proxy',models:[{id:'gpt-6.3-astra',label:'gpt-6.3-astra',serviceId:config.id,efforts:['low','medium','high','xhigh','max']}]},
+  ]}
+  expect(directModelCapability(config,'gpt-6.3-astra',withBuiltin)).toEqual({efforts:['low','medium','high','xhigh','max'],fast:true,declared:true})
+  expect(directModelCapability({...config,id:'svc-fresh'},'gpt-6.3-astra',withBuiltin)).toEqual({efforts:['low','medium','high','xhigh'],fast:true,declared:true})
+  expect(directModelCapability({...config,id:'svc-anthropic',protocol:'anthropic-messages'},'gpt-6.3-astra',withBuiltin)).toEqual({efforts:['low','medium','high','max'],fast:false,declared:false})
+  expect(directModelCapability({...config,id:'svc-anthropic',protocol:'anthropic-messages'},'claude-sonnet',withBuiltin)).toEqual({efforts:['low','medium','high','max'],fast:true,declared:true})
   expect(directModelCapability({...config,protocol:'anthropic-messages'},'two').efforts).toEqual(['low','medium','high','max'])
   expect(directModelCapability(config,'text-embedding-3')).toEqual({efforts:[],fast:false,declared:false})
 })
 
-it('sends saved chat options and clears them when retrying after model removal',async()=>{
+it('reports refresh errors while capability lookup stays silent',async()=>{
+  respond({data:[]})
+  await expect(fetchDirectModels(config,undefined,'secret')).rejects.toThrow('服务未返回模型列表')
+  expect(await fetchDirectCapabilities(config,undefined,'secret')).toEqual({})
+  respond({},403)
+  await expect(fetchDirectModels(config,undefined,'secret')).rejects.toThrow('HTTP 403')
+  expect(await fetchDirectCapabilities(config,undefined,'secret')).toEqual({})
+})
+
+it('sends saved chat options and clears them when retrying after deselection',async()=>{
   const direct=new Direct(()=>{})
-  const go={...config,baseUrl:'https://opencode.ai/zen/go/v1',models:['model-id','second']}
-  await direct.saveModel(go,'secret')
+  const go={...config,baseUrl:'https://opencode.ai/zen/go/v1',models:['model-id','second'],selectedModels:['model-id','second']}
+  await direct.saveModel(go,'secret',go.selectedModels)
   const chat=direct.create(go.id)
   chat.model='second'
   chat.effort='high'
@@ -149,11 +165,21 @@ it('sends saved chat options and clears them when retrying after model removal',
   expect(JSON.parse(String(init.body))).toEqual({...payload,model:'second',reasoning_effort:'high',service_tier:'priority'})
   expect(new Direct(()=>{}).chats[0]).toMatchObject({model:'second',effort:'high',fast:true})
   const retry=respond({choices:[{message:{content:'pong'}}]})
-  await direct.send(chat,{...go,models:['hidden','model-id'],hiddenModels:['hidden']})
+  await direct.send(chat,{...go,selectedModels:['model-id']})
   expect(JSON.parse(String(retry.mock.calls[0][1].body))).toEqual(payload)
   expect(chat.model).toBe('model-id')
   expect(chat.effort).toBeUndefined()
   expect(chat.fast).toBeUndefined()
+})
+
+it('saves a user-facing error without sending or rejecting when nothing is selected',async()=>{
+  const direct=new Direct(()=>{})
+  const send=respond({})
+  const chat=direct.create(config.id,false,{id:config.id,model:'model-id',effort:'high',fast:true})
+  await direct.send(chat,config,'ping')
+  expect(send).not.toHaveBeenCalled()
+  expect(direct.requests.has(chat.id)).toBe(false)
+  expect(new Direct(()=>{}).chats[0].messages).toMatchObject([{role:'user',text:'ping',error:'请先在模型服务中勾选可用模型'}])
 })
 
 it('sends Anthropic version and token limit and joins only text blocks',async()=>{
@@ -200,9 +226,9 @@ it('stores the key only in SecureStore and removes it with its model',async()=>{
 
 it('resumes a separate temporary chat and aborts its old request on reset',async()=>{
   const direct=new Direct(()=>{})
-  await direct.saveModel(config,'secret')
+  await direct.saveModel(config,'secret',config.models)
   respond({choices:[{message:{content:'pong'}}]})
-  await direct.send(direct.create(config.id,true),config,'private')
+  await direct.send(direct.create(config.id,true),direct.models[0],'private')
   direct.open()
   expect(direct.chats).toEqual([])
   expect(files.has('direct-chats.json')).toBe(false)
@@ -284,11 +310,11 @@ it('syncs metadata independently and drops the local key when the Mac changes th
 
 it('rolls back an in-flight image prompt and clears the title when removing the first round',async()=>{
   const direct=new Direct(()=>{})
-  await direct.saveModel(config,'secret')
+  await direct.saveModel(config,'secret',config.models)
   const chat=direct.create(config.id)
   respond({choices:[{message:{content:'pong'}}]})
-  await direct.send(chat,config,'ping')
-  const pending=direct.send(chat,config,'',['photo'])
+  await direct.send(chat,direct.models[0],'ping')
+  const pending=direct.send(chat,direct.models[0],'',['photo'])
   const request=direct.requests.get(chat.id)!
   const image=chat.messages[2]
   expect(direct.rollback(chat,'missing')).toBeUndefined()
@@ -307,7 +333,7 @@ it('persists the Chat mode and separate model choices and resolves them against 
   const direct=new Direct(()=>{})
   const chat={id:config.id,model:'old',effort:'high',fast:true}
   const ephemeral={id:config.id,model:'second',effort:'low',fast:false}
-  await direct.saveModel({...config,models:['first','second','old']},'secret',['first'])
+  await direct.saveModel({...config,models:['first','second','old']},'secret',['old','second'])
   direct.rememberChatMode('mac')
   direct.rememberEphemeralMode('direct')
   direct.remember('chat',chat)
@@ -318,38 +344,62 @@ it('persists the Chat mode and separate model choices and resolves them against 
   expect(restored.prefs.ephemeralMode).toBe('direct')
   expect(restored.resolveChoice('chat')).toEqual(chat)
   expect(restored.resolveChoice('ephemeral')).toEqual(ephemeral)
-  await restored.saveModel({...config,models:['first','second']},'')
+  restored.updateServiceModels(config.id,restored.models[0].models,['second'])
   expect(restored.resolveChoice('chat')).toEqual({id:config.id,model:'second'})
+  restored.updateServiceModels(config.id,restored.models[0].models,[])
+  expect(restored.resolveChoice('chat')).toBeUndefined()
+  restored.updateServiceModels(config.id,restored.models[0].models,['second'])
   restored.models[0].hasKey=false
   expect(restored.resolveChoice('chat')).toBeUndefined()
   await restored.deleteModel(config.id)
   expect(restored.resolveChoice('ephemeral')).toBeUndefined()
 })
 
-it('keeps one visible model and uses the first visible model as the default',()=>{
+it('starts with no selection and toggles in selection order without changing the model list',()=>{
   const models=['a','b','c']
-  expect(normalizeHiddenModels(models,['removed'])).toBeUndefined()
-  expect(normalizeHiddenModels(models,['a','b','b','removed','c'])).toEqual(['b','c'])
-  const hidden=toggleModelVisibility(models,['a'],'b')
-  expect(hidden).toEqual(['a','b'])
-  expect(toggleModelVisibility(models,hidden,'c')).toBe(hidden)
-  expect(toggleModelVisibility(models,hidden,'a')).toEqual(['b'])
-  expect(shownModels({models,hiddenModels:hidden})).toEqual(['c'])
-  expect(defaultServiceModel({models,hiddenModels:hidden})).toBe('c')
-  expect(shownModels({models,hiddenModels:models})).toEqual(models)
+  expect(shownModels({models})).toEqual([])
+  expect(defaultServiceModel({models})).toBeUndefined()
+  expect(normalizeSelectedModels(models,['removed'])).toBeUndefined()
+  expect(normalizeSelectedModels(models,['c','c','removed','a'])).toEqual(['c','a'])
+  const selected=toggleModelSelection(models,['c'],'a')
+  expect(shownModels({models,selectedModels:selected})).toEqual(['c','a'])
+  expect(defaultServiceModel({models,selectedModels:selected})).toBe('c')
+  expect(toggleModelSelection(models,selected,'removed')).toEqual(['c','a'])
+  const last=toggleModelSelection(models,selected,'c')
+  expect(last).toEqual(['a'])
+  expect(toggleModelSelection(models,last,'a')).toEqual([])
+  expect(models).toEqual(['a','b','c'])
 })
 
-it('keeps visibility local without changing the default service and handles removal of the only visible model',()=>{
+it('keeps refreshed models and selection local across sync until the address or protocol changes',()=>{
   const direct=new Direct(()=>{})
   const {id,name,protocol,baseUrl,credentialType}=config
-  const service={id,name,protocol,baseUrl,credentialType,models:['a','b','c'],hasKey:true}
+  const service={id,name,protocol,baseUrl,credentialType,models:['a','b'],hasKey:true}
   direct.sync('host',[service])
-  direct.setHiddenModels(id,['b','c','removed'])
+  direct.updateServiceModels(id,['b','c'],['c','a','b','c'],true)
   const restored=new Direct(()=>{})
-  expect(restored.models[0]).toMatchObject({isDefault:false,hiddenModels:['b','c']})
-  restored.sync('host',[service])
-  expect(shownModels(restored.models[0])).toEqual(['a'])
-  restored.sync('host',[{...service,models:['b','c']}])
-  expect(restored.models[0]).toMatchObject({isDefault:false,hiddenModels:['c']})
-  expect(shownModels(restored.models[0])).toEqual(['b'])
+  expect(restored.models[0]).toMatchObject({isDefault:false,models:['b','c'],selectedModels:['c','b'],modelsRefreshed:true})
+  restored.sync('host',[{...service,name:'new'}])
+  expect(restored.models[0]).toMatchObject({name:'new',models:['b','c'],selectedModels:['c','b'],modelsRefreshed:true})
+  const moved={...service,baseUrl:'https://changed.invalid'}
+  restored.sync('host',[moved])
+  expect(restored.models[0]).toMatchObject({isDefault:false,models:['a','b'],selectedModels:['b']})
+  expect(restored.models[0].modelsRefreshed).toBeUndefined()
+  restored.updateServiceModels(id,['c'],['c'],true)
+  restored.sync('host',[{...moved,protocol:'openai-responses'}])
+  expect(restored.models[0].modelsRefreshed).toBeUndefined()
+  expect(restored.models[0].selectedModels).toBeUndefined()
+})
+
+it('prefers a keyed service with a selection and keeps the default accessible with zero selections',async()=>{
+  const direct=new Direct(()=>{})
+  const other={...config,id:'other'}
+  await direct.saveModel(other,'secret',other.models)
+  await direct.saveModel(config,'secret')
+  expect(direct.defaultModel?.id).toBe(other.id)
+  direct.updateServiceModels(config.id,config.models,config.models)
+  expect(direct.defaultModel?.id).toBe(config.id)
+  direct.updateServiceModels(config.id,config.models,[])
+  direct.updateServiceModels(other.id,other.models,[])
+  expect(direct.defaultModel?.id).toBe(config.id)
 })

@@ -8,7 +8,7 @@ import { PermissionChoices } from './PermissionChoices'
 import { permissionLabel, type ApprovalMode } from './permissions'
 import { routeName } from './tasks'
 import { colors, shadow } from './theme'
-import { EmptyState, Icon, s } from './ui'
+import { EmptyState, Icon, s, Tap } from './ui'
 import { Sheet, Option } from './Sheet'
 
 export function EffortSlider({levels,value,change}:{levels:string[],value?:string,change:(v:string)=>void}){
@@ -35,8 +35,8 @@ export function EffortSlider({levels,value,change}:{levels:string[],value?:strin
   </View>
 }
 
-export function ModelSheet({ client, initial, close, apply, session, directChoices }: {
-  directChoices?:React.ReactNode
+export function ModelSheet({ client, initial, close, apply, session, switchDirect }: {
+  switchDirect?(): void
   client: Client, session:boolean, initial?: Execution, close(): void, apply(value: Execution, permission?:ApprovalMode): void
 }) {
   const {modal,dismiss}=useDismissal()
@@ -88,7 +88,6 @@ export function ModelSheet({ client, initial, close, apply, session, directChoic
     model?.label || execution.model || route?.defaultModel || (loading ? '正在读取…' : '选择模型')
   return <Sheet modal={modal} title={page ?? '选择模型'} close={close} back={page ? back : undefined}
     disabled={!id} done={page ? undefined : () => dismiss(()=>apply(execution,permission))}>
-    {!page && directChoices}
     {page === '执行权限' ? <PermissionChoices execution={execution} session={session} close={back}
       change={mode=>{setPermission(mode);setDraft({...execution,permissionMode:mode});back()}}/> :
     page === '执行端' ? providers.length ? providers.map(key => <Option key={key} selected={key === id} title={routeName(catalog,key)}
@@ -138,9 +137,16 @@ export function ModelSheet({ client, initial, close, apply, session, directChoic
           <Switch trackColor={{true:colors.send}} accessibilityLabel="快速模式" value={!!execution.fast} onValueChange={fast => setDraft({...execution,fast})}/>
         </View></>}
       </View>}
-      {!!id && <View style={[s.row,{justifyContent:'space-between'}]}>
-        <View style={{flex:1}}><Option compact title="恢复默认" icon="arrow.counterclockwise" onPress={()=>{setPermission(undefined);setDraft(providerDefault(catalog,id))}}/></View>
-        {client.online && <View style={{width:110}}><Option compact title="刷新模型" icon="arrow.clockwise" onPress={retry}/></View>}
+      {(!!id || switchDirect) && <View style={[s.row,{paddingHorizontal:7,justifyContent:'space-between',gap:4}]}>
+        {!!id && <Tap style={[s.row,{gap:6,minHeight:44}]} onPress={()=>{setPermission(undefined);setDraft(providerDefault(catalog,id))}}>
+          <Icon name="arrow.counterclockwise" size={15} color={colors.soft}/><Text style={[s.muted,{color:colors.soft}]}>恢复默认</Text>
+        </Tap>}
+        {switchDirect && <Tap style={[s.row,{gap:6,minHeight:44}]} onPress={()=>dismiss(()=>{close();switchDirect()})}>
+          <Icon name="cloud" size={15} color={colors.blue}/><Text style={[s.muted,{color:colors.blue}]}>切换本机模型</Text>
+        </Tap>}
+        {client.online && !!id && <Tap style={[s.row,{gap:6,minHeight:44}]} onPress={retry}>
+          <Icon name="arrow.clockwise" size={15} color={colors.blue}/><Text style={[s.muted,{color:colors.blue}]}>刷新模型</Text>
+        </Tap>}
       </View>}
     </>}
   </Sheet>

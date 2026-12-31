@@ -22,7 +22,7 @@ import Constants from 'expo-constants'
 import { modelName } from 'expo-device'
 import { addNetworkStateListener, getNetworkStateAsync, NetworkStateType } from 'expo-network'
 import { Client } from './client'
-import { Option, Sheet } from './Sheet'
+import { Sheet } from './Sheet'
 import { active } from './tasks'
 import { colors, sizes } from './theme'
 import { storage, preview } from './storage'
@@ -264,9 +264,7 @@ function Screens() {
   const ephemeralModel=direct.models.find(m=>m.id===direct.resolveChoice('ephemeral')?.id) ?? direct.defaultModel
   const composer=parentButton ??
     <Composer childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools}
-      directChoices={client.ephemeralOpen && !parent && ephemeralModel && <View style={s.group}>
-        <Option icon="cloud" title="切换本机模型服务" detail={ephemeralModel.name} next onPress={openDirectEphemeral}/>
-      </View>}
+      switchDirect={client.ephemeralOpen && !parent && ephemeralModel ? openDirectEphemeral : undefined}
       key={selected?.session ?? client.activeEphemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
   return <PictureConnection.Provider value={client.online?client.device:undefined}><ContentClient.Provider value={client}><View style={{flex:1}}>
   <SafeAreaView edges={['left','right']} {...(chatting && !settings?edge.panHandlers:{})} style={s.root}>

@@ -7,15 +7,17 @@ import { EffortSlider } from './ModelSheet'
 import { useDismissal } from './Motion'
 import { Option, Sheet } from './Sheet'
 import { colors } from './theme'
-import { EmptyState, Icon, s, Tap } from './ui'
+import { Button, EmptyState, Icon, s, Tap } from './ui'
+
+type Draft={id:string,model?:string,effort?:string,fast?:boolean}
 
 export function DirectModelSheet({client,direct,initial,close,apply,mac,settings}:{
-  client:Client,direct:Direct,initial:DirectChoice,close():void,apply(choice:DirectChoice):void,mac?():void,settings():void
+  client:Client,direct:Direct,initial:Draft,close():void,apply(choice:DirectChoice):void,mac?():void,settings():void
 }){
   const {modal,dismiss}=useDismissal()
   const [page,open]=useState<'模型服务'|'模型'>()
   const [query,search]=useState('')
-  const [pending,setDraft]=useState<DirectChoice & {autoEffort?:boolean}>(initial)
+  const [pending,setDraft]=useState<Draft & {autoEffort?:boolean}>(initial)
   const [,refresh]=useState(0)
   const service=direct.models.find(m=>m.id===pending.id) ?? direct.defaultModel ?? direct.models[0]
   useEffect(()=>{
@@ -23,17 +25,19 @@ export function DirectModelSheet({client,direct,initial,close,apply,mac,settings
     void fetchDirectCapabilities(service).then(live=>{
       direct.capabilities.set(service.id,live)
       refresh(n=>n+1)
-    }).catch(()=>{})
+    })
   },[direct,service])
   if(!service)return null
   const capability=(id:string)=>directModelCapability(service,id,client.local.catalog,direct.capabilities.get(service.id))
-  const cap=capability(pending.model)
-  const levels=cap.efforts
-  const effort=pending.autoEffort?(cap.declared?chooseEffort(levels,pending.effort):undefined):
+  const models=shownModels(service)
+  const model=pending.model && models.includes(pending.model)?pending.model:undefined
+  const cap=model?capability(model):undefined
+  const levels=cap?.efforts ?? []
+  const effort=pending.autoEffort?(cap?.declared?chooseEffort(levels,pending.effort):undefined):
     levels.includes(pending.effort ?? '')?pending.effort:undefined
-  const draft:DirectChoice={id:service.id,model:pending.model,effort,fast:cap.fast && pending.fast}
+  const draft:Draft={id:service.id,model,effort,fast:cap?.fast && pending.fast}
   const back=()=>{open(undefined);search('')}
-  function select(next:DirectModel,model=defaultServiceModel(next)!,reset=false){
+  function select(next:DirectModel,model=defaultServiceModel(next),reset=false){
     setDraft({id:next.id,model,autoEffort:true,effort:!reset && next.id===draft.id?draft.effort:undefined,
       fast:!reset && draft.fast})
     back()
@@ -43,19 +47,20 @@ export function DirectModelSheet({client,direct,initial,close,apply,mac,settings
   const settingsButton=<Tap style={tool} onPress={configure}>
     <Icon name="gearshape" size={15} color={colors.blue}/><Text style={[s.muted,{color:colors.blue}]}>模型服务设置</Text>
   </Tap>
-  const models=shownModels(service)
   const filtered=visibleModels(models,query,true)
   return <Sheet modal={modal} title={page==='模型服务'?page:'选择模型'} close={close} back={page?back:undefined}
     height={page==='模型'?'86%':undefined}
     detail={page==='模型' && <Text style={[s.caption,{textAlign:'center',marginTop:-6,marginBottom:9}]}>{service.name} · {models.length} 个模型</Text>}
-    done={page?undefined:()=>dismiss(()=>{close();apply(draft)})}>
+    disabled={!draft.model} done={page?undefined:()=>dismiss(()=>{close();if(model)apply({...draft,model})})}>
     {page==='模型服务'?<>
       <View style={[s.group,{paddingVertical:6}]}>
         {direct.models.filter(m=>m.hasKey).map(m=><Option key={m.id} title={m.name} selected={service.id===m.id}
-          detail={`${serviceHostname(m.baseUrl)} · ${shownModels(m).length} 个模型`} onPress={()=>m.id===service.id?back():select(m)}/>)}
+          detail={`${serviceHostname(m.baseUrl)} · 已选 ${shownModels(m).length} 个模型`} onPress={()=>m.id===service.id?back():select(m)}/>)}
       </View>
       <View style={{alignSelf:'center'}}>{settingsButton}</View>
-    </>:page==='模型'?<>
+    </>:page==='模型' && !models.length?
+      <EmptyState icon="cube" title="暂未勾选模型" detail="前往模型服务勾选要使用的模型"
+        action={<Button title="去勾选模型" onPress={configure}/>}/>:page==='模型'?<>
       <View style={[s.row,{backgroundColor:colors.surface,borderRadius:10,paddingHorizontal:13,gap:6,marginBottom:14}]}>
         <Icon name="magnifyingglass" size={16} color={colors.muted}/>
         <TextInput style={[s.field,{flex:1,height:40,fontSize:15}]} placeholderTextColor={colors.muted}
@@ -82,7 +87,7 @@ export function DirectModelSheet({client,direct,initial,close,apply,mac,settings
       <View style={s.group}>
         <Option icon="cloud" title="模型服务" detail={service.name} next onPress={()=>open('模型服务')}/>
         <View style={s.line}/>
-        <Option icon="cube" title="模型" detail={draft.model} next onPress={()=>open('模型')}/>
+        <Option icon="cube" title="模型" detail={draft.model ?? '请先勾选模型'} next onPress={()=>open('模型')}/>
       </View>
       {levels.length>0 && <View style={s.group}>
         <View style={[s.option,{paddingHorizontal:7}]}>
@@ -98,7 +103,7 @@ export function DirectModelSheet({client,direct,initial,close,apply,mac,settings
           </View>
         </>}
       </View>}
-      {cap.fast && <View style={s.group}>
+      {cap?.fast && <View style={s.group}>
         <View style={[s.option,{paddingHorizontal:7}]}>
           <Icon name="bolt" size={17}/><Text style={[s.text,{flex:1}]}>快速模式</Text>
           <Switch trackColor={{true:colors.send}} accessibilityLabel="快速模式" value={!!draft.fast} onValueChange={fast=>setDraft({...pending,fast})}/>
