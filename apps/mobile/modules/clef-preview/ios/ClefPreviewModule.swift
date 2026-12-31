@@ -1,4 +1,6 @@
 import ExpoModulesCore
+import UserNotifications
+import LocalAuthentication
 import QuickLook
 import Photos
 import AVFoundation
@@ -79,7 +81,84 @@ private final class ImportFiles: NSObject, UIDocumentPickerDelegate {
   }
 }
 
+private final class SpeechQueue: NSObject, AVSpeechSynthesizerDelegate {
+  private let voice = AVSpeechSynthesizer()
+  private var pending: [Promise] = []
+  var speaking: Bool { !pending.isEmpty }
+
+  override init() {
+    super.init()
+    voice.usesApplicationAudioSession = false
+    voice.delegate = self
+  }
+
+  func speak(_ text: String, language: String?, promise: Promise) {
+    let utterance = AVSpeechUtterance(string: text)
+    let chinese = text.range(of: "[\\p{Han}]", options: .regularExpression) != nil
+    utterance.voice = AVSpeechSynthesisVoice(language: language ?? (chinese ? "zh-CN" : "en-US"))
+    pending.append(promise)
+    voice.speak(utterance)
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    DispatchQueue.main.async {
+      if !self.pending.isEmpty { self.pending.removeFirst().resolve(nil) }
+    }
+  }
+
+  func stop() {
+    voice.delegate = nil
+    voice.stopSpeaking(at: .immediate)
+    pending.forEach { $0.resolve(nil) }
+    pending.removeAll()
+  }
+}
+
+private func shareImage(_ title: String, _ subtitle: String, _ items: [[String:String]], _ dark: Bool) throws -> String {
+  let ink = UIColor(white: dark ? 0.94 : 0.08, alpha: 1)
+  let muted = UIColor(white: dark ? 0.72 : 0.43, alpha: 1)
+  func label(_ text: String, _ size: CGFloat, _ color: UIColor, _ weight: UIFont.Weight = .regular) -> NSAttributedString {
+    NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize:size, weight:weight), .foregroundColor:color])
+  }
+  let rows = items.map { item -> (user:Bool, author:NSAttributedString, time:NSAttributedString, text:NSAttributedString, height:CGFloat) in
+    let text = label(item["text"] ?? "", 17, ink)
+    let height = text.boundingRect(with: CGSize(width:354, height:CGFloat.greatestFiniteMagnitude),
+      options:[.usesLineFragmentOrigin,.usesFontLeading], context:nil).height
+    return (item["role"] == "user", label(item["author"] ?? "", 13, muted, .medium),
+            label(item["time"] ?? "", 12, muted), text, ceil(height)+60)
+  }
+  let height = rows.reduce(CGFloat(104)) { $0+$1.height+14 }
+  let format = UIGraphicsImageRendererFormat()
+  format.opaque = true
+  format.scale = min(3, 32000/height)
+  let png = UIGraphicsImageRenderer(size:CGSize(width:420,height:height),format:format).pngData { context in
+    UIColor(white:dark ? 0.07 : 0.93,alpha:1).setFill()
+    context.fill(CGRect(x:0,y:0,width:420,height:height))
+    label(title,22,ink,.semibold).draw(in:CGRect(x:18,y:20,width:384,height:28))
+    label(subtitle,13,muted).draw(in:CGRect(x:18,y:54,width:384,height:20))
+    var y:CGFloat = 86
+    for row in rows {
+      let green = dark ? UIColor(red:0.12,green:0.44,blue:0.25,alpha:1) : UIColor(red:0.64,green:0.94,blue:0.48,alpha:1)
+      (row.user ? green : UIColor(white: dark ? 0.17 : 1,alpha:1)).setFill()
+      UIBezierPath(roundedRect:CGRect(x:18,y:y,width:384,height:row.height),cornerRadius:13).fill()
+      row.author.draw(in:CGRect(x:33,y:y+12,width:344-row.time.size().width,height:18))
+      row.time.draw(at:CGPoint(x:387-row.time.size().width,y:y+12))
+      row.text.draw(with:CGRect(x:33,y:y+38,width:354,height:row.height-45),
+        options:[.usesLineFragmentOrigin,.usesFontLeading], context:nil)
+      y += row.height+14
+    }
+  }
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent("clef-share-" + UUID().uuidString + ".png")
+  try png.write(to:file)
+  return file.absoluteString
+}
+
 public class ClefPreviewModule: Module {
+  private var speech: SpeechQueue?
+  private func stopSpeech() {
+    speech?.stop()
+    speech = nil
+  }
   private var task = UIBackgroundTaskIdentifier.invalid
   private var completion: Promise?
   private func finish() {
@@ -90,6 +169,41 @@ public class ClefPreviewModule: Module {
   private var importer: ImportFiles?
   public func definition() -> ModuleDefinition {
     Name("ClefPreview")
+    AsyncFunction("requestNotificationPermission") { () async -> Bool in
+      (try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false
+    }
+    AsyncFunction("scheduleNotification") { (id:String,title:String,body:String,url:String?) async throws in
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.body = body
+      content.sound = .default
+      if let url { content.userInfo = ["url":url] }
+      try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:id,content:content,trigger:nil))
+    }
+    Function("biometricAvailable") { () -> String in
+      let context = LAContext()
+      guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:nil) else { return "none" }
+      switch context.biometryType {
+      case .faceID: return "faceid"
+      case .touchID: return "touchid"
+      default: return "none"
+      }
+    }
+    AsyncFunction("authenticate") { (reason:String) async -> Bool in
+      (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication,localizedReason:reason)) ?? false
+    }
+    AsyncFunction("renderShareImage") { (title:String,subtitle:String,items:[[String:String]],dark:Bool) throws -> String in
+      try shareImage(title,subtitle,items,dark)
+    }
+    AsyncFunction("speak") { (text:String,language:String?,promise:Promise) in
+      if self.speech == nil { self.speech = SpeechQueue() }
+      self.speech?.speak(text,language:language,promise:promise)
+    }.runOnQueue(.main)
+    AsyncFunction("stopSpeaking") { self.stopSpeech() }.runOnQueue(.main)
+    AsyncFunction("isSpeaking") { self.speech?.speaking ?? false }.runOnQueue(.main)
+    OnAppEntersBackground {
+      DispatchQueue.main.async { [weak self] in self?.stopSpeech() }
+    }
     AsyncFunction("beginUpload") { (promise: Promise) in
       self.completion = promise
       self.task = UIApplication.shared.beginBackgroundTask { self.finish() }
@@ -199,6 +313,8 @@ public class ClefPreviewModule: Module {
             let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
             let documents = FileManager.default.urls(for:.documentDirectory, in:.userDomainMask).first,
             url.resolvingSymlinksInPath().path.hasPrefix(cache.resolvingSymlinksInPath().path + "/clef-") ||
+              (share && url.resolvingSymlinksInPath().deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path &&
+                url.lastPathComponent.hasPrefix("clef-share-") && url.pathExtension == "png") ||
               (url.resolvingSymlinksInPath().deletingLastPathComponent().path == documents.resolvingSymlinksInPath().path &&
                 UUID(uuidString:url.deletingPathExtension().lastPathComponent) != nil),
             FileManager.default.fileExists(atPath: url.path),
@@ -210,6 +326,9 @@ public class ClefPreviewModule: Module {
         presenter.present(preview, animated: true)
       } else {
         let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if url.lastPathComponent.hasPrefix("clef-share-") {
+          controller.completionWithItemsHandler = { _,_,_,_ in try? FileManager.default.removeItem(at:url) }
+        }
         controller.popoverPresentationController?.sourceView = presenter.view
         controller.popoverPresentationController?.sourceRect = presenter.view.bounds
         presenter.present(controller, animated: true)

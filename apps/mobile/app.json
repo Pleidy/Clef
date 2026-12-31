@@ -13,6 +13,7 @@
       "infoPlist": {
         "CFBundleLocalizations": ["zh-Hans", "en"],
         "CFBundleDevelopmentRegion": "zh-Hans",
+        "NSFaceIDUsageDescription": "用于保护 Clef 会话与模型服务密钥安全",
         "NSPhotoLibraryAddUsageDescription": "将你选择的聊天或远控图片保存到相册。",
         "NSLocalNetworkUsageDescription": "Clef 需要访问本地网络，以便与附近的电脑配对并加密同步会话和审批。",
         "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true, "NSAllowsArbitraryLoads": false }
@@ -24,7 +25,7 @@
         "photosPermission": "从相册中选择要发送给电脑的照片和视频。",
         "cameraPermission": "扫描电脑上的配对二维码，或拍照作为聊天附件发送给电脑。"
       }],
-      "expo-secure-store",
+      ["expo-secure-store", { "faceIDPermission": "用于保护 Clef 会话与模型服务密钥安全" }],
       "./plugins/withClefRemote"
     ]
   }

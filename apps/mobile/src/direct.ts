@@ -378,6 +378,12 @@ export class Direct {
       updatedAt,pinned,archived,preview,messageCount})=>({id,title,modelId,model,effort,fast,webSearch,systemPrompt,
       updatedAt,pinned,archived,preview,messageCount}))))
   }
+  restoreIndex(rows:ChatIndex[]){
+    const ids=new Set(rows.map(r=>r.id))
+    this.chats=[...rows,...this.chats.filter(c=>!ids.has(c.id))]
+    this.writeIndex()
+    this.changed()
+  }
   loadChat(id:string){
     const chat=this.chats.find(c=>c.id===id)
     if(!chat)return
@@ -492,14 +498,27 @@ export class Direct {
     if(models.length)models[0].isDefault=true
     this.store(models)
   }
+  voice=false
+  voiceMode(enabled:boolean){
+    this.voice=enabled
+    this.changed()
+  }
+  interruptVoice(chat:LocalChat){
+    const live=this.live.get(chat.id)
+    if(!live)return
+    this.cancel(chat.id)
+    if(live.text)chat.messages.push({id:live.messageId,role:'assistant',text:live.text,createdAt:Date.now()})
+    this.save(chat)
+  }
   jump?:string
   open(chat?:ChatIndex|LocalChat,jump?:string){
+    this.voice=false
     this.jump=jump
     this.active=chat && ('messages' in chat?chat:this.loadChat(chat.id))
     this.changed()
   }
-  create(modelId:string,temporary=false,choice?:DirectChoice){
-    const chat:LocalChat={id:randomId(),modelId:choice?.id ?? modelId,model:choice?.model,effort:choice?.effort,fast:choice?.fast,
+  create(modelId:string,temporary=false,choice?:DirectChoice,id=randomId()){
+    const chat:LocalChat={id,modelId:choice?.id ?? modelId,model:choice?.model,effort:choice?.effort,fast:choice?.fast,
       title:'新建聊天',updatedAt:Date.now(),pinned:false,archived:false,preview:'',messageCount:0,messages:[]}
     if(temporary){
       if(this.temporary)this.discard(this.temporary)
@@ -556,7 +575,7 @@ export class Direct {
     if(file.exists)file.delete()
     this.changed()
   }
-  async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[],draftKey=chat.id){
+  async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[],draftKey:string|null=chat.id){
     const shown=shownModels(model)
     if(!chat.model || !shown.includes(chat.model)){
       chat.model=shown[0]
@@ -567,7 +586,7 @@ export class Direct {
     if(text!=null){
       const stored=images?.map(storeImage)
       chat.messages.push({id:randomId(),role:'user',text,images:stored,createdAt:chat.updatedAt})
-      if(this.drafts.has(draftKey))this.setDraft(draftKey,{text:''},stored)
+      if(draftKey && this.drafts.has(draftKey))this.setDraft(draftKey,{text:''},stored)
     }
     const prompt=chat.messages.at(-1)!
     if(!chat.model){

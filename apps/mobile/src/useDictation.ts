@@ -76,7 +76,7 @@ export function listen(bridge: ReturnType<typeof nativeRemote>, show: (state: Li
   }
 }
 
-function notice({ phase, text }: ChatSpeech) {
+export function notice({ phase, text }: ChatSpeech) {
   if (phase === 'permission' || phase === 'microphone') {
     const permission = phase === 'permission' ? '语音识别' : '麦克风'
     Alert.alert('无法开始听写', '请在系统设置中允许 Clef 使用' + permission + '。', [

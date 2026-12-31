@@ -1,11 +1,17 @@
 import { pairingLabel } from '@clef/client-runtime'
 import { DirectAddress } from '@clef/contracts'
+import { PersonasScreen } from './Personas.tsx'
+import { StorageBackup } from './StorageBackup'
+import { cacheBytes } from './cache'
+import { sizeLabel } from './documents'
+import { localPreview } from './preview'
+import type { useSecurity } from './security'
 import { BookmarksScreen } from './Bookmarks.tsx'
 import { QuotaWarning, useQuota } from './Quota'
 import { composerExecution } from './permissions'
 import { bookmarks } from './bookmarks'
 import { useMemo, useState } from 'react'
-import { Alert, Image, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Alert, Image, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import Constants from 'expo-constants'
 import type { Client } from './client'
 import { computerName, type Computer } from './transport'
@@ -68,8 +74,8 @@ function ComputerCard({ client, computer }: { client: Client, computer: Computer
   </View>
 }
 
-export function MeTab({client,direct,active,go,control,path,pair,settings,models,quota}:{
-  direct:Direct,active:boolean,go(id:string,turn?:string):void,
+export function MeTab({security,client,direct,active,go,control,path,pair,settings,models,quota}:{
+  security:ReturnType<typeof useSecurity>,direct:Direct,active:boolean,go(id:string,turn?:string):void,
   settings():void,models:DirectModel[],quota():void,
   client:Client,control(id:string):void,path:string,pair():void
 }){
@@ -82,6 +88,9 @@ export function MeTab({client,direct,active,go,control,path,pair,settings,models
   const route=catalog.routes?.find(r=>r.id===execution?.routeId)
   const sample=useQuota(client,execution && {...execution,model:execution.model ?? route?.defaultModel},true)
   const count=useMemo(()=>active && !page?bookmarks().length:0,[active,page])
+  const cache=useMemo(()=>active && !page?cacheBytes():0,[active,page])
+  if(page==='AI 助手')return active?<PersonasScreen client={client} direct={direct} settings={settings} back={close}/>:null
+  if(page==='存储与备份')return active?<StorageBackup direct={direct} security={security} back={close}/>:null
   if(page==='收藏')return active?<BookmarksScreen client={client} direct={direct} go={go} back={close}/>:null
   const lines='设备与连接'
   const usage='用量与额度'
@@ -114,14 +123,29 @@ export function MeTab({client,direct,active,go,control,path,pair,settings,models
         {row('配对新电脑','viewfinder',colors.green,'',pair)}
       </View>
       {execution && <QuotaWarning key={execution.routeId} client={client} route={execution.routeId} rows={sample?.rows} open={quota}/>}
-      {row('收藏','star',colors.amber,String(count))}
+      <View style={{backgroundColor:colors.surface}}>
+        {row('收藏','star',colors.amber,String(count))}
+        {divider}
+        {row('AI 助手','sparkles',colors.purple)}
+      </View>
       <View style={{backgroundColor:colors.surface}}>
         {row('模型服务','square.3.layers.3d',colors.classify,synced?'已同步 '+synced+' 个服务':models.length?models.length+' 个服务':'未配置',settings)}
         {divider}
         {row(usage,'chart.pie',colors.amber,'',quota)}
         {/* 定时任务入口待 PhoneAction 支持查询与触发。 */}
       </View>
-      {row(about,'gearshape',colors.classify,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
+      <View style={{backgroundColor:colors.surface}}>
+        {row('存储与备份','internaldrive',colors.classify,'缓存 '+sizeLabel(cache))}
+        {divider}
+        <View style={[s.listRow,{gap:16}]}>
+          <Icon name="faceid" color={colors.green} weight="regular"/>
+          <Text style={[s.text,{flex:1}]}>Face ID 隐私锁</Text>
+          <Switch trackColor={{true:colors.green}} value={!!security.prefs.lock} onValueChange={async lock=>{
+            if(!lock || await localPreview.authenticate('开启 Clef 隐私锁'))security.update({lock})
+          }}/>
+        </View>
+      </View>
+      {row(about,'info.circle',colors.blue,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
     </ScrollView>
     {!!page && <Sheet title={page} close={close}>
       {page===lines && <View style={{gap:12}}>{!client.computers.length && <EmptyState compact icon="desktopcomputer" title="暂无已配对电脑"/>}{client.computers.map(computer=>

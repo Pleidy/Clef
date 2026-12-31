@@ -1,4 +1,5 @@
-import { File, type Directory } from 'expo-file-system'
+import { Directory, File, Paths } from 'expo-file-system'
+import type { Direct } from './direct'
 
 const accessed=new Map<string,number>()
 
@@ -33,4 +34,31 @@ export function trimMedia(dir:Directory,budget:number,expiresBefore:number,keep:
 export function clearMedia(dir:Directory){
   for(const uri of accessed.keys())if(uri.startsWith(dir.uri+'/'))accessed.delete(uri)
   if(dir.exists)dir.delete()
+}
+
+function temporary(){
+  return Paths.cache.list().filter(f=>f instanceof Directory?f.name.startsWith('clef-media-'):
+    f.name.startsWith('clef-') && !f.name.startsWith('clef-draft-'))
+}
+
+export function cacheBytes(){
+  return temporary().reduce((n,f)=>n+(f.size ?? 0),0)
+}
+
+export function storageUsage(direct:Direct){
+  const total=(names:string[])=>names.reduce((n,name)=>n+(new File(Paths.document,name).size || 0),0)
+  return {
+    chats:direct.mediaBytes()+mediaBytes(new Directory(Paths.document,'direct-chats'))+
+      total(['direct-index.json','direct-temporary.json','direct-drafts.json']),
+    cache:cacheBytes(),
+    settings:total(['bookmarks.json','project-memos.json','session-links.json','personas.json','security-prefs.json','direct-models.json','direct-prefs.json']),
+  }
+}
+
+export function clearTemporaryCache(direct:Direct){
+  for(const item of temporary()){
+    if(item instanceof Directory)clearMedia(item)
+    else item.delete()
+  }
+  direct.clearUnusedMedia()
 }

@@ -59,6 +59,7 @@ export class Client {
   connecting = false
   error = ''
   updated?: number
+  onSummary?:(summary:PhoneSummary)=>void
   summary: PhoneSummary = { type: 'phone.summary', sessions: [], decisions: [], more: false }
   newChat=false
   launchKey?:string
@@ -1493,6 +1494,7 @@ export class Client {
           this.local.ephemeralIds.push(row.session)
         this.reconcile(summary)
         this.summary = { ...data, sessions: summary }
+        this.onSummary?.(this.visibleSummary)
         this.reminders()
         this.scheduleSave()
         summary = []

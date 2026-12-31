@@ -1,5 +1,7 @@
+import { exportChat } from './backup'
+import { VoiceChat } from './VoiceChat'
 import { memo, useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Image, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Image, Keyboard, Pressable, Text, TextInput, View, useColorScheme } from 'react-native'
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from 'expo-image-picker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Execution } from '@clef/contracts'
@@ -122,8 +124,8 @@ function Usage({chat}:{chat:LocalChat}){
   </View>
 }
 
-export function DirectChat({client,direct,chat,model,selected,choose,macInitial,macSession,switchMac,settings}:{
-  client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:DirectChoice,choose?(choice:DirectChoice):void,settings():void
+export function DirectChat({shortcuts,client,direct,chat,model,selected,choose,macInitial,macSession,switchMac,settings}:{
+  shortcuts?:React.ReactNode,client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:DirectChoice,choose?(choice:DirectChoice):void,settings():void
   macInitial?:Execution,macSession?:boolean,switchMac?(value:Execution,permission?:ApprovalMode):void
 }){
   const draftKey=chat?.id ?? 'chat'
@@ -178,6 +180,24 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
     chat.fast=choice.fast
     direct.save(chat)
   }
+  const dark=useColorScheme()==='dark'
+  function share(format:'md'|'png',message?:DirectMessage){
+    dismiss(()=>{
+      close()
+      setPopup(undefined)
+      void exportChat(chat!,format,dark,message).catch(e=>Alert.alert('分享失败',e.message))
+    })
+  }
+  const voice=!request && model?.hasKey && name?()=>{
+    Keyboard.dismiss()
+    close()
+    const target=chat ?? direct.create(model.id)
+    target.model=name
+    target.effort=effort
+    target.fast=fast
+    target.webSearch=web
+    direct.voiceMode(true)
+  }:undefined
   function send(){
     if(!model)return
     if(model.hasKey && name)direct.remember(bucket,{id:model.id,model:name,effort,fast})
@@ -227,6 +247,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
     }catch(e){Alert.alert('导入失败',(e as Error).message)}
   }
   const clearContext=chat && !request && <Option icon="scissors" title="清除上下文" onPress={()=>{direct.divider(chat);close()}}/>
+  if(direct.voice && chat && model)return <VoiceChat direct={direct} chat={chat} model={model}/>
   return <>
     {chat && (chat===direct.temporary?<EphemeralChat back={back} details={()=>show('会话详情')} reset={()=>direct.create(chat.modelId,true,direct.resolveChoice('ephemeral'))}/>:
       <View style={[s.top,{paddingHorizontal:8,backgroundColor:colors.chatTop}]}>
@@ -248,7 +269,11 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
         <Image source={require('../icon.png')} style={{width:68,height:68,borderRadius:14}}/>
         <Text style={{fontSize:22,fontWeight:'600',color:colors.ink}}>想聊点什么？</Text>
         <Text style={[s.muted,{textAlign:'center',lineHeight:24}]}>直接发送文字、图片或语音{'\n'}无需选择项目或连接电脑</Text>
+        {voice && <Tap style={[s.row,{height:40,borderRadius:20,paddingHorizontal:16,backgroundColor:colors.surface}]} onPress={voice}>
+          <Icon name="waveform" color={colors.green}/><Text style={s.text}>语音对话</Text>
+        </Tap>}
       </View>
+      {shortcuts}
       <View style={[s.row,{justifyContent:'center',height:52,gap:6}]}>
         <Icon name="folder" size={14} color={colors.muted}/><Text style={s.caption}>切换到 Task，选择项目后使用电脑上的 CLI</Text>
       </View>
@@ -295,6 +320,10 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
           setPopup(undefined)
           void regenerate(direct,chat,popup.message)
         }}/>}
+        {popup.message.role==='assistant' && <>
+          <MenuItem icon="doc.text" title="导出 Markdown" short="导出" onPress={()=>share('md',popup.message)}/>
+          <MenuItem icon="photo" title="生成分享长图" short="长图" onPress={()=>share('png',popup.message)}/>
+        </>}
         <MenuItem icon="arrow.uturn.backward" title="回退" danger onPress={()=>dismiss(()=>{
           setPopup(undefined)
           confirmRollback(popup.message)
@@ -316,6 +345,7 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
           value={value} onChangeText={enter}/>
       </Sheet>:!!menu && <Sheet title={menu} modal={modal} close={close}>
       {menu==='添加内容'?<>
+        {voice && <Option icon="waveform" title="语音对话" onPress={()=>dismiss(voice)}/>}
         <Option icon="photo" title="照片" detail="最多 4 张" onPress={()=>dismiss(()=>void attach('library'))}/>
         <Option icon="camera" title="拍照" onPress={()=>dismiss(()=>void attach('camera'))}/>
         {preview().hasImage() && <Option icon="doc.on.clipboard" title="粘贴图片" onPress={()=>dismiss(()=>void attach('paste'))}/>}
@@ -325,6 +355,8 @@ export function DirectChat({client,direct,chat,model,selected,choose,macInitial,
       </>:chat && <>
         {client.current && <Option icon="desktopcomputer" title="转交给 Mac 执行" next onPress={()=>show('转交给 Mac 执行')}/>}
         <Usage chat={chat}/>
+        <Option icon="doc.text" title="导出 Markdown" onPress={()=>share('md')}/>
+        <Option icon="photo" title="生成分享长图" onPress={()=>share('png')}/>
         <Option title="修改标题" next onPress={()=>{enter(chat.title);show('修改标题')}}/>
         <Option title="System Prompt" next onPress={()=>{enter(chat.systemPrompt ?? '');show('System Prompt')}}/>
         {clearContext}

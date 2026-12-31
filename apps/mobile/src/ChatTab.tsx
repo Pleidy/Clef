@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { PersonaShortcuts } from './Personas.tsx'
 import { Composer } from './Composer'
 import { DirectChat } from './DirectChat'
 import type { ToolsPage } from './ChatTools'
@@ -36,7 +37,7 @@ export function ChatTab({active,client,direct,settings,pair,tools,connection,ope
         </Pressable>)}
       </View>
     </View>
-    {chat && !mac && model?<DirectChat client={client} direct={direct} model={model} selected={choice} choose={value=>direct.remember('chat',value)}
+    {chat && !mac && (model || direct.drafts.has('chat'))?<DirectChat shortcuts={<PersonaShortcuts direct={direct} settings={settings}/>} client={client} direct={direct} model={model} selected={choice} choose={value=>direct.remember('chat',value)}
       macInitial={composerExecution(client.local.catalog,macDraft,undefined,client.local.lastModel?.chat)}
       switchMac={client.online?(execution,permission)=>{
         const saved={execution,selectedProfile:execution.profile,requestedPermission:permission}

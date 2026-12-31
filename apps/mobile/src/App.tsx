@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useReducer, useState, useMemo } from 'react'
+import { BlurView } from 'expo-blur'
+import { localPreview } from './preview'
+import { useSecurity } from './security'
+import { shortcut, taskNotifications } from './notifications'
+import { useRef, useCallback, useEffect, useReducer, useState, useMemo } from 'react'
 import { Alert, StyleSheet, AppState, Image, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChatPreview } from './ChatPreview'
@@ -102,6 +106,16 @@ function Screens() {
   const [client] = useState(() => new Client(changed, storage, phoneName(modelName, Constants.deviceName)))
   const [tab,setTab]=useState<Tab>('会话')
   const [direct]=useState(()=>new Direct(changed))
+  const security=useSecurity()
+  const [shareKey,refreshDraft]=useReducer(n=>n+1,0)
+  const openTemporary=useRef<()=>void>(undefined)
+  const enabled=!!security.prefs.notifications
+  useEffect(()=>{
+    const events=taskNotifications()
+    events.update(client.visibleSummary,false)
+    client.onSummary=value=>events.update(value,enabled)
+    return ()=>{client.onSummary=undefined;events.dispose()}
+  },[client,client.current?.deviceId,enabled])
   const services=client.local.catalog.modelServices
   useEffect(()=>{
     if(client.online && client.supportsServices && services)direct.sync(client.current!.host,services)
@@ -117,13 +131,28 @@ function Screens() {
       await loaded
       if (!alive) return
       const target=messageLink(url)
-      if(target?.session || url.startsWith('clef://pair#') || url.startsWith('clef://web#')){
+      const action=shortcut(url)
+      if(action || target?.session || url.startsWith('clef://pair#') || url.startsWith('clef://web#')){
         if(client.ephemeralOpen)client.closeEphemeral()
         if(direct.active)direct.open()
         showSettings(false)
         showQuota(false)
       }
-      if (target?.session) {
+      if(action){
+        leave()
+        showConnection(false)
+        control(undefined)
+        setPairMode(false)
+        setTab(action.kind==='share'?'聊天':'会话')
+        showTodo(action.kind==='todo')
+        if(action.kind==='ephemeral')openTemporary.current?.()
+        if(action.kind==='share'){
+          const draft=direct.drafts.get('chat')
+          direct.setDraft('chat',{...draft,text:[draft?.text,action.text].filter(Boolean).join('\n')})
+          direct.rememberChatMode('direct')
+          refreshDraft()
+        }
+      } else if (target?.session) {
         openTools(undefined)
         setPanel(undefined)
         setTrail([])
@@ -227,7 +256,9 @@ function Screens() {
     client.view()
   }
   const pair=()=>{client.disconnect();setPairMode(true)}
-  const configure=()=>showSettings(true)
+  const configure=useCallback(async()=>{
+    if(!security.prefs.lock || await localPreview.authenticate('查看模型服务'))showSettings(true)
+  },[security.prefs.lock])
   const openDirectEphemeral=useCallback((choice?:DirectChoice)=>{
     direct.rememberEphemeralMode('direct')
     if(choice)direct.remember('ephemeral',choice)
@@ -274,7 +305,8 @@ function Screens() {
     Alert.alert('临时会话','请先配置模型服务或配对电脑。',[
       {text:'去配置模型服务',onPress:configure},{text:'去配对电脑',onPress:pair},{text:'取消',style:'cancel'},
     ])
-  },[client,direct,openDirectEphemeral,openMacEphemeral])
+  },[client,direct,openDirectEphemeral,openMacEphemeral,configure])
+  openTemporary.current=ephemeral
   const previewChat=client.coldPreview
   const chatting=!pairing && (!!direct.active || !!client.selected || client.newChat || client.ephemeralOpen || !!previewChat)
   const projectName = selected && (client.local.catalog.projects.find(p=>p.id===selected.projectId)?.name ??
@@ -303,9 +335,15 @@ function Screens() {
       directInitial={ephemeralChoice ?? (ephemeralModel && {id:ephemeralModel.id,model:defaultServiceModel(ephemeralModel)})}
       switchDirect={client.ephemeralOpen && !parent && ephemeralModel ? openDirectEphemeral : undefined}
       key={selected?.session ?? client.activeEphemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
+  const scheme=useColorScheme()
+  if(security.locked)return <BlurView tint="systemMaterial" intensity={96} style={[s.root,{alignItems:'center',justifyContent:'center',gap:22}]}>
+    <Icon name="faceid" size={58} color={colors.green} weight="regular"/>
+    <Text style={s.navTitle}>Clef 已锁定</Text>
+    <Button title="解锁 Clef" onPress={security.unlock}/>
+  </BlurView>
   return <PictureConnection.Provider value={client.online?client.device:undefined}><ContentClient.Provider value={client}><View style={{flex:1}}>
   <SafeAreaView edges={['left','right']} {...(chatting && !settings?edge.panHandlers:{})} style={s.root}>
-    <StatusBar barStyle={useColorScheme() === 'dark' ? 'light-content' : 'dark-content'}/>
+    <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'}/>
     {remote && <RemoteControl computer={client.computers.find(c=>c.deviceId===remote)} close={()=>control(undefined)}
       settings={()=>{control(undefined);leave();setTab('我')}}/>}
     <View onLayout={floating?e=>measureTop(e.nativeEvent.layout.height):undefined}
@@ -350,11 +388,11 @@ function Screens() {
         <ChatList client={client} direct={direct} go={onLink} create={create} pending={pending}
           todo={()=>showTodo(true)} ephemeral={ephemeral} connection={()=>client.current?showConnection(true):pair()}/>
       </View>
-      <ChatTab openQuota={()=>showQuota(true)} active={tab==='聊天' && !chatting && !pairing} client={client} direct={direct} settings={configure}
+      <ChatTab key={shareKey} openQuota={()=>showQuota(true)} active={tab==='聊天' && !chatting && !pairing} client={client} direct={direct} settings={configure}
         pair={pair} tools={openTools} connection={()=>showConnection(true)}/>
       <View style={{flex:1,display:tab==='项目'?'flex':'none'}}><ProjectsTab active={tab==='项目' && !chatting && !pairing} client={client} direct={direct} create={create} go={onLink}/></View>
       <View style={{flex:1,display:tab==='我'?'flex':'none'}}>
-        <MeTab active={tab==='我' && !chatting && !pairing} direct={direct} go={onLink} client={client} quota={()=>showQuota(true)} path={path} control={control} pair={pair} settings={configure} models={direct.models}/>
+        <MeTab security={security} active={tab==='我' && !chatting && !pairing} direct={direct} go={onLink} client={client} quota={()=>showQuota(true)} path={path} control={control} pair={pair} settings={configure} models={direct.models}/>
       </View>
       <TabBar tab={tab} select={setTab} bottom={safe.bottom}/>
       {todo && <View style={[StyleSheet.absoluteFill,s.root]}>
