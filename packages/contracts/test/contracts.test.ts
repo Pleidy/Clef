@@ -18,7 +18,12 @@ test("quick questions keep only nonempty string choices and public fields", () =
 })
 
 test("v40 adds session Git actions while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_GIT_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([40, 40, 21, 21])
+  expect([PROTOCOL_VERSION, PHONE_GIT_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([41, 40, 21, 21])
+  expect(PhoneService.safeParse({
+    id: 'legacy-MDQ2YjMxNGEtZjg1OC00NGRmLTkzOGMtMmM2MmU4Yjk2Nzgz', name: 'O-opengo',
+    protocol: 'openai-responses', baseUrl: 'https://opencode.ai/zen/go/v1',
+    credentialType: 'bearer', models: ['deepseek-v4.1-flash'],
+  }).success).toBe(true)
   for (const kind of ['gitStatus','gitSwitch','gitCreateBranch','gitMerge','gitDeleteBranch','gitPull','gitPush']) {
     const action={kind,session:'s',...(!['gitStatus','gitPull','gitPush'].includes(kind) && {branch:'topic'})}
     expect(PhoneAction.parse(action)).toEqual(action)

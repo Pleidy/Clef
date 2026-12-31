@@ -74,7 +74,7 @@ const sid = {session: id}
 const tid = {...sid, turn: id}
 const mobileJob = z.strictObject({routeId: id, profile: id.optional(), prompt: id.max(32000), after: z.array(count).max(12)})
 export const PhoneService = z.strictObject({
-  id: z.string().regex(/^svc-[a-f0-9-]{36}$/), name: z.string().trim().min(1),
+  id, name: z.string().trim().min(1),
   protocol: z.enum(['openai-responses','openai-chat','anthropic-messages']),
   baseUrl: z.url({protocol:/^https?$/}).refine(value=>{
     try {
