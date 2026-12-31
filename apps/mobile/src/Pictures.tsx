@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useReducer, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { createContext, useContext, useEffect, useReducer, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, Animated, StatusBar, FlatList, Image, Modal, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { BlurView } from 'expo-blur'
 import type { Picture } from './attachments'
 export { remotePicture, type Picture } from './attachments'
 import type { Client } from './client'
@@ -35,14 +36,16 @@ function usePicture(picture:Picture,small:boolean,loaded?:(uri:string)=>void){
   return {uri,percent,retry,failed:()=>{picture.invalidate?.(small);set('')}}
 }
 
-function Slide({picture,width,height,loaded}:{picture:Picture,width:number,height:number,loaded(uri:string):void}) {
+function Slide({picture,width,height,loaded,toggle}:{picture:Picture,width:number,height:number,loaded(uri:string):void,toggle():void}) {
   const {uri,percent,retry,failed}=usePicture(picture,false,loaded)
   return <ScrollView style={{width,height}} minimumZoomScale={1} maximumZoomScale={6} centerContent
     showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
     <View style={{width,height,alignItems:'center',justifyContent:'center'}}>
-      {uri ? <Image onError={failed} accessibilityLabel={picture.name} source={{uri}} style={{width,height}} resizeMode="contain"/> :
+      {uri ? <Pressable onPress={toggle} accessibilityLabel="显示或隐藏工具栏">
+        <Image onError={failed} accessibilityLabel={picture.name} source={{uri}} style={{width,height}} resizeMode="contain"/>
+      </Pressable> :
         uri==='' ? <Pressable style={s.tap} accessibilityRole="button" onPress={retry}>
-          <Text style={s.muted}>无法读取原图，点按重试</Text></Pressable> : percent!=null ?
+          <Text style={{color:"white"}}>无法读取原图，点按重试</Text></Pressable> : percent!=null ?
           <PercentRing percent={percent} diameter={36} color={colors.blue} track={colors.line}/> : <ActivityIndicator color={colors.blue}/>}
     </View>
   </ScrollView>
@@ -50,32 +53,49 @@ function Slide({picture,width,height,loaded}:{picture:Picture,width:number,heigh
 
 export function Gallery({pictures,start,close}:{pictures:Picture[],start:number,close():void}) {
   useReadingModal(true)
-  const {width} = useWindowDimensions()
-  const [height,measure] = useState(0)
-  const [index,select] = useState(start)
-  const [urls,update] = useState<Record<number,string>>({})
+  const {width,height}=useWindowDimensions()
+  const safe=useSafeAreaInsets()
+  const [index,select]=useState(start)
+  const [urls,update]=useState<Record<number,string>>({})
+  const [visible,show]=useState(true)
+  const opacity=useRef(new Animated.Value(1)).current
+  function toggle(){
+    Animated.timing(opacity,{toValue:visible?0:1,duration:180,useNativeDriver:true}).start()
+    show(!visible)
+  }
   const uri=urls[index]
+  const overlay={position:'absolute' as const,left:0,right:0,opacity,backgroundColor:'rgba(0,0,0,0.52)'}
   return <Modal presentationStyle="fullScreen" onRequestClose={close}>
-    <SafeAreaView style={s.root}>
-      <View style={[s.row,{paddingHorizontal:10}]}>
-        <Pressable accessibilityLabel="关闭图片" accessibilityRole="button" style={s.tap} onPress={close}><Icon name="xmark"/></Pressable>
-        <Text numberOfLines={1} style={[s.text,{flex:1}]}>{pictures[index].name}</Text>
-        <Text style={s.caption}>{index+1} / {pictures.length}</Text>
-      </View>
-      <View style={{flex:1}} onLayout={e=>measure(e.nativeEvent.layout.height)}>
-        {!!height && <FlatList key={width} data={pictures} horizontal pagingEnabled initialScrollIndex={index}
-          initialNumToRender={1} windowSize={3} showsHorizontalScrollIndicator={false}
-          getItemLayout={(_,i)=>({index:i,length:width,offset:width*i})}
-          onMomentumScrollEnd={e=>select(Math.round(e.nativeEvent.contentOffset.x/width))}
-          renderItem={({item,index:i})=>i===index?<Slide picture={item} width={width} height={height} loaded={url=>update(old=>({...old,[i]:url}))}/>:<View style={{width,height}}/>}/>}
-      </View>
-      <View style={[s.row,{justifyContent:'space-evenly'}]}>
-        <Pressable disabled={!uri} style={s.tap} accessibilityRole="button" accessibilityLabel="保存到相册"
-          onPress={async()=>Alert.alert(await preview().saveImage(uri)?'已存到相册':'保存失败，请检查相册权限')}><Text style={s.text}>保存到相册</Text></Pressable>
-        <Pressable disabled={!uri} style={s.tap} accessibilityRole="button" accessibilityLabel="分享图片"
-          onPress={()=>void Share.share({url:uri})}><Text style={s.text}>分享</Text></Pressable>
-      </View>
-    </SafeAreaView>
+    <StatusBar barStyle="light-content" hidden={!visible} animated/>
+    <View style={{flex:1,backgroundColor:'#000000'}}>
+      <FlatList key={width} data={pictures} horizontal pagingEnabled initialScrollIndex={index}
+        initialNumToRender={1} windowSize={3} showsHorizontalScrollIndicator={false}
+        contentInsetAdjustmentBehavior="never"
+        getItemLayout={(_,i)=>({index:i,length:width,offset:width*i})}
+        onMomentumScrollEnd={e=>select(Math.round(e.nativeEvent.contentOffset.x/width))}
+        renderItem={({item,index:i})=><Slide picture={item} width={width} height={height} toggle={toggle}
+          loaded={url=>update(old=>({...old,[i]:url}))}/>}/>
+      <Animated.View pointerEvents={visible?'auto':'none'} style={[overlay,s.row,{top:0,paddingTop:safe.top,paddingBottom:10,paddingHorizontal:16}]}>
+        <Pressable accessibilityLabel="关闭图片" accessibilityRole="button" hitSlop={8} onPress={close}>
+          <BlurView tint="dark" intensity={80} style={{width:36,height:36,borderRadius:18,overflow:'hidden',alignItems:'center',
+            justifyContent:'center',backgroundColor:'rgba(60,60,65,0.6)'}}><Icon name="xmark" size={17} weight="regular" color="white"/></BlurView>
+        </Pressable>
+        <Text style={[s.navTitle,{flex:1,color:'white'}]}>{index+1} / {pictures.length}</Text>
+        <View style={{width:36}}/>
+      </Animated.View>
+      <Animated.View pointerEvents={visible?'auto':'none'} style={[overlay,s.row,{bottom:0,paddingTop:10,paddingBottom:safe.bottom+6,paddingHorizontal:16}]}>
+        <Pressable disabled={!uri} style={s.navButton} accessibilityRole="button" accessibilityLabel="分享图片"
+          onPress={()=>void Share.share({url:uri})}><Icon name="square.and.arrow.up" color="white" size={23} weight="regular"/></Pressable>
+        <View style={[s.row,{flex:1,justifyContent:'center',gap:7}]}>
+          {pictures.length>1 && pictures.map((_,i)=><View key={i} style={{width:7,height:7,borderRadius:4,
+            backgroundColor:'white',opacity:i===index?1:.36}}/>)}
+        </View>
+        <Pressable disabled={!uri} style={s.navButton} accessibilityRole="button" accessibilityLabel="保存到相册"
+          onPress={async()=>Alert.alert(await preview().saveImage(uri)?'已存到相册':'保存失败，请检查相册权限')}>
+          <Icon name="arrow.down.to.line" color="white" size={23} weight="regular"/>
+        </Pressable>
+      </Animated.View>
+    </View>
   </Modal>
 }
 

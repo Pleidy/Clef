@@ -73,19 +73,19 @@ export function ReplyFooter({text,actions={}}:{text:string,actions?:ReplyActions
   const {copy,notice}=useCopy()
   const [select,show]=useState(false)
   const buttons=[
-    [notice || '复制','doc.on.doc',()=>copy(text)],
+    ['复制',notice==='已复制'?'checkmark':'doc.on.doc',()=>copy(text)],
     ['选字','textformat',actions.select ?? (()=>show(true))],
     ['填入','square.and.pencil',actions.insert],
     ['差异','doc.badge.plus',actions.diff],
     ['分支','arrow.triangle.branch',actions.fork],
     ['回退','arrow.uturn.backward',actions.rollback],
   ] as const
-  return <View style={[s.row,{gap:0,height:49,borderTopWidth:.5,borderColor:colors.line}]}>
-    {buttons.map(([label,icon,press])=>press && <Pressable key={icon} accessibilityRole="button" onPress={press}
-      style={{width:57,flexShrink:1,height:49,alignItems:'center',justifyContent:'center',gap:3}}>
-      <Icon name={icon} size={15} color={colors.muted} weight="regular"/>
-      <Text style={{fontSize:11,color:colors.muted}}>{label}</Text>
+  return <View style={[s.row,{gap:20,paddingLeft:3,minHeight:32}]}>
+    {buttons.map(([label,icon,press])=>press && <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+      onPress={press} hitSlop={10}>
+      <Icon name={icon} size={19} color={colors.secondary} weight="regular"/>
     </Pressable>)}
+    {!!notice && <Text accessibilityLiveRegion="polite" style={s.caption}>{notice}</Text>}
     {select && <Sheet full title="选择文字" close={()=>show(false)}><Text selectable style={s.text}>{text}</Text></Sheet>}
   </View>
 }

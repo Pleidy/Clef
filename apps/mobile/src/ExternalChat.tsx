@@ -53,7 +53,7 @@ function ExternalBody({ childrenButton,tasks,top, client, session, onLink, own, 
     if(client.recentExternal.size>4)client.recentExternal.delete(client.recentExternal.keys().next().value!)
   },[client,id,history])
   const draft = useSyncExternalStore(client.subscribeDraft,()=>client.local.drafts[key]?.text || '')
-  const agy = history?.driver === 'agy'
+  const agy = history?.driver === 'agy' || session.execution?.routeId==='agy' || session.provider==='Antigravity'
   const status = externalStatus(history,client.online,client.canDecide,!!own || sending,!!own && client.stopping(own),problem,client.connectionInfo[0],client.recovering || client.connecting)
   const blocked = !synced || !status.canSend
   useEffect(() => {
@@ -154,7 +154,7 @@ function ExternalBody({ childrenButton,tasks,top, client, session, onLink, own, 
       {!!failed && <Text style={[s.caption,{color:colors.red,paddingHorizontal:14,paddingVertical:4}]}>{failed}</Text>}
       <ComposerCard childrenButton={childrenButton} client={client} id={key} session={own} external disabled={blocked || !draft.trim()} send={confirm} connection={connection}
         field={{editable:!blocked,placeholder,value:draft,maxLength:32000,onChangeText:change}}>
-        <Text numberOfLines={1} style={s.modelName}>{[history?.driver?driverName:session.provider,session.execution?.model].filter(Boolean).join(' · ')}</Text>
+        <Text numberOfLines={1} style={s.modelName}>{[agy || history?.driver?driverName:session.provider,session.execution?.model].filter(Boolean).join(' · ')}</Text>
       </ComposerCard>
     </Dock>
     {confirmation&&<Sheet title="在 Clef 中继续对话？" close={()=>ask(undefined)}>

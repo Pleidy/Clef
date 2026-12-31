@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar'
 import { Process } from './Process'
 import { nativeTurn,timeDivider } from './conversation'
 import { Acknowledgement } from './Acknowledgement'
@@ -63,7 +64,7 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
           <Text numberOfLines={1} style={s.navTitle}>{task.title}</Text>
           <Text numberOfLines={1} style={s.project}>{parent} · 子会话</Text>
         </Tap>
-        <Glass radius={22}><Tap accessibilityLabel="关闭子会话" onPress={close} style={s.navButton}><Icon name="xmark" size={17}/></Tap></Glass>
+        <Glass radius={22}><Tap accessibilityLabel="回到主会话" onPress={close} style={s.navButton}><Icon name="arrow.turn.up.left"/></Tap></Glass>
       </View>
     </View>
     <Reader bars={{top,bottom}} position={task.native!.position} latest={[latest?.id, latest?.text.length].join('/')}>
@@ -152,6 +153,7 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
                 accessibilityHint="点按打开，长按切换详细用量"
                 accessibilityLabel={[item.title, item.issue, item.route, item.model, item.effort, elapsed(item, now), item.tokens == null ? '未提供用量' : item.tokens + ' tokens'].filter(Boolean).join('，')}
                 onPress={() => item.session ? enter(item.session.session, { ...list, offset: offset.current }) : select(item.key)}>
+                <Avatar size={24} route={item.driver ?? item.route}/>
                 <View style={[s.col, { gap: 4, flex: 1 }]}>
                   <Text numberOfLines={detail===item.key||fontScale>1?undefined:1} style={s.text}>{item.title}{item.issue && ' · ' + item.issue}</Text>
                   <Text numberOfLines={detail===item.key||fontScale>1?undefined:1} style={s.caption}>{[item.route, item.model, item.effort].filter(Boolean).join(' · ')}</Text>

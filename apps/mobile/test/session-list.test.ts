@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PhoneSummary } from '@clef/contracts'
 import { empty, type Local, type Session } from '../src/tasks'
-import { canClassify, homeSections, groupHits, activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
+import { isExternal, canClassify, homeSections, groupHits, activityLabel, calendar, defaultView, effectiveSort, moveChat, rememberActivity, sessionList, type ListView } from '../src/session-list'
 
 const now = new Date(2026, 11, 13, 0, 10)
 const day = (offset = 0) => new Date(2026, 11, 13 - offset, 0, 5).getTime()
@@ -164,7 +164,7 @@ it('shows recent completed chats inline with a single idle summary in status mod
     ...recent.map(id=>chat(id,{updatedAt:day()})),chat('old',{updatedAt:day(2)}),chat('undated'),
   ])
   const sections=homeSections(groups,'status',true,now)
-  expect(sections.map(g=>[g.name,g.collapsed])).toEqual([['',false],['空闲会话',true]])
+  expect(sections.map(g=>[g.name,g.collapsed])).toEqual([['',false],['空闲',true]])
   expect(sections[0].rows.map(r=>r.title).sort()).toEqual(recent)
   expect(sections[1].key).toBe('idle')
   expect(sections[1].rows.map(r=>r.title)).toEqual(['old','undated'])
@@ -178,4 +178,9 @@ it('keeps today expanded in time mode and collects older idle rows last',()=>{
   const sections=homeSections(groups,'time',true,now)
   expect(sections.map(g=>[g.key,g.rows.length,g.collapsed])).toEqual([['time/今天',4,false],['idle',1,true]])
   expect(sections[1].rows[0].title).toBe('older')
+})
+
+it('counts both linked and discovered sessions in the external list',()=>{
+  const sessions=[chat('linked',{external:true}),chat('found',{discovered:true}),chat('regular')]
+  expect(sessions.filter(isExternal).map(s=>s.session)).toEqual(['linked','found'])
 })

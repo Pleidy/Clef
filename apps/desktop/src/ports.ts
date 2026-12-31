@@ -19,6 +19,7 @@ import type { KeyRef } from '@clef/keychain'
 export type { Counts, KeyRef, Model, Endpoint, ModelEdit, ModelSettings }
 
 export interface Keychain {
+  delete?(ref: KeyRef): Promise<void>
   get?(ref: KeyRef): Promise<string>
   set(ref: KeyRef, secret: string): Promise<void>
 }

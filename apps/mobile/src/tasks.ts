@@ -167,6 +167,10 @@ export function settle(store: Local, receipt: Receipt | ReceiptError) {
 export function rejection(reason:string){
   const conflict = reason === 'phone-worktree' || reason === 'workspace-busy'
   if (reason==='expired' || reason==='stale-decision' || reason==='unknown-decision') return '请求已失效，请查看最新消息。'
+  if (reason==='model-in-use') return '模型服务已绑定执行端，请先在电脑上解除绑定。'
+  if (reason==='re-enter-key') return '服务地址已改变，请重新填写并同步密钥。'
+  if (reason==='duplicate-service') return '已有同名模型服务。'
+  if (reason==='incompatible-service') return '所选协议与已绑定的执行端不兼容。'
   if (reason==='session-deleted') return '会话已删除，请返回会话列表。'
   if (reason==='has-dependents') return '仍有其他任务依赖此聊天，请先处理相关任务。'
   if (reason==='stale-attempt' || reason==='not-running') return '任务状态已变化，请刷新后重试。'

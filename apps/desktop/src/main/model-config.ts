@@ -1,3 +1,4 @@
+import { saveService, deleteService } from '@clef/provider-admin'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { ApiProtocol, Driver, Execution, supportsProtocol as compatible } from '@clef/contracts'
@@ -23,6 +24,7 @@ export type Model = z.infer<typeof model>
 export type Endpoint = z.infer<typeof endpoint>
 export type ModelSettings = { profiles: Record<string, Model[]>; endpoints: Endpoint[]; services: (ModelService & { hasKey: boolean })[] }
 export const edit = z.discriminatedUnion('kind', [
+  z.strictObject({ kind:z.literal('deleteService'), id }),
   z.strictObject({ kind: z.literal('service'), value: service, key: z.string().min(1).optional() }),
   z.strictObject({ kind: z.literal('runner'), id, name: id, tool: z.union([Driver, z.literal('direct')]), enabled: z.boolean(),
     bindings: z.array(binding.omit({ routeId: true })).min(1) }),
@@ -30,8 +32,9 @@ export const edit = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('endpoint'), id, enabled: z.boolean().optional() }),
 ])
 export type ModelEdit = z.infer<typeof edit>
-export function updateModels(settings: Settings, edit: ModelEdit) {
-  if (edit.kind === 'service') return saveService(settings, edit.value)
+export function updateModels(settings: Settings, edit: ModelEdit, newKey?:import('@clef/keychain').KeyRef) {
+  if(edit.kind==='deleteService')return deleteService(settings,edit.id)
+  if (edit.kind === 'service') return saveService(settings, edit.value, newKey)
   if (edit.kind === 'runner') return saveRunner(settings, edit)
   if (edit.kind === 'endpoint') {
     const endpoints = settings.customProviders ??= []
@@ -83,24 +86,6 @@ export function modelSettings(source: Settings): ModelSettings {
     endpoints: (settings.customProviders ?? []).map(p => endpoint.parse({ ...p, name: p.name || p.id })),
     services: (settings.modelServices ?? []).map(s => ({ ...service.parse(s), hasKey: !!settings.providerKeys?.[s.id] })),
   }
-}
-
-function saveService(settings: Settings, data: ModelService) {
-  const services = settings.modelServices ??= []
-  const prev = services.find(s => s.id === data.id)
-  ensure(!(settings.customProviders ?? []).some(p => p.id === data.id), 'duplicate-service')
-  ensure(prev || /^svc-[a-f0-9-]{36}$/.test(data.id), 'invalid-service')
-  ensure(!services.some(s => s.id !== data.id && norm(s.name) === norm(data.name)), 'duplicate-service')
-  data.models = [...new Set(data.models)]
-  for (const p of settings.customProviders ?? []) {
-    const match = p.bindings?.find(b => b.serviceId === data.id)
-    if (!match) continue
-    ensure(match.models.every(m => data.models.includes(m)), 'model-in-use')
-    ensure(compatible(p.runMode === 'direct' ? 'direct' : p.driver ?? p.defaultDriver ?? 'direct', data.protocol), 'incompatible-service')
-    if (p.bindings?.[0] === match) Object.assign(p,{ baseUrl:data.baseUrl, protocol:data.protocol, credentialType:data.credentialType })
-  }
-  if (prev) Object.assign(prev, data)
-  else services.push(data)
 }
 
 function saveRunner(settings: Settings, data: Extract<ModelEdit,{kind:'runner'}>) {

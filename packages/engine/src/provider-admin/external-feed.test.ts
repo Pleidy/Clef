@@ -135,7 +135,10 @@ it('discovers the stable Antigravity entry only on opt-in and reads both sides o
   for (const id of [old,fork]) {
     const dir=join(root,'brain',id,'.system_generated','logs')
     mkdirSync(dir,{recursive:true})
-    writeFileSync(join(dir,'transcript.jsonl'),JSON.stringify({type:'USER_INPUT',source:'USER_EXPLICIT',content:id===old?'原问题':'新问题'})+'\n')
+    writeFileSync(join(dir,'transcript.jsonl'),[
+      JSON.stringify({type:'PLANNER_RESPONSE',source:'MODEL',model:id===fork?'gemini-4-neon-high':undefined}),
+      JSON.stringify({type:'USER_INPUT',source:'USER_EXPLICIT',content:id===old?'原问题':'新问题'}),
+    ].join('\n')+'\n')
   }
   const {DatabaseSync}=await import('node:sqlite')
   using db=new DatabaseSync(join(root,'conversation_summaries.db'))
@@ -153,6 +156,7 @@ it('discovers the stable Antigravity entry only on opt-in and reads both sides o
       {session:old,driver:'agy',title:'更新后的标题',running:true}
     ]),{timeout:3000})
     const send=vi.fn()
+    expect(admin.feed.model(old)).toBe('gemini-4-neon-high')
     const reader=externalReader({admin} as never,id=>admin.feed.isDiscovered(id)?'Antigravity':undefined,()=>false,
       send,()=>true,()=>{},()=>true)
     const request={type:'phone.history',session:old,turnOffset:0,request:'process/text/test'} as const

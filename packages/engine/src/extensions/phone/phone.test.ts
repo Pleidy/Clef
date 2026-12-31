@@ -132,6 +132,7 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
     await link.closed
     const receive = Promise.withResolvers<Json>()
     const catalog = Promise.withResolvers<Json>()
+    const serviceUpdate = Promise.withResolvers<Json>()
     const denied = Promise.withResolvers<Json>()
     function reconnect() {
       return connectWebSocket(info.candidates[0].address, { macId: info.host, phoneId, key: saved!,
@@ -140,6 +141,7 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
             if (value.type === 'phone.remote') endpoint.resolve(value)
             if (value.type === 'phone.access') receive.resolve(value)
             if (value.type === 'phone.catalog' && Array.isArray(value.projects) && value.projects.length) catalog.resolve(value)
+            if (value.type==='phone.catalog' && Array.isArray(value.modelServices) && value.modelServices.length)serviceUpdate.resolve(value)
             if (value.type === 'receipt') denied.resolve(value)
           }
         },
@@ -155,7 +157,13 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
     const profiles = [{ routeId: 'codex', profile: '63A', model: 'fixture' }]
     const project = { id: 'work', name: 'Work', isolation: 'auto', conflictPolicy: 'worktree' } as const
     await manage({ kind: 'catalog', projects: [{ ...project, path: '/private/path' }], profiles })
-    expect(PhoneFrame.parse(await catalog.promise)).toEqual({ type: 'phone.catalog', projects: [project], profiles: [{ routeId: 'codex' }, ...profiles], routes: [{ id: 'codex', name: 'codex', driver: 'codex' }] })
+    expect(PhoneFrame.parse(await catalog.promise)).toEqual({ type: 'phone.catalog', modelServices: [], projects: [project], profiles: [{ routeId: 'codex' }, ...profiles], routes: [{ id: 'codex', name: 'codex', driver: 'codex' }] })
+    const service={id:'svc-00000000-0000-4000-8000-000000000001',name:'Service',protocol:'openai-chat',
+      baseUrl:'https://test.invalid',models:['model'],credentialType:'bearer'} as const
+    const settingsFile=join(dir.path,'settings.json')
+    writeFileSync(settingsFile,JSON.stringify({...JSON.parse(readFileSync(settingsFile,'utf8')),modelServices:[service]}))
+    await manage({ kind:'catalog',projects:[{...project,path:'/private/path'}],profiles })
+    expect(PhoneFrame.parse(await serviceUpdate.promise)).toMatchObject({modelServices:[{...service,hasKey:false}]})
     expect(server.device(phoneId)?.name).toBe('Test Phone')
     expect(JSON.parse(readFileSync(join(dir.path, 'phones.json'), 'utf8')).devices).toMatchObject([
       { name: 'Test Phone', lastSeenAt: now, access: 'readOnly' },
@@ -266,7 +274,7 @@ it('uses the original history cursor after filtering and keeps the latest output
   expect(Buffer.byteLength(JSON.stringify(page.messages.map((m:{outputs:unknown})=>m.outputs)))).toBeLessThanOrEqual(65536)
 })
 
-it('negotiates v21 through v36 per peer while keeping Gemini child sessions visible', async () => {
+it('negotiates v21 through v39 per peer while keeping Gemini child sessions visible', async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-phone-'))
   const ledger = await openLedger(dir.path)
   const state = ledger.desktopState()
@@ -290,7 +298,7 @@ it('negotiates v21 through v36 per peer while keeping Gemini child sessions visi
       activity:'commandExecution', stoppedBy:'master', repeatedCommand:{command:'pwd',times:8}, quotaPause:{auto:true,resetsAt:1000},
     })
     expect(versions).toEqual({ min: PROTOCOL_VERSION, max: PROTOCOL_VERSION })
-    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]) {
+    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },
@@ -305,6 +313,8 @@ it('negotiates v21 through v36 per peer while keeping Gemini child sessions visi
         { id: 'queued', name: 'Queued', conflictPolicy: 'queue' },
       ] }))
       expect(sent[0]).toMatchObject({ type: 'welcome', versions: { min: 21, max: PROTOCOL_VERSION }, version: max })
+      if(max<39)expect(JSON.stringify(sent)).not.toContain('"modelServices"')
+      else expect(sent).toContainEqual(expect.objectContaining({type:'phone.catalog',modelServices:[]}))
       const access=PhoneFrame.parse(sent[1])
       if(access.type!=='phone.access')throw Error('missing access')
       expect(access.hostVersion).toEqual(max>=36 ? {version:productVersion,build:buildNumber} : undefined)
@@ -480,5 +490,57 @@ it('only returns enabled quota windows for the published binding selected by a v
     expect(await query('missing','other')).toEqual([])
     save('extensions',{enabled:{usage:false}})
     expect(await query('disabled','one')).toEqual([])
+  }finally{closed.resolve();await ledger.close()}
+})
+
+it('syncs v39 service changes and confines credentials to explicit control actions',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'clef-services-'))
+  const ledger=await openLedger(dir.path)
+  const device:import('@clef/contracts').PairedDevice={deviceId:'phone',generation:1,host:'host',status:'active',name:'Phone',access:'control'}
+  const closed=Promise.withResolvers<void>()
+  const replies=new Map<string,unknown>()
+  const catalogs:Json[]=[]
+  const keys=new Map<string,string>()
+  const catalog={projects:[],profiles:[]}
+  try{
+    const peer:ReturnType<typeof mobilePeer>=mobilePeer(dir.path,ledger,{closed:closed.promise,close:closed.resolve,send:frame=>{
+      if(frame && typeof frame==='object' && 'type' in frame){
+        if(frame.type==='phone.result')replies.set(String(frame.request),JSON.parse(String(frame.data)))
+        if(frame.type==='phone.catalog')catalogs.push(frame)
+      }
+    }},device,()=>({...device,role:'phone',deploymentId:'host',roomId:'host',ticket:'t',deviceKey:'k',expiresAt:1}),
+      closed.resolve,catalog,undefined,undefined,undefined,{keys:{
+        set:async(ref,value)=>{keys.set(ref.account,value)},
+        get:async ref=>keys.get(ref.account)!,
+        delete:async ref=>{keys.delete(ref.account)},
+      },changed:()=>peer.updateCatalog(catalog)})
+    await peer({type:'hello',client:'mobile',versions:{min:21,max:39}})
+    const query=async(request:string,action:Json)=>{
+      await peer({type:'phone.action',request,action})
+      await vi.waitFor(()=>expect(replies.has(request)).toBe(true))
+      return replies.get(request)
+    }
+    const id='svc-00000000-0000-4000-8000-000000000001',baseUrl='https://example.invalid'
+    const service={id,baseUrl,name:'Test',models:['one','two'],protocol:'anthropic-messages',credentialType:'bearer'}
+    const pull={kind:'pullServiceKey',id,baseUrl}
+    const push={kind:'pushServiceKey',service,key:'secret'}
+    expect(await query('create',{kind:'saveService',service})).toEqual({id})
+    expect(catalogs.at(-1)).toMatchObject({modelServices:[{...service,hasKey:false}]})
+    expect(await query('push',push)).toEqual({id})
+    expect(catalogs.at(-1)).toMatchObject({modelServices:[{...service,hasKey:true}]})
+    expect(JSON.stringify(catalogs)).not.toContain('secret')
+    expect(readFileSync(join(dir.path,'settings.json'),'utf8')).not.toContain('secret')
+    expect(await query('pull',pull)).toEqual({key:'secret'})
+    expect(await query('edit',{kind:'saveService',service:{...service,name:'New',models:['two']}})).toEqual({id})
+    expect(catalogs.at(-1)).toMatchObject({modelServices:[{name:'New',models:['two'],hasKey:true}]})
+    expect(await query('wrong',{...pull,baseUrl:'https://other.invalid'})).toHaveProperty('error')
+    expect(await query('move',{kind:'saveService',service:{...service,baseUrl:'https://other.invalid'}})).toHaveProperty('error')
+    device.access='readOnly'
+    for(const action of [pull,push,{kind:'deleteService',id}])
+      expect(await query(action.kind,action)).toEqual({error:'当前设备仅可查看'})
+    device.access='control'
+    expect(await query('delete',{kind:'deleteService',id})).toEqual({id})
+    expect(keys.size).toBe(0)
+    expect(catalogs.at(-1)).toMatchObject({modelServices:[]})
   }finally{closed.resolve();await ledger.close()}
 })

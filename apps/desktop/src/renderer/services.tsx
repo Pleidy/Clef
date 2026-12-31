@@ -112,6 +112,11 @@ function ServiceForm({ data, save, previous, close }: { data:ModelSettings; save
       {inUse.has(id)?<small>{t('已绑定','In use')}</small>:<button type="button" aria-label={t('移除 ','Remove ')+id} onClick={()=>change({models:f.models.filter(m=>m!==id)})}><X size={14}/></button>}</div>)}
     </div></div>
     <Foot note={message||(owners.length?t('已绑定至','Used by ')+owners.join('、'):'')}>
+      {previous && !owners.length && <Button disabled={busy} onClick={()=>run(async()=>{
+        if(!window.confirm(t('删除此模型服务及密钥？','Delete this service and its API key?')))return
+        await save({kind:'deleteService',id:previous.id})
+        close()
+      })}>{t('删除服务','Delete service')}</Button>}
       <Button onClick={async ()=>{if(!dirty||await canLeaveProfile())close()}}>{t('取消','Cancel')}</Button><Button type="submit" tone="primary" disabled={busy}>{t('保存服务','Save service')}</Button></Foot>
   </form>
 }

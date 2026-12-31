@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
-import { QuotaButton, QuotaDetails, watchQuota } from '../src/Quota'
+import { allQuotas, QuotaButton, QuotaDetails, watchQuota } from '../src/Quota'
 
 vi.mock('react-native',()=>({
   View:({children})=>createElement('div',null,children),
@@ -59,4 +59,16 @@ it('shows one ring for the selected window and only the reported reset times in 
   expect(detail).toContain('42%')
   expect(detail.match(/重置/g)).toHaveLength(1)
   expect(renderToStaticMarkup(createElement(QuotaButton,{...props,rows:[{...second,remaining:0}]}))).toContain('本周剩余 0%')
+})
+
+it('queries each published binding once and merges shared Antigravity quota windows',async()=>{
+  const routes=[{id:'codex',driver:'codex'},{id:'agy',driver:'agy',models:[{id:'gemini-pro'},{id:'gemini-flash'},{id:'claude'}]},
+    {id:'custom',driver:'codex',models:[{id:'same',serviceId:'one'},{id:'same',serviceId:'two'}]}]
+  const tool=vi.fn(async ({routeId,model})=>[{...first,family:routeId==='agy'?(model==='claude'?'Claude/GPT':'Gemini'):'codex',window:routeId==='agy'?'pool':'5h',validUntil:Date.now()+60000}])
+  const cards=await allQuotas({tool,local:{catalog:{routes,profiles:[selection]}}})
+  expect(tool).toHaveBeenCalledTimes(6)
+  expect(tool).toHaveBeenCalledWith({kind:'quota',...selection})
+  expect(tool).toHaveBeenCalledWith({kind:'quota',...selection,serviceId:'two'})
+  expect(cards).toHaveLength(5)
+  expect(cards.filter(c=>c.driver==='agy').map(c=>c.rows.length)).toEqual([1,1])
 })

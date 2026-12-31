@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { copyFileSync, mkdtempDisposableSync, statSync, existsSync, realpathSync, readdirSync } from 'node:fs'
 import { open, readdir, readFile, stat, realpath } from 'node:fs/promises'
-import { activityTime, backwards, lastActivity } from './activity.ts'
+import { activityTime, backwards, lastActivity, lastEntry } from './activity.ts'
 import { rolloutChain, type RolloutChain, rolloutFile, rolloutFiles, rolloutHeader, rolloutId, rolloutPath } from './codex.ts'
 import { claudeMessage, dialogueCache, dispatch, photos, photoSource, phoneOutputs, desktopTools, desktopCommentary, desktopImages } from './dialogue.ts'
 import { basename, dirname, isAbsolute, join } from 'node:path'
@@ -891,7 +891,7 @@ export async function externalOwner(driver: Cli, root: string, nativeId: string,
 
 export function nativeHistory(root: string, driver: Driver, owner: (id: string, root: string, reading?:boolean) => Owner | Promise<Owner>,
   extraRoots: string[] = [], cached = dialogueCache(),
-  observe?: (id:string, driver:Driver, file:string, stamp:string, at:number, title?:string)=>void) {
+  observe?: (id:string, driver:Driver, file:string, stamp:string, at:number, title?:string, model?:string)=>void) {
   function scan(dir: string, id?: string, desktop?: ReturnType<typeof desktopSessions>) {
     switch (driver) {
       case 'codex': return codexRows(dir, dir !== root, id)
@@ -962,7 +962,8 @@ export function nativeHistory(root: string, driver: Driver, owner: (id: string, 
     // File writes invalidate a read or takeover even if the conversation hasn't advanced.
     if(!original){
       const title=driver==='claude'?row.title:driver==='codex'||driver==='agy' && row.title!=='Antigravity'?userText(row.title):''
-      observe?.(nativeId,driver,path,stamp,row.updatedAt,title.trim().slice(0,120)||undefined)
+      observe?.(nativeId,driver,path,stamp,row.updatedAt,title.trim().slice(0,120)||undefined,
+        driver==='agy'?(await lastEntry(driver,path)).model:undefined)
     }
     return {row, chain, prefix, revision,info, fork:fork?.nativeId,parent, writtenAt: info.mtimeMs}
   }

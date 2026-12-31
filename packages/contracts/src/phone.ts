@@ -38,12 +38,13 @@ export const PHONE_ASSET_VERSION = 13
 export const PHONE_CHILD_ASSETS_VERSION = 14
 export const PHONE_TOOLS_VERSION = 16
 export const PHONE_HOST_VERSION = 36
+export const PHONE_SERVICES_VERSION = 39
 export const PHONE_DELIVERY_VERSION = 38
 export const PHONE_EXTERNAL_SYNC_VERSION = 35
 export const PHONE_QUOTA_VERSION = 34
 export const PhoneQuota = z.array(z.strictObject({
   window: z.enum(['5h','weekly','pool']), remaining: z.number().min(0).max(100),
-  resetsAt: count.nullable(), validUntil: count,
+  resetsAt: count.nullable(), validUntil: count, family: id.optional(),
 })).max(3)
 export type PhoneQuota = z.infer<typeof PhoneQuota>
 export const PHONE_BRANCH_VERSION = 33
@@ -71,7 +72,21 @@ const group = z.strictObject({removed:z.boolean().optional(),name: id.max(80).op
 const sid = {session: id}
 const tid = {...sid, turn: id}
 const mobileJob = z.strictObject({routeId: id, profile: id.optional(), prompt: id.max(32000), after: z.array(count).max(12)})
+export const PhoneService = z.strictObject({
+  id: z.string().regex(/^svc-[a-f0-9-]{36}$/), name: z.string().trim().min(1),
+  protocol: z.enum(['openai-responses','openai-chat','anthropic-messages']),
+  baseUrl: z.url({protocol:/^https?$/}).refine(value=>{
+    const url=new URL(value)
+    return !url.username && !url.password && !url.search && !url.hash
+  }),
+  credentialType: z.enum(['api-key','bearer']), models: z.array(z.string().trim().min(1)),
+})
+export type PhoneService = z.infer<typeof PhoneService>
 export const PhoneAction = z.discriminatedUnion('kind', [
+  z.strictObject({kind:z.literal('saveService'), service:PhoneService}),
+  z.strictObject({kind:z.literal('deleteService'), id:PhoneService.shape.id}),
+  z.strictObject({kind:z.literal('pullServiceKey'), id:PhoneService.shape.id, baseUrl:PhoneService.shape.baseUrl}),
+  z.strictObject({kind:z.literal('pushServiceKey'), service:PhoneService, key:z.string().min(1)}),
   z.strictObject({kind:z.literal('modelInsights')}),
   z.strictObject({kind:z.literal('quota'),routeId:id,serviceId:id.optional(),model:id.optional()}),
   z.strictObject({kind: z.literal('delete'), ...sid, external: z.boolean().optional()}),
@@ -158,6 +173,7 @@ const phoneRoute = z.strictObject({
 })
 export type PhoneRoute = z.infer<typeof phoneRoute>
 const catalog = z.strictObject({
+  modelServices: z.array(PhoneService.extend({hasKey:z.boolean()})).optional(),
   routes: z.array(phoneRoute).optional(), projects: z.array(project), profiles: z.array(Execution),
 })
 export type Catalog = z.infer<typeof catalog>

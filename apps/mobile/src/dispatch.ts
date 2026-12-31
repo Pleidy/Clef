@@ -7,7 +7,7 @@ import type { NativeThread, Timeline } from './timeline'
 export const filters = ['待处理', '进行中', '已完成', '失败'] as const
 export type Filter = typeof filters[number]
 export type Dispatch = {
-  noteId?: string, key: string, title: string, route: string, model: string, effort?: string, tokens?: number,
+  driver?:string, noteId?: string, key: string, title: string, route: string, model: string, effort?: string, tokens?: number,
   state: Filter, issue?: string, startedAt?: number, endedAt?: number, native?: NativeThread, session?: Session,
 }
 export type TaskList = { parent: string, expanded: boolean, query: string, offset: number, searching: boolean }
@@ -40,6 +40,7 @@ export function dispatches(parent: Session, summary: PhoneSummary, catalog: Cata
     const status = attentionFor(session, noted)
     const pending=needs.sessions.has(session.session)
     tasks.push({ noteId: pending && status.phase==='waiting' ? status.key : undefined, key: 'session/' + session.session, session, title: session.title,
+      driver:catalog.routes?.find(r=>r.id===session.execution?.routeId)?.driver ?? session.provider,
       route: routeName(catalog, session.execution?.routeId ?? session.provider), model: session.execution?.model ?? '—', effort: session.execution?.effort, tokens: session.tokens,
       startedAt: session.startedAt, endedAt: session.endedAt,
       issue: status.phase === 'quiet' ? '已了解，仍可处理' : session.state === 'stopped' ? '已停止' : undefined,
@@ -50,6 +51,7 @@ export function dispatches(parent: Session, summary: PhoneSummary, catalog: Cata
     const { info } = native
     const status = attentionFor(info, noted)
     tasks.push({ key: 'native/' + key, native, title: info.title,
+      driver:catalog.routes?.find(r=>r.id===(info.routeId ?? parent.execution?.routeId))?.driver,
       route: routeName(catalog, info.routeId ?? parent.execution?.routeId ?? parent.provider),
       model: info.model || '—', effort: info.effort, tokens: info.tokens,
       startedAt: info.startedAt, endedAt: info.endedAt,

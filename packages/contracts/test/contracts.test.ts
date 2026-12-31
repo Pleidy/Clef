@@ -12,8 +12,8 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v38 adds external deliveries and follow-ups while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([38, 21, 21])
+test("v39 adds model services while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([39, 21, 21])
   for (const command of [{kind:'integrationUpdates'}, {kind:'updateIntegrations',revision:'checked'}])
     ProviderAdminRequest.parse({ type:'provider.admin',requestId:'1',command })
   expect(ProviderAdminRequest.shape.command.safeParse({kind:'updateIntegrations'}).success).toBe(false)
@@ -43,12 +43,13 @@ test("phone history and all its nested display fields match the installed v25 sc
       return value
     }))
   }
-  // Project out only additions negotiated at v28 through v36, keeping every installed frame under comparison.
+  // Project out only additions negotiated at v28 through v39, keeping every installed frame under comparison.
   const decision = expanded(current, "Decision")
   delete decision.properties.stepId
   expect(decision).toEqual(expanded(JSON.parse(readFileSync(new URL("v30.json", directory), "utf8")).schemas, "Decision"))
   const phone = expanded(current, "PhoneFrame")
   phone.oneOf = phone.oneOf.filter(({properties}: {properties: typeof phone}) => {
+    if (properties.type.const === "phone.catalog") delete properties.modelServices
     if (properties.type.const === "phone.access") delete properties.hostVersion
     if (properties.type.const === "phone.organize") delete properties.refresh
     if (properties.type.const === "phone.summary") {
@@ -182,4 +183,17 @@ test("README records the generated protocol and supported phone range", () => {
   const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8")
   expect(readme).toContain("PROTOCOL_VERSION = " + PROTOCOL_VERSION)
   expect(readme).toContain("Wire v" + PHONE_MIN_VERSION + "–v" + PROTOCOL_VERSION)
+})
+
+test('catalogs and service edits contain metadata only, key transfer is explicit',()=>{
+  const service={id:'svc-00000000-0000-4000-8000-000000000001',name:'Test',protocol:'openai-chat',
+    baseUrl:'https://example.invalid/v1',models:['one','two'],credentialType:'bearer'}
+  const catalog={type:'phone.catalog',projects:[],profiles:[],modelServices:[{...service,hasKey:true}]}
+  PhoneFrame.parse(catalog)
+  expect(PhoneFrame.safeParse({...catalog,modelServices:[{...service,hasKey:true,key:'secret'}]}).success).toBe(false)
+  const frame={type:'phone.action',request:'r'}
+  PhoneFrame.parse({...frame,action:{kind:'saveService',service}})
+  expect(PhoneFrame.safeParse({...frame,action:{kind:'saveService',service,key:'secret'}}).success).toBe(false)
+  PhoneFrame.parse({...frame,action:{kind:'pushServiceKey',service,key:'secret'}})
+  PhoneFrame.parse({...frame,action:{kind:'pullServiceKey',id:service.id,baseUrl:service.baseUrl}})
 })

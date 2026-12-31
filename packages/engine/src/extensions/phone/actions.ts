@@ -10,7 +10,7 @@ import { temporary } from '../../projects/index.ts'
 import { history, type SessionData, type TurnData } from '../../session-features/state.ts'
 import { settings, owner } from '../../provider-env/settings.ts'
 import { modelInsights, phoneQuota } from '../index.ts'
-import { Driver } from '@clef/contracts'
+import { Driver, PHONE_SERVICES_VERSION } from '@clef/contracts'
 import { targets } from '../../delete.ts'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -21,6 +21,7 @@ import { taskLabel, readLabel } from '@clef/wire'
 import type { Command, LocalCatalog, PhoneAction, PhoneFrame, PairedDevice, PhoneSummary } from '@clef/contracts'
 import type { openLedger } from '../../ledger.ts'
 import { actor } from '../../decisions/wire.ts'
+import { serviceAction, type ServiceSync } from './models.ts'
 import { launcher } from './tasks.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
@@ -32,14 +33,18 @@ type Input = Extract<PhoneFrame,{ type:'phone.action' }>
 export function mobileActions(ledger: Ledger, device: PairedDevice, online: () => boolean,
     sessions: Map<string, Row>, catalog: () => LocalCatalog, send: (value: PhoneFrame) => void, directory:string,
     publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
-    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,storage?:string,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false, deliveries=()=>false) {
+    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,storage?:string,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false, deliveries=()=>false, services?:ServiceSync) {
   const childPhotos=new Map<string,Map<string,InlinePhoto>>()
   const by = actor('mobile',device.deviceId)
   const live = () => online() && device.status === 'active'
   const guard = () => {
     if (!live() || device.access !== 'control') throw Error('当前设备仅可查看')
   }
-  async function execute(a: PhoneAction, request: string) {
+  async function execute(a: PhoneAction, request: string, version: number) {
+    if(a.kind==='saveService'||a.kind==='deleteService'||a.kind==='pullServiceKey'||a.kind==='pushServiceKey'){
+      if(!services)throw Error('电脑未启用模型服务同步')
+      return ledger.serial(()=>serviceAction(a,{read:()=>settings(directory),save:ledger.admin.saveSettings},services,guard))
+    }
     if(a.kind==='quota'){
       const published=catalog().routes?.find(r=>r.id===a.routeId)
       if(!live() || !published)return []
@@ -48,10 +53,10 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
       if(runner?.bindings?.length){
         const binding=runner.bindings.find(b=>b.serviceId===a.serviceId)
         if(!binding || !model || !published.models?.some(m=>m.serviceId===a.serviceId && m.id===model))return []
-        return phoneQuota(directory,binding.routeId,model,published.driver)
+        return phoneQuota(directory,binding.routeId,model,published.driver,version>=PHONE_SERVICES_VERSION)
       }
       if(a.serviceId || runner && runner.id!==a.routeId)return []
-      return phoneQuota(directory,a.routeId,model,published.driver)
+      return phoneQuota(directory,a.routeId,model,published.driver,version>=PHONE_SERVICES_VERSION)
     }
     if(a.kind==='modelInsights'){
       if(!live())return {}
@@ -335,9 +340,9 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
     }
     return {sessionId:r.sessionId,state:r.state}
   }
-  return async ({action,request}:Input) => {
+  return async ({action,request}:Input,version:number) => {
     let data: string
-    try { data=JSON.stringify(await execute(action, request)) }
+    try { data=JSON.stringify(await execute(action, request, version)) }
     catch (e) { data=JSON.stringify({error:e instanceof Error ? e.message : '无法完成操作'}) }
     if (data.length>6000000) data=JSON.stringify({error:'内容过大，请在电脑查看'})
     for(let i=0;live() && i<data.length;i+=24000) {

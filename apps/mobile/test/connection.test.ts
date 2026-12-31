@@ -1093,3 +1093,23 @@ it('recovers an interrupted temporary session as a hidden deletion on cold start
   expect(send).toHaveBeenCalledWith(expect.objectContaining({action:{kind:'delete',session:'s'}}))
   client.disconnect()
 })
+
+it('keeps model service keys out of phone storage and never sends key actions to v38',async()=>{
+  const {client,send,events,disk}=await connected()
+  const id='svc-00000000-0000-4000-8000-000000000001',baseUrl='https://example.invalid'
+  const service={id,name:'Service',protocol:'openai-responses',baseUrl,models:['one','two'],credentialType:'bearer',hasKey:true}
+  events.message({type:'phone.catalog',projects:[],profiles:[],modelServices:[service]})
+  expect(client.local.catalog.modelServices).toEqual([service])
+  const action={kind:'pullServiceKey',id,baseUrl} as const
+  const pending=client.tool(action)
+  const frame=send.mock.lastCall![0]
+  expect(frame).toMatchObject({type:'phone.action',action})
+  events.message({type:'phone.result',request:frame.request,data:'{"key":"private-token"}',more:false})
+  expect(await pending).toEqual({key:'private-token'})
+  client.select(computer('two'))
+  const old=await welcome('two',true,38)
+  await expect(client.tool(action)).rejects.toThrow('控制权限')
+  expect(old.send).not.toHaveBeenCalledWith(expect.objectContaining({action}))
+  expect(JSON.stringify([...disk])).not.toContain('private-token')
+  client.disconnect()
+})

@@ -1,43 +1,52 @@
+import { uuid } from 'expo'
 import { File, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
+import type { Catalog, PhoneService } from '@clef/contracts'
 import { randomId } from './crypto'
 
-export type DirectModel = {
-  id:string, name:string, protocol:'openai'|'anthropic', baseUrl:string, model:string, isDefault:boolean
+export type DirectModel = PhoneService & {
+  source:'local'|'sync', host?:string, hasKey:boolean, hasRemoteKey:boolean, isDefault:boolean
 }
+type Legacy = {id:string,name:string,baseUrl:string,model:string,protocol:'openai'|'anthropic',isDefault:boolean}
 export type DirectMessage = {
   id:string, role:'user'|'assistant', text:string, createdAt:number, error?:string, images?:string[]
 }
 export type LocalChat = {
-  id:string, title:string, modelId:string, updatedAt:number, pinned:boolean, archived:boolean, messages:DirectMessage[]
+  id:string, title:string, modelId:string, model?:string, updatedAt:number, pinned:boolean, archived:boolean, messages:DirectMessage[]
 }
+export const serviceId=()=> 'svc-'+uuid.v4()
 const key=(id:string)=>'clef.direct.key.'+id
 const access={keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY}
+export const serviceKey=(id:string)=>SecureStore.getItemAsync(key(id),access)
 
-export async function requestDirect(config:DirectModel, messages:Pick<DirectMessage,'role'|'text'|'images'>[], signal?:AbortSignal, apiKey?:string) {
-  const token=apiKey || await SecureStore.getItemAsync(key(config.id),access)
+export async function requestDirect(config:PhoneService, messages:Pick<DirectMessage,'role'|'text'|'images'>[],
+  signal?:AbortSignal, apiKey?:string, model=config.models[0]) {
+  const token=apiKey || await serviceKey(config.id)
   if(!token)throw Error('请填写 API Key')
-  const anthropic=config.protocol==='anthropic'
+  const anthropic=config.protocol==='anthropic-messages'
+  const responses=config.protocol==='openai-responses'
   const headers:Record<string,string>={'Content-Type':'application/json'}
-  if(anthropic){
-    headers['x-api-key']=token
-    headers['anthropic-version']='2023-06-01'
-  } else headers.Authorization='Bearer '+token
-  const body={
-    model:config.model,...(anthropic && {max_tokens:4096}),stream:false,
-    messages:messages.map(({role,text,images})=>{
-      if(!images?.length)return {role,content:text}
-      const content=images.map(data=>anthropic?
-        {type:'image',source:{type:'base64',media_type:'image/jpeg',data}}:
-        {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+data}})
-      return {role,content:text?[...content,{type:'text',text}]:content}
-    }),
-  }
-  const response=await fetch(config.baseUrl.replace(/\/+$/,'')+(anthropic?'/messages':'/chat/completions'),
-    {method:'POST',headers,body:JSON.stringify(body),signal})
+  if(anthropic)headers['anthropic-version']='2023-06-01'
+  if(anthropic && config.credentialType==='api-key')headers['x-api-key']=token
+  else headers.Authorization='Bearer '+token
+  const input=messages.map(({role,text,images})=>{
+    if(!images?.length)return {role,content:text}
+    const content=images.map(data=>anthropic?
+      {type:'image',source:{type:'base64',media_type:'image/jpeg',data}}:responses?
+      {type:'input_image',image_url:'data:image/jpeg;base64,'+data}:
+      {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+data}})
+    return {role,content:text?[...content,{type:responses?'input_text':'text',text}]:content}
+  })
+  const body={model,stream:false,...(responses?{input,store:false}:{messages:input}),...(anthropic && {max_tokens:4096})}
+  const base=config.baseUrl.replace(/\/+$/,'')
+  const path=anthropic?'/messages':responses?'/responses':'/chat/completions'
+  const url=base+(/\/v1$/i.test(base)?'':'/v1')+path
+  const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})
   if(!response.ok)throw Error('请求失败 · HTTP '+response.status)
   const data=await response.json()
-  const answer=anthropic ? data.content?.filter((b:{type:string})=>b.type==='text').map((b:{text:string})=>b.text).join('') :
+  const answer=responses ? data.output?.flatMap((item:{content?:{type:string,text:string}[]})=>
+    item.content?.filter(b=>b.type==='output_text').map(b=>b.text) ?? []).join('') :
+    anthropic ? data.content?.filter((b:{type:string})=>b.type==='text').map((b:{text:string})=>b.text).join('') :
     data.choices?.[0]?.message?.content
   if(!answer)throw Error('服务未返回回复正文')
   return answer as string
@@ -46,26 +55,66 @@ export async function requestDirect(config:DirectModel, messages:Pick<DirectMess
 export class Direct {
   private configs=new File(Paths.document,'direct-models.json')
   private history=new File(Paths.document,'direct-chats.json')
-  models:DirectModel[]=this.configs.exists?JSON.parse(this.configs.textSync()):[]
+  models:DirectModel[]=[]
   chats:LocalChat[]=this.history.exists?JSON.parse(this.history.textSync()):[]
   active?:LocalChat
   temporary?:LocalChat
   requests=new Map<string,AbortController>()
-  constructor(private changed:()=>void){}
-  get defaultModel(){return this.models.find(m=>m.isDefault)}
-
-  async saveModel({id,name,protocol,baseUrl,model}:DirectModel,apiKey:string){
-    if(apiKey)await SecureStore.setItemAsync(key(id),apiKey,access)
-    this.models=[{id,name,protocol,baseUrl,model,isDefault:true},...this.models.filter(m=>m.id!==id).map(m=>({...m,isDefault:false}))]
-    this.configs.writeSync(JSON.stringify(this.models))
+  constructor(private changed:()=>void){
+    if(!this.configs.exists)return
+    const saved:(DirectModel|Legacy)[]=JSON.parse(this.configs.textSync())
+    const migrated:string[]=[]
+    this.models=saved.map(m=>{
+      if('models' in m)return m
+      const id=serviceId()
+      const secret=SecureStore.getItem(key(m.id),access)
+      if(secret)SecureStore.setItem(key(id),secret,access)
+      migrated.push(m.id)
+      for(const chat of this.chats)if(chat.modelId===m.id){chat.modelId=id;chat.model=m.model}
+      const anthropic=m.protocol==='anthropic'
+      return {id,name:m.name,baseUrl:m.baseUrl,models:[m.model],isDefault:m.isDefault,source:'local',
+        protocol:anthropic?'anthropic-messages':'openai-chat',credentialType:anthropic?'api-key':'bearer',
+        hasKey:!!secret,hasRemoteKey:false}
+    })
+    if(migrated.length){
+      this.configs.writeSync(JSON.stringify(this.models))
+      this.history.writeSync(JSON.stringify(this.chats))
+      for(const id of migrated)void SecureStore.deleteItemAsync(key(id),access)
+    }
+  }
+  get defaultModel(){return this.models.find(m=>m.isDefault && m.hasKey) ?? this.models.find(m=>m.hasKey)}
+  private store(models:DirectModel[]){
+    this.models=models
+    this.configs.writeSync(JSON.stringify(models))
     this.changed()
+  }
+  sync(host:string,services:NonNullable<Catalog['modelServices']>){
+    const next=this.models.filter(m=>m.host!==host || services.some(s=>s.id===m.id))
+    for(const m of this.models)if(!next.includes(m))void SecureStore.deleteItemAsync(key(m.id),access)
+    for(const {hasKey:hasRemoteKey,...service} of services){
+      const index=next.findIndex(m=>m.id===service.id)
+      const old=next[index]
+      const hasKey=!!old?.hasKey && old.baseUrl===service.baseUrl
+      if(old?.hasKey && !hasKey)void SecureStore.deleteItemAsync(key(service.id),access)
+      const model:DirectModel={...service,source:'sync',host,hasRemoteKey,hasKey,isDefault:!!old?.isDefault}
+      if(old)next[index]=model
+      else next.push(model)
+    }
+    if(JSON.stringify(next)!==JSON.stringify(this.models))this.store(next)
+  }
+  async saveModel({id,name,protocol,baseUrl,models,credentialType}:PhoneService,apiKey:string){
+    const old=this.models.find(m=>m.id===id)
+    if(!apiKey && old?.hasKey && old.baseUrl!==baseUrl)throw Error('服务地址已改变，请重新输入密钥')
+    if(apiKey)await SecureStore.setItemAsync(key(id),apiKey,access)
+    const service:DirectModel={id,name,protocol,baseUrl,models,credentialType,isDefault:true,
+      source:old?.source ?? 'local',host:old?.host,hasKey:!!apiKey || !!old?.hasKey,hasRemoteKey:!!old?.hasRemoteKey}
+    this.store([service,...this.models.filter(m=>m.id!==id).map(m=>({...m,isDefault:false}))])
   }
   async deleteModel(id:string){
     await SecureStore.deleteItemAsync(key(id),access)
-    this.models=this.models.filter(m=>m.id!==id)
-    if(this.models.length)this.models[0].isDefault=true
-    this.configs.writeSync(JSON.stringify(this.models))
-    this.changed()
+    const models=this.models.filter(m=>m.id!==id)
+    if(models.length)models[0].isDefault=true
+    this.store(models)
   }
   open(chat?:LocalChat){
     if(this.temporary){
@@ -115,7 +164,7 @@ export class Direct {
     delete prompt.error
     this.save(chat)
     try{
-      const answer=await requestDirect(model,chat.messages.filter(m=>!m.error),request.signal)
+      const answer=await requestDirect(model,chat.messages.filter(m=>!m.error),request.signal,undefined,chat.model)
       chat.messages.push({id:randomId(),role:'assistant',text:answer,createdAt:Date.now()})
     } catch(e){
       prompt.error=request.signal.aborted?'已停止':(e as Error).message

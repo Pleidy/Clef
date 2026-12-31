@@ -331,13 +331,13 @@ export const Process=memo(function Process(data:Props) {
       {turn.status==='stopped' && <View style={[s.row,{marginTop:-6}]}><View style={{flex:1}}><Entry name="stop.fill" label="已停止"/></View>{data.tail}</View>}
       {records.length>0 && <HistoryDetails notes={records}/>}
       {turn.status==='failed' && !data.historical && <Failure text={turn.error} onMenu={menu} reason={failureReason(turn.error)}>{data.tail}</Failure>}
-      {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} actions={data.actions}/>}
       {data.tasks}
       {!merged && <>{checklist}{status}</>}
     </View>)
   bubble()
   return <View style={{gap:14,marginTop:6}}>
     {blocks}
+    {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} actions={data.actions}/>}
     {selected!=null && pictures[selected] && <Gallery pictures={pictures} start={selected} close={()=>select(undefined)}/>}
   </View>
 })

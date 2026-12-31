@@ -119,20 +119,19 @@ export function management(store: SettingsStore, local: LocalEngine, link: Retur
         const ref = change.kind === 'service' && change.key
           ? { service:keychainServices.provider, account:change.value.id + '-' + randomUUID() } : undefined
         if (ref && change.kind === 'service' && change.key) await keychain.set(ref,change.key)
+        let old:import('../ports').KeyRef|undefined
         for (let retry=0;;retry++) {
           const settings = await store.read()
-          if (change.kind === 'service') {
-            const previous = modelSettings(settings).services.find(s => s.id === change.value.id)
-            if (!ref && previous?.hasKey && previous.baseUrl !== change.value.baseUrl) throw Error('re-enter-key')
-            if (ref) (settings.providerKeys ??= {})[change.value.id] = ref
-          }
-          updateModels(settings, structuredClone(change))
+          if(change.kind==='deleteService')old=settings.providerKeys?.[change.id]
+          if(change.kind==='service' && ref)old=settings.providerKeys?.[change.value.id]
+          updateModels(settings, structuredClone(change),ref)
           try { await store.write(settings); break }
           catch (error) {
             if (retry >= 2 || !(error instanceof Error && error.message === 'settings-changed')) throw error
           }
         }
         await sync()
+        if(old)await keychain.delete?.(old)
         return modelSettings(await store.read())
       }
       case 'providerAdmin': {

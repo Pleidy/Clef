@@ -5,6 +5,7 @@ import { Direct, requestDirect, type DirectModel } from '../src/direct'
 
 const files = new Map<string,string>()
 const secrets = new Map<string,string>()
+vi.mock('expo',()=>({uuid:{v4:()=> '00000000-0000-4000-8000-000000000001'}}))
 vi.mock('expo-file-system',()=>({
   Paths:{document:'doc'},
   File:class {
@@ -16,6 +17,8 @@ vi.mock('expo-file-system',()=>({
 }))
 vi.mock('expo-secure-store',()=>({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY:6,
+  getItem:(key:string)=>secrets.get(key),
+  setItem:(key:string,value:string)=>secrets.set(key,value),
   getItemAsync:async (key:string)=>secrets.get(key),
   setItemAsync:async (key:string,value:string,options:object)=>{
     expect(options).toEqual({keychainAccessible:6})
@@ -28,7 +31,8 @@ vi.mock('../src/crypto',()=>{
   return {randomId:()=>String(++id)}
 })
 
-const config:DirectModel={id:'one',name:'测试',baseUrl:'https://example.com/v1///',protocol:'openai',model:'model-id',isDefault:true}
+const config:DirectModel={id:'svc-00000000-0000-4000-8000-000000000001',name:'测试',baseUrl:'https://example.com/v1///',
+  protocol:'openai-chat',models:['model-id'],credentialType:'bearer',isDefault:true,source:'local',hasKey:true,hasRemoteKey:false}
 const messages=[{role:'user' as const,text:'ping'}]
 const payload={model:'model-id',stream:false,messages:[{role:'user',content:'ping'}]}
 function respond(body:object,status=200){
@@ -55,7 +59,7 @@ it('uses non-streaming OpenAI chat completions and forwards cancellation',async(
 
 it('sends Anthropic version and token limit and joins only text blocks',async()=>{
   const send=respond({content:[{type:'text',text:'答'},{type:'thinking'},{type:'text',text:'复'}]})
-  const answer=await requestDirect({...config,protocol:'anthropic'},messages,undefined,'secret')
+  const answer=await requestDirect({...config,protocol:'anthropic-messages',credentialType:'api-key'},messages,undefined,'secret')
   expect(answer).toBe('答复')
   const [url,options]=send.mock.calls[0]
   expect(url).toBe('https://example.com/v1/messages')
@@ -73,7 +77,7 @@ it('reports HTTP failures and empty completions',async()=>{
 it('stores the key only in SecureStore and removes it with its model',async()=>{
   const direct=new Direct(()=>{})
   await direct.saveModel(config,'secret')
-  expect(secrets.get('clef.direct.key.one')).toBe('secret')
+  expect(secrets.get('clef.direct.key.'+config.id)).toBe('secret')
   expect(JSON.parse(files.get('direct-models.json')!)).toEqual([config])
   await direct.deleteModel(config.id)
   expect(secrets.size).toBe(0)
@@ -114,4 +118,43 @@ it('merges phone history by activity, searches locally and keeps it out of Mac p
   expect(list().groups[0]).toMatchObject({pinned:true,rows:[{direct:older}]})
   expect(list().order).toEqual(['s'])
   expect(local.chats).toBeUndefined()
+})
+
+it('uses Responses with the selected model and Anthropic bearer authentication',async()=>{
+  const send=respond({output:[{type:'reasoning'},{type:'message',content:[{type:'output_text',text:'pong'}]}]})
+  expect(await requestDirect({...config,protocol:'openai-responses',models:['one','two']},messages,undefined,'secret','two')).toBe('pong')
+  const [url,options]=send.mock.calls[0]
+  expect(url).toBe('https://example.com/v1/responses')
+  expect(JSON.parse(String(options.body))).toEqual({model:'two',input:payload.messages,stream:false,store:false})
+  const anthropic=respond({content:[{type:'text',text:'pong'}]})
+  await requestDirect({...config,protocol:'anthropic-messages'},messages,undefined,'secret')
+  expect(anthropic.mock.calls[0][1].headers).toMatchObject({Authorization:'Bearer secret'})
+  expect(anthropic.mock.calls[0][1].headers).not.toHaveProperty('x-api-key')
+})
+
+it('migrates V5 service credentials and history together without writing credentials to JSON',()=>{
+  secrets.set('clef.direct.key.old','secret')
+  files.set('direct-models.json',JSON.stringify([{id:'old',name:config.name,baseUrl:config.baseUrl,model:'model-id',protocol:'openai',isDefault:true}]))
+  files.set('direct-chats.json',JSON.stringify([{modelId:'old',messages}]))
+  const direct=new Direct(()=>{})
+  expect(direct.models).toEqual([config])
+  expect(new Direct(()=>{}).chats).toEqual([{modelId:config.id,model:'model-id',messages}])
+  expect([...secrets]).toEqual([['clef.direct.key.'+config.id,'secret']])
+  expect(files.get('direct-models.json')).not.toContain('secret')
+})
+
+it('syncs metadata independently and drops the local key when the Mac changes the URL',async()=>{
+  const direct=new Direct(()=>{})
+  const {id,name,protocol,baseUrl,credentialType}=config
+  const service={id,name,protocol,credentialType,baseUrl,models:['one','two'],hasKey:true}
+  direct.sync('host',[service])
+  expect(direct.models[0]).toMatchObject({source:'sync',hasKey:false,hasRemoteKey:true,models:service.models})
+  await direct.saveModel(service,'secret')
+  const changed={...service,baseUrl:'https://changed.invalid'}
+  await expect(direct.saveModel(changed,'')).rejects.toThrow('重新输入密钥')
+  direct.sync('host',[changed])
+  expect(secrets.size).toBe(0)
+  expect(direct.models[0].hasKey).toBe(false)
+  direct.sync('host',[])
+  expect(direct.models).toEqual([])
 })

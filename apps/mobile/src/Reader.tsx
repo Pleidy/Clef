@@ -1,6 +1,6 @@
 import { Children, isValidElement, useLayoutEffect, useEffect, useMemo, createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
-import { Animated, Text, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Animated, Text, useWindowDimensions, View } from 'react-native'
 import type { ReadingPosition } from './reading'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { anchorOffset, composerInset, readingSpace, foldPosition, shouldFold } from './layout'
@@ -307,8 +307,12 @@ export function Reader({ children, position, latest, jump, stream, bars, activeI
         }}
         onLayout={resize} onContentSizeChange={resize}/>
     </View>
-    {onPullUpRefresh && (pull || refreshing) && <Text pointerEvents="none" style={[s.caption,{position:'absolute',bottom:bottom+6,
-      alignSelf:'center',backgroundColor:colors.page,paddingHorizontal:10,paddingVertical:4}]}>{refreshing?'同步中…':'释放刷新'}</Text>}
+    {onPullUpRefresh && (pull || refreshing) && <Glass style={{position:'absolute',bottom:bottom+18,alignSelf:'center',borderRadius:16}} radius={16} frosted>
+      <View style={[s.row,{paddingHorizontal:13,height:32,gap:6}]}>
+        {refreshing && <ActivityIndicator size="small" color={colors.muted} style={{transform:[{scale:.73}]}}/>}
+        <Text style={s.caption}>{refreshing?'正在同步最新内容':'释放刷新'}</Text>
+      </View>
+    </Glass>}
     {away && <BottomArrow bottom={space.arrow} unread={unread} onPress={()=>follow(true)}/>}
   </ReadingBars.Provider></Hold.Provider></ReadingContext.Provider>
 }

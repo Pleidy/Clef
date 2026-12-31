@@ -3,7 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import type { Client } from './client'
 import type { Direct } from './direct'
 import { randomId } from './crypto'
-import { homeSections, labels, sessionList } from './session-list'
+import { homeSections, isExternal, labels, sessionList } from './session-list'
 import { policy } from './tasks'
 import { colors } from './theme'
 import { Icon, s, Tap, type SymbolName } from './ui'
@@ -39,7 +39,7 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
   const display=()=>{
     choose(view)
     toggle(local.autoCollapse!==false)
-    show('分类与显示')
+    show('分类显示')
   }
   function apply(){
     local.autoCollapse=collapse
@@ -77,20 +77,21 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
       }},
     ])
   }
-  const archive=()=>enter({title:'已归档会话',archived:true})
+  const archive=()=>enter({title:'归档',archived:true})
   const strategy=view.mode==='none'?'不分组':'按'+labels[view.mode]+(local.autoCollapse===false?' · 全部展开':' · >3 自动收缩')
   const sections=homeSections(groups,view.mode,local.autoCollapse,new Date())
   const counts=new Map<string,number>()
   for(const group of groups)for(const item of group.rows)if(!item.row.discovered)counts.set(item.project,(counts.get(item.project)??0)+1)
-  const action=(title:string,icon:SymbolName,press:()=>void,detail='')=>
+  const external=groups.reduce((n,g)=>n+g.rows.filter(item=>isExternal(item.row)).length,0)
+  const action=(title:string,icon:SymbolName,color:string,press:()=>void,detail='')=>
     <Pressable style={s.listRow} onPress={press}>
-      {icon!=='slider.horizontal.3' && <View style={s.rowLine}/>}
-      <View style={[styles.tile,icon!=='slider.horizontal.3' && {backgroundColor:colors.folder}]}>
-        <Icon name={icon} color={icon==='slider.horizontal.3'?colors.green:colors.soft} size={20} weight="regular"/>
+      {icon!=='briefcase' && <View style={s.rowLine}/>}
+      <View style={[styles.tile,{backgroundColor:color}]}>
+        <Icon name={icon} color="white" size={20} weight="regular"/>
       </View>
       <Text style={[s.text,{flex:1}]}>{title}</Text>
       {!!detail && <Text style={styles.detail}>{detail}</Text>}
-      {icon==='slider.horizontal.3' && <Icon name="chevron.right"  size={12} color={colors.dim}/>}
+      <Icon name="chevron.right" size={12} color={colors.dim}/>
     </Pressable>
   const visible=ids.filter(id=>name(id).toLowerCase().includes(query.trim().toLowerCase()))
   const custom=visible.filter(category)
@@ -101,8 +102,9 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
       {index>0 && <View style={s.rowLine}/>}
       <Pressable style={[s.row,{flex:1,height:56,gap:13}]} onPress={()=>enter({project:id,title:name(id)})}
         onLongPress={readOnly?undefined:()=>options(id)}>
-        <View style={[styles.tile,{backgroundColor:colors.folder}]}>
-          <Icon name="folder" size={20} color={colors.soft} weight="regular"/>
+        <View style={styles.tile}>
+          <Icon name={project?'folder.fill':id==='other'?'tray':'folder'} size={project?26:21}
+            color={id==='other'?colors.muted:colors.blue} weight="regular"/>
         </View>
         <View style={[s.row,{flex:1,gap:6}]}>
           <Text style={[s.text,{flexShrink:1}]} numberOfLines={1}>{name(id)}{folders[id]?.pinned?' · 置顶':''}</Text>
@@ -120,9 +122,8 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
   const form=menu==='重命名' || menu==='新建分类分组'
   return <View style={{flex:1}}>
     <View style={[s.top,{paddingHorizontal:8}]}>
-      <View style={{width:88}}/><Text style={s.navTitle}>项目</Text>
+      <View style={s.navButton}/><Text style={s.navTitle}>项目</Text>
       <View style={{flexDirection:'row'}}>
-        <Tap accessibilityLabel="分类与显示" style={s.navButton} onPress={display}><Icon name="slider.horizontal.3"/></Tap>
         <Tap accessibilityLabel="添加" style={s.navButton} onPress={()=>show('添加')}><Icon name="plus.circle"/></Tap>
       </View>
     </View>
@@ -135,10 +136,10 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
       </View>
     </View>
     <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-      {action('分类与显示','slider.horizontal.3',display,strategy)}
-      {action('临时工作区','folder',()=>enter({title:'临时工作区',temporary:true}))}
-      {action('发现的外部会话','arrow.up.right.square',()=>enter({title:'发现的外部会话',discovered:true}))}
-      {action('已归档会话','archivebox',archive,hidden?String(hidden):'')}
+      {action('临时工作区','briefcase','#FA9D3B',()=>enter({title:'临时工作区',temporary:true}))}
+      {action('外部','arrow.up.right.square','#6863D9',()=>enter({title:'外部',external:true}),String(external))}
+      {action('归档','archivebox','#748094',archive,String(hidden))}
+      {action('分类显示','slider.horizontal.3','#17ABA5',display,strategy)}
       <Text style={styles.label}>项目</Text>
       {visible.filter(id=>!category(id)).map(item)}
       <Text style={styles.label}>自定义分类</Text>
@@ -153,9 +154,9 @@ export function ProjectsTab({client,direct,go,create}:{client:Client,direct:Dire
       <ChatList direct={direct} scope={scope} back={()=>enter(undefined)} client={client} go={go} create={create}/>
     </View>}
     {!!menu && <Sheet title={menu} close={close} disabled={form && !text.trim()}
-      done={form?()=>update({[target || 'local/'+randomId()]:{name:text.trim()}}):menu==='分类与显示'?apply:undefined}>
-      {menu==='分类与显示' && <ViewOptions view={choice} setView={change=>choose({...choice,...change})}
-        collapse={collapse} toggle={toggle} archive={()=>{apply();archive()}}
+      done={form?()=>update({[target || 'local/'+randomId()]:{name:text.trim()}}):menu==='分类显示'?apply:undefined}>
+      {menu==='分类显示' && <ViewOptions view={choice} setView={change=>choose({...choice,...change})}
+        collapse={collapse} toggle={toggle}
         edit={readOnly?undefined:()=>{apply();enter({title:'调整顺序',editing:true})}}
         manage={()=>{apply();show('管理项目与自定义分组')}}/>}
       {menu==='添加' && <>

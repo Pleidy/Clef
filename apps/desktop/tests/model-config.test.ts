@@ -29,6 +29,7 @@ test('runner allowlists are scoped to each service, and preserve references on r
   const bindings=services.map(s=>({serviceId:s.id,models:['same']}))
   const runner={kind:'runner' as const,id:'my-relay',name:'my-relay',tool:'codex' as const,enabled:true,bindings}
   updateModels(data,runner)
+  expect(()=>updateModels(data,{kind:'deleteService',id:services[0].id})).toThrow('model-in-use')
   const original=modelSettings(data).endpoints[0].bindings!
   expect(original[0].routeId).not.toBe(original[1].routeId)
   updateModels(data,{...runner,id:'another',name:'another',bindings:[{serviceId:services[0].id,models:['other']}]})

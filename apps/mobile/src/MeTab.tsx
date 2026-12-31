@@ -5,9 +5,7 @@ import { Alert, Image, Linking, Pressable, ScrollView, Text, TextInput, View } f
 import Constants from 'expo-constants'
 import type { Client } from './client'
 import { computerName, type Computer } from './transport'
-import { QuotaDetails, useQuota } from './Quota'
-import { composerExecution } from './permissions'
-import { launchKey, routeName } from './tasks'
+import type { DirectModel } from './direct'
 import { colors } from './theme'
 import { Button, Icon, s, type SymbolName } from './ui'
 import { Option, Sheet } from './Sheet'
@@ -66,16 +64,14 @@ function ComputerCard({ client, computer }: { client: Client, computer: Computer
   </View>
 }
 
-export function MeTab({client,active,control,path,pair,settings,modelName}:{
-  settings():void,modelName?:string,
-  client:Client,active:boolean,control(id:string):void,path:string,pair():void
+export function MeTab({client,control,path,pair,settings,models,quota}:{
+  settings():void,models:DirectModel[],quota():void,
+  client:Client,control(id:string):void,path:string,pair():void
 }){
   const [page,show]=useState('')
   const close=()=>show('')
   const current=client.current
-  const {local}=client
-  const model=composerExecution(local.catalog,local.drafts[launchKey(local.project)] ?? {text:''})
-  const quota=useQuota(client,active?model:undefined)
+  const synced=models.filter(m=>m.host && m.host===current?.host).length
   const lines='设备与连接'
   const usage='用量与额度'
   const about='关于 Clef'
@@ -103,16 +99,15 @@ export function MeTab({client,active,control,path,pair,settings,modelName}:{
       </Pressable>
       {row('控制电脑','desktopcomputer',colors.green,remoteLabel(current),()=>current?control(current.deviceId):show(lines))}
       <View style={{backgroundColor:colors.surface}}>
-        {row('直连模型','cpu',colors.green,modelName?modelName+' · 已配置':'未配置',settings)}
+        {row('模型服务','square.3.layers.3d',colors.classify,synced?'已同步 '+synced+' 个服务':models.length?models.length+' 个服务':'未配置',settings)}
         {divider}
-        {row(usage,'chart.pie',colors.amber,quota?quota.rows[0].window+' 剩余 '+quota.rows[0].remaining+'%':'')}
+        {row(usage,'chart.pie',colors.amber,'',quota)}
         {divider}
         {row('配对新电脑','viewfinder',colors.green,'',pair)}
       </View>
       {row(about,'gearshape',colors.classify,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
     </ScrollView>
     {!!page && <Sheet title={page} close={close}>
-      {page===usage && (quota && model?<QuotaDetails rows={quota.rows} name={routeName(local.catalog,model.routeId)}/>:<Text style={s.muted}>暂无额度数据</Text>)}
       {page===lines && <View style={{gap:12}}>{!client.computers.length && <Text style={s.muted}>暂无已配对电脑</Text>}{client.computers.map(computer=>
         <ComputerCard key={computer.deviceId} client={client} computer={computer}/>)}</View>}
       {page===about && <View style={s.card}>

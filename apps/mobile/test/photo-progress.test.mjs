@@ -24,6 +24,7 @@ vi.mock('react-native',()=> {
 })
 vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({left:0,right:0,bottom:34,top:47})}))
 vi.mock('expo',()=>({}))
+vi.mock('expo-blur',()=>({BlurView:()=>null}))
 vi.mock('../src/attachments',()=>({entry:()=>({})}))
 vi.mock('../src/storage',()=>({image:photo=>({uri:photo.file})}))
 vi.mock('../src/MessageTools',()=>({Prompt:({text})=>text,fileIcon:()=>''}))

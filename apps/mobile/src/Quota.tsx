@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { PhoneQuota, type Execution } from '@clef/contracts'
 import type { Client } from './client'
 import { PercentRing } from './PercentRing'
 import { colors, sizes } from './theme'
-import { s, Tap } from './ui'
+import { Avatar } from './Avatar'
+import { routeName } from './tasks'
+import { Icon, s, Tap } from './ui'
 
 const labels={ '5h':'5 小时', weekly:'本周', pool:'共享额度' }
 
@@ -55,16 +57,19 @@ function resetTime(timestamp:number){
   return day+' '+date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' 重置'
 }
 
-export function QuotaDetails({name,rows}:{name:string,rows:PhoneQuota}) {
+export function QuotaDetails({name,rows,driver}:{name:string,rows:PhoneQuota,driver?:string}) {
   return <View style={{padding:16,gap:14}}>
-    <Text style={s.responseTitle}>{name} · 剩余额度</Text>
-    {rows.map(({window,remaining,resetsAt})=><View key={window} style={{gap:6}}>
+    <View style={s.row}>
+      {driver && <Avatar size={26} route={driver}/>}
+      <Text style={s.responseTitle}>{name} · 剩余额度</Text>
+    </View>
+    {rows.map(({window,remaining,resetsAt},i)=><View key={i} style={{gap:6}}>
       <View style={s.row}>
         <Text style={[s.text,{flex:1}]}>{labels[window]}</Text>
         <Text style={[s.text,{color:colors.blue,fontWeight:'600'}]}>{remaining}%</Text>
       </View>
       <View style={{height:6,borderRadius:3,backgroundColor:colors.line,overflow:'hidden'}}>
-        <View style={{width:(remaining+'%') as `${number}%`,height:6,borderRadius:3,backgroundColor:colors.blue}}/>
+        <View style={{width:(remaining+'%') as `${number}%`,height:6,borderRadius:3,backgroundColor:colors.green}}/>
       </View>
       {resetsAt!=null && <Text style={s.caption}>{resetTime(resetsAt)}</Text>}
     </View>)}
@@ -95,4 +100,75 @@ export function QuotaButton({name,rows}:{name:string,rows:PhoneQuota}) {
       </View>
     </Modal>}
   </View>
+}
+
+type Card={name:string,driver:string,rows:PhoneQuota}
+
+export async function allQuotas(client:Client){
+  const catalog=client.local.catalog
+  const selections=new Map<string,Selection>()
+  for(const route of catalog.routes ?? []){
+    const models=route.models?.length?route.models:[{id:route.defaultModel,serviceId:undefined}]
+    for(const {id:model,serviceId} of models){
+      const selection={routeId:route.id,model,serviceId}
+      selections.set(JSON.stringify(selection),selection)
+    }
+    for(const p of catalog.profiles)if(p.routeId===route.id && p.model){
+      const selection={routeId:p.routeId,model:p.model,serviceId:p.serviceId}
+      selections.set(JSON.stringify(selection),selection)
+    }
+  }
+  const results=await Promise.all([...selections.values()].map(async selection=>({
+    ...selection,rows:PhoneQuota.parse(await client.tool({kind:'quota',...selection})),
+  })))
+  const cards=new Map<string,Card>()
+  const seen=new Set<string>()
+  for(const {routeId,serviceId,model,rows} of results){
+    const route=catalog.routes!.find(r=>r.id===routeId)!
+    const service=catalog.modelServices?.find(m=>m.id===serviceId)?.name ?? route.models?.find(m=>m.serviceId===serviceId)?.serviceName
+    const driver=route.driver ?? routeId
+    const title=[routeName(catalog,routeId),service].filter(Boolean).join(' · ')
+    for(const row of rows){
+      if(row.validUntil<=Date.now())continue
+      const pool=row.family ?? (row.window==='pool' && driver==='agy' && model ?
+        /gemini/i.test(model)?'Gemini':/claude|gpt/i.test(model)?'Claude/GPT':'' : '')
+      const id=JSON.stringify([routeId,serviceId,pool.toLowerCase()])
+      const key=JSON.stringify([id,row.window,...(row.family?[]:[row.remaining,row.resetsAt])])
+      if(seen.has(key))continue
+      seen.add(key)
+      if(!cards.has(id))cards.set(id,{name:pool && pool.toLowerCase()!==driver?title+' · '+pool:title,driver,rows:[]})
+      cards.get(id)!.rows.push(row)
+    }
+  }
+  return [...cards.values()]
+}
+
+export function QuotaScreen({client,back}:{client:Client,back():void}){
+  const [cards,set]=useState<Card[]>([])
+  const [revision,refresh]=useState(0)
+  const [loading,wait]=useState(false)
+  const [error,report]=useState('')
+  const offline=!client.online?'电脑离线，连接后可获取额度':!client.supportsQuota?'请更新电脑端以查看用量与额度':''
+  useEffect(()=>{
+    if(offline)return
+    let live=true
+    wait(true)
+    report('')
+    allQuotas(client).then(value=>{if(live)set(value)},e=>{if(live)report(e.message)}).finally(()=>{if(live)wait(false)})
+    return ()=>{live=false}
+  },[client,offline,client.local.catalog,revision])
+  const reload=()=>refresh(v=>v+1)
+  const message=offline || error || (!cards.length && !loading?'暂无额度记录，请确认电脑端已开启用量扩展并等待同步。':'')
+  return <>
+    <View style={[s.top,{paddingHorizontal:8}]}>
+      <Tap style={s.navButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
+      <Text style={s.navTitle}>用量与额度</Text>
+      <Tap style={s.navButton} accessibilityLabel="刷新额度" disabled={loading} onPress={reload}><Icon name="arrow.clockwise" size={19}/></Tap>
+    </View>
+    <ScrollView contentContainerStyle={{padding:14,gap:12,paddingBottom:48}}
+      refreshControl={<RefreshControl refreshing={loading && !offline} onRefresh={reload}/>}>
+      {message?<Text style={[s.muted,{padding:16,textAlign:'center'}]}>{message}</Text>:cards.map((card,i)=>
+        <View key={i} style={{backgroundColor:colors.surface,borderRadius:10}}><QuotaDetails {...card}/></View>)}
+    </ScrollView>
+  </>
 }

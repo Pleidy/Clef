@@ -20,8 +20,8 @@ export function deleteDirect(direct:Direct,chat:LocalChat){
   Alert.alert('永久删除会话？',chat.title,[{text:'取消',style:'cancel'},{text:'删除',style:'destructive',onPress:()=>direct.remove(chat)}])
 }
 
-export function DirectChat({client,direct,chat,model,choose,mac,settings}:{
-  client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,choose?(id:string):void,mac?():void,settings():void
+export function DirectChat({client,direct,chat,model,selected,choose,mac,settings}:{
+  client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:string,choose?(choice:{id:string,model:string}):void,mac?():void,settings():void
 }){
   const [text,edit]=useState('')
   const [photo,attach]=useState<string>()
@@ -29,13 +29,17 @@ export function DirectChat({client,direct,chat,model,choose,mac,settings}:{
   const input=useRef<React.ComponentRef<typeof TextInput>>(null)
   const position=useRef({}).current
   const safe=useSafeAreaInsets()
+  const selection=chat?.model ?? selected
+  const name=selection && model?.models.includes(selection)?selection:model?.models[0]
   const request=chat && direct.requests.get(chat.id)
   const close=()=>show('')
   const back=()=>direct.open()
   function send(){
     if(!model)return
     Keyboard.dismiss()
-    void direct.send(chat ?? direct.create(model.id),model,text.trim(),photo?[photo]:undefined)
+    const target=chat ?? direct.create(model.id)
+    target.model=name
+    void direct.send(target,model,text.trim(),photo?[photo]:undefined)
     edit('')
     attach(undefined)
   }
@@ -63,12 +67,12 @@ export function DirectChat({client,direct,chat,model,choose,mac,settings}:{
           {m===chat.messages.at(-1) && model && <Tap style={s.tap} onPress={()=>void direct.send(chat,model)}><Text style={s.kicker}>重试</Text></Tap>}
         </View>}
       </View>:<View key={m.id} style={{gap:6}}>
-        <View style={[s.row,{gap:7}]}><Avatar size={26} route={model?.protocol==='anthropic'?'claude':model?.name}/>
-          <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model?model.name+' · '+model.model:'直连模型'}</Text></View>
-        <View style={{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingTop:10,gap:8}}>
+        <View style={[s.row,{gap:7}]}><Avatar size={26} route={model?.protocol==='anthropic-messages'?'claude':model?.name}/>
+          <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model?model.name+' · '+name:'模型服务'}</Text></View>
+        <View style={{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:10,gap:8}}>
           <ReplyBody id={m.id} text={m.text}><Response text={m.text}/></ReplyBody>
-          <ReplyFooter text={m.text} actions={{insert:()=>{edit(t=>[t,m.text].filter(Boolean).join('\n'));input.current?.focus()}}}/>
         </View>
+        <ReplyFooter text={m.text} actions={{insert:()=>{edit(t=>[t,m.text].filter(Boolean).join('\n'));input.current?.focus()}}}/>
       </View>)}
       {request && <Running key="running" label="思考中"/>}
     </Reader>:<>
@@ -83,7 +87,7 @@ export function DirectChat({client,direct,chat,model,choose,mac,settings}:{
     </>}
     <View style={{backgroundColor:colors.rail,paddingBottom:chat?composerInset(safe.bottom):0}}>
       <ComposerCard client={client} id={chat?.id ?? 'direct'} direct input={input} connection={settings}
-        stopDirect={request?()=>request.abort():undefined} disabled={!model || !text.trim() && !photo} send={send}
+        stopDirect={request?()=>request.abort():undefined} disabled={!model?.hasKey || !name || !text.trim() && !photo} send={send}
         field={{value:text,placeholder:'发消息…',onChangeText:edit}}
         attachments={photo && <Pressable accessibilityLabel="移除图片" onPress={()=>attach(undefined)} style={{alignSelf:'flex-start'}}>
           <Image source={{uri:'data:image/jpeg;base64,'+photo}} style={[s.draft,{width:68}]}/>
@@ -91,19 +95,19 @@ export function DirectChat({client,direct,chat,model,choose,mac,settings}:{
         </Pressable>}
         add={<Tap accessibilityLabel="添加图片" style={[s.navButton,{width:34}]} onPress={()=>show('添加图片')}><Icon name="plus.circle" size={28}/></Tap>}>
         <Tap style={[s.model,{gap:5}]} disabled={!!request} onPress={()=>show('选择模型')}>
-          <Text style={s.modelName} numberOfLines={1}>直连模型 · {model?.name ?? '选择模型'}</Text>
+          <Text style={s.modelName} numberOfLines={1}>模型服务 · {name ?? '选择模型'}</Text>
           <Icon name="chevron.right" size={11} color={colors.muted}/>
         </Tap>
       </ComposerCard>
     </View>
     {!!menu && <Sheet title={menu} close={close}>
       {menu==='选择模型'?<>
-        {direct.models.map(m=><Option key={m.id} title={m.name} detail={m.model} selected={model===m} onPress={()=>{
-          if(chat){chat.modelId=m.id;direct.save(chat)}else choose?.(m.id)
+        {direct.models.filter(m=>m.hasKey).flatMap(m=>m.models.map(id=><Option key={m.id+id} title={id} detail={m.name} selected={model===m && name===id} onPress={()=>{
+          if(chat){chat.modelId=m.id;chat.model=id;direct.save(chat)}else choose?.({id:m.id,model:id})
           close()
-        }}/>)}
+        }}/>))}
         {mac && <Option title="Mac 模型" icon="desktopcomputer" next onPress={()=>{close();mac()}}/>}
-        <Option next title="直连模型设置" onPress={()=>{close();settings()}}/>
+        <Option next title="模型服务设置" onPress={()=>{close();settings()}}/>
       </>:menu==='添加图片'?<>
         <Option icon="photo" title="照片" onPress={()=>void pick(false)}/>
         <Option icon="camera" title="拍照" onPress={()=>void pick(true)}/>

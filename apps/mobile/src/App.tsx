@@ -14,6 +14,7 @@ import { DirectChat } from './DirectChat'
 import { ChatTab } from './ChatTab'
 import { ChatList } from './ChatList'
 import { TabBar, type Tab } from './TabBar'
+import { QuotaScreen } from './Quota'
 import { MeTab } from './MeTab'
 import { EphemeralChat, leaveEphemeral } from './EphemeralChat'
 import { CameraView, useCameraPermissions } from 'expo-camera'
@@ -99,6 +100,11 @@ function Screens() {
   const [client] = useState(() => new Client(changed, storage, phoneName(modelName, Constants.deviceName)))
   const [tab,setTab]=useState<Tab>('会话')
   const [direct]=useState(()=>new Direct(changed))
+  const services=client.local.catalog.modelServices
+  useEffect(()=>{
+    if(client.online && client.supportsServices && services)direct.sync(client.current!.host,services)
+  },[services,client.online,direct,client])
+  const [quota,showQuota]=useState(false)
   const [settings,showSettings]=useState(false)
   const [todo,showTodo]=useState(false)
   const [pairMode,setPairMode]=useState(false)
@@ -116,6 +122,7 @@ function Screens() {
       if(target?.session || url.startsWith('clef://pair#') || url.startsWith('clef://web#')){
         if(direct.active)direct.open()
         showSettings(false)
+        showQuota(false)
       }
       if (target?.session) {
         openTools(undefined)
@@ -226,8 +233,8 @@ function Screens() {
   const ephemeral=useCallback(()=>{
     if(client.current)return client.beginEphemeral()
     if(direct.defaultModel)return direct.create(direct.defaultModel.id,true)
-    Alert.alert('临时会话','请先配置直连模型或配对电脑。',[
-      {text:'去配置直连模型',onPress:configure},{text:'去配对电脑',onPress:pair},{text:'取消',style:'cancel'},
+    Alert.alert('临时会话','请先配置模型服务或配对电脑。',[
+      {text:'去配置模型服务',onPress:configure},{text:'去配对电脑',onPress:pair},{text:'取消',style:'cancel'},
     ])
   },[client,direct])
   const previewChat=client.coldPreview
@@ -235,14 +242,15 @@ function Screens() {
   const projectName = selected && (client.local.catalog.projects.find(p=>p.id===selected.projectId)?.name ??
     (selected.temporary ? '临时工作区' : selected.repoName ?? (selected.external ? selected.provider : undefined)))
   const workspace = [projectName, (!client.online || client.computers.length>1 || !projectName) && client.current?.name].filter(Boolean).join(' · ')
-  const branch = client.online && client.branch
+  const subtitle=selected?.external && (selected.provider==='Antigravity' || selected.execution?.routeId==='agy') ?
+    ['Antigravity',selected.execution?.model] : [workspace,client.online && client.branch]
   const safe=useSafeAreaInsets()
   const floating=!!selected && !pairing && !direct.active
   const [top,measureTop]=useState(safe.top+48)
   const [bottom,measureBottom]=useState(0)
   const grouped=!!selected && tasks.length>0 && !parent
   const childrenButton=grouped?<DispatchButton tasks={tasks} open={()=>setPanel(openList(selected.session,tasks))}/>:undefined
-  const side=parent?116:sizes.tap
+  const side=parent?88:sizes.tap
   const parentButton=closedChild && parent ? <Button title="回到主会话" quiet onPress={() => onLink(parent.session)}/> : null
   const composer=parentButton ??
     <Composer childrenButton={childrenButton} connection={()=>showConnection(true)} focusRequest={focusRequest} tools={openTools} key={selected?.session ?? client.ephemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
@@ -269,10 +277,10 @@ function Screens() {
             onPress={()=>selected && openTools({kind:'details',session:selected})}
             style={{flex:1,alignItems:'center',justifyContent:'center',height:44}}>
             <Text numberOfLines={1} style={s.navTitle}>{selected?(client.local.chats?.[selected.session]?.name || selected.title):previewChat?.title ?? '新建聊天'}</Text>
-            {selected && !parent && <Text numberOfLines={1} style={s.project}>{[workspace,branch].filter(Boolean).join(' · ')}</Text>}
+            {selected && !parent && <Text numberOfLines={1} style={s.project}>{subtitle.filter(Boolean).join(' · ')}</Text>}
           </Pressable>
           <View style={{width:side,flexDirection:'row',justifyContent:'flex-end'}}>
-            {parent && <Tap style={[s.tap,{flex:1}]} onPress={()=>onLink(parent.session)}><Text numberOfLines={1} adjustsFontSizeToFit style={[s.caption,{color:colors.blue}]}>回到主会话</Text></Tap>}
+            {parent && <Tap style={s.navButton} accessibilityLabel="回到主会话" onPress={()=>onLink(parent.session)}><Icon name="arrow.turn.up.left"/></Tap>}
             {selected && <Tap accessibilityLabel="会话详情" style={s.navButton} onPress={()=>openTools({kind:'details',session:selected})}><Icon name="ellipsis"/></Tap>}
           </View>
         </View>)}
@@ -298,7 +306,7 @@ function Screens() {
         pair={pair} tools={openTools} connection={()=>showConnection(true)}/>
       <View style={{flex:1,display:tab==='项目'?'flex':'none'}}><ProjectsTab client={client} direct={direct} create={create} go={onLink}/></View>
       <View style={{flex:1,display:tab==='我'?'flex':'none'}}>
-        <MeTab client={client} active={tab==='我' && !chatting} path={path} control={control} pair={pair} settings={configure} modelName={direct.defaultModel?.name}/>
+        <MeTab client={client} quota={()=>showQuota(true)} path={path} control={control} pair={pair} settings={configure} models={direct.models}/>
       </View>
       <TabBar tab={tab} select={setTab} bottom={safe.bottom}/>
       {todo && <View style={[StyleSheet.absoluteFill,s.root]}>
@@ -343,8 +351,9 @@ function Screens() {
         setPanel(undefined)
         client.view(id)
       }}/>}
+    {quota && <View style={[StyleSheet.absoluteFill,s.root,{paddingTop:safe.top}]}><QuotaScreen client={client} back={()=>showQuota(false)}/></View>}
     {settings && <View style={[StyleSheet.absoluteFill,s.root,{paddingTop:safe.top,paddingBottom:safe.bottom}]}>
-      <DirectModelSettings direct={direct} back={()=>showSettings(false)}/>
+      <DirectModelSettings client={client} direct={direct} back={()=>showSettings(false)}/>
     </View>}
   </SafeAreaView>
   </View></ContentClient.Provider></PictureConnection.Provider>

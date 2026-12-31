@@ -167,7 +167,7 @@ export function sessionList(local: Local, summary: PhoneSummary, search: string,
   if(direct)for(const chat of direct.chats){
     if(chat.archived!==archived)continue
     const running=direct.requests.has(chat.id)
-    const provider=direct.models.find(m=>m.id===chat.modelId)?.name ?? '直连模型'
+    const provider=direct.models.find(m=>m.id===chat.modelId)?.name ?? '模型服务'
     rows.push({direct:chat,title:chat.title,at:chat.updatedAt,waiting:false,running,project:'other',
       row:{session:chat.id,title:chat.title,provider,attempt:'',run:'',updatedAt:chat.updatedAt,state:running?'running':'succeeded'}})
   }
@@ -259,8 +259,10 @@ export function homeSections(groups:Section[], mode:ListView['mode'], autoCollap
       collapsed:!recent && !today && autoCollapse && mode!=='none' && !group.pinned && rows.length>3})
   }
   if(idle.some(r=>r.direct))idle.sort((a,b)=>b.at-a.at)
-  if(idle.length)sections.push({key:'idle',name:'空闲会话',rows:idle,collapsed:true})
+  if(idle.length)sections.push({key:'idle',name:'空闲',rows:idle,collapsed:true})
   return sections
 }
+
+export const isExternal=(row:Session)=>!!(row.external || row.discovered)
 
 export const canClassify = (row:Session) => !row.discovered

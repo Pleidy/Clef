@@ -71,22 +71,27 @@ export async function* backwards(fd: FileHandle, size: number, head=Infinity) {
   }
 }
 
-// Discovery polls frequently. Cache only the time, never transcript contents.
-const times = new Map<string, { stamp: string, at: number }>()
+// Discovery polls frequently. Cache only the timestamp and observed model.
+const times = new Map<string, { stamp: string, at: number, model?:string }>()
 export async function lastActivity(driver: Driver, file: string) {
+  return (await lastEntry(driver,file)).at
+}
+export async function lastEntry(driver: Driver, file: string) {
   const info = await stat(file)
   const stamp = [driver, info.ino, info.size, info.mtimeMs, info.ctimeMs].join('/')
   const cached = times.get(file)
-  if (cached?.stamp === stamp) return cached.at
+  if (cached?.stamp === stamp) return cached
   await using fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW)
-  let at = 0
+  let at = 0, model:string|undefined
   for await (const { line } of backwards(fd, info.size)) {
     let row
     try { row = JSON.parse(line.toString()) } catch { continue }
-    at = activityTime(driver, row)
-    if (at) break
+    at ||= activityTime(driver, row)
+    if(driver==='agy' && !model && typeof row?.model==='string')model=row.model.trim() || undefined
+    if (at && (driver!=='agy'||model)) break
   }
   if (times.size >= 4096) times.delete(times.keys().next().value!)
-  times.set(file, { stamp, at })
-  return at
+  const entry={stamp,at,model}
+  times.set(file,entry)
+  return entry
 }

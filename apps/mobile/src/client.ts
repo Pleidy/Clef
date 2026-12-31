@@ -2,7 +2,7 @@ import { ConnectionCoordinator, type Route } from '@clef/client-runtime'
 import * as SecureStore from 'expo-secure-store'
 import { phoneNeeds } from './attention'
 import { reminderId, nearby, PROTOCOL_VERSION, WireFrame, type Decision, type DecisionResult, type Command } from '@clef/contracts'
-import { PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
+import { PHONE_SERVICES_VERSION, PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
 import { b64, randomId } from './crypto'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { utf8ToBytes } from '@noble/hashes/utils.js'
@@ -465,6 +465,7 @@ export class Client {
   }
   get externalSync(){return this.protocol>=PHONE_EXTERNAL_SYNC_VERSION}
   readonly externalUpdates=new Set<(session:string)=>void>()
+  get supportsServices() {return this.protocol>=PHONE_SERVICES_VERSION}
   get supportsQuota() { return this.protocol >= PHONE_QUOTA_VERSION }
   get supportsInsights() { return this.protocol >= PHONE_INSIGHTS_VERSION }
   get turnHistory() { return this.protocol >= 30 }
@@ -487,6 +488,8 @@ export class Client {
   }
   tool(action: PhoneAction, small = false): Promise<any> {
     return new Promise((resolve,reject)=>{
+      if (['saveService','deleteService','pullServiceKey','pushServiceKey'].includes(action.kind) && (!this.supportsServices || !this.canDecide))
+        return reject(Error('请连接新版 Mac 并授予控制权限'))
       if (!this.online || !this.enhanced || action.kind==='quota' && !this.supportsQuota) return reject(Error('请连接电脑后重试。'))
       const prefix = action.kind==='subagents' && action.agent ? 'process/text/' : action.kind==='preview' && small ? 'picture/' : ''
       const request = (this.protocol >= 31 ? prefix : '') + randomId()
@@ -1429,7 +1432,7 @@ export class Client {
         this.historyRequests.get(data.request)?.(data)
       } else if (data.type === 'phone.catalog') {
         if (this.local.project && !data.projects.some(p=>p.id===this.local.project)) this.local.project=undefined
-        this.local.catalog = { projects: data.projects, profiles: data.profiles, routes: data.routes }
+        this.local.catalog = { projects: data.projects, profiles: data.profiles, routes: data.routes, modelServices:data.modelServices }
         if (this.online && data.routes?.length && data.routes.every(r => r.failed === undefined)) {
           this.warmModels()
         }

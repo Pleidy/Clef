@@ -11,6 +11,7 @@ import type { openLedger } from '../../ledger.ts'
 import type { relayClient } from './relay-client/index.ts'
 import { webPairing } from './web.ts'
 import { closeUploads } from './uploads.ts'
+import { settings } from '../../provider-env/settings.ts'
 import { mobilePeer } from './peer.ts'
 
 type State = { host: string, address: string, port: number, devices: PairedDevice[], catalog?: LocalCatalog,
@@ -35,6 +36,16 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
   let root: string | undefined
   const secrets = new Map<string, Buffer>()
   const clients = new Map<WireSession, ReturnType<typeof mobilePeer>>()
+  function serviceStamp(){
+    const config=settings(directory)
+    return JSON.stringify(config.modelServices?.map(s=>[s,config.providerKeys?.[s.id]]))
+  }
+  let services=serviceStamp()
+  function servicesChanged(){
+    services=serviceStamp()
+    for(const peer of clients.values())peer.updateCatalog(state.catalog ?? {projects:[],profiles:[]})
+    for(const notify of ledger.settingsListeners)notify()
+  }
   let revision = 0
   const watchers = new Set<(message: ShellMessage) => void>()
   const browserDevices = () => Object.keys(state.browsers ?? {})
@@ -175,7 +186,7 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
         if (!items.some(p=>p.routeId===routeId)) items.push({routeId})
         persist()
         for (const peer of clients.values()) peer.updateCatalog(state.catalog)
-      }, () => remoteFrame(d.deviceId))
+      }, () => remoteFrame(d.deviceId), {keys,changed:servicesChanged})
       clients.set(link, peer)
       void peer.closed.then(() => clients.delete(link),()=>link.close())
     },
@@ -262,7 +273,9 @@ export async function phoneServer(directory: string, ledger: Ledger, paused: () 
         return list()
       case 'catalog': {
         const catalog = { projects: action.projects, profiles: action.profiles }
-        if (JSON.stringify(catalog) !== JSON.stringify(state.catalog)) {
+        const stamp=serviceStamp()
+        if (stamp!==services || JSON.stringify(catalog) !== JSON.stringify(state.catalog)) {
+          services=stamp
           state.catalog = catalog
           persist()
           for (const peer of clients.values()) peer.updateCatalog(catalog)

@@ -17,14 +17,14 @@ import { buildNumber, productVersion, checkFailure, normalizeAgyExecution } from
 import { nativeDriver, owner, route, settings } from '../../provider-env/settings.ts'
 import { Decision, WireFrame, type Cursor, type MessageBlock } from '@clef/contracts'
 import { encodeFrame, localHost, readLabel, versions, type Json, type WireSession } from '@clef/wire'
-import { PHONE_DELIVERY_VERSION, PHONE_HOST_VERSION, PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_BRANCH_VERSION, PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
+import { PHONE_SERVICES_VERSION, PHONE_DELIVERY_VERSION, PHONE_HOST_VERSION, PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_BRANCH_VERSION, PHONE_CHECKLIST_VERSION, PHONE_MIN_VERSION, PhoneFrame, type LocalCatalog, type PairedDevice, type PhoneCredential, type PhoneRoute, type PhoneSummary } from '@clef/contracts'
 import type { openLedger } from '../../ledger.ts'
 import { actor, decisionItem, isPending } from '../../decisions/wire.ts'
 import { relaySaved } from './relay-client/index.ts'
 import { steers } from './steers.ts'
 import { activity } from './activity.ts'
 import { uploads } from './uploads.ts'
-import { boundModels } from './models.ts'
+import { boundModels, phoneServices, type ServiceSync } from './models.ts'
 import { launcher, task } from './tasks.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
@@ -46,7 +46,7 @@ function deliveredBytes(value: Json) {
 export function mobilePeer(directory: string, ledger: Ledger, link: WireSession, device: PairedDevice,
   credential: () => PhoneCredential, revoke: () => void, catalog: LocalCatalog = { projects: [], profiles: [] }, paired?: (deviceName?: string) => void,
   publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
-  remote?: () => Extract<import('@clef/contracts').PhoneFrame, {type:'phone.remote'}>) {
+  remote?: () => Extract<import('@clef/contracts').PhoneFrame, {type:'phone.remote'}>, services?:ServiceSync) {
   function updateRemote() { if (version && remote) send(remote()) }
   const photos = uploads(directory, device)
   let writing = Promise.resolve()
@@ -94,7 +94,7 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   const checklists = () => version >= PHONE_CHECKLIST_VERSION
   const deliveries = () => version >= PHONE_DELIVERY_VERSION
   const actions = mobileActions(ledger, device, () => !closed, sessions, () => catalog, send, directory, publishProfiles,
-    {media, root:id=>external.has(id) && accessible(id) ? roots.get(id) : undefined},()=>version>=30,checklists,deliveries)
+    {media, root:id=>external.has(id) && accessible(id) ? roots.get(id) : undefined},()=>version>=30,checklists,deliveries,services)
   const history = externalReader(ledger, id => accessible(id) ? external.get(id) : undefined,
     () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images,driver,storage)=>{
       const previous = roots.get(session)
@@ -236,7 +236,11 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
       if (version>=30) await Promise.all(roots.map(async row=>{
         if (!row.external)return
         const source=sources.get(row.session)
-        if(source?.driver==='agy' && source.title)row.title=source.title
+        if(source?.driver==='agy'){
+          if(source.title)row.title=source.title
+          const model=ledger.admin.feed.model(row.session)
+          if(model)row.execution={routeId:'agy',model}
+        }
         row.updatedAt=source?.updatedAt
         row.state=source?.running ? 'running' : await ledger.admin.externalState(row.session)
         if(source?.running===false && row.state==='running')row.state=undefined
@@ -593,7 +597,9 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
   function announce() {
     clearTimeout(announceTimer)
     announceTimer=undefined
-    if (version) send({ type: 'phone.catalog', routes: catalog.routes?.map(route => ({ ...route,
+    if (version) send({ type: 'phone.catalog',
+      ...(version>=PHONE_SERVICES_VERSION && {modelServices:phoneServices(config)}),
+      routes: catalog.routes?.map(route => ({ ...route,
         driver: version === 21 && route.driver === 'gemini' ? undefined : route.driver,
         models: route.models?.map(m => ({ ...m, serviceName: config.modelServices?.find(s => s.id === m.serviceId)?.name })) })), profiles: catalog.profiles,
       // v21/22 reject the entire catalog for an unknown policy. Only the
@@ -608,9 +614,10 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     if (version && typeof raw === 'object' && raw && 'type' in raw && String(raw.type).startsWith('phone.')) {
       const message = PhoneFrame.parse(raw)
       if (message.type === 'phone.action') {
+        if (version<PHONE_SERVICES_VERSION && ['saveService','deleteService','pullServiceKey','pushServiceKey'].includes(message.action.kind))return
         if (message.action.kind === 'quota' && version < PHONE_QUOTA_VERSION) return
         if (version < 28 && (['queueDraft','preview','paths','subagents'].includes(message.action.kind) || message.action.kind==='diff' && message.action.path)) return
-        void actions(message).catch(() => link.close())
+        void actions(message,version).catch(() => link.close())
         return
       }
       if (message.type === 'phone.organize') {

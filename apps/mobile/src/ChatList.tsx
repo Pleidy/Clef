@@ -2,7 +2,7 @@ import type { Direct } from './direct'
 import { deleteDirect } from './DirectChat'
 import { confirmDelete } from './delete'
 import { useCallback, useEffect, useRef, useState, useMemo, useDeferredValue } from 'react'
-import { Alert, Keyboard, PanResponder, ScrollView, useWindowDimensions, StyleSheet, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
+import { ActivityIndicator, Alert, Keyboard, PanResponder, ScrollView, useWindowDimensions, StyleSheet, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import type { SearchHit } from '@clef/contracts'
 import { SearchHits } from './SearchHits'
@@ -16,14 +16,14 @@ import { Option, Sheet, MenuItem, MenuBreak, anchorAt, type Anchor } from './She
 import { Avatar } from './Avatar'
 import { Receipt } from './Outgoing'
 import { computerName } from './transport'
-import { groupHits, activityLabel, canClassify, filters, homeSections, calendar, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
+import { groupHits, activityLabel, canClassify, isExternal, filters, homeSections, calendar, moveChat, sessionList, type ListChat, type ListView, type Section } from './session-list'
 
 type GroupEntry = { group: Section, chat?: ListChat, snippets?:SearchHit[] }
 type Entry = GroupEntry | { heading: string } | { hits: SearchHit[], title: string }
 const headingStyle = { fontSize: 13, fontWeight: '600' as const, color: colors.muted, lineHeight: 19 }
 const rowHeight = sizes.drawerRow
 
-export type Scope={title:string,project?:string,group?:string,archived?:boolean,editing?:boolean,temporary?:boolean,discovered?:boolean}
+export type Scope={title:string,project?:string,group?:string,archived?:boolean,editing?:boolean,temporary?:boolean,external?:boolean}
 type Props={
   client:Client, scope?:Scope, back?():void, go(id:string,turn?:string):void, create?(project?:string):void,
   direct:Direct, pending?:number,todo?():void,ephemeral?():void,path?:string, connection?():void
@@ -118,7 +118,7 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
     if (group.collapsed || group.name && !searching && !group.pinned && mode!=='none' && (!scope || editing))list.push({group})
     if (!group.collapsed) for (const chat of group.rows) {
       if(scope?.project && (chat.project!==scope.project || chat.row.discovered))continue
-      if(scope?.discovered && !chat.row.discovered)continue
+      if(scope?.external && !isExternal(chat.row))continue
       if(scope?.temporary && !chat.row.temporary)continue
       const snippets=bySession.get(chat.row.session)?.filter(h=>h.source!=='title')
       list.push({ group, chat, snippets })
@@ -212,12 +212,16 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
     const divider=next && 'group' in next && next.group===group
     if(!chat && !group.collapsed)return <Text style={[s.caption,{paddingLeft:16,lineHeight:26}]}>{group.name} · {group.rows.length}</Text>
     const latest=chat ?? group.rows.reduce((a,b)=>a.at>=b.at?a:b)
-    const {session,external}=latest.row
+    const {session}=latest.row
+    const external=isExternal(latest.row)
     const phone=chat?.direct
     const idle=!chat && group.key==='idle'
     const pinned=phone?.pinned ?? !!chats[session]?.pinned
     const title=chat?.title ?? group.name
-    const subtitle=[!chat && latest.title,latest.direct?.messages.at(-1)?.text || activityLabel(latest),chat && projects.find(p=>p.id===latest.row.projectId)?.name].filter(Boolean).join(' · ')
+    const running=chat?chat.running:group.rows.some(r=>r.running)
+    const activity=activityLabel(latest)
+    const summaryText=latest.direct?.messages.at(-1)?.text || (/^(运行中|进行中|已完成|已结束)$/.test(activity)?latest.row.execution?.model:activity)
+    const subtitle=[!chat && latest.title,summaryText,chat && projects.find(p=>p.id===latest.row.projectId)?.name].filter(Boolean).join(' · ')
     const options = (event?:GestureResponderEvent) => {
       if(phone)return deleteDirect(direct,phone)
       setAnchor(event ? anchorAt(event) : undefined)
@@ -237,13 +241,17 @@ export function ChatList({client,direct,scope,back,go,create,path,connection,pen
         <View style={{flex:1,height:rowHeight,gap:4,justifyContent:'center',paddingRight:16,borderColor:colors.line,borderBottomWidth:divider ? .5 : 0}}>
           <View style={[s.row,{gap:6}]}>
             <Text numberOfLines={1} style={[s.text,{flexShrink:1,fontSize:16.5,lineHeight:23,fontWeight:'500'}]}>{title}</Text>
+            {idle?<Text style={[s.caption,{marginLeft:'auto'}]}>{group.rows.length} 个会话</Text>:<>
             <Text numberOfLines={1} style={s.badge}>
               {chat?phone?'直连':external?'外部':getProvider(chat.row):group.rows.length+' 个会话'}
             </Text>
-            <Text style={[s.time,{marginLeft:'auto',color:colors.dim}]}>{calendar(latest.at,now).stamp}</Text>
+            <Text style={[s.time,{marginLeft:'auto',color:colors.dim}]}>{calendar(latest.at,now).stamp}</Text></>}
             {!chat && <Icon name="chevron.right" size={12} color={colors.muted}/>}
           </View>
-          <Text style={{fontSize:13.5,lineHeight:19,color:colors.subtitle}} numberOfLines={1}>{subtitle}</Text>
+          <View style={[s.row,{gap:5,height:19}]}>
+            {running && <ActivityIndicator accessibilityLabel="运行中" size="small" color={colors.green} style={{width:16,transform:[{scale:.75}]}}/>}
+            <Text style={{flex:1,fontSize:13.5,lineHeight:19,color:colors.subtitle}} numberOfLines={1}>{subtitle}</Text>
+          </View>
         </View>
       </Pressable>
       {editing && chat && changeable && group.rows.length>1 && grip(group,chat)}

@@ -21,6 +21,7 @@ it('selects the correct shared pool and rejects stale, invalid or ambiguous wind
   expect(selectQuota(rows,'agy','claude-sonnet',now)).toEqual([
     {window:'pool',remaining:0,resetsAt:null,validUntil:now+86400000}])
   expect(selectQuota(rows,'agy','gemini-pro',now)[0].remaining).toBe(100)
+  expect(selectQuota(rows,'agy','gemini-pro',now,'agy',true)[0].family).toBe('Gemini')
   expect(selectQuota(rows,'agy',undefined,now)).toEqual([])
   for(const invalid of [{usedPercent:null},{usedPercent:-1},{usedPercent:110},{updatedAt:now-86400000},
     {resetsAt:now},{family:'some-other-model'}])

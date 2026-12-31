@@ -10,7 +10,7 @@ import { continuation, nativeParents } from '../delete.ts'
 type Frame=Extract<ShellMessage,{type:'desktop.external'}>
 type Row=Frame['rows'][number]
 type Driver=Row['driver']
-type Source={row:Row,path:string,stamp:string,watcher?:FSWatcher,reading?:boolean,dirty?:boolean}
+type Source={row:Row,model?:string,path:string,stamp:string,watcher?:FSWatcher,reading?:boolean,dirty?:boolean}
 const drivers:Record<string,Driver>={'Claude Code':'claude',Codex:'codex',Antigravity:'agy','Gemini CLI':'gemini'}
 
 // One watcher per resolved master, shared by all clients. Only the provider resolver
@@ -119,11 +119,12 @@ export function externalFeed(read:()=>State, history:(driver:Driver)=>ReturnType
     if(discovered.has(row.session))discovered.set(row.session,title)
     publish()
   }
-  function observe(session:string,driver:Driver,path:string,stamp:string,updatedAt:number,title?:string) {
+  function observe(session:string,driver:Driver,path:string,stamp:string,updatedAt:number,title?:string,model?:string) {
     if(!listeners.size || !session || !Number.isSafeInteger(updatedAt) || updatedAt<0)return
     const old=sources.get(session)
     if(old?.path===path){
       rename(old.row,title)
+      if(old.model!==model){old.model=model;publish(session)}
       if(old.stamp!==stamp){wake();void probe(old)}
       else if(old.row.updatedAt!==updatedAt){
         wake()
@@ -134,7 +135,7 @@ export function externalFeed(read:()=>State, history:(driver:Driver)=>ReturnType
     }
     wake()
     old?.watcher?.close()
-    const source:Source={path,stamp,row:{session,driver,updatedAt,title}}
+    const source:Source={path,stamp,model,row:{session,driver,updatedAt,title}}
     if(title && discovered.has(session))discovered.set(session,title)
     sources.set(session,source)
     if(driver==='agy')watchSummaries(resolve(path,'../../../..'))
@@ -295,7 +296,7 @@ export function externalFeed(read:()=>State, history:(driver:Driver)=>ReturnType
     activeUntil=0
     previous='[]'
   }
-  return {observe,publish,refresh,stop,snapshot,isDiscovered:(id:string)=>discovered.has(id),subscribe(listener:(frame:Frame)=>void){
+  return {observe,publish,refresh,stop,snapshot,model:(id:string)=>sources.get(id)?.model,isDiscovered:(id:string)=>discovered.has(id),subscribe(listener:(frame:Frame)=>void){
     listeners.add(listener)
     if(listeners.size===1)start()
     listener(snapshot())

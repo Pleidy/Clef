@@ -5,7 +5,7 @@ import { PhoneQuota, type UsageReport } from '@clef/contracts'
 type Sample = Pick<UsageReport['quotas'][number],'routeId'|'family'|'window'|'usedPercent'|'resetsAt'|'updatedAt'>
 
 // Match the model first, then its known shared pool. Never borrow a different model's quota.
-export function selectQuota(rows:Sample[], routeId:string, model:string|undefined, now:number,driver?:string):PhoneQuota {
+export function selectQuota(rows:Sample[], routeId:string, model:string|undefined, now:number,driver?:string,detailed=false):PhoneQuota {
   const selected=model?.trim().toLowerCase()
   const pool=routeId==='agy' && selected ?
     /gemini/.test(selected)?'gemini':/claude|gpt/.test(selected)?'claude/gpt':undefined : undefined
@@ -19,18 +19,21 @@ export function selectQuota(rows:Sample[], routeId:string, model:string|undefine
     const used=q.usedPercent
     const validUntil=Math.min(q.updatedAt+86400000,q.resetsAt??Infinity)
     if(used==null || !Number.isFinite(used) || used<0 || used>100 || q.updatedAt>now+60000 || validUntil<=now)continue
-    result.push({window,remaining:(1000-Math.round(used*10))/10,resetsAt:q.resetsAt,validUntil})
+    result.push({window,remaining:(1000-Math.round(used*10))/10,resetsAt:q.resetsAt,validUntil,...(detailed && {family:q.family})})
   }
   return result
 }
 
-export async function quotas(directory:string, routeId:string, model?:string, driver?:string):Promise<PhoneQuota>{
+export async function quotas(directory:string, routeId:string, model?:string, driver?:string,detailed=false):Promise<PhoneQuota>{
+  const state=await readFile(join(directory,'extensions.json'),'utf8').then(JSON.parse).catch(()=>undefined)
+  if(!state?.enabled.usage){
+    if(detailed)throw Error('电脑端未开启用量扩展，请在电脑上启用后刷新。')
+    return []
+  }
   try{
     const file=join(directory,'quota-windows.json')
     if((await stat(file)).size>256*1024)return []
     const rows=JSON.parse(await readFile(file,'utf8'))
-    const state=JSON.parse(await readFile(join(directory,'extensions.json'),'utf8'))
-    if(!state.enabled.usage)return []
-    return PhoneQuota.parse(selectQuota(rows,routeId,model,Date.now(),driver))
+    return PhoneQuota.parse(selectQuota(rows,routeId,model,Date.now(),driver,detailed))
   }catch{return []}
 }

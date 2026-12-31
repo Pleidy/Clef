@@ -21,8 +21,8 @@ function Choice({ label, icon, selected, detail, expanded, onPress }: {
   </Pressable>
 }
 
-export function ViewOptions({ view, setView, edit, manage, collapse, toggle, archive }: {
-  collapse:boolean,toggle(value:boolean):void,archive():void
+export function ViewOptions({ view, setView, edit, manage, collapse, toggle }: {
+  collapse:boolean,toggle(value:boolean):void
   view: ListView, setView(change: Partial<ListView>): void, edit?: () => void, manage(): void
 }) {
   const locked = view.mode === 'time' || view.mode === 'status'
@@ -62,8 +62,6 @@ export function ViewOptions({ view, setView, edit, manage, collapse, toggle, arc
         <View style={styles.divider}/>
       </>}
       <Choice icon="folder" label="管理项目与自定义分组" onPress={manage}/>
-      <View style={styles.divider}/>
-      <Choice icon="archivebox" label="已归档会话" onPress={archive}/>
     </View>
   </>
 }

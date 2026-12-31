@@ -15,8 +15,8 @@ export function ChatTab({active,client,direct,settings,pair,tools,connection}:{
   active:boolean,client:Client,direct:Direct,settings():void,pair():void,tools(page:ToolsPage):void,connection():void
 }){
   const [mode,set]=useState<'Chat'|'Task'>('Chat')
-  const [choice,choose]=useState<string>()
-  const model=choice==='mac'?undefined:direct.models.find(m=>m.id===choice) ?? direct.defaultModel
+  const [choice,choose]=useState<'mac'|{id:string,model:string}>()
+  const model=choice==='mac'?undefined:direct.models.find(m=>m.id===choice?.id && m.hasKey) ?? direct.defaultModel
   const chat=mode==='Chat'
   const safe=useSafeAreaInsets()
   if(!active)return null
@@ -30,14 +30,14 @@ export function ChatTab({active,client,direct,settings,pair,tools,connection}:{
         </Pressable>)}
       </View>
     </View>
-    {chat && model?<DirectChat client={client} direct={direct} model={model} choose={choose}
+    {chat && model?<DirectChat client={client} direct={direct} model={model} selected={choice!=='mac'?choice?.model:undefined} choose={choose}
       mac={client.online?()=>choose('mac'):undefined} settings={settings}/>:
       (chat?client.online:client.current)?<Composer key={mode} inTab lightChat={chat} client={client} connection={connection} tools={tools}
-        directChoices={chat && direct.models.map(m=><Option key={m.id} title={'直连模型 · '+m.name} onPress={()=>choose(m.id)}/>)}/>:
+        directChoices={chat && direct.models.filter(m=>m.hasKey).flatMap(m=>m.models.map(model=><Option key={m.id+model} title={model} detail={'模型服务 · '+m.name} onPress={()=>choose({id:m.id,model})}/>))}/>:
         <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:16}}>
-          <Text style={s.muted}>{chat?'使用直连模型，或连接电脑开始聊天':'配对电脑后即可选择项目并执行任务'}</Text>
-          {chat && <Button title="去配置直连模型" onPress={()=>{choose(undefined);settings()}}/>}
-          {chat && choice==='mac' && direct.defaultModel && <Button title="使用直连模型" onPress={()=>choose(undefined)}/>}
+          <Text style={s.muted}>{chat?'使用模型服务，或连接电脑开始聊天':'配对电脑后即可选择项目并执行任务'}</Text>
+          {chat && <Button title="去配置模型服务" onPress={()=>{choose(undefined);settings()}}/>}
+          {chat && choice==='mac' && direct.defaultModel && <Button title="使用模型服务" onPress={()=>choose(undefined)}/>}
           <Button quiet={chat} title={client.current?'连接电脑':'去配对电脑'} onPress={client.current?connection:pair}/>
         </View>}
   </KeyboardPadding>
