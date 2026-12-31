@@ -1,4 +1,4 @@
-import { saveService, deleteService } from '@clef/provider-admin'
+import { saveService, deleteService } from '@clef/provider-admin/services'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { ApiProtocol, Driver, Execution, supportsProtocol as compatible } from '@clef/contracts'
