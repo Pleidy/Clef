@@ -3,13 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { Sheet, MenuItem } from '../src/Sheet'
 import { AttachmentMenu, MessageActions } from '../src/ChatMenus'
+import { GitBranches } from '../src/GitBranches'
 import { ChatTools } from '../src/ChatTools'
 import { colors } from '../src/theme'
 
 const controls=new Map()
 let fontScale
 vi.mock('react-native',()=>({
-  DynamicColorIOS:({light})=>light,StyleSheet:{},Animated:{Value:class {}},PanResponder:{create:()=>({})},
+  DynamicColorIOS:({light})=>light,StyleSheet:{create:s=>s},Animated:{Value:class {}},PanResponder:{create:()=>({})},
   Modal:({children})=>children,ScrollView:({children,horizontal})=>createElement('div',{'data-horizontal':horizontal},children),
   useWindowDimensions:()=>({width:390,height:844,fontScale}),
   View:({children})=>createElement('div',null,children),
@@ -22,7 +23,7 @@ vi.mock('react-native',()=>({
 vi.mock('../src/ui',()=>({s:{},Glass:({children})=>children,Icon:({name,color})=>createElement('i',{'data-icon':name,style:{color}})}))
 vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({top:47,left:0,right:0,bottom:34})}))
 vi.mock('../src/Motion',()=>({useEffects:()=>({}),useDismissal:()=>({dismiss:next=>next()})}))
-vi.mock('../src/MessageTools',()=>({}))
+vi.mock('../src/MessageTools',()=>({Copy:({label})=>label}))
 vi.mock('../src/client',()=>({}))
 vi.mock('../src/crypto',()=>({}))
 vi.mock('../src/FileChanges',()=>({}))
@@ -69,6 +70,13 @@ it('keeps a horizontal capsule with short labels, accessible names and destructi
   expect(html).toMatch(/>复制<.*>选字<.*>填入<.*>回退</)
   expect(html).toContain(colors.red)
   expect(press).not.toHaveBeenCalled()
+})
+
+it('keeps branch copy and the upgrade hint without write controls on a legacy Mac',()=>{
+  const client={online:true,branch:'feature/v9',supportsGit:false,canDecide:true}
+  const html=renderToStaticMarkup(createElement(GitBranches,{client,session:'s'}))
+  expect(html).toMatch(/feature\/v9.*复制分支名.*请升级电脑端/)
+  expect(html).not.toMatch(/推送|拉取|新建分支/)
 })
 
 function turnMenu({session={},access='control',text='重新设计',decisions=[]}={}) {

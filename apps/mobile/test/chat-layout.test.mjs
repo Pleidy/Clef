@@ -2,7 +2,7 @@ import { createElement as h, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import { EmptyState } from '../src/ui'
-import { Prompt, ReplyBody } from '../src/MessageTools'
+import { Prompt, ReplyBody, ReplyFooter } from '../src/MessageTools'
 import { Reader, useDisclosure } from '../src/Reader'
 import { Process } from '../src/Process'
 
@@ -16,14 +16,17 @@ vi.mock('react-native',()=>({
     return h('div',{'data-fade':s?.backgroundImage,'data-width':s?.width,'data-max':s?.maxWidth,'data-align':s?.alignItems,'data-pad':s?.paddingVertical},children)
   },
   Text:({children,numberOfLines})=>h('span',{'data-lines':numberOfLines},children),
-  Pressable:({children})=>h('button',null,children),
+  Pressable:({children,style,onPress,accessible})=>h('button',{
+    'data-card':accessible===false?String(!!onPress):undefined,
+    'data-width':Array.isArray(style)?Object.assign({},...style).width:style?.width,
+  },children),
 }))
 vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({left:47,right:47})}))
 vi.mock('@shopify/flash-list',()=>({FlashList:({data})=>data.map(item=>item.node)}))
 vi.mock('expo',()=>({}))
 vi.mock('expo-glass-effect',()=>({isGlassEffectAPIAvailable:()=>false}))
 vi.mock('expo-blur',()=>({}))
-vi.mock('expo-symbols',()=>({SymbolView:({name})=>h('i',null,name)}))
+vi.mock('expo-symbols',()=>({SymbolView:({name,weight,size})=>h('i',{'data-weight':weight,'data-size':size},name)}))
 vi.mock('../src/Motion',()=>({useEffects:()=>({})}))
 vi.mock('../src/Avatar',()=>({Avatar:({user,size})=>user?'user'+size:null}))
 vi.mock('../src/ChatMenus',()=>({}))
@@ -46,8 +49,20 @@ it('uses the same landscape safe width and scaled ten-line limit for prompts and
   expect(ten).not.toContain('展开全文')
   const long=render('字'.repeat(351))
   expect(long).toContain('data-lines="10"')
-  expect(long).toContain('linear-gradient(to bottom, #FFFFFF00, #FFFFFF)')
+  expect(long).not.toContain('linear-gradient')
+  expect(long).toContain('data-card="true"')
+  expect(long).toMatch(/\.\.\..*展开全文.*chevron\.right/)
+  expect(ten).toContain('data-card="false"')
   expect(long.match(/展开全文/g)).toHaveLength(2)
+})
+
+it('places compact semibold actions before the completion time outside the reply',()=>{
+  const when=new Date()
+  when.setHours(9,4)
+  const footer=renderToStaticMarkup(h(ReplyFooter,{text:'完成',endedAt:when.getTime()}))
+  expect(footer.match(/data-weight="semibold" data-size="17"/g)).toHaveLength(2)
+  expect(footer).toMatch(/doc\.on\.doc.*textformat.*09:04/)
+  expect(footer).not.toMatch(/展开全文|收起|ellipsis/)
 })
 
 it('keeps a just-finished live reply expanded without expanding paged history',()=>{
@@ -61,7 +76,9 @@ it('keeps a just-finished live reply expanded without expanding paged history',(
   const render=historical=>renderToStaticMarkup(h(Reader,{position:{},latest:'a'},h(Finish,{historical,key:'a'})))
   const current=render(false)
   expect(current).toContain('data-width="726"')
-  expect(current).toContain('收起')
+  expect(current).toContain('data-card="false"')
+  expect(current).toMatch(/收起.*chevron\.up/)
+  expect(current).not.toContain('...')
   expect(render(true)).toContain('展开全文')
 })
 

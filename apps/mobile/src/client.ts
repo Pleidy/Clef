@@ -2,7 +2,7 @@ import { ConnectionCoordinator, type Route } from '@clef/client-runtime'
 import * as SecureStore from 'expo-secure-store'
 import { phoneNeeds } from './attention'
 import { reminderId, nearby, PROTOCOL_VERSION, WireFrame, type Decision, type DecisionResult, type Command } from '@clef/contracts'
-import { PHONE_SERVICES_VERSION, PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
+import { PHONE_GIT_VERSION, PHONE_SERVICES_VERSION, PHONE_EXTERNAL_SYNC_VERSION, PHONE_QUOTA_VERSION, PHONE_INSIGHTS_VERSION, PHONE_TOOLS_VERSION, type PhoneActivity, type PhoneAction, PHONE_LIST_VERSION, type ListPatch, type PhoneExternal, PHONE_CHILD_ASSETS_VERSION, PHONE_MIN_VERSION, RelayGrant, PhoneFrame, type PairedDevice, type PhoneSummary } from '@clef/contracts'
 import { b64, randomId } from './crypto'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { utf8ToBytes } from '@noble/hashes/utils.js'
@@ -455,6 +455,7 @@ export class Client {
   }
   get externalSync(){return this.protocol>=PHONE_EXTERNAL_SYNC_VERSION}
   readonly externalUpdates=new Set<(session:string)=>void>()
+  get supportsGit() {return this.protocol>=PHONE_GIT_VERSION}
   get supportsServices() {return this.protocol>=PHONE_SERVICES_VERSION}
   get supportsQuota() { return this.protocol >= PHONE_QUOTA_VERSION }
   get supportsInsights() { return this.protocol >= PHONE_INSIGHTS_VERSION }
@@ -478,6 +479,7 @@ export class Client {
   }
   tool(action: PhoneAction, small = false): Promise<any> {
     return new Promise((resolve,reject)=>{
+      if (action.kind.startsWith('git') && !this.supportsGit) return reject(Error('请升级电脑端后管理 Git 分支'))
       if (['saveService','deleteService','pullServiceKey','pushServiceKey'].includes(action.kind) && (!this.supportsServices || !this.canDecide))
         return reject(Error('请连接新版 Mac 并授予控制权限'))
       if (!this.online || !this.enhanced || action.kind==='quota' && !this.supportsQuota) return reject(Error('请连接电脑后重试。'))
@@ -507,6 +509,10 @@ export class Client {
             const chat = this.local.chats?.[action.session]
             if (chat) delete chat.name
             this.persist()
+          }
+          if (action.kind==='gitStatus' && this.selected===action.session && this.branch!==value.branch) {
+            this.branch=value.branch
+            this.changed()
           }
           if (action.kind === 'subagents' && value.turns) attachProcesses(value.turns,value)
           resolve(value)
@@ -1426,7 +1432,8 @@ export class Client {
           this.warmModels()
         }
         this.scheduleSave()
-      } else if (data.type === 'phone.branch' && data.subscriptionId === this.subscription) {
+      } else if (data.type === 'phone.branch' && (data.subscriptionId === this.subscription ||
+          !this.subscription && data.subscriptionId === this.selected)) {
         this.branch = data.branch
       } else if (data.type === 'phone.queue' && data.subscriptionId === this.subscription && this.timeline) {
         queue.push(...data.messages)

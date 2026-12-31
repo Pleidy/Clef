@@ -275,7 +275,7 @@ it('uses the original history cursor after filtering and keeps the latest output
   expect(Buffer.byteLength(JSON.stringify(page.messages.map((m:{outputs:unknown})=>m.outputs)))).toBeLessThanOrEqual(65536)
 })
 
-it('negotiates v21 through v39 per peer while keeping Gemini child sessions visible', async () => {
+it('negotiates v21 through v40 per peer while keeping Gemini child sessions visible', async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-phone-'))
   const ledger = await openLedger(dir.path)
   const state = ledger.desktopState()
@@ -299,7 +299,7 @@ it('negotiates v21 through v39 per peer while keeping Gemini child sessions visi
       activity:'commandExecution', stoppedBy:'master', repeatedCommand:{command:'pwd',times:8}, quotaPause:{auto:true,resetsAt:1000},
     })
     expect(versions).toEqual({ min: PROTOCOL_VERSION, max: PROTOCOL_VERSION })
-    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39]) {
+    for (const max of [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40]) {
       const closed = Promise.withResolvers<void>()
       const sent: Json[] = []
       const peer = mobilePeer(dir.path, ledger, { closed: closed.promise, close: closed.resolve, send: frame => sent.push(frame) },

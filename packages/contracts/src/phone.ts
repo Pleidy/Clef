@@ -38,6 +38,7 @@ export const PHONE_ASSET_VERSION = 13
 export const PHONE_CHILD_ASSETS_VERSION = 14
 export const PHONE_TOOLS_VERSION = 16
 export const PHONE_HOST_VERSION = 36
+export const PHONE_GIT_VERSION = 40
 export const PHONE_SERVICES_VERSION = 39
 export const PHONE_DELIVERY_VERSION = 38
 export const PHONE_EXTERNAL_SYNC_VERSION = 35
@@ -84,7 +85,17 @@ export const PhoneService = z.strictObject({
   credentialType: z.enum(['api-key','bearer']), models: z.array(z.string().trim().min(1)),
 })
 export type PhoneService = z.infer<typeof PhoneService>
+export const PhoneGitStatus = z.strictObject({
+  branch: id.optional(), detached: z.boolean(), upstream: id.optional(), ahead: count, behind: count,
+  changes: count, local: z.array(id), remote: z.array(id), managed: z.boolean(), busy: z.boolean(),
+  readable: z.boolean(), writable: z.boolean(),
+})
+export type PhoneGitStatus = z.infer<typeof PhoneGitStatus>
 export const PhoneAction = z.discriminatedUnion('kind', [
+  z.strictObject({kind:z.literal('gitStatus'), ...sid}),
+  z.strictObject({kind:z.literal('gitSwitch'), ...sid, branch:id, remote:z.boolean().optional()}),
+  z.strictObject({kind:z.enum(['gitCreateBranch','gitMerge','gitDeleteBranch']), ...sid, branch:id}),
+  z.strictObject({kind:z.enum(['gitPull','gitPush']), ...sid}),
   z.strictObject({kind:z.literal('saveService'), service:PhoneService}),
   z.strictObject({kind:z.literal('deleteService'), id:PhoneService.shape.id}),
   z.strictObject({kind:z.literal('pullServiceKey'), id:PhoneService.shape.id, baseUrl:PhoneService.shape.baseUrl}),
@@ -112,6 +123,7 @@ export const PhoneAction = z.discriminatedUnion('kind', [
   z.strictObject({kind: z.literal('delegate'), ...sid, attempt: id, jobs: z.array(mobileJob).min(1).max(12)}),
 ])
 export type PhoneAction = z.infer<typeof PhoneAction>
+export type PhoneGitAction = Extract<PhoneAction,{kind:`git${string}`}>
 export const PHONE_LIST_VERSION = 15
 
 export const ListPatch = z.strictObject({

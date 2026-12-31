@@ -1,6 +1,6 @@
 import { basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Command, FeatureProgress, Receipt } from '@clef/contracts'
+import type { Command, FeatureProgress, PhoneGitAction, Receipt } from '@clef/contracts'
 import { checkout, type Change, type Effect, type State, type Transition } from '@clef/orchestrator'
 import type { Commit, Projection, Store } from '@clef/store'
 import type { Json } from '@clef/wire'
@@ -32,10 +32,10 @@ export function featureJobs(store: Store, read: () => State, now: () => number, 
   const locks = new Map<string, Promise<void>>()
   const running = new Set<string>()
 
-  function schedule(operationId: string, body: Command['body'], lock: string | undefined, run: Run): Plan {
+  function schedule(operationId: string, body: Command['body'] | PhoneGitAction, lock: string | undefined, run: Run): Plan {
     if (lock && locks.has(lock)) return reject('workspace-busy')
     const ref = featureRef()
-    const sessionId = 'sessionId' in body && body.sessionId || ''
+    const sessionId = 'sessionId' in body && body.sessionId || 'session' in body && body.session || ''
     const commit: Commit = { operationId, content: body, target: sessionId, events: [],
       outbox: [{ id: ref, payload: body }], claimEffectId: ref,
       projections: [{ key: ref, state: { state: 'pending' } }] }

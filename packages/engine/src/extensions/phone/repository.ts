@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 
 // Only inspect engine-resolved workspaces. No renderer-supplied paths,
 // Git processes or repository configuration are needed to find the checkout.
-async function repository(project: string) {
+export async function repository(project: string) {
   let folder = await realpath(project)
   while (folder !== dirname(folder)) {
     const marker = join(folder, '.git')

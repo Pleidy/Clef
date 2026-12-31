@@ -632,7 +632,7 @@ export async function openLedger(directory: string, keys?: ProviderKeys, service
   }
 
   return {
-    store, prefs, aliases, settingsListeners, projectRemoved, deliveryBySeq, sequences, serial, command, lookup, listeners, unread, item, desktop, admin, files, track,
+    store, jobs: features, prefs, aliases, settingsListeners, projectRemoved, deliveryBySeq, sequences, serial, command, lookup, listeners, unread, item, desktop, admin, files, track,
     async attachmentRefs(turnId: string) {
       const ref = await store.projection('attachments/' + turnId)
       return Array.isArray(ref?.state) ? ref.state.filter((v): v is string => typeof v === 'string') : []

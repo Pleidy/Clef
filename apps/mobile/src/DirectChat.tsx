@@ -70,10 +70,8 @@ export function DirectChat({client,direct,chat,model,selected,choose,mac,setting
       </View>:<View key={m.id} style={{gap:6}}>
         <View style={[s.row,{gap:7}]}><Avatar size={26} route={model?.protocol==='anthropic-messages'?'claude':model?.name}/>
           <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model?model.name+' · '+name:'模型服务'}</Text></View>
-        <View style={{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:10,gap:8}}>
-          <ReplyBody id={m.id} text={m.text} defaultExpanded={!history.has(m.id)}><Response text={m.text}/></ReplyBody>
-        </View>
-        <ReplyFooter text={m.text} actions={{insert:()=>{edit(t=>[t,m.text].filter(Boolean).join('\n'));input.current?.focus()}}}/>
+        <ReplyBody id={m.id} text={m.text} defaultExpanded={!history.has(m.id)}><Response text={m.text}/></ReplyBody>
+        <ReplyFooter text={m.text} endedAt={m.createdAt} actions={{insert:()=>{edit(t=>[t,m.text].filter(Boolean).join('\n'));input.current?.focus()}}}/>
       </View>)}
       {request && <Running key="running" label="思考中"/>}
     </Reader>:<>

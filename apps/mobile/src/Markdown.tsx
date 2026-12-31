@@ -6,7 +6,7 @@ import { CodeLines } from './Syntax'
 import { AnswerAssets, BodyImage, FileLinks, FileText, MessageLink } from './FileLinks'
 import { fileTarget, inlinePath, messageParts, messageLink, parseMessage, tableWidths } from './reading'
 import { fileSections } from './layout'
-import { LocalFile, Copy, useMessageMenu, messageActions, type MessageMenu } from './MessageTools'
+import { ExpandReply, LocalFile, Copy, useMessageMenu, messageActions, type MessageMenu } from './MessageTools'
 import { useDisclosure } from './Reader'
 import { colors } from './theme'
 import { Icon, s, type SymbolName } from './ui'
@@ -138,7 +138,7 @@ function Table({ table, onLink }: { table: Tokens.Table; onLink?: Link }) {
 
 const MessageActions = createContext<ReturnType<typeof useMessageMenu>['menu'] | undefined>(undefined)
 export function Blocks({ tokens, depth = 0, onLink }: { tokens: Token[], depth?: number, onLink?: Link }) {
-  const actions=messageActions(useContext(MessageActions))
+  const actions={...messageActions(useContext(MessageActions)),onPress:useContext(ExpandReply)}
   if (depth > 10) return <Text {...actions} style={s.response}>{tokens.map(t => t.raw).join('')}</Text>
   return <View style={{ gap: depth ? 4 : 16 }}>
     {(tokens as MarkedToken[]).map((t, i) => {

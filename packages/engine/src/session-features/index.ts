@@ -42,7 +42,7 @@ function mergePlan(state: State, taskId: string) {
   })
 }
 
-function occupied(state: State, root: string) {
+export function occupied(state: State, root: string) {
   const taskOf = (id: string) => state.tasks[state.attempts[id].taskId]
   return Object.values(state.turns).some(t => busy(t) && checkout(taskOf(t.attemptId)) === root) ||
     Object.values(state.effects).some(e => {

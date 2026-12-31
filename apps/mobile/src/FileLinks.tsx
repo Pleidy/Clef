@@ -38,7 +38,7 @@ function SourceView({source,close}:{source:Source,close():void}){
 }
 export function MessageLink({path,children,press}:{path:string,children:ReactNode,press():void}){
   const links=useContext(Links)
-  return <Text accessibilityRole="link" style={{color:colors.blue}} onPress={press}
+  return <Text accessibilityRole="link" style={{color:colors.blue}} onPress={e=>{e.stopPropagation();press()}}
     onLongPress={e=>links?.menu(path,anchorAt(e))} accessibilityActions={[{name:'menu',label:'分享或复制路径'}]}
     onAccessibilityAction={()=>links?.menu(path)}>{children}</Text>
 }

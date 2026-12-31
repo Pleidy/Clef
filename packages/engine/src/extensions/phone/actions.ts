@@ -10,7 +10,7 @@ import { temporary } from '../../projects/index.ts'
 import { history, type SessionData, type TurnData } from '../../session-features/state.ts'
 import { settings, owner } from '../../provider-env/settings.ts'
 import { modelInsights, phoneQuota } from '../index.ts'
-import { Driver, PHONE_SERVICES_VERSION } from '@clef/contracts'
+import { Driver, PHONE_GIT_VERSION, PHONE_SERVICES_VERSION } from '@clef/contracts'
 import { targets } from '../../delete.ts'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -22,6 +22,7 @@ import type { Command, LocalCatalog, PhoneAction, PhoneFrame, PairedDevice, Phon
 import type { openLedger } from '../../ledger.ts'
 import { actor } from '../../decisions/wire.ts'
 import { serviceAction, type ServiceSync } from './models.ts'
+import { phoneGit } from './git.ts'
 import { launcher } from './tasks.ts'
 
 type Ledger = Awaited<ReturnType<typeof openLedger>>
@@ -33,7 +34,8 @@ type Input = Extract<PhoneFrame,{ type:'phone.action' }>
 export function mobileActions(ledger: Ledger, device: PairedDevice, online: () => boolean,
     sessions: Map<string, Row>, catalog: () => LocalCatalog, send: (value: PhoneFrame) => void, directory:string,
     publishProfiles?: (routeId:string,profiles:LocalCatalog['profiles'],previous?:string)=>void,
-    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,storage?:string,paths:Map<string,string>,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false, deliveries=()=>false, services?:ServiceSync) {
+    preview?: {media:ReturnType<typeof activity>,root(id:string): {cwd:string,driver?:string,storage?:string,paths:Map<string,string>,images:Map<string,InlinePhoto|undefined>}|undefined}, rounds=()=>false, checklists=()=>false, deliveries=()=>false, services?:ServiceSync,
+    branchChanged?: (session:string, branch:string)=>void) {
   const childPaths=new Map<string,Map<string,string>>()
   const childPhotos=new Map<string,Map<string,InlinePhoto>>()
   const by = actor('mobile',device.deviceId)
@@ -112,6 +114,12 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
         throw Error(result.type==='receipt'&&result.result.status==='rejected'?result.result.reason:'操作失败')
       return a.kind==='delete'?{deleted:[a.session,...ids]}:{}
     })
+    if (a.kind==='gitStatus' || a.kind==='gitSwitch' || a.kind==='gitCreateBranch' || a.kind==='gitPull' ||
+        a.kind==='gitPush' || a.kind==='gitMerge' || a.kind==='gitDeleteBranch') {
+      if (version < PHONE_GIT_VERSION) throw Error('请升级电脑端后管理 Git 分支')
+      return phoneGit(ledger, a, () => sessions.has(a.session), () => preview?.root(a.session)?.cwd,
+        device.access === 'control', guard, branchChanged)
+    }
     const row = sessionId && sessions.get(sessionId)
     if (a.kind==='paths' || a.kind==='preview') {
       const external=preview?.root(a.session)

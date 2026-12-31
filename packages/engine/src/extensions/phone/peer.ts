@@ -97,7 +97,10 @@ export function mobilePeer(directory: string, ledger: Ledger, link: WireSession,
     {media, root:id=>{
       const root=external.has(id) && accessible(id) ? roots.get(id) : undefined
       return root && discovered.has(id) ? {...root,cwd:'unresolved'} : root
-    }},()=>version>=30,checklists,deliveries,services)
+    }},()=>version>=30,checklists,deliveries,services,(session,branch)=>{
+      if (detail?.sessionId===session) send({type:'phone.branch',subscriptionId:detail.requestId,branch})
+      else if (external.has(session)) send({type:'phone.branch',subscriptionId:session,branch})
+    })
   const history = externalReader(ledger, id => accessible(id) ? external.get(id) : undefined,
     () => !closed && device.status === 'active' && device.access === 'control', send, ()=>version>=28, (session,cwd,images,driver,storage,paths)=>{
       const previous = roots.get(session)

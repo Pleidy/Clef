@@ -1,3 +1,4 @@
+import { GitBranches } from './GitBranches'
 import { TurnSummarySheet } from './TurnSummarySheet'
 import { bodyTurns, turnOptions } from './conversation'
 import { colors } from './theme'
@@ -21,7 +22,7 @@ import { compactTokens } from './dispatch'
 import { Sheet, MenuItem, Option } from './Sheet'
 import { MessageActions } from './ChatMenus'
 import type { MessageAnchor } from './layout'
-import { s, Button, EmptyState, muted } from './ui'
+import { s, Button, EmptyState, Icon, muted } from './ui'
 import { randomId } from './crypto'
 
 export type ToolsPage = {kind:'summary'|'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean,quick?:'选择文字'|'差异'|'分支'|'撤销与回退'}
@@ -165,6 +166,9 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
   const visible=row && client.timeline && (page.kind==='details'||page.kind==='summary') ? bodyTurns(client.timeline,row,client.local.prompts) : []
   if(page.kind==='summary'||section==='对话记录')return <TurnSummarySheet client={client} turns={visible} info={info}
     close={close} back={section?back:undefined} go={turn=>{close();go(id,turn)}}/>
+  if(section==='Git 分支')return <Sheet full title="Git 分支" back={back} close={close}>
+    <GitBranches client={client} session={id}/>
+  </Sheet>
   const group={backgroundColor:colors.surface,borderRadius:10,paddingHorizontal:8,overflow:'hidden' as const}
   const divider=<View style={{height:.5,marginLeft:7,backgroundColor:colors.line}}/>
   return <Sheet modal={modal} title={sheetTitle} close={busy?()=>{}:close} full={!!diff||section==='选择文字'||page.kind==='details'}
@@ -225,11 +229,15 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
           {can&&!peers.some(active)&&!pending.length&&<Option title="结案当前批次" onPress={()=>prompt('确认结案？','尚未结束的任务会阻止结案。',()=>action({kind:'finishRun',session:id,attempt:row.attempt}))}/>}
       </View>:<View style={{gap:8}}>
         <View style={group}>
-          {client.online && client.selected===id && !!client.branch && <>
-            <View style={[s.option,{paddingHorizontal:7}]}>
-              <Text style={s.text}>Git 分支</Text>
-              <Text selectable style={[s.mono,{flex:1,textAlign:'right'}]}>{client.branch}</Text>
-              <Copy text={client.branch} label="复制分支名"/>
+          {client.online && client.selected===id && !!(client.branch || row.repoId || row.projectId || info?.projectId ||
+            row.isolation==='worktree' || row.external && !row.discovered) && <>
+            <View style={[s.row,{paddingHorizontal:7,gap:6}]}>
+              <Pressable style={[s.option,{flex:1}]} onPress={()=>visit('Git 分支')}>
+                <Text style={s.text}>Git 分支</Text>
+                <Text numberOfLines={1} style={[s.mono,{flex:1,textAlign:'right'}]}>{client.branch||'查看分支'}</Text>
+                <Icon name="chevron.right" size={13} color={colors.muted}/>
+              </Pressable>
+              {!!client.branch && <Copy text={client.branch} label="复制分支名"/>}
             </View>
             {divider}
           </>}

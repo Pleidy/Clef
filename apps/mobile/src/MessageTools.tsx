@@ -1,12 +1,12 @@
-import { exceedsLines } from './conversation'
+import { exceedsLines, timeDivider } from './conversation'
 import { Avatar } from './Avatar'
-import { type ReactNode, useContext, useEffect, useState, useRef, useCallback } from 'react'
-import { Pressable, Text, View, useColorScheme, useWindowDimensions, type GestureResponderEvent } from 'react-native'
+import { createContext, type Ref, type ReactNode, useContext, useEffect, useState, useRef, useCallback } from 'react'
+import { Pressable, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
 import { requireNativeModule } from 'expo'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Sheet, anchorAt } from './Sheet'
 import { MessageActions } from './ChatMenus'
-import { colors, dark, light, sizes } from './theme'
+import { colors, sizes } from './theme'
 import { Icon, s, type SymbolName } from './ui'
 import { promptText } from './reading'
 import { fileSections, type BubbleFrame, type MessageAnchor } from './layout'
@@ -70,7 +70,7 @@ export function messageActions(menu?:(e?:GestureResponderEvent)=>void) {
 }
 
 export type ReplyActions={select?():void,insert?():void,diff?():void,fork?():void,rollback?():void}
-export function ReplyFooter({text,actions={}}:{text:string,actions?:ReplyActions}) {
+export function ReplyFooter({text,endedAt,actions={}}:{text:string,endedAt?:number,actions?:ReplyActions}) {
   const {copy,notice}=useCopy()
   const [select,show]=useState(false)
   const buttons=[
@@ -81,35 +81,49 @@ export function ReplyFooter({text,actions={}}:{text:string,actions?:ReplyActions
     ['分支','arrow.triangle.branch',actions.fork],
     ['回退','arrow.uturn.backward',actions.rollback],
   ] as const
-  return <View style={[s.row,{gap:20,paddingLeft:3,minHeight:32}]}>
+  return <View style={[s.row,{gap:15,paddingLeft:3,minHeight:32}]}>
     {buttons.map(([label,icon,press])=>press && <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
-      onPress={press} hitSlop={10}>
-      <Icon name={icon} size={19} color={colors.secondary} weight="regular"/>
+      onPress={press} hitSlop={7}>
+      <Icon name={icon} size={17} color={colors.secondary} weight="semibold"/>
     </Pressable>)}
+    {endedAt!=null && <Text style={{fontSize:12,color:colors.muted}}>{timeDivider(endedAt)}</Text>}
     {!!notice && <Text accessibilityLiveRegion="polite" style={s.caption}>{notice}</Text>}
     {select && <Sheet full title="选择文字" close={()=>show(false)}><Text selectable style={s.text}>{text}</Text></Sheet>}
   </View>
 }
 
-export function ReplyBody({id,text,children,defaultExpanded}:{id:string,text:string,children:ReactNode,defaultExpanded?:boolean}){
+export const ExpandReply=createContext<(()=>void)|undefined>(undefined)
+
+export function ReplyBody({id,text,children,defaultExpanded,compact,header,deliveries,footer,resultRef}:{
+  id:string,text:string,children:ReactNode,defaultExpanded?:boolean,compact?:boolean,
+  header?:ReactNode,deliveries?:ReactNode,footer?:ReactNode,resultRef?:Ref<React.ComponentRef<typeof View>>
+}){
   const {width:screenWidth,fontScale}=useWindowDimensions()
   const safe=useSafeAreaInsets()
   const contentWidth=screenWidth-safe.left-safe.right-24
-  const surface=(useColorScheme()==='dark'?dark:light).surface
   const [full,toggle]=useDisclosure('reply/'+id,defaultExpanded)
   const long=exceedsLines(text,10,(contentWidth-24)/fontScale)
-  return <>
-    <View style={[{gap:8},long && !full && {maxHeight:252*fontScale,overflow:'hidden'}]}>
-      {children}
-      {long && !full && <View pointerEvents="none" style={{position:'absolute',left:0,right:0,bottom:0,height:48,
-        backgroundImage:'linear-gradient(to bottom, '+surface+'00, '+surface+')'}}/>}
+  const collapsed=long && !full
+  return <Pressable accessible={false} disabled={!collapsed} onPress={collapsed?toggle:undefined}
+    style={[{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:9,gap:6},
+      compact?{alignSelf:'flex-start',maxWidth:contentWidth}:{width:contentWidth}]}>
+    {header}
+    <View ref={resultRef} collapsable={false} style={{gap:8}}>
+      {deliveries}
+      {children && <ExpandReply.Provider value={collapsed?toggle:undefined}>
+        <View style={[{gap:8},collapsed && {maxHeight:252*fontScale,overflow:'hidden'}]}>{children}</View>
+      </ExpandReply.Provider>}
+      {long && <View>
+        {collapsed && <Text style={s.summary}>...</Text>}
+        <Pressable accessibilityRole="button" accessibilityState={{expanded:full}}
+          style={[s.row,{alignSelf:'flex-start',gap:4,minHeight:30}]} onPress={toggle}>
+          <Text style={s.summary}>{full?'收起':'展开全文'}</Text>
+          <Icon name={full?'chevron.up':'chevron.right'} size={full?11:12} color={colors.muted}/>
+        </Pressable>
+      </View>}
+      {footer}
     </View>
-    {long && <Pressable accessibilityRole="button" accessibilityState={{expanded:full}}
-      style={[s.row,{gap:4,minHeight:36,justifyContent:'center',marginBottom:4}]} onPress={toggle}>
-      <Text style={[s.muted,{color:colors.blue}]}>{full?'收起':'展开全文'}</Text>
-      <Icon name={full?'chevron.up':'chevron.down'} size={11} color={colors.blue}/>
-    </Pressable>}
-  </>
+  </Pressable>
 }
 
 export function SteerLabel() {

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { expect, test } from "vitest"
 import {
-  PhoneService, ProviderNetwork, ProviderAdminRequest, PhoneFrame, normalizeQuestions, PhoneNotice, PHONE_REMOTE_VERSION, PHONE_MIN_VERSION, Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
+  PhoneService, ProviderNetwork, PHONE_GIT_VERSION, PhoneAction, ProviderAdminRequest, PhoneFrame, normalizeQuestions, PhoneNotice, PHONE_REMOTE_VERSION, PHONE_MIN_VERSION, Attempt, Command, PairingInvite, PROTOCOL_VERSION, Snapshot, SNAPSHOT_PAGE_SIZE, WireFrame,
 } from "../src/index.ts"
 import { directory, filename, serializeSchemas } from "./snapshot.ts"
 
@@ -17,8 +17,13 @@ test("quick questions keep only nonempty string choices and public fields", () =
     .toEqual([{ title: "Choose", options: ["A", "B"] }, { options: ["Yes"] }])
 })
 
-test("v39 adds model services while phones retain v21", () => {
-  expect([PROTOCOL_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([39, 21, 21])
+test("v40 adds session Git actions while phones retain v21", () => {
+  expect([PROTOCOL_VERSION, PHONE_GIT_VERSION, PHONE_MIN_VERSION, PHONE_REMOTE_VERSION]).toEqual([40, 40, 21, 21])
+  for (const kind of ['gitStatus','gitSwitch','gitCreateBranch','gitMerge','gitDeleteBranch','gitPull','gitPush']) {
+    const action={kind,session:'s',...(!['gitStatus','gitPull','gitPush'].includes(kind) && {branch:'topic'})}
+    expect(PhoneAction.parse(action)).toEqual(action)
+    expect(PhoneAction.safeParse({...action,cwd:'/tmp'}).success).toBe(false)
+  }
   for (const command of [{kind:'integrationUpdates'}, {kind:'updateIntegrations',revision:'checked'}])
     ProviderAdminRequest.parse({ type:'provider.admin',requestId:'1',command })
   expect(ProviderAdminRequest.shape.command.safeParse({kind:'updateIntegrations'}).success).toBe(false)
@@ -48,7 +53,7 @@ test("phone history and all its nested display fields match the installed v25 sc
       return value
     }))
   }
-  // Project out only additions negotiated at v28 through v39, keeping every installed frame under comparison.
+  // Project out only additions negotiated at v28 through v40, keeping every installed frame under comparison.
   const decision = expanded(current, "Decision")
   delete decision.properties.stepId
   expect(decision).toEqual(expanded(JSON.parse(readFileSync(new URL("v30.json", directory), "utf8")).schemas, "Decision"))

@@ -273,17 +273,17 @@ export const Process=memo(function Process(data:Props) {
   const compact=paragraph && paragraph.type==='paragraph' && paragraph.tokens?.every(t=>t.type==='text')
   const blocks:ReactNode[]=[]
   let parts:ReactNode[]=[]
-  function bubble(){
-    if(!parts.length)return
+  function bubble(card?:ReactNode){
+    if(!card && !parts.length)return
     blocks.push(<View key={'agent'+blocks.length} style={{gap:6}}>
       <View style={[s.row,{gap:7}]}>
         <Avatar size={26} route={driver}/>
         {!!nickname && <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:14,flexShrink:1}]}>{nickname}</Text>}
       </View>
-      <View style={[{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:9,gap:6},
+      {card ?? <View style={[{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:9,gap:6},
         compact?{alignSelf:'flex-start',maxWidth:contentWidth}:{width:contentWidth}]}>
         {parts}
-      </View>
+      </View>}
     </View>)
     parts=[]
   }
@@ -325,10 +325,9 @@ export const Process=memo(function Process(data:Props) {
   }
   const before=append(body.slice(end))
   const result=parts.splice(before)
-  parts.push(<View key="result" collapsable={false} ref={round.result} style={{gap:8}}>
-      {data.deliveries}
-      {!inProgress && text && result.length ? <ReplyBody id={turn.id} text={text}
-        defaultExpanded={data.defaultExpanded || wasLive.current===turn.id}>{result}</ReplyBody> : result}
+  bubble(<ReplyBody key={inProgress?'live':turn.id} id={turn.id} text={!inProgress && result.length ? text : ''}
+    compact={!!compact} header={parts} deliveries={data.deliveries} resultRef={round.result}
+    defaultExpanded={data.defaultExpanded || wasLive.current===turn.id} footer={<>
       {plan && !fold && <>
         <Summary items={[{category:'plan',text:'任务清单 · 已完成 '+plan.steps.filter(s=>s.status==='done').length+'/'+plan.steps.length}]}
           expanded={open} toggle={toggle}/>
@@ -340,11 +339,10 @@ export const Process=memo(function Process(data:Props) {
       {turn.status==='failed' && !data.historical && <Failure text={turn.error} onMenu={menu} reason={failureReason(turn.error)}>{data.tail}</Failure>}
       {data.tasks}
       {!merged && <>{checklist}{status}</>}
-    </View>)
-  bubble()
+    </>}>{result.length ? result : null}</ReplyBody>)
   return <View style={{gap:14,marginTop:6}}>
     {blocks}
-    {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} actions={data.actions}/>}
+    {data.reply && !live && text && turn.status==='completed' && <ReplyFooter text={text} endedAt={turn.endedAt ?? turn.startedAt} actions={data.actions}/>}
     {selected!=null && pictures[selected] && <Gallery pictures={pictures} start={selected} close={()=>select(undefined)}/>}
   </View>
 })

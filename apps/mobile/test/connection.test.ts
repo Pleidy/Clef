@@ -666,6 +666,26 @@ it('correlates optional external process metadata with the requested history pag
   client.disconnect()
 })
 
+it('queries the selected checkout on v40 and preserves read-only branch display on v39',async()=>{
+  const {client,send,events}=await connected()
+  client.view('s')
+  const action={kind:'gitStatus',session:'s'} as const
+  const pending=client.tool(action)
+  const frame=send.mock.lastCall![0]
+  expect(frame).toMatchObject({type:'phone.action',action})
+  events.message({type:'phone.result',request:frame.request,data:'{"branch":"feature/v9"}',more:false})
+  await pending
+  expect(client.branch).toBe('feature/v9')
+  client.select(computer('two'))
+  const old=await welcome('two',true,39)
+  client.view('s')
+  old.events.message({type:'phone.branch',subscriptionId:client.currentSubscription!,branch:'main'})
+  expect(client.branch).toBe('main')
+  await expect(client.tool(action)).rejects.toThrow('请升级电脑端')
+  expect(old.send).not.toHaveBeenCalledWith(expect.objectContaining({action}))
+  client.disconnect()
+})
+
 it('requests quota only after negotiating v34 and rejects an older host without sending',async()=>{
   const {client,send,events}=await connected()
   const action={kind:'quota',routeId:'custom',serviceId:'two',model:'same'} as const
