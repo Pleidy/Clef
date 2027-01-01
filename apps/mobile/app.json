@@ -8,7 +8,7 @@
     "platforms": ["ios"],
     "userInterfaceStyle": "automatic",
     "ios": {
-      "buildNumber": "10119",
+      "buildNumber": "10120",
       "bundleIdentifier": "com.clef.app",
       "infoPlist": {
         "CFBundleLocalizations": ["zh-Hans", "en"],
