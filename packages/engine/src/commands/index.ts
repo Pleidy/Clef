@@ -108,7 +108,9 @@ export async function planCommand(initial: State, store: Store, workspace: Works
     const parentSession = parent && state.sessions[parent.sessionId]
     if (task.parentAttemptId && (!parent || parent.archived || parentSession?.status !== 'open' ||
       parentSession.attemptId !== parent.attemptId)) return reject('inactive-parent')
-    if (parentSession?.parentSessionId) return reject('nested-delegation')
+    const parentTags = parentSession ? readLabel(parentSession.name) : undefined
+    if (parentSession && (parentSession.parentSessionId ||
+      (parentTags?.master_session_id && parentTags.master_session_id !== parentSession.sessionId))) return reject('nested-delegation')
     if (parent && (state.tasks[parent.taskId]?.runId !== runId ||
         (by.name === 'desktop' && readLabel(task.label).master_session_id !== parent.sessionId))) return reject('parent-mismatch')
     // Keep existing IDs stable. Only collisions across runs require qualification.
@@ -129,13 +131,13 @@ export async function planCommand(initial: State, store: Store, workspace: Works
     const { title, conflict_policy, ...tags } = readLabel(task.label)
     if (parentSession) {
       tags.master_session_id = parentSession.sessionId
-      tags.master_source = readLabel(parentSession.name).master_source === 'Mobile' ? 'Mobile' : 'Clef'
+      tags.master_source = parentTags?.master_source === 'Mobile' ? 'Mobile' : 'Clef'
     } else if (tags.master_session_id) {
       tags.master_source = by.source === 'phone' ? 'Mobile' : by.name === 'cli' ?
         (['Antigravity', 'Codex', 'Claude Code'].includes(tags.master_source ?? '') ? tags.master_source : 'CLI') :
         by.name === 'desktop' ? 'Clef' : tags.master_source
     } else if (by.name === 'desktop' && !runId.startsWith('clef-external/')) tags.master_source = 'Clef'
-    else if (ordinaryChat && by.name !== 'desktop') tags.master_source = 'Mobile'
+    else if (ordinaryChat) tags.master_source = by.source === 'phone' ? 'Mobile' : 'Clef'
     action.runTitle = tags.run_title
     action.name = taskLabel({ ...tags, title: title ?? action.name, ...(title === action.name && { named: true }) })!
     const policy = !conflict_policy || conflict_policy === 'auto'

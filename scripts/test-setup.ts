@@ -17,5 +17,7 @@ export default function setup() {
   mkdirSync(TMPDIR)
   // os.homedir() in worker threads reads the process-wide HOME.
   Object.assign(process.env, { HOME, TMPDIR })
+  delete process.env.CLEF_PARENT_ATTEMPT
+  delete process.env.CLEF_DATA_DIR
   return () => rmSync(root, { recursive: true, force: true })
 }
