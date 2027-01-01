@@ -36,18 +36,31 @@ vi.mock('expo-file-system',()=>({}))
 beforeEach(()=>{controls.clear();fontScale=1})
 const labels=()=>Array.from(controls.keys())
 
-it('keeps uploads first, with the accessible library name and a separate optional clipboard action',()=>{
-  const actions=Object.fromEntries(['library','camera','files','fileReference','sessionReference','model','search','paste'].map(k=>[k,vi.fn()]))
+it('keeps the Mac attachment actions in four columns without a clipboard row',()=>{
+  const actions=Object.fromEntries(['library','camera','files','fileReference','sessionReference','bookmark','model','search'].map(k=>[k,vi.fn()]))
   const html=renderToStaticMarkup(createElement(AttachmentMenu,actions))
-  expect(labels()).toEqual(['选择照片和视频','拍照','上传文件','引用文件','引用会话','模型与权限','搜索记录','粘贴图片'])
+  expect(labels()).toEqual(['选择照片和视频','拍照','上传文件','引用文件','引用会话','引用收藏','模型与权限','搜索记录'])
   expect(html).toContain('>照片和视频<')
-  expect(html.split(colors.shortcut)).toHaveLength(8)
+  expect(html).not.toContain('粘贴图片')
+  expect(html.split(colors.shortcut)).toHaveLength(9)
   expect(html).not.toContain(colors.blue)
   expect(controls.get('照片和视频')).toBeUndefined()
   for (const [i,button] of [...controls.values()].entries()) {
-    expect(button.style.flexBasis).toBe(i<7?'25%':undefined)
+    expect(button.style.flexBasis).toBe('25%')
     button.press()
     expect(Object.values(actions)[i]).toHaveBeenCalledTimes(1)
+  }
+})
+
+it('shows photo-only, voice, file, bookmark and context actions in the direct chat grid',()=>{
+  const actions=Object.fromEntries(['library','camera','voice','importFile','bookmark','clearContext'].map(k=>[k,vi.fn()]))
+  const html=renderToStaticMarkup(createElement(AttachmentMenu,actions))
+  expect(labels()).toEqual(['照片','拍照','语音对话','导入文件','引用收藏','清除上下文'])
+  expect(html).not.toMatch(/粘贴图片|视频/)
+  for(const [i,button] of [...controls.values()].entries()){
+    expect(button.style.flexBasis).toBe('25%')
+    button.press()
+    expect(Object.values(actions)[i]).toHaveBeenCalledOnce()
   }
 })
 

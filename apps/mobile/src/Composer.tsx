@@ -4,7 +4,7 @@ import type { Execution } from '@clef/contracts'
 import type { Client } from './client'
 import type { Direct, DirectChoice } from './direct'
 import type { DirectDraft } from './DirectModelSheet'
-import { preview, pick, storage } from './storage'
+import { pick, storage } from './storage'
 import { active, ephemeralExecution, launchKey, routeName, type Draft, selectFiles, type Session } from './tasks'
 import { Lookup, type ToolsPage } from './ChatTools'
 import { DraftFiles, Outgoing } from './Outgoing'
@@ -266,13 +266,12 @@ export function Composer({ client, session, tools, openQuota, focusRequest, conn
         {quota && <QuotaButton key={quota.key} name={capability?.serviceName || provider} rows={quota.rows}/>}
       </View>
     </ComposerCard>
-      {adding && <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0,maxHeight:260,backgroundColor:colors.rail,borderTopWidth:.5,borderColor:colors.line}}><AttachmentMenu camera={chooseFile('camera')} library={chooseFile('library')}
+      {adding && <AttachmentMenu camera={chooseFile('camera')} library={chooseFile('library')}
         files={client.enhanced ? chooseFile('files') : undefined}
-        paste={preview().hasImage() ? chooseFile('paste') : undefined}
         fileReference={client.enhanced && (source||selected) ? referenceFile : undefined}
         bookmark={()=>setMenu('引用收藏')}
         sessionReference={client.enhanced ? referenceSession : undefined}
-        model={showModels} search={client.enhanced ? ()=>{close();tools({kind:'search',session})}:undefined}/></ScrollView>}
+        model={showModels} search={client.enhanced ? ()=>{close();tools({kind:'search',session})}:undefined}/>}
 
     </View>
     {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}

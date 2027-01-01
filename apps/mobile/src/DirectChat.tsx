@@ -16,7 +16,7 @@ import { ComposerCard } from './ComposerCard'
 import { DirectModelSheet } from './DirectModelSheet'
 import { EphemeralChat } from './EphemeralChat'
 import { Response } from './Markdown'
-import { MessageActions } from './ChatMenus'
+import { AttachmentMenu, MessageActions } from './ChatMenus'
 import { useDismissal } from './Motion'
 import { Prompt, ReplyBody, ReplyFooter, useCopy, type MessageMenu } from './MessageTools'
 import { Reader } from './Reader'
@@ -158,6 +158,7 @@ export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choo
   const request=chat && direct.requests.get(chat.id)
   const live=chat && direct.live.get(chat.id)
   const replacing=live && chat?.messages.some(m=>m.id===live.messageId)
+  const adding=menu==='添加内容'
   const close=()=>show('')
   const back=pop ?? (()=>direct.open())
   const confirmRollback=useCallback((message:DirectMessage)=>{
@@ -203,6 +204,7 @@ export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choo
     if(!model)return
     if(model.hasKey && name)direct.remember(bucket,{id:model.id,model:name,effort,fast})
     Keyboard.dismiss()
+    close()
     const target=chat ?? direct.create(model.id)
     target.model=name
     target.effort=effort
@@ -211,7 +213,7 @@ export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choo
     void direct.send(target,model,text.trim(),images.length?images:undefined,draftKey)
     setDraft({text:''})
   }
-  async function attach(source:'camera'|'library'|'paste'|'files'){
+  async function attach(source:'camera'|'library'|'files'){
     close()
     try{
       if(source==='files'){
@@ -232,12 +234,6 @@ export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choo
         return
       }
       if(images.length>=4)return Alert.alert('最多添加 4 张图片')
-      if(source==='paste'){
-        const photo=await preview().pasteImage()
-        try{change({images:[...images,await preview().directPhoto(image(photo).uri)]})}
-        finally{storage.remove(photo)}
-        return
-      }
       if(source==='camera' && !(await requestCameraPermissionsAsync()).granted)return Alert.alert('请在系统设置中允许访问相机')
       const result=source==='camera'?await launchCameraAsync({mediaTypes:['images'],quality:.78}):
         await launchImageLibraryAsync({mediaTypes:['images'],quality:.78,allowsMultipleSelection:true,selectionLimit:4-images.length})
@@ -247,7 +243,7 @@ export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choo
       }
     }catch(e){Alert.alert('导入失败',(e as Error).message)}
   }
-  const clearContext=chat && !request && <Option icon="scissors" title="清除上下文" onPress={()=>{direct.divider(chat);close()}}/>
+  const clearContext=chat && !request ? ()=>{direct.divider(chat);close()} : undefined
   if(direct.voice && chat && model)return <VoiceChat direct={direct} chat={chat} model={model}/>
   return <>
     {chat && (chat===direct.temporary?<EphemeralChat back={back} details={()=>show('会话详情')} reset={()=>direct.create(chat.modelId,true,direct.resolveChoice('ephemeral'))}/>:
@@ -283,13 +279,15 @@ export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choo
       {!!notice && <Text style={s.caption} accessibilityLiveRegion="polite">{notice}</Text>}
       <ComposerCard client={client} id={chat?.id ?? 'direct'} direct input={input} connection={settings}
         stopDirect={request?()=>request.abort():undefined} disabled={!model?.hasKey || !name || !text.trim() && !images.length} send={send}
-        field={{value:text,placeholder:'发消息…',onChangeText:text=>change({text})}}
+        field={{value:text,placeholder:'发消息…',onFocus:close,onChangeText:text=>change({text})}}
         attachments={images.length>0 && <View style={s.row}>{images.map((photo,index)=>
           <Pressable key={photo} accessibilityLabel="移除图片" onPress={()=>change({images:images.filter((_,i)=>i!==index)})}>
             <Image source={{uri:directImageUri(photo)}} style={[s.draft,{width:68}]}/>
             <View style={s.draftRemove}><Icon name="xmark.circle.fill" size={18}/></View>
           </Pressable>)}</View>}
-        add={<Tap accessibilityLabel="添加内容" style={[s.navButton,{width:34}]} onPress={()=>show('添加内容')}><Icon name="plus.circle" size={28}/></Tap>}>
+        add={<Tap accessibilityLabel={adding?'收起添加菜单':'添加内容'} accessibilityState={{expanded:adding}}
+          style={[s.navButton,{width:34,height:40}]} onPress={adding?close:()=>{Keyboard.dismiss();show('添加内容')}}>
+          <Icon name={adding?'xmark.circle':'plus.circle'} size={28}/></Tap>}>
         <View style={s.row}>
           <Tap style={[s.model,{gap:5,flex:1}]} disabled={!!request} onPress={()=>initial?show('选择模型'):settings()}>
             <Text style={s.modelName} numberOfLines={1}>{model && name?model.name+' · '+name:model?.hasKey?model.name+' · 请勾选模型':'选择模型'}</Text>
@@ -309,6 +307,8 @@ export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choo
           </Pressable>}
         </View>
       </ComposerCard>
+      {adding && <AttachmentMenu library={()=>attach('library')} camera={()=>attach('camera')} voice={voice}
+        importFile={()=>attach('files')} bookmark={()=>show('引用收藏')} clearContext={chat?.messages.length?clearContext:undefined}/>}
     </View>
     {popup && <Sheet title={popup.anchor?'消息选项':'选择文字'} modal={modal} anchor={popup.anchor} full={!popup.anchor} close={()=>setPopup(undefined)}>
       {popup.anchor?<MessageActions copy={popup.message.text?()=>{setPopup(undefined);void copy(popup.message.text)}:undefined}
@@ -344,29 +344,19 @@ export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choo
       }}>
         <TextInput autoFocus multiline={menu==='System Prompt'} style={[s.input,{backgroundColor:colors.surface},menu==='System Prompt' && {minHeight:130}]}
           value={value} onChangeText={enter}/>
-      </Sheet>:!!menu && <Sheet title={menu} modal={modal} close={close}>
-      {menu==='添加内容'?<>
-        {voice && <Option icon="waveform" title="语音对话" onPress={()=>dismiss(voice)}/>}
-        <Option icon="photo" title="照片" detail="最多 4 张" onPress={()=>dismiss(()=>void attach('library'))}/>
-        <Option icon="camera" title="拍照" onPress={()=>dismiss(()=>void attach('camera'))}/>
-        {preview().hasImage() && <Option icon="doc.on.clipboard" title="粘贴图片" onPress={()=>dismiss(()=>void attach('paste'))}/>}
-        <Option icon="doc.text" title="导入文本文件" detail="最多 512 KB" onPress={()=>dismiss(()=>void attach('files'))}/>
-        <Option icon="star" title="引用收藏" next onPress={()=>show('引用收藏')}/>
-        {clearContext}
-      </>:chat && <>
+      </Sheet>:chat && menu==='会话详情' && <Sheet title={menu} modal={modal} close={close}>
         {client.current && <Option icon="desktopcomputer" title="转交给 Mac 执行" next onPress={()=>show('转交给 Mac 执行')}/>}
         <Usage chat={chat}/>
         <Option icon="doc.text" title="导出 Markdown" onPress={()=>share('md')}/>
         <Option icon="photo" title="生成分享长图" onPress={()=>share('png')}/>
         <Option title="修改标题" next onPress={()=>{enter(chat.title);show('修改标题')}}/>
         <Option title="System Prompt" next onPress={()=>{enter(chat.systemPrompt ?? '');show('System Prompt')}}/>
-        {clearContext}
+        {clearContext && <Option icon="scissors" title="清除上下文" onPress={clearContext}/>}
         {chat!==direct.temporary && <>
           <Option title={chat.pinned?'取消置顶':'置顶聊天'} onPress={()=>{chat.pinned=!chat.pinned;direct.save(chat);close()}}/>
           <Option title={chat.archived?'取消归档':'归档会话'} onPress={()=>{chat.archived=!chat.archived;direct.save(chat);back()}}/>
           <Option title="永久删除" onPress={()=>deleteDirect(direct,chat)}/>
         </>}
-      </>}
-    </Sheet>}
+      </Sheet>}
   </>
 }

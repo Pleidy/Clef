@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
 import { colors } from './theme'
 import { MenuItem } from './Sheet'
 import { Icon, type SymbolName } from './ui'
@@ -21,22 +21,25 @@ function Shortcuts({actions}:{actions:Action[]}) {
   </View>
 }
 
-export function AttachmentMenu({camera,library,files,fileReference,sessionReference,model,search,paste,bookmark}:{
-  camera():void,library():void,files?():void,fileReference?():void,sessionReference?():void,model?():void,search?():void,paste?():void,bookmark?():void
+export function AttachmentMenu({camera,library,files,fileReference,sessionReference,model,search,bookmark,voice,importFile,clearContext}:{
+  camera():void,library():void,files?():void,fileReference?():void,sessionReference?():void,model?():void,search?():void,
+  bookmark?():void,voice?():void,importFile?():void,clearContext?():void
 }) {
-  return <>
+  return <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0,maxHeight:260,backgroundColor:colors.rail,borderTopWidth:.5,borderColor:colors.line}}>
     <Shortcuts actions={[
-      {title:'照片和视频',label:'选择照片和视频',icon:'photo',press:library},
+      importFile?{title:'照片',icon:'photo',press:library}:{title:'照片和视频',label:'选择照片和视频',icon:'photo',press:library},
       {title:'拍照',icon:'camera',press:camera},
+      {title:'语音对话',icon:'waveform',press:voice},
+      {title:'导入文件',icon:'folder',press:importFile},
       {title:'上传文件',icon:'folder',press:files},
       {title:'引用文件',icon:'doc.text',press:fileReference},
       {title:'引用会话',icon:'bubble.left.and.bubble.right',press:sessionReference},
       {title:'引用收藏',icon:'star',press:bookmark},
+      {title:'清除上下文',icon:'scissors',press:clearContext},
       {title:'模型与权限',icon:'slider.horizontal.3',press:model},
       {title:'搜索记录',icon:'magnifyingglass',press:search},
     ]}/>
-    {paste && <MenuItem title="粘贴图片" icon="doc.on.clipboard" onPress={paste}/>}
-  </>
+  </ScrollView>
 }
 
 export function MessageActions({copy,select,insert,bookmark,children}:{

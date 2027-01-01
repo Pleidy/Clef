@@ -26,6 +26,8 @@ import { colors } from './theme'
 import { Button, EmptyState, Icon, s, type SymbolName } from './ui'
 import { Option, Sheet } from './Sheet'
 
+const appVersion=Constants.nativeAppVersion || Constants.expoConfig?.version || '1.0.0'
+
 function AvatarSheet({close}:{close():void}){
   async function choose(camera:boolean){
     try{
@@ -146,9 +148,8 @@ export function MeTab({security,client,direct,active,go,control,path,pair,settin
     <BookmarksScreen client={client} direct={direct} go={go} back={pop}/>:undefined)}>
     <ScrollView contentContainerStyle={{gap:8}} keyboardShouldPersistTaps="handled">
       <View style={[s.row,{backgroundColor:colors.surface,paddingTop:18,paddingBottom:24,paddingHorizontal:20,gap:16}]}>
-        <Pressable accessibilityLabel="发送头像" style={{alignItems:'center',gap:14,width:76}} onPress={()=>show('发送头像')}>
+        <Pressable accessibilityLabel="发送头像" style={{alignItems:'center',width:76}} onPress={()=>show('发送头像')}>
           <Avatar user size={56}/>
-          <Text style={[s.caption,{color:colors.blue}]}>设置头像</Text>
         </Pressable>
         <Pressable style={[s.row,{flex:1}]} onPress={()=>show(lines)}>
           <View style={{flex:1,gap:7}}>
@@ -190,14 +191,14 @@ export function MeTab({security,client,direct,active,go,control,path,pair,settin
           }}/>
         </View>
       </View>
-      {row(about,'info.circle',colors.blue,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
+      {row(about,'info.circle',colors.blue,'iOS '+appVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
     </ScrollView>
     {page==='发送头像' && <AvatarSheet close={close}/>}
     {(page===lines || page===about) && <Sheet title={page} close={close}>
       {page===lines && <View style={{gap:12}}>{!client.computers.length && <EmptyState compact icon="desktopcomputer" title="暂无已配对电脑"/>}{client.computers.map(computer=>
         <ComputerCard key={computer.deviceId} client={client} computer={computer}/>)}</View>}
       {page===about && <View style={s.card}>
-        <Text style={s.text}>Clef iOS {Constants.nativeAppVersion} ({Constants.nativeBuildVersion})</Text>
+        <Text style={s.text}>Clef iOS {appVersion}{Constants.nativeBuildVersion && ' ('+Constants.nativeBuildVersion+')'}</Text>
         {client.hostVersion && <Text style={s.text}>Clef Mac {client.hostVersion.version} ({client.hostVersion.build})</Text>}
         <Text style={s.text}>Wire 通信协议 v{client.protocolVersion}</Text>
         {!!client.updated && <Text style={s.caption}>最近同步 · {new Date(client.updated).toLocaleString()}</Text>}

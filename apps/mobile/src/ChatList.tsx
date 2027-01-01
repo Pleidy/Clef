@@ -265,7 +265,7 @@ export function ChatList({active=true,homeChanged,client,direct,header,scope,bac
         onAccessibilityAction={changeable?()=>options():undefined}>
         {idle?<View style={{width:48,height:48,borderRadius:6,alignItems:'center',justifyContent:'center',backgroundColor:colors.disabled}}>
           <Icon name="tray" color={colors.blue} size={24} weight="regular"/>
-        </View>:<Avatar size={48} route={chat && external ? chat.row.provider : undefined}
+        </View>:<Avatar size={48} phoneBadge={!!phone} route={chat && external ? chat.row.provider : undefined}
           dot={chat?chat.waiting:group.rows.some(r=>r.waiting)}/>}
         <View style={{flex:1,height:rowHeight,gap:4,justifyContent:'center',paddingRight:16,borderColor:colors.line,borderBottomWidth:divider ? .5 : 0}}>
           <View style={[s.row,{gap:6}]}>

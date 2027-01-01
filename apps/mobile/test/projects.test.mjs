@@ -38,7 +38,7 @@ vi.mock('../src/Sheet',()=>({
   Option:({title,onPress})=>{buttons.set(title,onPress);return title}
 }))
 vi.mock('@shopify/flash-list',()=>({FlashList:({data,renderItem})=>data.map((item,index)=>h('div',{key:index},renderItem({item,index})))}))
-vi.mock('../src/Avatar',()=>({Avatar:()=>null}))
+vi.mock('../src/Avatar',()=>({Avatar:({phoneBadge})=>phoneBadge?'手机标识':null}))
 vi.mock('expo-file-system',()=>({}))
 vi.mock('../src/DirectChat',()=>({}))
 vi.mock('../src/Outgoing',()=>({}))
@@ -117,6 +117,14 @@ it('shows only the provider badge on Clef chats and puts the model after the pro
   expect(html).not.toMatch(/>外部<|external-model/)
   clef.state='failed'
   expect(render()).toContain('执行失败 · 置顶项目 · gpt-5.4')
+})
+
+it('marks only local direct chats with the phone badge alongside Mac chats',()=>{
+  const {render}=screen(ChatList)
+  const phone={id:'local',title:'本机会话',archived:false,updatedAt:Date.now()}
+  const html=render({direct:{chats:[phone],models:[],requests:new Map()}})
+  expect(html.match(/手机标识/g)).toHaveLength(1)
+  expect(html).toMatch(/手机标识.*>本机会话</)
 })
 
 const scope={title:'归档',archived:true}
