@@ -21,7 +21,8 @@ function task(args: Args) {
   const { master_session_id, master_title, master_cwd, run_title, workflow_stage, conflict_policy, label: title } = args as Record<string, string>;
   return {
     sessionId: args.session_id, prompt: args.prompt, projectId: args.cwd ?? master_cwd ?? process.cwd(),
-    isolation: args.isolation, taskIntent: args.task_intent, parentAttemptId: process.env.CLEF_PARENT_ATTEMPT || args.parent_attempt_id,
+    isolation: args.isolation, taskIntent: args.task_intent,
+    parentAttemptId: (!args.session_id && process.env.CLEF_PARENT_ATTEMPT) || args.parent_attempt_id,
     label: taskLabel({ title, master_session_id, master_title, master_source: args.master_source as TaskLabel["master_source"], master_cwd, run_title, workflow_stage, conflict_policy }), dependsOn: args.depends_on, includeUpstream: args.include_upstream,
     execution: {
       routeId: args.custom_provider_id ?? args.provider ?? "codex", profile: args.model_profile, model: args.model,
@@ -31,9 +32,6 @@ function task(args: Args) {
 }
 
 function body(name: string, args: Args) {
-  if (process.env.CLEF_PARENT_ATTEMPT && ["agent_start", "agent_run", "agent_review", "agent_batch"].includes(name)) {
-    throw new Error("请在 Clef 对话中明确发送派发指令。已有会话不能自行派发。")
-  }
   const { session_id: sessionId, run_id: runId, attempt_id: attemptId, prompt, decision, operationId } = args;
   const run = runId ?? (args.master_session_id && args.run_title ? createHash("sha256")
     .update(JSON.stringify([args.master_session_id, args.run_title]))
@@ -245,7 +243,10 @@ export class LocalEngine implements Engine {
       response = prior;
     }
     const { result } = response;
-    if (result.status === "rejected") return { operationId, state: "rejected", summary: result.reason };
+    if (result.status === "rejected") {
+      if (result.reason === "nested-delegation") throw new Error(result.reason);
+      return { operationId, state: "rejected", summary: result.reason };
+    }
     if (result.status === "alreadyDecided") return { operationId: recovered, state: "alreadyDecided", decided: result.result };
     if (result.status === "pending" && command.body.kind === "worktree") {
       const request: AgentQuery = { type: "agent.query", requestId: crypto.randomUUID(),

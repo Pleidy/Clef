@@ -108,10 +108,11 @@ export async function planCommand(initial: State, store: Store, workspace: Works
     const parentSession = parent && state.sessions[parent.sessionId]
     if (task.parentAttemptId && (!parent || parent.archived || parentSession?.status !== 'open' ||
       parentSession.attemptId !== parent.attemptId)) return reject('inactive-parent')
+    const parentTags = parentSession ? readLabel(parentSession.name) : undefined
+    if (parentSession && (parentSession.parentSessionId ||
+      (parentTags?.master_session_id && parentTags.master_session_id !== parentSession.sessionId))) return reject('nested-delegation')
     if (parent && (state.tasks[parent.taskId]?.runId !== runId ||
         (by.name === 'desktop' && readLabel(task.label).master_session_id !== parent.sessionId))) return reject('parent-mismatch')
-    if (parentSession && by.name !== 'desktop' && !(by.source === 'mac' && by.name.startsWith('project-launcher/') &&
-      readLabel(task.label).master_session_id === parentSession.sessionId) && readLabel(parentSession.name).master_source === 'Clef') return reject('delegate-in-chat')
     // Keep existing IDs stable. Only collisions across runs require qualification.
     const local = (name: string) => {
       if (!Object.hasOwn(state.tasks, name) || state.tasks[name].runId === runId) return name
@@ -128,12 +129,15 @@ export async function planCommand(initial: State, store: Store, workspace: Works
     const action = actionFor(state, { ...task, kind: 'dispatch', runId, taskId, execution, dependsOn: task.dependsOn?.map(local) })
     if (action?.type !== 'dispatch') return reject('unsupported-provider')
     const { title, conflict_policy, ...tags } = readLabel(task.label)
-    if (by.name === 'desktop' && !runId.startsWith('clef-external/')) tags.master_source = 'Clef'
-    if (tags.master_session_id) {
+    if (parentSession) {
+      tags.master_session_id = parentSession.sessionId
+      tags.master_source = parentTags?.master_source === 'Mobile' ? 'Mobile' : 'Clef'
+    } else if (tags.master_session_id) {
       tags.master_source = by.source === 'phone' ? 'Mobile' : by.name === 'cli' ?
         (['Antigravity', 'Codex', 'Claude Code'].includes(tags.master_source ?? '') ? tags.master_source : 'CLI') :
         by.name === 'desktop' ? 'Clef' : tags.master_source
-    }
+    } else if (by.name === 'desktop' && !runId.startsWith('clef-external/')) tags.master_source = 'Clef'
+    else if (ordinaryChat) tags.master_source = by.source === 'phone' ? 'Mobile' : 'Clef'
     action.runTitle = tags.run_title
     action.name = taskLabel({ ...tags, title: title ?? action.name, ...(title === action.name && { named: true }) })!
     const policy = !conflict_policy || conflict_policy === 'auto'
@@ -158,14 +162,17 @@ export async function planCommand(initial: State, store: Store, workspace: Works
 
   switch (body.kind) {
     case 'dispatch':
-      return dispatch(initial, body, body.runId, body.taskId, operationId)
     case 'batch': {
+      const parentId = body.kind === 'dispatch' ? body.parentAttemptId : body.tasks.find(t => t.parentAttemptId)?.parentAttemptId
+      const parent = parentId && initial.attempts[parentId]
+      const runId = parent && by.name !== 'desktop' ? initial.tasks[parent.taskId].runId : body.runId
+      if (body.kind === 'dispatch') return dispatch(initial, body, runId, body.taskId, operationId)
       const reused = new Set(body.tasks.flatMap(t => t.sessionId && t.taskId ? [t.taskId] : []))
       if (body.tasks.some(t => t.sessionId && t.dependsOn?.length || t.dependsOn?.some(dep => reused.has(dep)))) {
         return reject('reuse-dependency-unsupported')
       }
       const batchId = randomUUID()
-      const { runId, maxParallel } = body
+      const { maxParallel } = body
       const commit: Commit = { operationId, target: batchId, content: body, events: [], projections: [], outbox: [] }
       const next: Transition = { state: initial, events: [], effects: [], receipt: { operationId, status: 'accepted', at: now } }
       for (const [i, task] of body.tasks.entries()) {

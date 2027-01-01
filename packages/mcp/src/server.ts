@@ -50,13 +50,13 @@ export function createServer(engine: Engine, clock: Clock = systemClock) {
     try {
       const args = params.arguments ?? {};
       await fillMaster(name, args);
-      if (args.master_session_id) args.master_source = caller;
+      if (args.master_session_id && !process.env.CLEF_PARENT_ATTEMPT) args.master_source = caller;
       const text = await client.invoke(toolName.parse(name), args, signal);
       return { content: [{ type: "text", text }] };
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       const [code, reason] = error instanceof z.ZodError || error instanceof SyntaxError || message === "unknown-queue-action" ? ["invalid-arguments", "参数无效，请核对工具参数"]
-        : message.includes("明确发送派发指令") ? ["delegation-required", message]
+        : message === "nested-delegation" ? [message, "子会话不能再次派发任务，请由主会话派发"]
         : ["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException)?.code ?? "") ? ["engine-offline", "无法连接 Clef 引擎"]
         : /协议版本|Incompatible Clef Wire/.test(message) ? ["incompatible", `Clef 已更新，请退出并重新打开 ${caller === "MCP" ? "当前软件" : caller}`]
         : /断开|EPIPE|ECONNRESET|Session closed/.test(message) ? ["disconnected", "引擎连接已断开，请按原游标续接"]

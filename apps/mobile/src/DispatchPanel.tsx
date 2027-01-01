@@ -2,7 +2,7 @@ import { Avatar } from './Avatar'
 import { Process } from './Process'
 import { nativeTurn,timeDivider } from './conversation'
 import { Acknowledgement } from './Acknowledgement'
-import { useDismissal, useEffects, KeyboardPadding } from './Motion'
+import { useEffects, KeyboardPadding } from './Motion'
 import { useEffect, useRef, useState } from 'react'
 import { useWindowDimensions, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -87,11 +87,9 @@ export function NativeChat({ task, parent, back, close, client }: { client: Clie
   </SafeAreaView>
 }
 
-export function DispatchPanel({ client, tasks, title, initial, close, enter, more, load, delegate }: {
-  delegate?:()=>void
+export function DispatchPanel({ client, tasks, title, initial, close, enter, more, load }: {
   client: Client, tasks: Dispatch[], title: string, initial: TaskList, close(): void, enter(id: string, list: TaskList): void, more: boolean, load(): void
 }) {
-  const {modal,dismiss}=useDismissal()
   const {height,fontScale} = useWindowDimensions()
   const [detail, showDetail] = useState('')
   const [list, update] = useState(initial)
@@ -109,7 +107,7 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
     rows.push({ key: heading, heading, count: group.length })
     if (heading !== '已完成' || expanded) rows.push(...group)
   }
-  const panelHeight = Math.min(height*.86, Math.max(210, Math.max(bottom,18)+76+(delegate?62:0)+(more?54:0)+
+  const panelHeight = Math.min(height*.86, Math.max(210, Math.max(bottom,18)+76+(more?54:0)+
     rows.reduce((total,row)=>total+('heading' in row?38:row.key===detail?125:55),0)))
   const reset = (patch: Partial<TaskList>) => {
     offset.current = 0
@@ -117,7 +115,7 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
   }
   const back = () => select('')
   const {motion}=useEffects()
-  return <Modal {...modal} transparent animationType={motion?'slide':'none'} onRequestClose={task ? back : close}>
+  return <Modal transparent animationType={motion?'slide':'none'} onRequestClose={task ? back : close}>
     {task ? <NativeChat client={client} task={task} parent={title} close={close} back={back}/> :
       <KeyboardPadding style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable accessibilityLabel="收起子会话" onPress={close} style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }}/>
@@ -166,7 +164,6 @@ export function DispatchPanel({ client, tasks, title, initial, close, enter, mor
                 </View>
               </Pressable>
               {item.session && item.state === '待处理' && client.canDecide && <Acknowledgement client={client} id={item.noteId}/>}</View>}/>
-          {delegate&&!list.searching&&<View style={{marginHorizontal:18,paddingTop:8}}><Button quiet title="派发子会话" icon="plus" onPress={()=>dismiss(delegate)}/></View>}
         </View>
       </KeyboardPadding>}
   </Modal>

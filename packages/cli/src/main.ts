@@ -15,7 +15,7 @@ try {
     : ["ENOENT", "ECONNREFUSED"].includes(system)
       ? ["engine-offline", "请启动 Clef，等待本机引擎连接后重试"]
       : ["EPIPE", "ECONNRESET"].includes(system) || message.includes("连接已断开") ? ["disconnected", "引擎连接已断开，请按原游标续接"]
-      : message.includes("明确发送派发指令") ? ["delegation-required", "请在原会话中明确发送派发指令"]
+      : message === "nested-delegation" ? [message, "子会话不能再次派发任务，请由主会话派发"]
       : ["request-failed", "请求未完成，请检查引擎状态，查询原操作结果后再重试"];
   if (!controller.signal.aborted) {
     console.error(process.argv.includes("--json") ? JSON.stringify({ state: "error", code, hint }) : code + " · " + hint);
