@@ -25,8 +25,7 @@ import type { MessageAnchor } from './layout'
 import { s, Button, EmptyState, Icon, muted } from './ui'
 import { randomId } from './crypto'
 
-export type ToolsPage = {kind:'summary'|'search'|'files'|'details'|'turn'|'delegate'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean,quick?:'选择文字'|'差异'|'分支'|'撤销与回退'}
-type Job={routeId:string,profile?:string,prompt:string,after:number[]}
+export type ToolsPage = {kind:'summary'|'search'|'files'|'details'|'turn'|'run', session?:Session,turn?:string,text?:string,anchor?:MessageAnchor,hasFiles?:boolean,quick?:'选择文字'|'差异'|'分支'|'撤销与回退'}
 const message = (e:unknown)=>e instanceof Error ? e.message : '操作未完成'
 const show = (n?:number)=>n==null?'—':n.toLocaleString()
 const prompt = (title:string,detail:string,yes:()=>void,danger=false)=>
@@ -51,32 +50,6 @@ export function Lookup({client,session,project,initial='',files=false,choose}:{
   </View>
 }
 
-function Assign({client,session,send,initial}:{client:Client,session:Session,send:(jobs:Job[])=>void,initial?:string}){
-  const profiles=client.local.catalog.profiles
-  const [jobs,set]=useState<Job[]>([{routeId:session.execution?.routeId||profiles[0]?.routeId||'',prompt:initial||'',after:[]}])
-  const [pick,open]=useState(-1)
-  const edit=(i:number,p:Partial<Job>)=>set(last=>last.map((v,j)=>i===j?{...v,...p}:v))
-  if(pick>=0)return <View>
-    <Option title="返回任务" onPress={()=>open(-1)}/>
-    {profiles.map((p,i)=><Option key={i} title={routeName(client.local.catalog,p.routeId)}
-      detail={p.profile||'普通配置'} selected={p.routeId===jobs[pick].routeId && p.profile===jobs[pick].profile}
-      onPress={()=>{edit(pick,{routeId:p.routeId,profile:p.profile});open(-1)}}/>)}
-  </View>
-  return <View style={{gap:11}}>
-    <Text style={s.caption}>{session.title} · 分别选择执行端和前置任务，确认后才开始派发。</Text>
-    {jobs.map((j,i)=><View key={i} style={[s.inset,{gap:7}]}>
-      <Option title={(i+1)+' · '+routeName(client.local.catalog,j.routeId)} detail={j.profile||'执行端配置'} onPress={()=>open(i)}/>
-      <TextInput placeholderTextColor={muted} multiline maxLength={32000} style={[s.input,{minHeight:72}]} value={j.prompt} placeholder="任务说明" onChangeText={prompt=>edit(i,{prompt})}/>
-      {jobs.slice(0,i).map((_,k)=><Option key={k} title={'等待任务 '+(k+1)} selected={j.after.includes(k)}
-        onPress={()=>edit(i,{after:j.after.includes(k)?j.after.filter(n=>n!==k):[...j.after,k]})}/>)}
-    </View>)}
-    {jobs.length<12&&<Button quiet title="添加任务" onPress={()=>set([...jobs,{...jobs.at(-1)!,prompt:'',after:[]}])}/>}
-    {jobs.length>1&&<Button quiet title="移除末项" onPress={()=>set(jobs.slice(0,-1))}/>}
-    <Button title={'确认派发 '+jobs.length+' 个任务'} disabled={!client.canDecide||jobs.some(j=>!j.routeId||!j.prompt.trim())}
-      onPress={()=>prompt('确认分工？',jobs.map((j,i)=>(i+1)+'. '+routeName(client.local.catalog,j.routeId)+' · '+j.prompt.slice(0,42)+(j.after.length?'（依赖 '+j.after.map(k=>k+1).join('、')+'）':'')).join('\n'),()=>send(jobs))}/>
-  </View>
-}
-
 export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bars}:{
   bars:MessageAnchor['bars']
   client:Client,page:ToolsPage,close():void,go:(id:string,turn?:string)=>void,notify(text:string):void,onInsert():void,childrenList?:()=>void
@@ -97,7 +70,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
   const [emptyDiff,markEmpty]=useState(false)
   const connected=client.online && client.enhanced && !row?.external
   useEffect(()=>{
-    if(!id||!row||!connected||page.kind==='search'||page.kind==='delegate'||page.quick==='选择文字'||page.quick==='差异')return
+    if(!id||!row||!connected||page.kind==='search'||page.quick==='选择文字'||page.quick==='差异')return
     let live=true
     client.sessionInfo(row).then(value=>{if(live)set(value)},e=>{if(live)report(message(e))})
     return ()=>{live=false}
@@ -126,14 +99,14 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
       }
       if(input.kind==='rewind'||input.kind==='undo')client.reloadSession(id)
       close()
-      notify(input.kind==='delegate'?'已派发':input.kind==='stopRun'?'已请求停止':'操作已完成')
+      notify(input.kind==='stopRun'?'已请求停止':'操作已完成')
     }catch(e){report(message(e))}finally{hold(false)}
   }
   const {t,routeId,insert,availableDiff,fork,undo,rewind}=turnOptions(client,row,focus,page.hasFiles,info?.turns)
   const text = page.text ?? t?.input ?? ''
   const peers=client.summary.sessions.filter(r=>r.run===row?.run && !r.continuation && !r.external)
   const pending=client.summary.decisions.filter(d=>peers.some(r=>r.session===d.sessionId)&&d.decision.prompt.kind==='worktree')
-  const names={summary:'会话汇总',details:'会话详情',turn:'消息选项',search:row?'搜索当前会话':'全文搜索',files:'引用文件',delegate:'派发子会话',run:'任务管理'}
+  const names={summary:'会话汇总',details:'会话详情',turn:'消息选项',search:row?'搜索当前会话':'全文搜索',files:'引用文件',run:'任务管理'}
   const can=connected && client.canDecide && !row?.continuation
   function confirmFork(){
     if(!fork || !focus)return
@@ -196,7 +169,6 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
         <Button danger disabled={!can||active(row)||!!row.closed||!preview.ref} title={preview.action.kind==='undo'?'确认撤销文件改动':'确认回退会话'} onPress={()=>action({...preview.action,previewRef:preview.ref})}/>
       </View>:convert?<View style={{gap:8}}><TextInput placeholderTextColor={muted} autoFocus maxLength={80} placeholder="项目名称" value={name} onChangeText={rename} style={s.input}/>
         <Button title="确认转为项目" disabled={!name.trim()} onPress={()=>action({kind:'convertProject',session:id,name:name.trim()})}/></View>:
-      page.kind==='delegate'?<Assign client={client} session={row} initial={page.text} send={jobs=>action({kind:'delegate',session:id,attempt:row.attempt,jobs})}/>:
       section==='选择文字'?<View style={{gap:14}}><Copy text={text} label="复制全文"/><Text selectable style={s.text}>{text}</Text></View>:
       section==='差异'||section==='分支'?null:
       section==='撤销与回退'?<>

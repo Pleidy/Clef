@@ -37,15 +37,15 @@ beforeEach(()=>{controls.clear();fontScale=1})
 const labels=()=>Array.from(controls.keys())
 
 it('keeps uploads first, with the accessible library name and a separate optional clipboard action',()=>{
-  const actions=Object.fromEntries(['library','camera','files','fileReference','sessionReference','model','delegate','search','paste'].map(k=>[k,vi.fn()]))
+  const actions=Object.fromEntries(['library','camera','files','fileReference','sessionReference','model','search','paste'].map(k=>[k,vi.fn()]))
   const html=renderToStaticMarkup(createElement(AttachmentMenu,actions))
-  expect(labels()).toEqual(['选择照片和视频','拍照','上传文件','引用文件','引用会话','模型与权限','派发子会话','搜索记录','粘贴图片'])
+  expect(labels()).toEqual(['选择照片和视频','拍照','上传文件','引用文件','引用会话','模型与权限','搜索记录','粘贴图片'])
   expect(html).toContain('>照片和视频<')
-  expect(html.split(colors.shortcut)).toHaveLength(9)
+  expect(html.split(colors.shortcut)).toHaveLength(8)
   expect(html).not.toContain(colors.blue)
   expect(controls.get('照片和视频')).toBeUndefined()
   for (const [i,button] of [...controls.values()].entries()) {
-    expect(button.style.flexBasis).toBe(i<8?'25%':undefined)
+    expect(button.style.flexBasis).toBe(i<7?'25%':undefined)
     button.press()
     expect(Object.values(actions)[i]).toHaveBeenCalledTimes(1)
   }

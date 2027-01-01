@@ -391,10 +391,6 @@ function Screens() {
       }:undefined}
       close={()=>openTools(undefined)} go={onLink}/>}
     {!pairing && selected && panel?.parent === selected.session && <DispatchPanel client={client} tasks={tasks} title={client.local.chats?.[selected.session]?.name||selected.title} initial={panel}
-      delegate={client.canDecide && client.enhanced && !selected.external && !selected.closed && !selected.continuation ? ()=>{
-        setPanel(undefined)
-        if(client.selected===selected.session)openTools({kind:'delegate',session:selected})
-      }:undefined}
       more={!!client.timeline?.more} load={() => client.read()} close={() => setPanel(undefined)}
       enter={(id, list) => {
         setTrail(stack => [...stack, list])

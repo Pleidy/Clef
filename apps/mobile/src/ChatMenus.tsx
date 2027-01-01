@@ -21,8 +21,8 @@ function Shortcuts({actions}:{actions:Action[]}) {
   </View>
 }
 
-export function AttachmentMenu({camera,library,files,fileReference,sessionReference,model,delegate,search,paste}:{
-  camera():void,library():void,files?():void,fileReference?():void,sessionReference?():void,model?():void,delegate?():void,search?():void,paste?():void
+export function AttachmentMenu({camera,library,files,fileReference,sessionReference,model,search,paste}:{
+  camera():void,library():void,files?():void,fileReference?():void,sessionReference?():void,model?():void,search?():void,paste?():void
 }) {
   return <>
     <Shortcuts actions={[
@@ -32,7 +32,6 @@ export function AttachmentMenu({camera,library,files,fileReference,sessionRefere
       {title:'引用文件',icon:'doc.text',press:fileReference},
       {title:'引用会话',icon:'bubble.left.and.bubble.right',press:sessionReference},
       {title:'模型与权限',icon:'slider.horizontal.3',press:model},
-      {title:'派发子会话',icon:'arrow.triangle.branch',press:delegate},
       {title:'搜索记录',icon:'magnifyingglass',press:search},
     ]}/>
     {paste && <MenuItem title="粘贴图片" icon="doc.on.clipboard" onPress={paste}/>}

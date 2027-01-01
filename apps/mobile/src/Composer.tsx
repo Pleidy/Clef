@@ -259,9 +259,7 @@ export function Composer({ client, session, tools, focusRequest, connection, chi
         paste={preview().hasImage() ? chooseFile('paste') : undefined}
         fileReference={client.enhanced && (source||selected) ? referenceFile : undefined}
         sessionReference={client.enhanced ? referenceSession : undefined}
-        model={showModels} search={client.enhanced ? ()=>{close();tools({kind:'search',session})}:undefined}
-        delegate={client.enhanced && session && client.canDecide && !session.closed ?
-          ()=>{close();tools({kind:'delegate',session,text:draft.text})} : undefined}/></ScrollView>}
+        model={showModels} search={client.enhanced ? ()=>{close();tools({kind:'search',session})}:undefined}/></ScrollView>}
 
     </View>
     {menu === '选择模型' ? <ModelSheet session={!!session} client={client} initial={execution} close={close} apply={choose}
