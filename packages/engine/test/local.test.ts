@@ -1,15 +1,74 @@
 import { mkdtempDisposableSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cli } from '@clef/cli'
 import { LocalEngine } from '@clef/client-runtime/local'
 import { localFrame, WireFrame } from '@clef/contracts'
 import { createServer } from '@clef/mcp'
-import { connectUnix, listenUnix, localHost, localSocketPath, localVersions } from '@clef/wire'
+import { connectUnix, listenUnix, localHost, localSocketPath, localVersions, readLabel } from '@clef/wire'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { expect, it, vi } from 'vitest'
+import * as commands from '../src/commands/index.ts'
+import { actor } from '../src/decisions/wire.ts'
+import * as ledgers from '../src/ledger.ts'
 import { localFields, localReply } from '../src/local-replies.ts'
 import { startEngine } from '../src/server.ts'
+
+it.each([['desktop', 'Clef'], ['mobile', 'Mobile']] as const)('delegates from a %s chat through MCP and CLI', async (origin, source) => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-delegate-'))
+  using _executor = vi.spyOn(commands, 'batchExecutor').mockReturnValue(async () => {})
+  const ledger = await ledgers.openLedger(dir.path)
+  using _open = vi.spyOn(ledgers, 'openLedger').mockResolvedValue(ledger)
+  const engine = await startEngine(dir.path)
+  const server = createServer(new LocalEngine(engine.path, 'mcp'))
+  const client = new Client({ name: 'Antigravity', version: '1' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const call = async (name: string, args = {}) => {
+    const reply = await client.callTool({ name, arguments: { cwd: dir.path, master_session_id: 'external', json: true, ...args } })
+    return JSON.parse((reply.content as { text: string }[])[0].text)
+  }
+  try {
+    await server.connect(b)
+    await client.connect(a)
+    vi.stubEnv('CLEF_CALLER', undefined)
+    vi.stubEnv('CLEF_PARENT_ATTEMPT', undefined)
+    const external = await call('agent_start', { prompt: 'external', run_id: 'external-run' })
+    expect(external.run).toBe('external-run')
+    expect(readLabel(ledger.desktopState().sessions[external.session].name))
+      .toMatchObject({ master_session_id: 'external', master_source: 'Antigravity' })
+
+    const root = await ledger.serial(() => ledger.command({ type: 'command', operationId: 'root', body: {
+      kind: 'dispatch', runId: 'chat', taskId: 'root', prompt: 'main', projectId: dir.path,
+      execution: { routeId: 'codex', permissionMode: 'read-only' },
+    } }, actor(origin)))
+    if (root.type !== 'receipt' || root.result.status !== 'accepted') throw Error('Root rejected')
+    const { attemptId, sessionId } = root.result
+    vi.stubEnv('CLEF_PARENT_ATTEMPT', attemptId)
+    const child = await call('agent_start', { prompt: 'start' })
+    const review = JSON.parse(await cli(['review', '--background', '--prompt', 'review', '--cwd', dir.path,
+      '--master-session-id', 'external', '--master-source', 'Codex', '--json'], new LocalEngine(engine.path)))
+    const batch = await call('agent_batch', { tasks: [{ prompt: 'one' }, { prompt: 'two' }] })
+    expect([child.run, review.run, batch.run]).toEqual(['chat', 'chat', 'chat'])
+    expect(batch.started).toHaveLength(2)
+    const state = ledger.desktopState()
+    for (const id of [child.attempt, review.attempt, ...batch.started]) {
+      const attempt = state.attempts[id]
+      const session = state.sessions[attempt.sessionId]
+      expect(state.tasks[attempt.taskId].runId).toBe('chat')
+      expect(session).toMatchObject({ parentSessionId: sessionId, access: 'read-only' })
+      expect(readLabel(session.name)).toMatchObject({ master_session_id: sessionId, master_source: source })
+    }
+    vi.stubEnv('CLEF_PARENT_ATTEMPT', child.attempt)
+    expect(await call('agent_run', { prompt: 'nested', parent_attempt_id: attemptId }))
+      .toMatchObject({ code: 'nested-delegation', reason: expect.stringContaining('子会话') })
+  } finally {
+    vi.unstubAllEnvs()
+    await client.close()
+    await server.close()
+    await engine.close()
+  }
+})
 
 it('negotiates the highest common local version on legacy names and rejects extra command fields', async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), 'clef-local-'))

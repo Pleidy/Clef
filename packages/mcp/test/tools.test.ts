@@ -143,6 +143,24 @@ it("dispatches once, scopes batches and binds merge and discard to the previewed
   }
 }, 20000);
 
+it("runs a child and reuses it alongside a new task in the parent run", async () => {
+  const { call, cwd, close } = await fixture();
+  try {
+    vi.stubEnv("CLEF_PARENT_ATTEMPT", undefined);
+    const parent = await call("agent_start", { cwd, prompt: "提问", read_only: true });
+    vi.stubEnv("CLEF_PARENT_ATTEMPT", parent.attempt);
+    const child = await call("agent_run", { cwd, provider: "claude", prompt: "核对" });
+    expect(child.state).toBe("done");
+    const batch = await call("agent_batch", { cwd, tasks: [
+      { session_id: child.session, prompt: "续接" }, { prompt: "新任务" },
+    ] });
+    expect(batch).toMatchObject({ run: parent.run, started: [child.attempt, expect.any(String)] });
+  } finally {
+    vi.unstubAllEnvs();
+    await close();
+  }
+}, 15000);
+
 it("requires explicit approvals and cascades stops while keeping read-only children restricted", async () => {
   const { call, cwd, read, close } = await fixture();
   try {
