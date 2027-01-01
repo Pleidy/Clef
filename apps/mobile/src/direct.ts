@@ -5,11 +5,14 @@ import type { Catalog, PhoneService } from '@clef/contracts'
 import { orderedEfforts } from '../../../packages/providers/src/efforts.ts'
 import { mediaBytes, mediaFiles } from './cache'
 import { randomId } from './crypto'
+import { deleteProxyPassword, globalProxy, resolveEffectiveProxy, type ServiceProxy } from './proxy'
+import { proxyFetch } from './preview'
 
 export type DirectChoice = { id:string, model:string, effort?:string, fast?:boolean }
 export type DirectPrefs = { chatMode?:'direct'|'mac', ephemeralMode?:'direct'|'mac', chat?:DirectChoice, ephemeral?:DirectChoice }
 export type DirectCapability = { efforts:string[], fast:boolean, declared?:boolean }
-export type DirectModel = PhoneService & {
+type Service = PhoneService & ServiceProxy
+export type DirectModel = Service & {
   selectedModels?:string[]
   modelsRefreshed?:boolean
   source:'local'|'sync', host?:string, hasKey:boolean, hasRemoteKey:boolean, isDefault:boolean
@@ -157,7 +160,7 @@ type RequestOptions = {
   onDelta?(text:string,thinking:string):void,onUsage?(usage:DirectUsage):void
 }
 
-async function readReply(response:Response,protocol:PhoneService['protocol'],options:RequestOptions){
+async function readReply(request:(feed:(text:string)=>void)=>Promise<Response>,protocol:PhoneService['protocol'],options:RequestOptions){
   let answer='',hasThought=false,pending=''
   const usage:DirectUsage={input:0,output:0}
   function append(text='',thought=''){
@@ -210,6 +213,8 @@ async function readReply(response:Response,protocol:PhoneService['protocol'],opt
     pending=lines.pop()!
     for(const line of lines)if(line.startsWith('data:'))parse(line.slice(5).trim())
   }
+  const response=await request(feed)
+  if(!response.ok)throw await httpError(response)
   const reader=response.body?.getReader?.()
   if(reader){
     const decoder=new TextDecoder()
@@ -226,17 +231,19 @@ async function readReply(response:Response,protocol:PhoneService['protocol'],opt
   return answer
 }
 
-async function requestModels(config:PhoneService, signal?:AbortSignal, apiKey?:string) {
+async function requestModels(config:Service, signal?:AbortSignal, apiKey?:string, password?:string) {
   const token=apiKey || await serviceKey(config.id)
   if(!token)throw Error('请填写 API Key')
   const base=config.baseUrl.replace(/\/+$/,'')
   const url=base+(config.protocol==='openai-responses' || /\/v1$/i.test(base)?'/models':'/v1/models')
-  const response=await fetch(url,{method:'GET',headers:serviceHeaders(config,token,false),signal})
-  return {response,token}
+  const route=resolveEffectiveProxy(config,globalProxy())
+  const options={method:'GET',headers:serviceHeaders(config,token,false),signal}
+  const response=await (route?proxyFetch(route,url,options,undefined,password):fetch(url,options))
+  return {response,token,proxied:!!route}
 }
 
-export async function fetchDirectModels(config:PhoneService,signal?:AbortSignal,apiKey?:string):Promise<{models:string[],capabilities:Record<string,DirectCapability>}>{
-  const {response}=await requestModels(config,signal,apiKey)
+export async function fetchDirectModels(config:Service,signal?:AbortSignal,apiKey?:string,password?:string):Promise<{models:string[],capabilities:Record<string,DirectCapability>}>{
+  const {response}=await requestModels(config,signal,apiKey,password)
   if(!response.ok)throw await httpError(response)
   const models=new Set<string>()
   const capabilities:Record<string,DirectCapability>={}
@@ -257,23 +264,23 @@ export async function fetchDirectModels(config:PhoneService,signal?:AbortSignal,
   return {models:[...models],capabilities}
 }
 
-export async function fetchDirectCapabilities(config:PhoneService,signal?:AbortSignal,apiKey?:string):Promise<Record<string,DirectCapability>>{
+export async function fetchDirectCapabilities(config:Service,signal?:AbortSignal,apiKey?:string):Promise<Record<string,DirectCapability>>{
   try{return (await fetchDirectModels(config,signal,apiKey)).capabilities}
   catch{return {}}
 }
 
-export async function testDirect(config:PhoneService, signal?:AbortSignal, apiKey?:string) {
-  const {response,token}=await requestModels(config,signal,apiKey)
-  if(response.ok)return
+export async function testDirect(config:Service, signal?:AbortSignal, apiKey?:string, password?:string) {
+  const {response,token,proxied}=await requestModels(config,signal,apiKey,password)
+  if(response.ok)return proxied
   if(response.status===404 || response.status===405){
-    await requestDirect(config,[{role:'user',text:'ping'}],signal,token)
-    return
+    await requestDirect(config,[{role:'user',text:'ping'}],signal,token,undefined,{},password)
+    return proxied
   }
   throw await httpError(response)
 }
 
-export async function requestDirect(config:PhoneService, messages:Pick<DirectMessage,'role'|'text'|'images'|'kind'|'error'>[],
-  signal?:AbortSignal, apiKey?:string, model=config.models[0], options:RequestOptions={}) {
+export async function requestDirect(config:Service, messages:Pick<DirectMessage,'role'|'text'|'images'|'kind'|'error'>[],
+  signal?:AbortSignal, apiKey?:string, model=config.models[0], options:RequestOptions={},password?:string) {
   const token=apiKey || await serviceKey(config.id)
   if(!token)throw Error('请填写 API Key')
   const anthropic=config.protocol==='anthropic-messages'
@@ -304,9 +311,9 @@ export async function requestDirect(config:PhoneService, messages:Pick<DirectMes
     ...(webSearch && anthropic && {tools:[{type:'web_search_20250305',name:'web_search'}]}),
     ...(effort && (responses?{reasoning:{effort}}:anthropic?{output_config:{effort}}:{reasoning_effort:effort})),
     ...(fast===true && !anthropic && {service_tier:'priority'})}
-  const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})
-  if(!response.ok)throw await httpError(response)
-  return readReply(response,config.protocol,options)
+  const route=resolveEffectiveProxy(config,globalProxy())
+  const init={method:'POST',headers,body:JSON.stringify(body),signal}
+  return readReply(feed=>route?proxyFetch(route,url,init,body.stream?feed:undefined,password):fetch(url,init),config.protocol,options)
 }
 
 export class Direct {
@@ -460,6 +467,7 @@ export class Direct {
     for(const m of this.models)if(!next.includes(m)){
       this.capabilities.delete(m.id)
       void SecureStore.deleteItemAsync(key(m.id),access)
+      if(m.customProxy?.hasPassword)void deleteProxyPassword(m.id)
     }
     for(const {hasKey:hasRemoteKey,...service} of services){
       const index=next.findIndex(m=>m.id===service.id)
@@ -469,6 +477,7 @@ export class Direct {
       const keep=old?.modelsRefreshed && old.baseUrl===service.baseUrl && old.protocol===service.protocol
       const models=keep?old.models:service.models
       const model:DirectModel={...service,models,source:'sync',host,hasRemoteKey,hasKey,isDefault:!!old?.isDefault,
+        proxyMode:old?.proxyMode,customProxy:old?.customProxy,
         selectedModels:normalizeSelectedModels(models,old?.selectedModels),modelsRefreshed:keep || undefined}
       if(JSON.stringify(old)===JSON.stringify(model))continue
       this.capabilities.delete(service.id)
@@ -477,22 +486,24 @@ export class Direct {
     }
     if(next.length!==this.models.length || next.some((m,i)=>m!==this.models[i]))this.store(next)
   }
-  async saveModel({id,name,protocol,baseUrl,models,credentialType}:PhoneService,apiKey:string,selectedModels?:string[],modelsRefreshed?:boolean){
+  async saveModel({id,name,protocol,baseUrl,models,credentialType,proxyMode,customProxy}:Service,apiKey:string,selectedModels?:string[],modelsRefreshed?:boolean){
     const old=this.models.find(m=>m.id===id)
     if(!apiKey && old?.hasKey && old.baseUrl!==baseUrl)throw Error('服务地址已改变，请重新输入密钥')
     if(apiKey)await SecureStore.setItemAsync(key(id),apiKey,access)
     if(!modelsRefreshed)this.capabilities.delete(id)
     const service:DirectModel={id,name,protocol,baseUrl,models,credentialType,isDefault:true,
+      proxyMode:proxyMode ?? old?.proxyMode,customProxy:customProxy ?? old?.customProxy,
       selectedModels:normalizeSelectedModels(models,selectedModels ?? old?.selectedModels),
       modelsRefreshed:old && (old.baseUrl!==baseUrl || old.protocol!==protocol)?undefined:modelsRefreshed || old?.modelsRefreshed,
       source:old?.source ?? 'local',host:old?.host,hasKey:!!apiKey || !!old?.hasKey,hasRemoteKey:!!old?.hasRemoteKey}
     this.store([service,...this.models.filter(m=>m.id!==id).map(m=>({...m,isDefault:false}))])
   }
-  updateServiceModels(id:string,models:string[],selectedModels:string[],modelsRefreshed?:boolean){
-    this.store(this.models.map(m=>m.id===id?{...m,models,selectedModels:normalizeSelectedModels(models,selectedModels),modelsRefreshed}:m))
+  updateServiceModels(id:string,models:string[],selectedModels:string[],modelsRefreshed?:boolean,proxy?:ServiceProxy){
+    this.store(this.models.map(m=>m.id===id?{...m,...proxy,models,selectedModels:normalizeSelectedModels(models,selectedModels),modelsRefreshed}:m))
   }
   async deleteModel(id:string){
     await SecureStore.deleteItemAsync(key(id),access)
+    await deleteProxyPassword(id)
     this.capabilities.delete(id)
     const models=this.models.filter(m=>m.id!==id)
     if(models.length)models[0].isDefault=true

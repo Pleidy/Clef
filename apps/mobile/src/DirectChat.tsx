@@ -124,8 +124,8 @@ function Usage({chat}:{chat:LocalChat}){
   </View>
 }
 
-export function DirectChat({shortcuts,client,direct,chat,model,selected,choose,macInitial,macSession,switchMac,settings}:{
-  shortcuts?:React.ReactNode,client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:DirectChoice,choose?(choice:DirectChoice):void,settings():void
+export function DirectChat({pop,shortcuts,client,direct,chat,model,selected,choose,macInitial,macSession,switchMac,settings}:{
+  pop?():void,shortcuts?:React.ReactNode,client:Client,direct:Direct,chat?:LocalChat,model?:DirectModel,selected?:DirectChoice,choose?(choice:DirectChoice):void,settings():void
   macInitial?:Execution,macSession?:boolean,switchMac?(value:Execution,permission?:ApprovalMode):void
 }){
   const draftKey=chat?.id ?? 'chat'
@@ -158,7 +158,7 @@ export function DirectChat({shortcuts,client,direct,chat,model,selected,choose,m
   const live=chat && direct.live.get(chat.id)
   const replacing=live && chat?.messages.some(m=>m.id===live.messageId)
   const close=()=>show('')
-  const back=()=>direct.open()
+  const back=pop ?? (()=>direct.open())
   const confirmRollback=useCallback((message:DirectMessage)=>{
     if(!chat)return
     haptic('warning')
@@ -330,7 +330,7 @@ export function DirectChat({shortcuts,client,direct,chat,model,selected,choose,m
         })}/>
       </MessageActions>:<Text selectable style={s.text}>{popup.message.text}</Text>}
     </Sheet>}
-    {chat && menu==='转交给 Mac 执行'?<Handoff client={client} close={close} created={back} summary={handoffSummary(chat.messages)}/>:
+    {chat && menu==='转交给 Mac 执行'?<Handoff client={client} close={close} created={()=>direct.open()} summary={handoffSummary(chat.messages)}/>:
       menu==='引用收藏'?<Sheet title={menu} height="78%" scrollable={false} close={close}>
         <BookmarkPicker insert={body=>{change({text:[text,body].filter(Boolean).join('\n')});close()}}/>
       </Sheet>:menu==='选择模型' && initial?<DirectModelSheet client={client} direct={direct} initial={initial}

@@ -1,9 +1,10 @@
+import { Slide, Transition, settle } from './Transitions'
 import { haptic } from './haptic'
 import type { Direct } from './direct'
 import { deleteDirect } from './DirectChat'
 import { confirmDelete } from './delete'
 import { useCallback, useEffect, useRef, useState, useMemo, useDeferredValue, type ReactNode } from 'react'
-import { ActivityIndicator, Alert, Keyboard, PanResponder, ScrollView, useWindowDimensions, StyleSheet, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
+import { ActivityIndicator, Alert, Keyboard, Animated, Pressable, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import type { SearchHit } from '@clef/contracts'
 import { SearchHits } from './SearchHits'
@@ -26,35 +27,43 @@ const rowHeight = sizes.drawerRow
 export type Scope={title:string,project?:string,group?:string,archived?:boolean,editing?:boolean,temporary?:boolean,external?:boolean}
 type Props={
   header?:ReactNode, client:Client, scope?:Scope, back?():void, go(id:string,turn?:string):void, create?(project?:string):void,
-  direct:Direct, pending?:number,todo?():void,ephemeral?():void, connection?():void
+  direct:Direct, active?:boolean,homeChanged?(home:boolean):void,pending?:number,todo?():void,ephemeral?():void, connection?():void
 }
 
-function Swipe({children,pinned,pin,move,archive,openRowRef}:{
-  children:React.ReactNode,pinned:boolean,pin():void,move?():void,archive():void,openRowRef:React.RefObject<(()=>void)|undefined>
+function Swipe({children,pinned,pin,remove,archive,openRowRef}:{
+  children:ReactNode,pinned:boolean,pin():void,remove():void,archive():void,openRowRef:React.RefObject<(()=>void)|undefined>
 }){
-  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const {width}=useWindowDimensions()
-  const close=useCallback(()=>scroll.current?.scrollTo({x:0,animated:true}),[])
+  const [progress]=useState(()=>new Animated.Value(0))
+  const [opened,mark]=useState(false)
+  const close=useCallback(()=>{
+    if(openRowRef.current===close)openRowRef.current=undefined
+    mark(false)
+    settle(progress,false)
+  },[openRowRef,progress])
   useEffect(()=>()=>{if(openRowRef.current===close)openRowRef.current=undefined},[close,openRowRef])
-  return <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} bounces={false}
-    snapToOffsets={[0,move?192:128]} decelerationRate="fast" directionalLockEnabled nestedScrollEnabled keyboardShouldPersistTaps="handled"
-    onScrollBeginDrag={()=>{
-      if(openRowRef.current!==close)openRowRef.current?.()
-    }} onScrollEndDrag={({nativeEvent:e})=>{
-      if((e.targetContentOffset?.x ?? e.contentOffset.x)>0)openRowRef.current=close
-      else if(openRowRef.current===close)openRowRef.current=undefined
-    }} onMomentumScrollEnd={({nativeEvent:e})=>{
-      if(e.contentOffset.x===0 && openRowRef.current===close)openRowRef.current=undefined
+  const x=useMemo(()=>progress.interpolate({inputRange:[0,1],outputRange:[0,-192]}),[progress])
+  return <Slide progress={progress} mode={opened?'hide':'reveal'} travel={192} style={{overflow:'hidden'}}
+    onTouchStart={()=>{if(openRowRef.current!==close)openRowRef.current?.()}}
+    end={open=>{
+      if(!open)return close()
+      openRowRef.current=close
+      mark(true)
+      settle(progress,true)
     }}>
-    <View style={{width}}>{children}</View>
-    {([[pinned?'取消置顶':'置顶',colors.pin,pin],['分类',colors.classify,move],['归档',colors.amber,archive]] as const).map(([label,color,press])=>press &&
-      <Pressable key={label} style={[s.tap,{backgroundColor:color,width:64}]} onPress={()=>{close();openRowRef.current=undefined;press()}}>
-        <Text style={{fontSize:15,color:'white'}}>{label}</Text>
-      </Pressable>)}
-  </ScrollView>
+    <View accessibilityElementsHidden={!opened} style={{position:'absolute',right:0,top:0,bottom:0,flexDirection:'row'}}>
+      {([[pinned?'取消置顶':'置顶',colors.pin,pin],['归档',colors.amber,archive],['删除',colors.red,remove]] as const).map(([label,color,press])=>
+        <Pressable key={label} style={[s.tap,{backgroundColor:color,width:64}]} onPress={()=>{close();press()}}>
+          <Text style={{fontSize:15,color:'white'}}>{label}</Text>
+        </Pressable>)}
+    </View>
+    <Animated.View style={{transform:[{translateX:x}]}}>
+      {children}
+      {opened && <Pressable accessibilityLabel="收起操作" onPress={close} style={{position:'absolute',inset:0}}/>}
+    </Animated.View>
+  </Slide>
 }
 
-export function ChatList({client,direct,header,scope,back,go,create,connection,pending=0,todo,ephemeral}:Props){
+export function ChatList({active=true,homeChanged,client,direct,header,scope,back,go,create,connection,pending=0,todo,ephemeral}:Props){
   const openRowRef=useRef<(()=>void)|undefined>(undefined)
   const [sub,enter]=useState<Scope>()
   const [receipts,showReceipts]=useState(false)
@@ -62,21 +71,10 @@ export function ChatList({client,direct,header,scope,back,go,create,connection,p
   useEffect(()=>{if(!unconfirmed.length)showReceipts(false)},[unconfirmed.length])
   const [search,setSearch]=useState('')
   const [searching,showSearch]=useState(false)
-  const edge=useMemo(()=>{
-    let x0=0, opened:(()=>void)|undefined
-    return PanResponder.create({
-      onStartShouldSetPanResponderCapture:e=>{
-        x0=e.nativeEvent.pageX
-        opened=openRowRef.current
-        return false
-      },
-      onMoveShouldSetPanResponderCapture:(_,g)=>x0<36 && g.dx>48 && g.dx>Math.abs(g.dy)*1.6,
-      onPanResponderRelease:()=>{
-        if(opened){opened();openRowRef.current=undefined}
-        else ephemeral?.()
-      },
-    })
-  },[ephemeral])
+  useEffect(()=>{
+    homeChanged?.(!sub && !searching)
+    if(!active || sub || searching)openRowRef.current?.()
+  },[active,sub,searching,homeChanged])
   const [menu, setMenu] = useState('')
   const [target, select] = useState('')
   const archived=!!scope?.archived
@@ -230,7 +228,13 @@ export function ChatList({client,direct,header,scope,back,go,create,connection,p
     const changeable=!!phone || !!chat && canClassify(chat.row) && !readOnly
     const content=<View style={[s.row,{gap:0,paddingLeft:16,backgroundColor:drag?.id===session?colors.active:idle?colors.idleRow:group.pinned?colors.rail:colors.surface}]}>
       <Pressable accessibilityLabel={title+'，'+subtitle} style={[s.row,{flex:1,gap:12}]}
-        onPress={()=>!chat ? enter({title,group:group.key,project:group.project}) : phone ? direct.open(phone,chat.match) : editing && changeable ? options() : go(session)}
+        onPress={()=>{
+          openRowRef.current?.()
+          if(!chat)enter({title,group:group.key,project:group.project})
+          else if(phone)direct.open(phone,chat.match)
+          else if(editing && changeable)options()
+          else go(session)
+        }}
         onLongPress={changeable?options:undefined} accessibilityActions={changeable?[{name:'showMenu',label:'聊天选项'}]:[]}
         onAccessibilityAction={changeable?()=>options():undefined}>
         {idle?<View style={{width:48,height:48,borderRadius:6,alignItems:'center',justifyContent:'center',backgroundColor:colors.disabled}}>
@@ -256,13 +260,15 @@ export function ChatList({client,direct,header,scope,back,go,create,connection,p
     </View>
     return <>
       {changeable && !editing && !archived ? <Swipe key={session} openRowRef={openRowRef} pinned={pinned} pin={()=>{if(phone){phone.pinned=!pinned;direct.save(phone)}else client.pin(session,!pinned)}}
-        move={phone?undefined:()=>{select(session);setMenu('移动到分组')}}
+        remove={()=>phone?deleteDirect(direct,phone):confirmDelete(client,latest.row,close)}
         archive={()=>{if(phone){phone.archived=true;direct.save(phone)}else client.archive(session,true)}}>{content}</Swipe>:content}
       {!!entry.snippets?.length && <SearchHits key={query+'/'+session} hits={entry.snippets} choose={hit=>go(hit.sessionId,hit.turnId)}/>}
     </>
   }
   const project=projects.find(p=>p.id===scope?.project)
-  return <View style={{flex:1}} {...(!scope && !sub && !searching?edge.panHandlers:{})}>
+  return <Transition back={()=>enter(undefined)} page={!!sub && (pop=>
+    <ChatList active={active} client={client} direct={direct} create={create} scope={sub} go={go} back={pop}/>)}>
+    <View style={{flex:1}}>
     <View style={[s.top,{paddingHorizontal:8}]}>
       <View style={{width:scope?44:88}}>
         <Pressable accessibilityLabel={scope?'返回':'临时会话'} style={s.navButton} onPress={scope?back:ephemeral}>
@@ -318,7 +324,7 @@ export function ChatList({client,direct,header,scope,back,go,create,connection,p
       {unconfirmed.map(id=><Receipt key={id} client={client} id={id}/>)}
     </Sheet>}
     {header}
-    <FlashList refreshing={client.refreshing} onRefresh={()=>client.refreshList()} key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
+    <FlashList onScrollBeginDrag={()=>openRowRef.current?.()} refreshing={client.refreshing} onRefresh={()=>client.refreshList()} key={mode + '/' + sort + '/' + archived + '/' + searching} data={list} keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag" scrollEnabled={!drag} maintainVisibleContentPosition={{ disabled: true }}
       getItemType={entry => 'heading' in entry ? 'heading' : 'hits' in entry ? 'hit' : entry.chat ? 'chat' : 'header'}
       keyExtractor={entry => 'heading' in entry ? 'label/' + entry.heading : 'hits' in entry ?
@@ -329,7 +335,7 @@ export function ChatList({client,direct,header,scope,back,go,create,connection,p
       ListFooterComponent={note ? <Text style={[s.caption, { paddingVertical: 8 }]}>{note}</Text> :
         more ? <Button quiet title="更多结果" onPress={loadMore}/> : null}
       renderItem={({ item,index }) => render(item,index)}/>
-    {sub && <View style={[StyleSheet.absoluteFill,{backgroundColor:colors.page}]}><ChatList client={client} direct={direct} create={create} scope={sub} go={go} back={()=>enter(undefined)}/></View>}
+    </View>
     {!!menu && <Sheet title={form?.title ?? (menu==='移动到分组' && row?'移动「'+getTitle(row)+'」到分组':menu)} close={close}
       anchor={!form && menu==='聊天选项' && !readOnly ? anchor : undefined}
       back={form ? ()=>setForm(undefined) : menu==='移动到分组' ? ()=>setMenu('聊天选项') : undefined}
@@ -363,5 +369,5 @@ export function ChatList({client,direct,header,scope,back,go,create,connection,p
       </>}
       </>}
     </Sheet>}
-  </View>
+  </Transition>
 }

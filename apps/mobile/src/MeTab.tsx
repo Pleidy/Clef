@@ -1,3 +1,4 @@
+import { Transition } from './Transitions'
 import { pairingLabel } from '@clef/client-runtime'
 import { DirectAddress } from '@clef/contracts'
 import { PersonasScreen } from './Personas.tsx'
@@ -87,11 +88,8 @@ export function MeTab({security,client,direct,active,go,control,path,pair,settin
   const execution=active && !page?composerExecution(catalog,{text:''},undefined,lastModel?.task):undefined
   const route=catalog.routes?.find(r=>r.id===execution?.routeId)
   const sample=useQuota(client,execution && {...execution,model:execution.model ?? route?.defaultModel},true)
-  const count=useMemo(()=>active && !page?bookmarks().length:0,[active,page])
-  const cache=useMemo(()=>active && !page?cacheBytes():0,[active,page])
-  if(page==='AI 助手')return active?<PersonasScreen client={client} direct={direct} settings={settings} back={close}/>:null
-  if(page==='存储与备份')return active?<StorageBackup direct={direct} security={security} back={close}/>:null
-  if(page==='收藏')return active?<BookmarksScreen client={client} direct={direct} go={go} back={close}/>:null
+  const count=useMemo(()=>active?bookmarks().length:0,[active,page])
+  const cache=useMemo(()=>active?cacheBytes():0,[active,page])
   const lines='设备与连接'
   const usage='用量与额度'
   const about='关于 Clef'
@@ -103,7 +101,10 @@ export function MeTab({security,client,direct,active,go,control,path,pair,settin
       <Icon name="chevron.right" color={colors.dim} size={12}/>
     </Pressable>
   }
-  return <View style={{flex:1}}>
+  return <Transition back={close} page={active && (page==='AI 助手'?pop=>
+    <PersonasScreen client={client} direct={direct} settings={settings} back={pop}/>:page==='存储与备份'?pop=>
+    <StorageBackup direct={direct} security={security} back={pop}/>:page==='收藏'?pop=>
+    <BookmarksScreen client={client} direct={direct} go={go} back={pop}/>:undefined)}>
     <ScrollView contentContainerStyle={{gap:8}} keyboardShouldPersistTaps="handled">
       <Pressable style={[s.row,{backgroundColor:colors.surface,paddingTop:18,paddingBottom:24,paddingHorizontal:24,gap:18}]} onPress={()=>show(lines)}>
         <Image source={require('../icon.png')} style={{width:64,height:64,borderRadius:8}}/>
@@ -147,7 +148,7 @@ export function MeTab({security,client,direct,active,go,control,path,pair,settin
       </View>
       {row(about,'info.circle',colors.blue,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
     </ScrollView>
-    {!!page && <Sheet title={page} close={close}>
+    {(page===lines || page===about) && <Sheet title={page} close={close}>
       {page===lines && <View style={{gap:12}}>{!client.computers.length && <EmptyState compact icon="desktopcomputer" title="暂无已配对电脑"/>}{client.computers.map(computer=>
         <ComputerCard key={computer.deviceId} client={client} computer={computer}/>)}</View>}
       {page===about && <View style={s.card}>
@@ -157,5 +158,5 @@ export function MeTab({security,client,direct,active,go,control,path,pair,settin
         {!!client.updated && <Text style={s.caption}>最近同步 · {new Date(client.updated).toLocaleString()}</Text>}
       </View>}
     </Sheet>}
-  </View>
+  </Transition>
 }

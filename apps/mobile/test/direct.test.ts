@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { globalProxy, resolveEffectiveProxy, saveGlobalProxy, saveProxyPassword } from '../src/proxy'
 import { sessionList, homeSections, defaultView } from '../src/session-list'
 import { empty } from '../src/tasks'
 import { handoffSummary, directImageUri, addModels, defaultServiceModel, Direct, directModelCapability, fetchDirectCapabilities, fetchDirectModels,
@@ -7,7 +8,17 @@ import { handoffSummary, directImageUri, addModels, defaultServiceModel, Direct,
 const files = new Map<string,string>()
 const reads:string[]=[]
 const secrets = new Map<string,string>()
-vi.mock('expo',()=>({uuid:{v4:()=> '00000000-0000-4000-8000-000000000001'}}))
+const handlers=new Map<string,(event:object)=>void>()
+const native={
+  proxyRequest:vi.fn(),
+  proxyStreamStart:vi.fn(),
+  proxyCancel:vi.fn(async(requestId:string)=>handlers.get('proxyStreamError')?.({requestId,error:'cancelled'})),
+  addListener(name:string,fn:(event:object)=>void){
+    handlers.set(name,fn)
+    return {remove:()=>handlers.delete(name)}
+  },
+}
+vi.mock('expo',()=>({uuid:{v4:()=> '00000000-0000-4000-8000-000000000001'},requireOptionalNativeModule:()=>native}))
 vi.mock('expo-file-system',()=>{
   class Directory {
     exists=true
@@ -64,9 +75,105 @@ function respond(body:object,status=200){
 afterEach(()=>{
   vi.useRealTimers()
   reads.length=0
+  vi.clearAllMocks()
   vi.unstubAllGlobals()
   secrets.clear()
   files.clear()
+})
+
+const globalRoute={protocol:'socks5' as const,host:'192.168.1.10',port:7890,enabled:true}
+const httpRoute={protocol:'http' as const,host:'localhost',port:8080,username:'clef'}
+const custom={...config,proxyMode:'custom' as const,customProxy:httpRoute}
+
+it('resolves the local route without falling through from direct or custom to global',()=>{
+  expect(resolveEffectiveProxy(config,globalRoute)).toEqual({...globalRoute,passwordKey:'global'})
+  expect(resolveEffectiveProxy(config,{...globalRoute,enabled:false})).toBeUndefined()
+  expect(resolveEffectiveProxy(config,{...globalRoute,host:' '})).toBeUndefined()
+  expect(resolveEffectiveProxy({...config,proxyMode:'direct'},globalRoute)).toBeUndefined()
+  expect(resolveEffectiveProxy(custom,{...globalRoute,enabled:false})).toEqual({...httpRoute,passwordKey:config.id})
+  expect(resolveEffectiveProxy({...custom,customProxy:{...httpRoute,port:65536}},globalRoute)).toBeUndefined()
+})
+
+it('keeps credentials in separate keychain entries and local proxy settings through Mac sync and save',async()=>{
+  const direct=new Direct(()=>{})
+  const {id,name,models,protocol,credentialType,baseUrl}=config
+  const remote={id,name,models,protocol,credentialType,baseUrl,hasKey:true}
+  direct.sync('Mac',[remote])
+  await saveGlobalProxy(globalRoute,'global-secret')
+  const customProxy=await saveProxyPassword(id,httpRoute,'local-secret')
+  direct.updateServiceModels(id,models,models,false,{proxyMode:'custom',customProxy})
+  direct.sync('Mac',[{...remote,name:'renamed'}])
+  await direct.saveModel(remote,'api-key')
+  expect(new Direct(()=>{}).models[0]).toMatchObject({proxyMode:'custom',customProxy})
+  expect([...files.values()].join('')).not.toMatch(/global-secret|local-secret|api-key/)
+  expect(secrets.get('clef.proxy.password.'+id)).toBe('local-secret')
+  expect(secrets.get('clef.proxy.password.global')).toBe('global-secret')
+  await saveGlobalProxy({...globalProxy(),enabled:false},'')
+  expect(secrets.has('clef.proxy.password.global')).toBe(false)
+  direct.sync('Mac',[])
+  expect(secrets.has('clef.proxy.password.'+id)).toBe(false)
+  await direct.saveModel({...custom,customProxy:await saveProxyPassword(id,httpRoute,'proxy-password')},'api-key')
+  await direct.deleteModel(id)
+  expect(secrets.size).toBe(0)
+})
+
+it('routes model lookup and JSON chat through native HTTP, and bypasses global proxy in direct mode',async()=>{
+  const send=respond({choices:[{message:{content:'direct'}}]})
+  await saveGlobalProxy({...globalRoute,username:'user'},'global-secret')
+  const list={status:200,headers:{},body:JSON.stringify({data:[{id:'m'}]})}
+  native.proxyRequest.mockResolvedValueOnce(list).mockResolvedValueOnce(list).mockResolvedValueOnce({
+    status:200,headers:{},body:JSON.stringify({choices:[{message:{content:'proxied'}}]}),
+  })
+  expect(await testDirect(config,undefined,'api')).toBe(true)
+  expect(native.proxyRequest.mock.calls[0][1]).toMatchObject({
+    url:'https://example.com/v1/models',method:'GET',headers:{Authorization:'Bearer api'},
+    proxy:{protocol:'socks5',username:'user',password:'global-secret'},
+  })
+  expect((await fetchDirectModels(custom,undefined,'api')).models).toEqual(['m'])
+  expect(await requestDirect(custom,messages,undefined,'api')).toBe('proxied')
+  expect(native.proxyRequest.mock.calls[2][1].proxy).toMatchObject(httpRoute)
+  expect(native.proxyRequest.mock.calls[2][1].proxy.password).toBeUndefined()
+  expect(send).not.toHaveBeenCalled()
+  expect(await requestDirect({...config,proxyMode:'direct'},messages,undefined,'api')).toBe('direct')
+  await saveGlobalProxy({...globalRoute,enabled:false},'')
+  expect(await requestDirect(config,messages,undefined,'api')).toBe('direct')
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it.each(['openai-chat','openai-responses','anthropic-messages'] as const)('streams %s proxy bytes into the same delta and usage parser',async protocol=>{
+  const events=protocol==='openai-chat'?[
+    {choices:[{delta:{reasoning_content:'思考'}}]}, {choices:[{delta:{content:'答案'}}],usage:{prompt_tokens:3,completion_tokens:2}},
+  ]:protocol==='openai-responses'?[
+    {type:'response.reasoning_summary_text.delta',delta:'思考'},{type:'response.output_text.delta',delta:'答案'},
+    {type:'response.completed',response:{usage:{input_tokens:3,output_tokens:2}}},
+  ]:[
+    {type:'message_start',message:{usage:{input_tokens:3}}},{type:'content_block_delta',delta:{type:'thinking_delta',thinking:'思考'}},
+    {type:'content_block_delta',delta:{type:'text_delta',text:'答案'}},{type:'message_delta',usage:{output_tokens:2}},
+  ]
+  const onDelta=vi.fn(),onUsage=vi.fn()
+  native.proxyStreamStart.mockImplementationOnce(async(requestId,options)=>{
+    expect(JSON.parse(options.body).stream).toBe(true)
+    expect(options.headers['x-opencode-session']).toBe('ses_chat')
+    const bytes=new TextEncoder().encode(events.map(event=>'data: '+JSON.stringify(event)+'\n\n').join(''))
+    const split=bytes.indexOf(0xe6)+1
+    for(const part of [bytes.slice(0,split),bytes.slice(split)]){
+      handlers.get('proxyStreamChunk')!({requestId,data:btoa(String.fromCharCode(...part))})
+    }
+    expect(onDelta.mock.calls).toEqual([['','思考'],['答案','']])
+    handlers.get('proxyStreamEnd')!({requestId,status:200,headers:{},body:''})
+  })
+  const service={...custom,baseUrl:'https://opencode.ai/v1',protocol}
+  expect(await requestDirect(service,messages,undefined,'api','m',{sessionId:'chat',onDelta,onUsage})).toBe('答案')
+  expect(onUsage).toHaveBeenLastCalledWith({input:3,output:2})
+  expect(handlers.size).toBe(0)
+})
+
+it('cancels the native stream by request id and releases the event subscriptions',async()=>{
+  const controller=new AbortController()
+  native.proxyStreamStart.mockImplementationOnce(async()=>controller.abort())
+  await expect(requestDirect(custom,messages,controller.signal,'api','m',{onDelta:vi.fn()})).rejects.toThrow('cancelled')
+  expect(native.proxyCancel).toHaveBeenCalledWith(native.proxyStreamStart.mock.calls[0][0])
+  expect(handlers.size).toBe(0)
 })
 
 it('displays just the service hostname and keeps an unparseable address',()=>{

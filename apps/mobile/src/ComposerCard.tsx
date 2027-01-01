@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode, type Ref } from 'react'
-import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native'
+import { haptic } from './haptic'
+import { Alert, Animated, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native'
 import type { Client } from './client'
 import { primaryAction, sendMode } from './conversation'
 import { active, type Session } from './tasks'
@@ -24,11 +25,23 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
 }) {
   const {height,fontScale} = useWindowDimensions()
   const voice = useDictation(direct?undefined:client, id, field)
-  const holding = useRef(false)
-  function release(){
-    if(!holding.current)return
-    holding.current=false
-    voice.release()
+  const [talk,setTalk]=useState(false)
+  const [fade]=useState(()=>new Animated.Value(1))
+  const [cancel,setCancel]=useState(false)
+  const startY=useRef(0)
+  const focusKeyboard=useRef(false)
+  function switchMode(next:boolean){
+    focusKeyboard.current=!next
+    if(next)Keyboard.dismiss()
+    setTalk(next)
+    fade.setValue(0)
+    Animated.timing(fade,{toValue:1,duration:155,useNativeDriver:true}).start()
+    haptic('selection')
+  }
+  function release(discard:boolean){
+    setCancel(false)
+    if(discard){voice.cancel();haptic('warning')}
+    else{voice.release();setTalk(false)}
   }
   const card = useRef<React.ComponentRef<typeof View>>(null)
   const [menu,position] = useState<number>()
@@ -57,26 +70,38 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
       <View style={{flex:1}}>{children}</View>
       {note}
     </View>
-    <View ref={card} collapsable={false} onTouchEnd={release} onTouchCancel={release} style={[s.capsule,voice.state && {flexDirection:'column',alignItems:'stretch'}]}>
-      {(voice.enabled || external) && <Tap accessibilityLabel="语音输入" accessibilityHint="轻点开始听写，或按住说话，松开转文字"
-        disabled={!voice.enabled} delayLongPress={250} onLongPress={()=>{holding.current=true;voice.start()}}
-        style={[s.navButton,{width:34,height:40},!voice.enabled && {opacity:0.35},
-          voice.state && {position:'absolute',opacity:0}]} pointerEvents={voice.state?'none':'auto'}
-        accessibilityElementsHidden={!!voice.state} onPress={voice.start}>
-        <Icon name="mic.circle" size={28}/>
+    {voice.state && <View style={{paddingHorizontal:12}}>
+      <DictationBar {...voice}>{stopButton}</DictationBar>
+    </View>}
+    <View ref={card} collapsable={false} style={s.capsule}>
+      {(voice.enabled || external) && <Tap accessibilityLabel={talk?'键盘输入':'语音输入'}
+        disabled={!voice.enabled || !!voice.state} style={[s.navButton,{width:34,height:40},!voice.enabled && {opacity:0.35}]}
+        onPress={()=>switchMode(!talk)}>
+        <Icon name={talk?'keyboard':'mic.circle'} size={28}/>
       </Tap>}
-      {voice.state ? <DictationBar {...voice}>{stopButton}</DictationBar> : <>
-      <View style={[s.fieldBox,!field.value && {height:40},readOnly && {backgroundColor:colors.policy}]}>
-        <TextInput ref={input} multiline accessibilityLabel="聊天内容" placeholderTextColor={readOnly?colors.muted:colors.dim} {...field}
+      <Animated.View style={[s.fieldBox,{opacity:fade},(talk || !field.value) && {height:40},readOnly && {backgroundColor:colors.policy}]}>
+        {talk && voice.enabled?<View accessible accessibilityRole="button" accessibilityLabel="按住说话" accessibilityHint="松开转文字，上滑取消"
+          style={[s.tap,{flex:1,minHeight:40,backgroundColor:cancel?colors.red:voice.state?colors.active:colors.surface}]}
+          onStartShouldSetResponder={()=>!voice.state} onResponderGrant={e=>{startY.current=e.nativeEvent.pageY;voice.start()}}
+          onResponderMove={e=>{
+            const next=startY.current-e.nativeEvent.pageY>50
+            if(next!==cancel){setCancel(next);haptic('selection')}
+          }}
+          onResponderRelease={e=>release(startY.current-e.nativeEvent.pageY>50)} onResponderTerminate={()=>release(true)}>
+          <Text style={[s.text,{fontWeight:'600',color:cancel?'white':colors.ink}]}>
+            {cancel?'松开取消':voice.state?'松开转文字 · 上滑取消':'按住说话'}
+          </Text>
+        </View>:
+        <TextInput ref={input} autoFocus={focusKeyboard.current} multiline accessibilityLabel="聊天内容" placeholderTextColor={readOnly?colors.muted:colors.dim} {...field}
           selection={voice.restore} onSelectionChange={event=>voice.select(event.nativeEvent.selection)}
-          style={[s.field,readOnly && {fontSize:13,color:colors.muted}]}/>
-      </View>
+          editable={!voice.state && field.editable!==false} style={[s.field,readOnly && {fontSize:13,color:colors.muted}]}/>}
+      </Animated.View>
       {childrenButton}
       {external ? <Tap disabled accessibilityLabel="添加内容" style={[s.navButton,{width:34,height:40,opacity:0.35}]}>
         <Icon name="plus.circle" size={28}/>
       </Tap> : add}
-      {stopButton}
-      {action!=='disabled' && <Tap accessibilityLabel={label} style={[s.tap,{minHeight:40}]} disabled={stopping}
+      {!voice.state && stopButton}
+      {!voice.state && action!=='disabled' && <Tap accessibilityLabel={label} style={[s.tap,{minHeight:40}]} disabled={stopping}
         onPress={stopPrimary ? stop : immediate ? steer : send} onLongPress={longPress ? choose : undefined}
         accessibilityHint={longPress ? '长按选择发送方式' : undefined}
         accessibilityActions={longPress ? [{name:'menu',label:'选择发送方式'}] : undefined}
@@ -86,7 +111,6 @@ export function ComposerCard({client,session,id,field,input,attachments,add,chil
             <Text style={{fontSize:15,fontWeight:'500',color:colors.onPrimary}}>{longPress && !immediate?'排队':'发送'}</Text>
           </View>}
       </Tap>}
-      </>}
     </View>
     {menu != null && <Modal transparent animationType="fade" onRequestClose={()=>position(undefined)}>
       <View style={{flex:1}} onAccessibilityEscape={()=>position(undefined)}>

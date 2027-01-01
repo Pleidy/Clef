@@ -8,6 +8,7 @@ import { colors } from './theme'
 import { EmptyState, Icon, s, Tap, type SymbolName } from './ui'
 import { ProjectDeliverables } from './ProjectDeliverables'
 import { projectMemo, saveMemo } from './project-memos'
+import { Transition } from './Transitions'
 import { ChatList, type Scope } from './ChatList'
 import { ViewOptions } from './DrawerMenu'
 import { Option, Sheet } from './Sheet'
@@ -131,7 +132,21 @@ export function ProjectsTab({client,direct,go,create,active}:{active:boolean,cli
     </View>
   }
   const form=menu==='重命名'
-  return <View style={{flex:1}}>
+  return <Transition back={()=>enter(undefined)} page={!!scope && (pop=>
+    <Transition back={()=>openGallery(false)} page={!!scope.project && active && gallery && (closeGallery=>
+      <ProjectDeliverables client={client} project={scope.project!} title={scope.title}
+        back={closeGallery} go={(id,turn)=>{openGallery(false);go(id,turn)}}>
+        <ProjectMemo project={scope.project!}/>
+      </ProjectDeliverables>)}>
+        <ChatList direct={direct} scope={scope} back={pop} active={active && !gallery} client={client} go={go} create={create}
+          header={scope.project && <View style={{padding:14,gap:10}}>
+            <ProjectMemo key={String(gallery)} project={scope.project}/>
+            <Pressable style={[s.listRow,{borderRadius:12}]} onPress={()=>openGallery(true)}>
+              <Icon name="photo.on.rectangle" color={colors.blue} size={19}/>
+              <Text style={[s.text,{flex:1}]}>交付物</Text><Icon name="chevron.right" color={colors.dim} size={12}/>
+            </Pressable>
+          </View>}/>
+    </Transition>)}>
     <View style={[s.top,{paddingHorizontal:8}]}>
       <View style={s.navButton}/><Text style={s.navTitle}>项目</Text>
       <Tap accessibilityLabel="新建聊天" style={s.navButton} onPress={()=>create()}><Icon name="plus.circle"/></Tap>
@@ -153,20 +168,6 @@ export function ProjectsTab({client,direct,go,create,active}:{active:boolean,cli
       {visible.length ? visible.map(item) : <EmptyState icon={query.trim()?'magnifyingglass':'folder'}
         title={query.trim()?'没有匹配的项目':'暂无项目会话'}/>}
     </ScrollView>
-    {scope && <View style={[StyleSheet.absoluteFill,{backgroundColor:colors.page}]}>
-      {scope.project && gallery ? active && <ProjectDeliverables client={client} project={scope.project} title={scope.title}
-        back={()=>openGallery(false)} go={(id,turn)=>{openGallery(false);go(id,turn)}}>
-        <ProjectMemo project={scope.project}/>
-      </ProjectDeliverables> :
-        <ChatList direct={direct} scope={scope} back={()=>enter(undefined)} client={client} go={go} create={create}
-          header={scope.project && <View style={{padding:14,gap:10}}>
-            <ProjectMemo project={scope.project}/>
-            <Pressable style={[s.listRow,{borderRadius:12}]} onPress={()=>openGallery(true)}>
-              <Icon name="photo.on.rectangle" color={colors.blue} size={19}/>
-              <Text style={[s.text,{flex:1}]}>交付物</Text><Icon name="chevron.right" color={colors.dim} size={12}/>
-            </Pressable>
-          </View>}/>}
-    </View>}
     {!!menu && <Sheet title={menu} close={close} disabled={form && !text.trim()}
       done={form?()=>update({[target]:{name:text.trim()}}):menu==='分类显示'?apply:undefined}>
       {menu==='分类显示' && <ViewOptions view={choice} setView={change=>choose({...choice,...change})}
@@ -180,5 +181,5 @@ export function ProjectsTab({client,direct,go,create,active}:{active:boolean,cli
       </>}
       {form && <TextInput style={s.input} autoFocus selectTextOnFocus maxLength={80} value={text} onChangeText={type} placeholder="输入名称"/>}
     </Sheet>}
-  </View>
+  </Transition>
 }

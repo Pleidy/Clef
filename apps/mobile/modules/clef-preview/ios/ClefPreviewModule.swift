@@ -1,6 +1,9 @@
 import ExpoModulesCore
 import UserNotifications
 import LocalAuthentication
+import Network
+import React
+import UIKit.UIGestureRecognizerSubclass
 import QuickLook
 import Photos
 import AVFoundation
@@ -153,7 +156,212 @@ private func shareImage(_ title: String, _ subtitle: String, _ items: [[String:S
   return file.absoluteString
 }
 
+// Track displacement in the window so translating the page does not move the touch origin.
+private final class SlideGesture: UIGestureRecognizer {
+  var mode = ""
+  private var origin = CGPoint.zero
+  private var last = CGPoint.zero
+  private var time: TimeInterval = 0
+  private(set) var dx: CGFloat = 0
+  private(set) var vx: CGFloat = 0
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let touch = touches.first, let surface = view as? SlideView else { return }
+    mode = surface.mode
+    if mode == "none" || (mode == "edge" && touch.location(in: surface).x >= 32) {
+      state = .failed
+      return
+    }
+    var child = touch.view
+    while let current = child, current !== surface {
+      if let inner = current as? SlideView, inner.mode == "edge" || inner.mode == "hide" {
+        state = .failed
+        return
+      }
+      child = current.superview
+    }
+    origin = touch.location(in: nil)
+    last = origin
+    time = touch.timestamp
+    vx = 0
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let touch = touches.first else { return }
+    let point = touch.location(in: nil)
+    dx = point.x - origin.x
+    let dt = touch.timestamp - time
+    if dt > 0 { vx = (point.x - last.x) / (dt * 1000) }
+    last = point
+    time = touch.timestamp
+    if state == .possible {
+      let dy = abs(point.y - origin.y)
+      if max(abs(dx), dy) <= 12 { return }
+      let left = mode == "dismiss" || mode == "reveal"
+      guard (left ? -dx : dx) > max(12, dy * 1.4) else { state = .failed; return }
+      state = .began
+    } else {
+      state = .changed
+    }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    if event.timestamp - time > 0.08 { vx = 0 }
+    state = state == .possible ? .failed : .ended
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    state = state == .possible ? .failed : .cancelled
+  }
+}
+
+private final class SlideView: ExpoView, UIGestureRecognizerDelegate {
+  var mode = "none"
+  var travel: CGFloat = 0
+  let onSlide = EventDispatcher()
+  let onSlideBegin = EventDispatcher()
+  let onSlideEnd = EventDispatcher()
+  required init(appContext: AppContext?) {
+    super.init(appContext: appContext)
+    let slide = SlideGesture(target: self, action: #selector(track))
+    slide.delegate = self
+    addGestureRecognizer(slide)
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+    (other.view as? UIScrollView)?.panGestureRecognizer === other
+  }
+
+  @objc private func track(_ gesture: SlideGesture) {
+    if gesture.state == .began {
+      var ancestor: UIView? = self
+      while let view = ancestor {
+        for handler in view.gestureRecognizers ?? [] where handler is RCTSurfaceTouchHandler {
+          handler.isEnabled = false
+          handler.isEnabled = true
+        }
+        ancestor = view.superview
+      }
+      onSlideBegin(["mode": gesture.mode])
+    }
+    let left = gesture.mode == "dismiss" || gesture.mode == "reveal"
+    let opening = gesture.mode == "pull" || gesture.mode == "reveal"
+    let distance = travel > 0 ? travel : bounds.width
+    let dx = left ? -gesture.dx : gesture.dx
+    let progress = min(1, max(0, opening ? dx / distance : 1 - dx / distance))
+    if gesture.state == .ended || gesture.state == .cancelled {
+      onSlideEnd(["mode": gesture.mode, "dx": dx, "vx": left ? -gesture.vx : gesture.vx,
+                  "distance": distance, "cancelled": gesture.state == .cancelled])
+      return
+    }
+    // RN 0.88 Fabric's native Animated.event uses the same dispatcher as RCTScrollView.
+    let event = RCTScrollEvent(eventName: "onSlide", reactTag: NSNumber(value: tag),
+      scrollViewContentOffset: CGPoint(x: progress, y: 0), scrollViewContentInset: .zero,
+      scrollViewContentSize: bounds.size, scrollViewFrame: frame, scrollViewZoomScale: 1,
+      userData: [:], coalescingKey: 0)!
+    NotificationCenter.default.post(name: Notification.Name(RCTNotifyEventDispatcherObserversOfEvent_DEPRECATED),
+                                    object: nil, userInfo: ["event": event])
+  }
+}
+
+private func proxyConfiguration(_ proxy: [String: Any]) throws -> URLSessionConfiguration {
+  guard let host = proxy["host"] as? String, let number = proxy["port"] as? NSNumber,
+        let port = NWEndpoint.Port(rawValue: number.uint16Value) else { throw URLError(.badURL) }
+  let socks = proxy["protocol"] as? String == "socks5"
+  let user = proxy["username"] as? String ?? ""
+  let password = proxy["password"] as? String ?? ""
+  let config = URLSessionConfiguration.ephemeral
+  if #available(iOS 17, *) {
+    let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: port)
+    var route = socks ? ProxyConfiguration(socksv5Proxy: endpoint) : ProxyConfiguration(httpCONNECTProxy: endpoint)
+    route.allowFailover = false
+    if !user.isEmpty { route.applyCredential(username: user, password: password) }
+    config.proxyConfigurations = [route]
+  } else if socks {
+    var dictionary: [String: Any] = ["SOCKSEnable": 1, "SOCKSProxy": host, "SOCKSPort": number]
+    if !user.isEmpty {
+      dictionary[kCFStreamPropertySOCKSUser as String] = user
+      dictionary[kCFStreamPropertySOCKSPassword as String] = password
+    }
+    config.connectionProxyDictionary = dictionary
+  } else {
+    config.connectionProxyDictionary = ["HTTPEnable": 1, "HTTPProxy": host, "HTTPPort": number,
+                                         "HTTPSEnable": 1, "HTTPSProxy": host, "HTTPSPort": number]
+  }
+  return config
+}
+
+// The module's serial queue also runs all URLSession delegate callbacks.
+private final class ProxyTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+  var chunk: ((Data) -> Void)?
+  var complete: (([String: Any], Error?) -> Void)?
+  var credential: URLCredential?
+  private var body = Data()
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                  completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+    if challenge.protectionSpace.isProxy(), challenge.previousFailureCount == 0, let credential {
+      completionHandler(.useCredential, credential)
+    } else {
+      completionHandler(.performDefaultHandling, nil)
+    }
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    if let chunk, let response = dataTask.response as? HTTPURLResponse, (200..<300).contains(response.statusCode) {
+      chunk(data)
+    } else {
+      body.append(data)
+    }
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    let response = task.response as? HTTPURLResponse
+    complete?(["status": response?.statusCode ?? 0, "headers": response?.allHeaderFields ?? [:],
+               "body": String(decoding: body, as: UTF8.self)], error)
+  }
+}
+
 public class ClefPreviewModule: Module {
+  private let network = DispatchQueue(label: "com.clef.app.proxy")
+  private lazy var callbacks: OperationQueue = {
+    let queue = OperationQueue()
+    queue.maxConcurrentOperationCount = 1
+    queue.underlyingQueue = network
+    return queue
+  }()
+  private var requests: [String: URLSessionDataTask] = [:]
+
+  private func startRequest(_ id: String, _ options: [String: Any], stream: Bool = false,
+                            complete: @escaping ([String: Any], Error?) -> Void) throws {
+    guard let proxy = options["proxy"] as? [String: Any],
+          let url = URL(string: options["url"] as? String ?? "") else { throw URLError(.badURL) }
+    var request = URLRequest(url: url)
+    request.httpMethod = options["method"] as? String
+    request.allHTTPHeaderFields = options["headers"] as? [String: String]
+    request.httpBody = (options["body"] as? String)?.data(using: .utf8)
+    let config = try proxyConfiguration(proxy)
+    if request.httpMethod == "HEAD" { request.timeoutInterval = 6 }
+    let transfer = ProxyTransfer()
+    if let user = proxy["username"] as? String, !user.isEmpty {
+      transfer.credential = URLCredential(user: user, password: proxy["password"] as? String ?? "", persistence: .none)
+    }
+    if stream {
+      transfer.chunk = { [weak self] data in
+        self?.sendEvent("proxyStreamChunk", ["requestId": id, "data": data.base64EncodedString()])
+      }
+    }
+    transfer.complete = { [weak self] result, error in
+      self?.requests[id] = nil
+      complete(result, error)
+    }
+    let session = URLSession(configuration: config, delegate: transfer, delegateQueue: callbacks)
+    let task = session.dataTask(with: request)
+    requests[id] = task
+    task.resume()
+    session.finishTasksAndInvalidate()
+  }
+
   private var speech: SpeechQueue?
   private func stopSpeech() {
     speech?.stop()
@@ -169,6 +377,46 @@ public class ClefPreviewModule: Module {
   private var importer: ImportFiles?
   public func definition() -> ModuleDefinition {
     Name("ClefPreview")
+    View(SlideView.self) {
+      Events("onSlide", "onSlideBegin", "onSlideEnd")
+      Prop("mode") { (view: SlideView, mode: String) in view.mode = mode }
+      Prop("travel") { (view: SlideView, travel: Double) in view.travel = travel }
+    }
+    Events("proxyStreamChunk", "proxyStreamEnd", "proxyStreamError")
+    AsyncFunction("proxyRequest") { (id: String, options: [String: Any], promise: Promise) throws in
+      try self.startRequest(id, options) { result, error in
+        if let error { promise.reject(error) } else { promise.resolve(result) }
+      }
+    }.runOnQueue(network)
+    AsyncFunction("proxyStreamStart") { (id: String, options: [String: Any]) throws in
+      try self.startRequest(id, options, stream: true) { [weak self] result, error in
+        if let error {
+          self?.sendEvent("proxyStreamError", ["requestId": id, "error": error.localizedDescription])
+        } else {
+          self?.sendEvent("proxyStreamEnd", result.merging(["requestId": id]) { _, value in value })
+        }
+      }
+    }.runOnQueue(network)
+    AsyncFunction("proxyCancel") { (id: String) in self.requests[id]?.cancel() }.runOnQueue(network)
+    AsyncFunction("testProxy") { (proxy: [String: Any], promise: Promise) in
+      let start = ProcessInfo.processInfo.systemUptime
+      let options: [String: Any] = ["proxy": proxy, "url": "https://www.apple.com/library/test/success.html", "method": "HEAD"]
+      do {
+        try self.startRequest(UUID().uuidString, options) { response, error in
+          let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+          if let error {
+            promise.resolve(["ok": false, "latencyMs": ms, "error": error.localizedDescription] as [String: Any])
+          } else {
+            promise.resolve(["ok": true, "latencyMs": ms, "status": response["status"]!] as [String: Any])
+          }
+        }
+      } catch {
+        promise.resolve(["ok": false, "latencyMs": 0, "error": error.localizedDescription] as [String: Any])
+      }
+    }.runOnQueue(network)
+    OnDestroy {
+      self.network.async { self.requests.values.forEach { $0.cancel() } }
+    }
     AsyncFunction("requestNotificationPermission") { () async -> Bool in
       (try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false
     }

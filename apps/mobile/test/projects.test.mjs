@@ -12,12 +12,14 @@ let slot
 // Keep the screen's choices between static renders after each button press.
 vi.mock('react',async load=>({...await load(),useState:initial=>{
   const i=slot++
-  if(!(i in state))state[i]=initial
+  if(!(i in state))state[i]=typeof initial==='function'?initial():initial
   return [state[i],value=>{state[i]=value}]
 }}))
+vi.mock('expo',()=>({requireNativeView:()=>({children})=>children}))
 vi.mock('react-native',()=>{
   const block=({children})=>h('div',null,children)
   return {DynamicColorIOS:({light})=>light,StyleSheet:{create:s=>s},PanResponder:{create:()=>({})},
+    Animated:{createAnimatedComponent:c=>c,View:block,event:()=>()=>{},Value:class {interpolate(){return 0}}},
     useWindowDimensions:()=>({width:390}),TextInput:()=>null,View:block,ScrollView:block,Text:block,
     Pressable:({onPress,onLongPress,children,accessibilityLabel})=>{
       if(onLongPress)longPress.push(onLongPress)

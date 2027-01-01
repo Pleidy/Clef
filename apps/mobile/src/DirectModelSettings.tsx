@@ -1,3 +1,6 @@
+import { Transition } from './Transitions'
+import { ProxySettings, ProxySheet, proxySummary, serviceProxyLabel } from './ProxySettings'
+import { saveProxyPassword, type ServiceProxy } from './proxy'
 import { memo, useCallback, useState } from 'react'
 import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { PhoneService } from '@clef/contracts'
@@ -23,12 +26,15 @@ type Props={direct:Direct,client:Client,back():void}
 
 export function DirectModelSettings({direct,client,back}:Props){
   const [selected,select]=useState<PhoneService>()
-  if(selected)return <ServiceDetail direct={direct} client={client} initial={selected} back={()=>select(undefined)}/>
+  const [network,configure]=useState(false)
 
   const synced=direct.models.filter(m=>m.host && m.host===client.current?.host).length
   const status=!client.online?'未连接 Mac':!client.supportsServices?'请更新电脑端':
     (client.canDecide?'':'只读 · ')+'已与 '+client.current!.name+' 同步 · '+synced+' 个服务'
-  return <View style={s.root}>
+  return <Transition back={()=>configure(false)} page={network && (pop=><ProxySettings back={pop}/>)}>
+    <Transition back={()=>select(undefined)} page={!!selected && (pop=>
+      <ServiceDetail direct={direct} client={client} initial={selected} back={pop} network={()=>configure(true)}/>)}>
+    <View style={s.root}>
     <View style={nav}>
       <Tap style={backButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
       <Text style={s.navTitle}>模型服务</Text>
@@ -40,6 +46,12 @@ export function DirectModelSettings({direct,client,back}:Props){
         <Icon name="arrow.triangle.2.circlepath" size={15} color={colors.green}/>
         <Text numberOfLines={1} style={[s.muted,{flex:1,color:colors.soft}]}>{status}</Text>
       </View>
+      <Pressable style={[card,s.row,{height:50,paddingHorizontal:15,marginBottom:12}]} onPress={()=>configure(true)}>
+        <Icon name="checkmark.shield" size={19} color={colors.green}/>
+        <Text style={[s.text,{flex:1}]}>网络代理</Text>
+        <Text numberOfLines={1} style={[s.muted,{maxWidth:'60%'}]}>{proxySummary()}</Text>
+        <Icon name="chevron.right" size={12} color={colors.dim}/>
+      </Pressable>
       {!direct.models.length?<EmptyState icon="square.3.layers.3d" title="暂无模型服务" detail="点右上角添加服务，或连接 Mac 同步。"/>:
         <View style={card}>
           {direct.models.map((m,index)=>{
@@ -73,7 +85,9 @@ export function DirectModelSettings({direct,client,back}:Props){
         <Text style={{flex:1,fontSize:12.5,color:colors.muted}}>本机与 Mac 共用服务配置，密钥仅存各自钥匙串</Text>
       </View>
     </ScrollView>
-  </View>
+    </View>
+    </Transition>
+  </Transition>
 }
 
 const ModelRow=memo(function ModelRow({model,checked,toggle}:{model:string,checked:boolean,toggle(model:string):void}){
@@ -84,16 +98,19 @@ const ModelRow=memo(function ModelRow({model,checked,toggle}:{model:string,check
   </Pressable>
 })
 
-function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneService}){
+function ServiceDetail({direct,client,initial,back,network}:Props & {initial:PhoneService,network():void}){
   const [draft,setDraft]=useState(initial)
   const [secret,change]=useState('')
   const [busy,wait]=useState(false)
   const [test,setTest]=useState('未测试')
-  const [sheet,show]=useState<'协议'|'添加模型'>()
+  const [sheet,show]=useState<'协议'|'添加模型'|'网络代理'>()
+  const [proxy,setProxy]=useState<ServiceProxy>()
+  const [password,changePassword]=useState<string>()
   const [input,enter]=useState('')
   const [query,search]=useState('')
   const {id,name,protocol,credentialType,baseUrl,models}=draft
   const saved=direct.models.find(m=>m.id===id)
+  const routing=proxy ?? {proxyMode:saved?.proxyMode,customProxy:saved?.customProxy}
   const [selected,setSelected]=useState(saved?.selectedModels ?? [])
   const toggle=useCallback((model:string)=>setSelected(current=>toggleModelSelection(models,current,model)),[models])
   const [refreshing,setRefreshing]=useState(false)
@@ -110,19 +127,17 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
   const service=valid.success?valid.data:undefined
   const idle=!busy && !refreshing
   const ready=idle && !!service?.models.length
-  const canSave=saved?idle && (selectionChanged || modelsChanged || !!secret || (editable && configChanged)):ready
+  const canSave=saved?idle && (!!proxy || selectionChanged || modelsChanged || !!secret || (editable && configChanged)):ready
   const canRefresh=idle && !!baseUrl.trim() && (!!secret || !!saved?.hasKey)
-  function save(){
-    if(saved && !secret && (!editable || !configChanged)){
-      direct.updateServiceModels(id,models,selected,refreshed || saved.modelsRefreshed)
-      back()
-    }else void perform('save')
+  async function localProxy(){
+    if(!routing.customProxy)return routing
+    return {...routing,customProxy:await saveProxyPassword(id,routing.customProxy,password)}
   }
   async function refresh(){
     if(moved && saved?.hasKey && !secret)return Alert.alert('服务地址已改变，请重新输入密钥')
     setRefreshing(true)
     try{
-      const result=await fetchDirectModels({...draft,baseUrl:baseUrl.trim(),models:models.length?models:['_']},undefined,secret || undefined)
+      const result=await fetchDirectModels({...draft,...routing,baseUrl:baseUrl.trim(),models:models.length?models:['_']},undefined,secret || undefined,password)
       setDraft(current=>({...current,models:result.models}))
       setSelected(current=>normalizeSelectedModels(result.models,current) ?? [])
       direct.capabilities.set(id,result.capabilities)
@@ -139,7 +154,9 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
   async function perform(action:'test'|'save'|'sync'|'push'|'pull'|'delete'){
     wait(true)
     try{
-      if(action==='delete'){
+      if(action==='save' && saved && !secret && (!editable || !configChanged)){
+        direct.updateServiceModels(id,models,selected,refreshed || saved.modelsRefreshed,await localProxy())
+      }else if(action==='delete'){
         if(remote)await client.tool({kind:'deleteService',id})
         await direct.deleteModel(id)
       }else if(action==='pull' && saved){
@@ -153,8 +170,8 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
         if(action==='test')setTest('测试中…')
         if(moved && saved?.hasKey && !token)throw Error('服务地址已改变，请重新输入密钥')
         if(action==='test'){
-          await testDirect(service,undefined,token)
-          setTest(status=>status==='测试中…'?'连接成功':status)
+          const proxied=await testDirect({...service,...routing},undefined,token,password)
+          setTest(status=>status==='测试中…'?(proxied?'经代理成功':'连接成功'):status)
           return
         }
         if(action==='push'){
@@ -164,7 +181,7 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
         }else if(action==='sync'||remote && control){
           await client.tool({kind:'saveService',service})
         }
-        await direct.saveModel(service,token,selected,refreshed)
+        await direct.saveModel({...service,...await localProxy()},token,selected,refreshed)
       }else throw Error('请填写服务名称和有效的接口地址')
       back()
     }catch(e){
@@ -177,14 +194,14 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
     return <Pressable disabled={!ready} style={[row,divider]} onPress={()=>perform(action)}>
       <Icon name={icon} size={17} color={color}/>
       <Text style={[s.text,{flex:1,color}]}>{title}</Text>
-      <Text style={[s.caption,{color:status==='连接成功'?colors.green:status==='失败'?colors.red:colors.muted}]}>{status}</Text>
+      <Text style={[s.caption,{color:status.endsWith('成功')?colors.green:status==='失败'?colors.red:colors.muted}]}>{status}</Text>
     </Pressable>
   }
   return <KeyboardPadding style={s.root}>
     <View style={nav}>
       <Tap style={backButton} accessibilityLabel="返回" onPress={back}><Icon name="chevron.left"/></Tap>
       <Text numberOfLines={1} style={[s.navTitle,{flex:1}]}>{name.trim() || (saved?'编辑服务':'添加服务')}</Text>
-      <Tap style={s.navButton} disabled={!canSave} onPress={save}>
+      <Tap style={s.navButton} disabled={!canSave} onPress={()=>perform('save')}>
         <Text style={{fontSize:16,fontWeight:'600',color:canSave?colors.green:colors.dim}}>保存</Text>
       </Tap>
     </View>
@@ -208,7 +225,7 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
             placeholderTextColor={colors.subtitle} autoCapitalize="none" autoCorrect={false} keyboardType="url" onChangeText={baseUrl=>edit({baseUrl})}/>
         </View>
       </View>
-      <View style={heading}><Text style={section}>密钥与同步</Text></View>
+      <View style={heading}><Text style={section}>密钥与网络</Text></View>
       <View style={card}>
         <View style={row}>
           <Text style={s.text}>API Key</Text>
@@ -216,6 +233,11 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
             placeholder={saved?.hasKey && !moved?'已存本机钥匙串':moved?'地址已变，请重填密钥':'未配置本机密钥'}
             placeholderTextColor={colors.subtitle} onChangeText={v=>{change(v);setTest('未测试')}}/>
         </View>
+        <Pressable style={[row,divider]} onPress={()=>show('网络代理')}>
+          <Text style={s.text}>网络代理</Text>
+          <Text style={value}>{serviceProxyLabel(routing)}</Text>
+          <Icon name="chevron.right" size={12} color={colors.dim}/>
+        </Pressable>
         {control && saved?.hasRemoteKey && !moved && actionRow('pull','key','从 Mac 同步密钥','Mac 已配置')}
         {control && !remote && actionRow('sync','arrow.triangle.2.circlepath','同步配置到 Mac')}
         {control && (secret || (saved?.hasKey && !moved)) && actionRow('push','arrow.up.circle','推送密钥到 Mac')}
@@ -259,6 +281,13 @@ function ServiceDetail({direct,client,initial,back}:Props & {initial:PhoneServic
         <Text style={[s.text,{color:colors.red}]}>删除服务</Text>
       </Tap>}
     </ScrollView>
+    {sheet==='网络代理' && <ProxySheet initial={routing} secret={password} close={()=>show(undefined)}
+      settings={()=>{setTest('未测试');network()}} apply={(p,password)=>{
+        setProxy(p)
+        changePassword(password)
+        setTest('未测试')
+        show(undefined)
+      }}/>}
     {sheet==='协议' && <Sheet title="协议" close={()=>show(undefined)} done={()=>show(undefined)}>
       {(Object.keys(protocols) as PhoneService['protocol'][]).map(key=>
         <Option key={key} title={protocols[key]} selected={protocol===key} onPress={()=>{

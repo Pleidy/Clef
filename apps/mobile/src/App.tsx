@@ -1,9 +1,10 @@
+import { Transition } from './Transitions'
 import { BlurView } from 'expo-blur'
 import { localPreview } from './preview'
 import { useSecurity } from './security'
 import { shortcut, taskNotifications } from './notifications'
 import { useRef, useCallback, useEffect, useReducer, useState, useMemo } from 'react'
-import { Alert, StyleSheet, AppState, Image, Linking, PanResponder, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native'
+import { Alert, StyleSheet, AppState, Image, Linking, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChatPreview } from './ChatPreview'
 import { RemoteControl } from './RemoteControl'
@@ -234,10 +235,7 @@ function Screens() {
     return ()=>clearTimeout(timeout)
   },[alert,client])
   const [remote,control]=useState<string>()
-  const edge=useMemo(()=>PanResponder.create({
-    onMoveShouldSetPanResponderCapture:(_,g)=>(g.moveX-g.dx)<24 && g.dx>12 && g.dx>Math.abs(g.dy)*1.7,
-    onPanResponderRelease:(_,g)=>{if(g.dx>54||g.vx>.48)back()}
-  }),[parent,trail,client.ephemeralOpen])
+  const [home,setHome]=useState(true)
   const path = client.route.kind === 'relay' ? '中继' : (client.route.address ?? client.current?.address)?.startsWith('ws://100.') ? 'Tailscale' : '局域网'
   const [tools,openTools]=useState<ToolsPage>()
   const needs=client.needs
@@ -335,6 +333,11 @@ function Screens() {
       directInitial={ephemeralChoice ?? (ephemeralModel && {id:ephemeralModel.id,model:defaultServiceModel(ephemeralModel)})}
       switchDirect={client.ephemeralOpen && !parent && ephemeralModel ? openDirectEphemeral : undefined}
       key={selected?.session ?? client.activeEphemeral?.key ?? client.current?.deviceId} client={client} session={selected}/>
+  const temporary=!parent && (client.ephemeralOpen || !!direct.active && direct.active===direct.temporary)
+  const notices=<>
+    {!!notice && <Text accessibilityLiveRegion="polite" style={[s.caption,{alignSelf:'center',padding:9,borderRadius:12,overflow:'hidden',backgroundColor:colors.rail}]}>{notice}</Text>}
+    {!!client.error && <Pressable style={s.notice} onPress={() => client.issue('')}><Text style={s.caption}>{client.error}</Text></Pressable>}
+  </>
   const scheme=useColorScheme()
   if(security.locked)return <BlurView tint="systemMaterial" intensity={96} style={[s.root,{alignItems:'center',justifyContent:'center',gap:22}]}>
     <Icon name="faceid" size={58} color={colors.green} weight="regular"/>
@@ -342,23 +345,26 @@ function Screens() {
     <Button title="解锁 Clef" onPress={security.unlock}/>
   </BlurView>
   return <PictureConnection.Provider value={client.online?client.device:undefined}><ContentClient.Provider value={client}><View style={{flex:1}}>
-  <SafeAreaView edges={['left','right']} {...(chatting && !settings?edge.panHandlers:{})} style={s.root}>
+  <SafeAreaView edges={['left','right']} style={s.root}>
     <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'}/>
     {remote && <RemoteControl computer={client.computers.find(c=>c.deviceId===remote)} close={()=>control(undefined)}
       settings={()=>{control(undefined);leave();setTab('我')}}/>}
+    <Transition back={()=>{showSettings(false);showQuota(false)}} page={settings?pop=>
+      <View style={[s.root,{paddingTop:safe.top,paddingBottom:safe.bottom}]}>
+        <DirectModelSettings client={client} direct={direct} back={pop}/>
+      </View>:quota?pop=><View style={[s.root,{paddingTop:safe.top}]}><QuotaScreen client={client} back={pop}/></View>:undefined}>
+    <Transition drawer={temporary} pull={tab==='会话' && home && !todo && (client.current || direct.temporary || direct.defaultModel)?ephemeral:undefined}
+      back={pairing?()=>{client.disconnect();setPairMode(false)}:back} step={parent?.session} page={(chatting || pairing) && (pop=><>
     <View onLayout={floating?e=>measureTop(e.nativeEvent.layout.height):undefined}
       style={[{paddingTop:safe.top,backgroundColor:client.ephemeralOpen || direct.active && direct.active===direct.temporary?colors.ephemeral:
         direct.active && !settings ? colors.chatTop : tab==='我' && !chatting && !pairing ? colors.surface : colors.page},
         floating && [s.floatingTop,{left:safe.left,right:safe.right,borderBottomWidth:.5,borderColor:colors.line}]]}>
       {pairing ? <View style={s.top}>
-        <Tap style={s.navButton} accessibilityLabel="返回" onPress={()=>{
-          client.disconnect()
-          setPairMode(false)
-        }}><Icon name="chevron.left"/></Tap>
-      </View> : chatting && !direct.active && (client.ephemeralOpen && !parent ? <EphemeralChat reset={()=>client.resetEphemeral()} back={back}/> :
+        <Tap style={s.navButton} accessibilityLabel="返回" onPress={pop}><Icon name="chevron.left"/></Tap>
+      </View> : chatting && !direct.active && (client.ephemeralOpen && !parent ? <EphemeralChat reset={()=>client.resetEphemeral()} back={pop}/> :
         <View style={[s.top,{paddingHorizontal:6},selected && !parent && {height:48}]}>
           <View style={{width:side}}>
-            <Tap style={s.navButton} accessibilityLabel={parent?'回到主会话':'返回'} onPress={back}><Icon name="chevron.left"/></Tap>
+            <Tap style={s.navButton} accessibilityLabel={parent?'回到主会话':'返回'} onPress={pop}><Icon name="chevron.left"/></Tap>
           </View>
           <Pressable accessibilityRole="button" accessibilityHint="会话详情" disabled={!selected}
             onPress={()=>selected && openTools({kind:'details',session:selected})}
@@ -370,43 +376,12 @@ function Screens() {
             {selected && <Tap accessibilityLabel="会话详情" style={s.navButton} onPress={()=>openTools({kind:'details',session:selected})}><Icon name="ellipsis"/></Tap>}
           </View>
         </View>)}
-    {connection && <Sheet title="连接状态" close={()=>showConnection(false)}>
-      <View style={{gap:12,paddingBottom:12}}>
-        <Text style={s.text}>{client.current?.name} · {path}</Text>
-        <Text style={s.text}>{client.online?'已连接':client.connectionInfo[0]}</Text>
-        {!client.online && <>
-          {!!client.connectionInfo[1] && <Text style={s.muted}>{client.connectionInfo[1]}</Text>}
-          {client.canRetry && <Button title="重试" onPress={()=>client.retryNow()}/>}
-        </>}
-      </View>
-    </Sheet>}
-    {!!notice && <Text accessibilityLiveRegion="polite" style={[s.caption,{alignSelf:'center',padding:9,borderRadius:12,overflow:'hidden',backgroundColor:colors.rail}]}>{notice}</Text>}
-    {!!client.error && <Pressable style={s.notice} onPress={() => client.issue('')}><Text style={s.caption}>{client.error}</Text></Pressable>}
-    </View>
-    <View key={client.current?.deviceId} style={{flex:1,display:pairing || chatting?'none':'flex'}}>
-      <View style={{flex:1,display:tab==='会话'?'flex':'none'}}>
-        <ChatList client={client} direct={direct} go={onLink} create={create} pending={pending}
-          todo={()=>showTodo(true)} ephemeral={ephemeral} connection={()=>client.current?showConnection(true):pair()}/>
-      </View>
-      <ChatTab key={shareKey} openQuota={()=>showQuota(true)} active={tab==='聊天' && !chatting && !pairing} client={client} direct={direct} settings={configure}
-        pair={pair} tools={openTools} connection={()=>showConnection(true)}/>
-      <View style={{flex:1,display:tab==='项目'?'flex':'none'}}><ProjectsTab active={tab==='项目' && !chatting && !pairing} client={client} direct={direct} create={create} go={onLink}/></View>
-      <View style={{flex:1,display:tab==='我'?'flex':'none'}}>
-        <MeTab security={security} active={tab==='我' && !chatting && !pairing} direct={direct} go={onLink} client={client} quota={()=>showQuota(true)} path={path} control={control} pair={pair} settings={configure} models={direct.models}/>
-      </View>
-      <TabBar tab={tab} select={setTab} bottom={safe.bottom}/>
-      {todo && <View style={[StyleSheet.absoluteFill,s.root]}>
-        <View style={[s.top,{paddingHorizontal:8}]}>
-          <Tap accessibilityLabel="返回" style={s.navButton} onPress={()=>showTodo(false)}><Icon name="chevron.left"/></Tap>
-          <Text style={s.navTitle}>待办{pending?' ('+pending+')':''}</Text><View style={s.navButton}/>
-        </View>
-        <ScrollView contentContainerStyle={{gap:12,padding:12,paddingBottom:safe.bottom}}><Decisions client={client}/></ScrollView>
-      </View>}
+    {notices}
     </View>
     {pairing ? <KeyboardPadding style={{flex:1}}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       <Pair client={client}/>
     </ScrollView></KeyboardPadding> : direct.active?<KeyboardPadding key={direct.active.id} style={{flex:1}} bottom={safe.bottom}>
-      <DirectChat client={client} direct={direct} chat={direct.active} settings={configure}
+      <DirectChat pop={pop} client={client} direct={direct} chat={direct.active} settings={configure}
         macInitial={macInitial} macSession={!!client.ephemeral?.session}
         switchMac={direct.active===direct.temporary && client.current?openMacEphemeral:undefined}
         model={direct.models.find(m=>m.id===direct.active?.modelId)}/>
@@ -416,6 +391,32 @@ function Screens() {
       <Task bars={{top,bottom}} tasks={tasks} onLink={onLink} key={selected.session} client={client} session={selected} tools={openTools}/>
       <Dock top={top} measure={measureBottom}>{composer}</Dock>
     </> : chatting && <KeyboardPadding style={{flex:1}} bottom={safe.bottom}>{composer}</KeyboardPadding>}
+    </>)}>
+    <Transition back={()=>showTodo(false)} page={todo && (pop=><View style={[s.root,{paddingTop:safe.top}]}>
+        <View style={[s.top,{paddingHorizontal:8}]}>
+          <Tap accessibilityLabel="返回" style={s.navButton} onPress={pop}><Icon name="chevron.left"/></Tap>
+          <Text style={s.navTitle}>待办{pending?' ('+pending+')':''}</Text><View style={s.navButton}/>
+        </View>
+        <ScrollView contentContainerStyle={{gap:12,padding:12,paddingBottom:safe.bottom}}><Decisions client={client}/></ScrollView>
+      </View>)}>
+    <View style={{paddingTop:safe.top,backgroundColor:tab==='我'?colors.surface:colors.page}}>
+      {!chatting && !pairing && notices}
+    </View>
+    <View key={client.current?.deviceId} style={{flex:1}}>
+      <View style={{flex:1,display:tab==='会话'?'flex':'none'}}>
+        <ChatList homeChanged={setHome} active={tab==='会话' && !chatting && !pairing && !todo} client={client} direct={direct} go={onLink} create={create} pending={pending}
+          todo={()=>showTodo(true)} ephemeral={ephemeral} connection={()=>client.current?showConnection(true):pair()}/>
+      </View>
+      <ChatTab key={shareKey} openQuota={()=>showQuota(true)} active={tab==='聊天'} client={client} direct={direct} settings={configure}
+        pair={pair} tools={openTools} connection={()=>showConnection(true)}/>
+      <View style={{flex:1,display:tab==='项目'?'flex':'none'}}><ProjectsTab active={tab==='项目'} client={client} direct={direct} create={create} go={onLink}/></View>
+      <View style={{flex:1,display:tab==='我'?'flex':'none'}}>
+        <MeTab security={security} active={tab==='我'} direct={direct} go={onLink} client={client} quota={()=>showQuota(true)} path={path} control={control} pair={pair} settings={configure} models={direct.models}/>
+      </View>
+      <TabBar tab={tab} select={setTab} bottom={safe.bottom}/>
+    </View>
+    </Transition>
+    </Transition>
     {alert && <Pressable style={[s.row,{position:'absolute',top:floating?top:safe.top,left:12,right:12,minHeight:48,zIndex:4,padding:10,borderRadius:12,backgroundColor:colors.selection}]}
       accessibilityRole="button" accessibilityLiveRegion="polite" onPress={()=>onLink(alert.session)}>
       <Text style={[s.text,{flex:1}]} numberOfLines={1}>{client.local.chats?.[alert.session]?.name ||
@@ -435,10 +436,17 @@ function Screens() {
         setPanel(undefined)
         client.view(id)
       }}/>}
-    {quota && <View style={[StyleSheet.absoluteFill,s.root,{paddingTop:safe.top}]}><QuotaScreen client={client} back={()=>showQuota(false)}/></View>}
-    {settings && <View style={[StyleSheet.absoluteFill,s.root,{paddingTop:safe.top,paddingBottom:safe.bottom}]}>
-      <DirectModelSettings client={client} direct={direct} back={()=>showSettings(false)}/>
-    </View>}
+    </Transition>
+    {connection && <Sheet title="连接状态" close={()=>showConnection(false)}>
+      <View style={{gap:12,paddingBottom:12}}>
+        <Text style={s.text}>{client.current?.name} · {path}</Text>
+        <Text style={s.text}>{client.online?'已连接':client.connectionInfo[0]}</Text>
+        {!client.online && <>
+          {!!client.connectionInfo[1] && <Text style={s.muted}>{client.connectionInfo[1]}</Text>}
+          {client.canRetry && <Button title="重试" onPress={()=>client.retryNow()}/>}
+        </>}
+      </View>
+    </Sheet>}
   </SafeAreaView>
   </View></ContentClient.Provider></PictureConnection.Provider>
 }
