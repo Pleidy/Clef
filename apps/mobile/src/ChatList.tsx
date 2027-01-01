@@ -30,8 +30,8 @@ type Props={
   direct:Direct, active?:boolean,homeChanged?(home:boolean):void,pending?:number,todo?():void,ephemeral?():void, connection?():void
 }
 
-function Swipe({children,pinned,pin,remove,archive,openRowRef}:{
-  children:ReactNode,pinned:boolean,pin():void,remove():void,archive():void,openRowRef:React.RefObject<(()=>void)|undefined>
+function Swipe({children,archived,pinned,pin,remove,archive,openRowRef}:{
+  children:ReactNode,archived:boolean,pinned:boolean,pin():void,remove():void,archive():void,openRowRef:React.RefObject<(()=>void)|undefined>
 }){
   const [progress]=useState(()=>new Animated.Value(0))
   const [opened,mark]=useState(false)
@@ -41,8 +41,11 @@ function Swipe({children,pinned,pin,remove,archive,openRowRef}:{
     settle(progress,false)
   },[openRowRef,progress])
   useEffect(()=>()=>{if(openRowRef.current===close)openRowRef.current=undefined},[close,openRowRef])
-  const x=useMemo(()=>progress.interpolate({inputRange:[0,1],outputRange:[0,-192]}),[progress])
-  return <Slide progress={progress} mode={opened?'hide':'reveal'} travel={192} style={{overflow:'hidden'}}
+  const actions=archived ? [['复原',colors.classify,archive],['删除',colors.red,remove]] as const :
+    [[pinned?'取消置顶':'置顶',colors.pin,pin],['归档',colors.amber,archive],['删除',colors.red,remove]] as const
+  const travel=actions.length*64
+  const x=useMemo(()=>progress.interpolate({inputRange:[0,1],outputRange:[0,-travel]}),[progress,travel])
+  return <Slide progress={progress} mode={opened?'hide':'reveal'} travel={travel} style={{overflow:'hidden'}}
     onTouchStart={()=>{if(openRowRef.current!==close)openRowRef.current?.()}}
     end={open=>{
       if(!open)return close()
@@ -51,8 +54,8 @@ function Swipe({children,pinned,pin,remove,archive,openRowRef}:{
       settle(progress,true)
     }}>
     <View accessibilityElementsHidden={!opened} style={{position:'absolute',right:0,top:0,bottom:0,flexDirection:'row'}}>
-      {([[pinned?'取消置顶':'置顶',colors.pin,pin],['归档',colors.amber,archive],['删除',colors.red,remove]] as const).map(([label,color,press])=>
-        <Pressable key={label} style={[s.tap,{backgroundColor:color,width:64}]} onPress={()=>{close();press()}}>
+      {actions.map(([label,color,press])=>
+        <Pressable key={label} accessibilityLabel={label} style={[s.tap,{backgroundColor:color,width:64}]} onPress={()=>{close();press()}}>
           <Text style={{fontSize:15,color:'white'}}>{label}</Text>
         </Pressable>)}
     </View>
@@ -145,6 +148,29 @@ export function ChatList({active=true,homeChanged,client,direct,header,scope,bac
   }
   return list
   },[groups, matching, searching, mode, fullText, hits, summary, scope,local.autoCollapse,client.listRevision])
+  function clearArchive(){
+    const phone=direct.chats.filter(c=>c.archived)
+    const mac=groups.flatMap(g=>g.rows.filter(c=>!c.direct).map(c=>c.row))
+    const limited=mac.length>0 && !client.canDecide
+    const reason=readOnly?'当前设备只读，无法删除 Mac 会话。':'请连接 Mac 并取得控制权限后删除电脑会话。'
+    if(limited && !phone.length)return Alert.alert('无法清空归档',reason)
+    const detail=limited?reason+'仅永久删除本机归档会话，无法撤销。':
+      mac.length?'将永久删除归档会话和关联子会话，停止相关任务并同步到所有设备。项目源码和外部原生历史保留，无法撤销。':
+      '将永久删除全部本机归档会话，无法撤销。'
+    Alert.alert('清空全部归档会话？',detail,[
+      {text:'取消',style:'cancel'},
+      {text:limited?'仅清空本机':'清空',style:'destructive',onPress:async()=>{
+        if(phone.length)direct.remove(...phone)
+        if(limited)return
+        let failed=0
+        for(const {session,external} of mac){
+          try{await client.tool({kind:'delete',session,external})}
+          catch{failed++}
+        }
+        if(failed)Alert.alert('清空未完成',failed+' 个 Mac 会话删除失败。')
+      }},
+    ])
+  }
   function setView(change: Partial<ListView>) {
     if (readOnly && change.order) return
     local.listView = { ...view, ...change }
@@ -259,9 +285,9 @@ export function ChatList({active=true,homeChanged,client,direct,header,scope,bac
       {drag?.to===session && drag.id!==session && <View style={{position:'absolute',left:0,right:0,height:2,backgroundColor:colors.accent,...(drag.after?{bottom:0}:{top:0})}}/>}
     </View>
     return <>
-      {changeable && !editing && !archived ? <Swipe key={session} openRowRef={openRowRef} pinned={pinned} pin={()=>{if(phone){phone.pinned=!pinned;direct.save(phone)}else client.pin(session,!pinned)}}
+      {changeable && !editing ? <Swipe key={session} archived={archived} openRowRef={openRowRef} pinned={pinned} pin={()=>{if(phone){phone.pinned=!pinned;direct.save(phone)}else client.pin(session,!pinned)}}
         remove={()=>phone?deleteDirect(direct,phone):confirmDelete(client,latest.row,close)}
-        archive={()=>{if(phone){phone.archived=true;direct.save(phone)}else client.archive(session,true)}}>{content}</Swipe>:content}
+        archive={()=>{if(phone){phone.archived=!archived;direct.save(phone)}else client.archive(session,!archived)}}>{content}</Swipe>:content}
       {!!entry.snippets?.length && <SearchHits key={query+'/'+session} hits={entry.snippets} choose={hit=>go(hit.sessionId,hit.turnId)}/>}
     </>
   }
@@ -283,7 +309,9 @@ export function ChatList({active=true,homeChanged,client,direct,header,scope,bac
             textAlign:'center',lineHeight:17,minWidth:17,paddingHorizontal:4,borderRadius:9,overflow:'hidden',backgroundColor:colors.red}}>{pending}</Text>}
         </Pressable>}
         {editing?<Pressable style={s.navButton} onPress={back}><Text style={s.kicker}>完成</Text></Pressable>:
-          !archived && <Pressable accessibilityLabel="新建聊天" style={s.navButton}
+          archived ? list.length>0 && <Pressable accessibilityLabel="清空" style={s.navButton} onPress={clearArchive}>
+            <Text style={[s.text,{color:colors.red}]}>清空</Text>
+          </Pressable> : <Pressable accessibilityLabel="新建聊天" style={s.navButton}
             onPress={()=>create?.(scope?.temporary?'clef:temporary':project?.id)}><Icon name="plus.circle" size={23}/></Pressable>}
       </View>
     </View>
@@ -357,7 +385,7 @@ export function ChatList({active=true,homeChanged,client,direct,header,scope,bac
         <MenuItem icon="folder" title="移动到分组" short="分类" onPress={() => setMenu('移动到分组')}/>
         {selectedGroup && index > 0 && <MenuItem icon="arrow.up" title="上移" onPress={() => { move(selectedGroup, target, selectedGroup.rows[index - 1].row.session); close() }}/>}
         {selectedGroup && index < selectedGroup.rows.length - 1 && <MenuItem icon="arrow.down" title="下移" onPress={() => { move(selectedGroup, target, selectedGroup.rows[index + 1].row.session); close() }}/>}
-        <MenuItem icon="archivebox" short={archived?'取消归档':'归档'} title={archived ? '取消归档' : '归档聊天'} onPress={() => {client.archive(target,!archived);close()}}/>
+        <MenuItem icon="archivebox" short={archived?'复原':'归档'} title={archived ? '取消归档' : '归档聊天'} onPress={() => {client.archive(target,!archived);close()}}/>
         <MenuItem danger icon="trash" title="永久删除" short="删除" onPress={()=>confirmDelete(client,row,close)}/>
         </>}
       </>}

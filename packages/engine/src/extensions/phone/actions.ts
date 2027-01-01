@@ -126,17 +126,25 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
       const small=request.startsWith('picture/')
       const state=ledger.desktopState()
       const turn=row ? state.turns[state.attempts[row.attempt]?.currentTurnId] : undefined
-      const root=external?.cwd ?? turn?.workspaceId
+      const root=external?.cwd==='unresolved' ? external.storage : external?.cwd ?? turn?.workspaceId
       if (a.kind==='preview' && a.uploaded) {
         const inline=external?.images.get(a.path) ?? (row && childPhotos.get(a.session)?.get(a.path))
         if(inline)return {asset:await preview!.media.embedded(a.path,inline,small)}
       }
       const sent=a.kind==='preview' && (external?.paths.get(a.path) ?? (row && childPaths.get(a.session)?.get(a.path)))
       if (!sent && (!root || root==='unresolved')) throw Error('无法读取会话目录')
+      async function sessionFile(path:string,uploaded=false) {
+        const base=uploaded ? await projectPath(external?.storage ?? root!,'.user_uploaded') : root!
+        try { return {base,target:await readable(base,path)} }
+        catch (error) {
+          if(uploaded || !external?.storage || external.storage===base)throw error
+          return {base:external.storage,target:await readable(external.storage,path)}
+        }
+      }
       if (a.kind==='paths') {
         const paths:string[]=[]
         let bytes=0
-        for(const path of a.paths) if(await readable(root!,path).catch(()=>false)){
+        for(const path of a.paths) if(await sessionFile(path).catch(()=>false)){
           bytes+=Buffer.byteLength(JSON.stringify(path))+1
           if(bytes>32768)break
           paths.push(path)
@@ -145,8 +153,7 @@ export function mobileActions(ledger: Ledger, device: PairedDevice, online: () =
       }
       const uploaded=a.uploaded && external?.images.has(a.path)
       if(!sent && a.uploaded && !uploaded)throw Error('图片不可用')
-      const base=sent ? dirname(sent) : uploaded ? await projectPath(external?.storage ?? root!,'.user_uploaded') : root!
-      const target=sent ? await deliveredFile(sent) : await readable(base,a.path)
+      const {base,target}=sent ? {base:dirname(sent),target:await deliveredFile(sent)} : await sessionFile(a.path,uploaded)
       if (/\.(png|jpe?g|gif|webp|heic|pdf|docx?|xlsx?|pptx?)$/i.test(target)) {
         const asset=await preview!.media.preview(base,target,small)
         if(!asset)throw Error('无法预览此文件')

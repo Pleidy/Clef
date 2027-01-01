@@ -159,7 +159,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
     {error==='暂无可显示的差异' ? <EmptyState compact icon="doc.text" title={error}/> :
       !!error && <Text style={[s.muted,{padding:12}]}>{error}</Text>}
     {busy&&!menu&&<Text style={s.muted}>正在处理…</Text>}
-    <View pointerEvents={busy?'none':'auto'} style={menu && {flexDirection:'row',alignItems:'center'}}>
+    <View pointerEvents={busy?'none':'auto'} style={menu && {display:'contents'}}>
       {page.kind==='search'||section==='搜索当前会话'?<Lookup client={client} session={row} initial={page.text} choose={h=>go(h.sessionId,h.turnId)}/>:
       row && (merge?<View style={{gap:12}}>
         {pending.map(d=>d.decision.prompt.kind==='worktree'&&<View key={d.sessionId} style={s.inset}>
@@ -196,7 +196,7 @@ export function ChatTools({page,client,close,go,notify,onInsert,childrenList,bar
           } : undefined}>
         <MenuItem title="定位到这轮" short="定位" icon="scope" onPress={()=>go(id,focus)}/>
         {!menu&&connected&&!info&&!error&&<Text style={[s.caption,{padding:14}]}>正在读取可用操作…</Text>}
-        {t?.restored&&<Text style={[s.caption,{padding:14}]}>本轮文件改动已撤销</Text>}
+        {!menu&&t?.restored&&<Text style={[s.caption,{padding:14}]}>本轮文件改动已撤销</Text>}
         {availableDiff&&!emptyDiff&&<MenuItem icon="doc.text" title="查看文件差异" short="差异" onPress={()=>action({kind:'diff',session:id,turn:focus})}/>}
         {fork&&<MenuItem icon="arrow.triangle.branch" title="从这里新建会话" short="分支" onPress={confirmFork}/>}
         {retry&&<MenuItem icon="arrow.clockwise" title="重试失败任务" short="重试" onPress={()=>prompt('重试失败任务？','将重新执行上次失败的任务。',()=>action({kind:'retry',session:id,attempt:row.attempt}))}/>}

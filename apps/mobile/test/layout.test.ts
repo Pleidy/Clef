@@ -20,7 +20,7 @@ it('keeps multiline and landscape attachment menus scrollable inside the safe ar
   expect(menuPlacement({barHeight:98},260,568,{...safe,left:0,right:0}).width).toBe(224)
 })
 
-it('centers the measured capsule above the bubble or below it when near the header',()=>{
+it('centers the measured menu above the bubble or below it when near the header',()=>{
   const safe={left:0,right:0,top:47,bottom:34}
   const bubble={x:266,y:291,width:106,height:45}
   const anchor={message:{x:275,y:313},bubble}
@@ -28,6 +28,17 @@ it('centers the measured capsule above the bubble or below it when near the head
   expect(menuPlacement(anchor,390,844,safe,164)).toEqual({left:208,width:164,top:239,height:44})
   expect(menuPlacement({...anchor,bubble:{...bubble,y:112}},390,844,safe,164))
     .toEqual({left:208,width:164,top:165,height:44})
+})
+
+it('positions both rows of a measured grid above or below the message inside the reading area',()=>{
+  const safe={left:0,right:0,top:47,bottom:34}
+  const bubble={x:150,y:450,width:220,height:46}
+  const anchor={message:{x:288,y:474},bubble}
+  expect(menuPlacement(anchor,390,844,safe,318,120)).toEqual({left:54,width:318,top:322,height:120})
+  expect(menuPlacement({...anchor,bubble:{...bubble,y:168}},390,844,safe,318,120).top).toBe(222)
+  const landscape=menuPlacement({message:{x:810,y:240},bars:{top:70,bottom:154}},844,390,
+    {left:47,right:47,top:0,bottom:21},318,120)
+  expect(landscape).toEqual({left:461,width:318,top:92,height:120})
 })
 
 it('reserves measured bars and uses the press in a viewport-filling bubble',()=>{

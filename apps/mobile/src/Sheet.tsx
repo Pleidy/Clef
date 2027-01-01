@@ -4,9 +4,10 @@ import { AccessibilityInfo, Animated, AppState, PanResponder, Modal, Pressable, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { menuPlacement, type MenuAnchor } from './layout'
 import { colors, sizes, shadow } from './theme'
-import { Glass, Icon, s, type SymbolName } from './ui'
+import { Icon, s, type SymbolName } from './ui'
 
-const Floating=createContext(false)
+const Floating=createContext(0)
+const cellHeight=56
 export type Anchor = { x: number, y: number, before?:number, after?:number }
 export function anchorAt(e: GestureResponderEvent): Anchor {
   return { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }
@@ -26,10 +27,10 @@ export function Sheet({ height:sheetHeight, backgroundColor, title, detail, mult
   const heading = useRef<React.ComponentRef<typeof Text>>(null)
   const { width, height } = useWindowDimensions()
   const safe = useSafeAreaInsets()
-  const [contentWidth,measure]=useState(0)
-  const [end,atEnd]=useState(false)
-  const placement=anchor && menuPlacement(anchor,width,height,safe,contentWidth || width)
-  const more=placement && contentWidth>placement.width && !end
+  const [grid,measure]=useState({width:0,height:0})
+  const cell=Math.min(62,Math.floor((width-safe.left-safe.right-2*sizes.margin-8)/5))
+  const placement=anchor && menuPlacement(anchor,width,height,safe,grid.width,grid.height)
+  const point=anchor && 'message' in anchor && anchor.message
   const shift=useRef(new Animated.Value(0)).current
   useEffect(()=>{
     const app=AppState.addEventListener('change',state=>{if(state!=='active')shift.setValue(0)})
@@ -53,19 +54,17 @@ export function Sheet({ height:sheetHeight, backgroundColor, title, detail, mult
   return <Modal {...modal} onShow={()=>{if(heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current,'focus')}} transparent animationType={anchor ? 'fade' : motion ? 'slide' : 'none'} onRequestClose={back ?? close}>
     {placement ? <View style={{flex:1}} onAccessibilityEscape={close}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="收起菜单"/>
-      <Glass frosted radius={22} style={[{position:'absolute',boxShadow:shadow.menu,opacity:contentWidth?1:0},placement]}>
-        <View style={{borderRadius:22,overflow:'hidden',height:sizes.tap}}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} bounces={false} keyboardShouldPersistTaps="handled"
-            onContentSizeChange={w=>measure(w)} onScroll={({nativeEvent:e})=>atEnd(e.contentOffset.x+e.layoutMeasurement.width>=e.contentSize.width-1)}
-            contentContainerStyle={{alignItems:'center'}}>
-            <Floating.Provider value>{children}</Floating.Provider>
-          </ScrollView>
-          {more && <View pointerEvents="none" style={{position:'absolute',right:0,top:0,bottom:0,width:24,
-            alignItems:'center',justifyContent:'center',backgroundColor:colors.glass}}>
-            <Icon name="chevron.right" size={12} color={colors.soft}/>
-          </View>}
+      <View style={{position:'absolute',left:placement.left,top:placement.top,bottom:placement.bottom,
+        opacity:grid.width?1:0,maxWidth:5*cell+8,backgroundColor:colors.surface,borderRadius:14,boxShadow:shadow.menu}}>
+        {point && placement.top!=null && <View style={{position:'absolute',width:12,height:12,
+          left:Math.max(16,Math.min(grid.width-28,point.x-placement.left-6)),
+          ...(placement.top<point.y?{bottom:-5}:{top:-5}),transform:[{rotate:'45deg'}],backgroundColor:colors.surface}}/>}
+        <View style={{flexDirection:'row',flexWrap:'wrap',padding:4}} onLayout={({nativeEvent:{layout}})=>measure(layout)}>
+          <Floating.Provider value={cell}>{children}</Floating.Provider>
         </View>
-      </Glass>
+        {grid.height>cellHeight+8 && <View pointerEvents="none" style={{position:'absolute',top:cellHeight+4,
+          left:12,right:12,height:StyleSheet.hairlineWidth,backgroundColor:colors.line}}/>}
+      </View>
     </View> :
     <KeyboardPadding {...edge.panHandlers} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(12,20,32,.20)' }}
       onAccessibilityEscape={back ?? close}>
@@ -100,10 +99,12 @@ export function MenuItem({ title, short, icon, onPress, danger, disabled }: {
   title: string, short?:string, icon: SymbolName, onPress(): void, danger?: boolean, disabled?: boolean
 }) {
   const color = disabled ? colors.muted : danger ? colors.red : colors.ink
-  if(useContext(Floating))return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress}
-    style={({pressed})=>({height:sizes.tap,justifyContent:'center',paddingHorizontal:16,backgroundColor:pressed?colors.active:undefined})}>
-    <Text numberOfLines={1} style={{fontSize:14,fontWeight:'500',color}}>{short ?? title}</Text>
-    <View style={{position:'absolute',right:0,width:.5,height:18,backgroundColor:colors.line}}/>
+  const cell=useContext(Floating)
+  if(cell)return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress}
+    style={({pressed})=>({width:cell,height:cellHeight,alignItems:'center',justifyContent:'center',gap:5,
+      borderRadius:10,backgroundColor:pressed?colors.active:undefined})}>
+    <Icon name={icon} size={19} color={color} weight="regular"/>
+    <Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:12,lineHeight:16,textAlign:'center',color}}>{short ?? title}</Text>
   </Pressable>
   return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress}
     style={({pressed}) => [s.row, { minHeight:46, paddingHorizontal:16,

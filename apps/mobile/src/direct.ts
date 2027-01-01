@@ -561,10 +561,10 @@ export class Direct {
     this.requests.delete(id)
     this.live.delete(id)
   }
-  private discard(chat:LocalChat){
+  private discard(chat:ChatIndex){
     this.cancel(chat.id)
-    this.setDraft(chat.id,{text:''})
-    for(const m of chat.messages)removeImages(m.images)
+    if(this.drafts.has(chat.id))this.setDraft(chat.id,{text:''})
+    for(const m of this.messagesFor(chat))removeImages(m.images)
   }
   rollback(chat:LocalChat,messageId:string):DirectMessage|undefined{
     const index=chat.messages.findIndex(m=>m.id===messageId)
@@ -577,13 +577,16 @@ export class Direct {
     this.save(chat)
     return removed[0]
   }
-  remove(chat:ChatIndex){
-    this.discard(this.loadChat(chat.id)!)
-    this.chats=this.chats.filter(c=>c.id!==chat.id)
-    if(this.active===chat)this.active=undefined
+  remove(...chats:ChatIndex[]){
+    const ids=new Set(chats.map(chat=>chat.id))
+    for(const chat of chats)this.discard(chat)
+    this.chats=this.chats.filter(c=>!ids.has(c.id))
+    if(this.active && ids.has(this.active.id))this.active=undefined
     this.writeIndex()
-    const file=this.detail(chat.id)
-    if(file.exists)file.delete()
+    for(const id of ids){
+      const file=this.detail(id)
+      if(file.exists)file.delete()
+    }
     this.changed()
   }
   async send(chat:LocalChat,model:DirectModel,text?:string,images?:string[],draftKey:string|null=chat.id){

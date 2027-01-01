@@ -11,6 +11,8 @@ import { challenge, phoneAuth, verify } from '@clef/relay/auth'
 import { transition } from '@clef/orchestrator'
 import { openLedger } from '../../ledger.ts'
 import { mobilePeer } from './peer.ts'
+import { mobileActions } from './actions.ts'
+import { activity } from './activity.ts'
 import * as external from './external.ts'
 import * as transfers from './uploads.ts'
 import { phoneServer } from './index.ts'
@@ -201,6 +203,41 @@ it.each([21, 23])('v%d binds both approvals, commits only after initial sync, re
     await server.close()
     await ledger.close()
   }
+})
+
+it('opens Antigravity artifacts only in the project and current session storage',async()=>{
+  using dir=mkdtempDisposableSync(join(tmpdir(),'clef-phone-artifacts-'))
+  const cwd=join(dir.path,'project')
+  const brain=join(dir.path,'.gemini','antigravity','brain')
+  const storage=join(brain,'current')
+  const doc=join(storage,'review.md')
+  const image=join(storage,'preview','screen.png')
+  const denied=[join(storage,'.system_generated','log.md'),join(brain,'other','review.md'),join(storage,'credentials.json')]
+  for(const folder of [cwd,join(storage,'preview'),join(storage,'.system_generated'),join(brain,'other')])
+    mkdirSync(folder,{recursive:true})
+  writeFileSync(image,readFileSync(new URL('../../../../../apps/mobile/icon.png',import.meta.url)))
+  for(const path of [doc,...denied])writeFileSync(path,'artifact')
+  writeFileSync(join(cwd,'review.md'),'project')
+  const ledger=await openLedger(dir.path)
+  try {
+    let data=''
+    const media=activity(dir.path,'preview',()=>{})
+    const preview=vi.spyOn(media,'preview')
+    const run=mobileActions(ledger,{deviceId:'d',generation:1,host:'h',status:'active',name:'Phone',access:'readOnly'},
+      ()=>true,new Map(),()=>({projects:[],profiles:[]}),frame=>{if(frame.type==='phone.result')data=frame.data},
+      dir.path,undefined,{media,root:()=>({cwd,storage,driver:'agy',paths:new Map(),images:new Map()})})
+    async function read(path:string){
+      await run({type:'phone.action',request:'read',action:{kind:'preview',session:'current',path}},PROTOCOL_VERSION)
+      return JSON.parse(data)
+    }
+    await run({type:'phone.action',request:'paths',action:{kind:'paths',session:'current',paths:[doc,image,...denied]}},PROTOCOL_VERSION)
+    expect(JSON.parse(data).paths).toEqual([doc,image])
+    expect(await read('review.md')).toMatchObject({text:'project'})
+    expect(await read(doc)).toMatchObject({text:'artifact'})
+    expect(await read(image)).toHaveProperty('asset.name','screen.png')
+    expect(preview).toHaveBeenCalledWith(storage,expect.stringContaining('/current/preview/screen.png'),false)
+    for(const path of denied)expect(await read(path)).toHaveProperty('error')
+  } finally { await ledger.close() }
 })
 
 it('passes Antigravity activity and bounded changes through phone.external and expires unchanged activity', async () => {

@@ -2,8 +2,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { addBookmark, bookmarks, findBookmarks, updateBookmark } from '../src/bookmarks'
 import { projectMemo, saveMemo, taskPrompt } from '../src/project-memos'
 import { linkSession, relaySummary, sessionLinks } from '../src/session-links'
-import { deliveries, recentDeliveries } from '../src/deliverables'
-import type { Client } from '../src/client'
 
 const disk=new Map<string,string>()
 let next=0
@@ -53,27 +51,4 @@ it('prepares a relay from the final conclusion, deduplicates outputs and records
   linkSession('third','next')
   expect(sessionLinks()).toEqual({next:'first',third:'next'})
   expect(disk.has('session-links.json')).toBe(true)
-})
-
-const row={session:'s',attempt:'a',title:'任务',run:'r',provider:'codex',state:'succeeded'}
-it('groups activity and external deliveries by turn, preserving asset indices and removing input, process and duplicate files',()=>{
-  const image={id:'photo',input:false,name:'a.png',size:2,path:'out/a.png'}
-  const groups=deliveries(row,[{type:'phone.activity',turnId:'t',subscriptionId:'sub',steps:[],endedAt:12,assets:[
-    {...image,input:true},{...image,purpose:'process'},image,{id:'pdf',input:false,size:5,name:'b.pdf'}
-  ]}],undefined,[{turnId:'t',result:'![图](out/a.png)'}])
-  expect(groups).toMatchObject([{session:'s',turn:'t',at:12,files:[
-    {name:'a.png',image:true,index:2},{name:'b.pdf',image:false,index:3}]}])
-  const external=deliveries(row,undefined,{type:'phone.external',request:'q',session:'s',messages:[],next:null,state:'available',
-    turns:[{number:7,deliveries:[{index:0,files:['draft.md','draft.md','view.jpg']}],status:'completed',process:[],files:[],
-      operations:0,fileCount:0,processCount:0,omittedOperations:0,omittedFiles:0,omittedProcess:0}]})
-  expect(external).toMatchObject([{turn:'7',files:[{name:'draft.md',image:false},{name:'view.jpg',image:true}]}])
-})
-
-it('uses only Mac-confirmed paths from recent conclusions and retains the turn to jump to',async()=>{
-  const tool=vi.fn().mockResolvedValueOnce({turns:[{turnId:'one',result:'[文档](out/spec.md) 和 `gone.pdf`'}]})
-    .mockResolvedValueOnce({paths:['out/spec.md']})
-  const signal=new AbortController().signal
-  const groups=await recentDeliveries({tool} as unknown as Client,row,signal)
-  expect(tool).toHaveBeenLastCalledWith({kind:'paths',session:'s',paths:['out/spec.md','gone.pdf']},false,signal)
-  expect(groups).toMatchObject([{turn:'one',files:[{path:'out/spec.md'}]}])
 })

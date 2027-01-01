@@ -35,8 +35,8 @@ function ModelLabel({model,name}:{model?:DirectModel,name?:string}){
   const route=model?.protocol==='anthropic-messages'?'claude':
     model && /openai/i.test(model.name+' '+model.baseUrl)?'codex':undefined
   return <View style={[s.row,{gap:7}]}>
-    {route?<Avatar size={26} route={route}/>:<View style={{width:26,height:26,borderRadius:6,alignItems:'center',justifyContent:'center',backgroundColor:colors.serviceCloud}}>
-      <Icon name="cloud" size={17} color={colors.onPrimary}/>
+    {route?<Avatar size={34} route={route}/>:<View style={{width:34,height:34,borderRadius:8,alignItems:'center',justifyContent:'center',backgroundColor:colors.serviceCloud}}>
+      <Icon name="cloud" size={21} color={colors.onPrimary}/>
     </View>}
     <Text numberOfLines={1} style={[s.caption,{flexShrink:1}]}>{model?.name ?? '模型服务'}{name && ' · '+name}</Text>
   </View>
@@ -91,10 +91,11 @@ const Message=memo(function Message({direct,chat,message:m,model,name,expanded,p
     <View style={[s.line,{flex:1}]}/><Text style={s.caption}>已清除上下文 · 以下为新对话</Text><View style={[s.line,{flex:1}]}/>
   </Pressable>
   if(m.role==='user')return <View style={{gap:6}}>
-    {m.images?.map((data,i)=><Pressable key={i} style={{alignSelf:'flex-end'}} onLongPress={e=>{haptic('light');menu(m.text,e)}}>
-      <Image source={{uri:directImageUri(data)}} style={{width:160,height:160,borderRadius:8}}/>
-    </Pressable>)}
-    {!!m.text && <Prompt direct id={m.id} text={m.text} onMenu={menu}/>}
+    <Prompt id={m.id} text={m.text} onMenu={menu}>
+      {m.images?.map((data,i)=><Pressable key={i} style={{alignSelf:'flex-end'}} onLongPress={e=>{haptic('light');menu(m.text,e)}}>
+        <Image source={{uri:directImageUri(data)}} style={{width:160,height:160,borderRadius:8}}/>
+      </Pressable>)}
+    </Prompt>
     {!!m.error && <View style={s.row}>
       <Text style={[s.caption,{flex:1,textAlign:'right'}]}>{m.error}</Text>
       {retry && model && <Tap style={s.tap} onPress={()=>void direct.send(chat,model)}><Text style={s.kicker}>重试</Text></Tap>}

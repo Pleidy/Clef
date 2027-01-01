@@ -28,7 +28,7 @@ export function chatRegion(anchor:ChatAnchor,height:number,safe:Insets) {
 }
 
 export function menuPlacement(anchor:MenuAnchor, width:number, height:number,
-  safe:Insets,contentWidth=width) {
+  safe:Insets,contentWidth=width,contentHeight=sizes.tap) {
   if ('barHeight' in anchor) {
     const menuWidth=Math.min(420,width-safe.left-safe.right-2*sizes.margin)
     const bottom=Math.min(composerInset(safe.bottom)+anchor.barHeight+8,height-safe.top-sizes.tap-8)
@@ -45,13 +45,15 @@ export function menuPlacement(anchor:MenuAnchor, width:number, height:number,
   const area=message ? chatRegion(anchor,height,safe) :
     {top:safe.top,end:height-safe.bottom,before:anchor.before ?? point.y-20,after:anchor.after ?? point.y+20}
   let {before,after}=area
-  if (bubble && before-area.top<52 && area.end-after<52) {
+  const gap=contentHeight+8
+  if (bubble && before-area.top<gap && area.end-after<gap) {
     before=point.y-20
     after=point.y+20
   }
-  const above=before-8-sizes.tap
-  const top=Math.max(area.top,Math.min(area.end-sizes.tap,above>=area.top ? above : after+8))
-  return {left,width:menuWidth,top,height:sizes.tap}
+  const above=before-gap
+  const start=Math.min(area.top,height-safe.bottom-contentHeight)
+  const top=Math.max(start,Math.min(area.end-contentHeight,above>=area.top ? above : after+8))
+  return {left,width:menuWidth,top,height:contentHeight}
 }
 
 export function titleWidth(width:number, grouped:boolean) {

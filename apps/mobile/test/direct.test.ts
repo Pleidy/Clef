@@ -596,6 +596,25 @@ it('shards legacy history, externalizes JPEGs and reads each opened detail only 
   expect(restored.mediaBytes()).toBe(5)
 })
 
+it('removes local archives and their media in one index update, keeping unarchived chats',()=>{
+  const changed=vi.fn()
+  const direct=new Direct(changed)
+  for(const id of ['keep','a','b']){
+    const chat=direct.create(config.id,false,undefined,id)
+    chat.archived=id!=='keep'
+    direct.save(chat)
+    direct.setDraft(id,{text:id,images:[btoa(id)]})
+  }
+  changed.mockClear()
+  direct.remove(...direct.chats.filter(c=>c.archived))
+  expect(changed).toHaveBeenCalledOnce()
+  const restored=new Direct(()=>{})
+  expect(restored.chats.map(c=>c.id)).toEqual(['keep'])
+  expect([...restored.drafts.keys()]).toEqual(['keep'])
+  expect(restored.mediaBytes()).toBe(4)
+  expect([...files.keys()].filter(k=>k.startsWith('direct-chats/'))).toEqual(['direct-chats/keep.json'])
+})
+
 it('restores draft paths, transfers sent images and removes only unused media on clear, rollback and reset',async()=>{
   const direct=new Direct(()=>{})
   await direct.saveModel(config,'key',config.models)

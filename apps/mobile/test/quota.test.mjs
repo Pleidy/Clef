@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import { quotaWarning, allQuotas, QuotaButton, QuotaDetails, watchQuota } from '../src/Quota'
 
+vi.mock('../src/Avatar',()=>({Avatar:()=>null}))
 vi.mock('react-native',()=>({
   View:({children})=>createElement('div',null,children),
   Text:({children})=>createElement('span',null,children),

@@ -202,23 +202,21 @@ export function LocalFile({path,menu,input}:{path:string,menu?():void,input?:boo
   </Pressable>
 }
 
-export function Prompt({ id,text, onMenu, direct }: { id?:string,text: string, onMenu?:MessageMenu,direct?:boolean }) {
+export function Prompt({id,text,onMenu,children}:{id?:string,text:string,onMenu?:MessageMenu,children?:ReactNode}){
   const {menu,panel}=useMessageMenu(text,onMenu)
-  return <View style={direct && [s.row,{alignItems:'flex-start',justifyContent:'flex-end',gap:12}]}>
-    {!direct && <View style={[s.row,{justifyContent:'flex-end',marginBottom:6}]}><Avatar user size={26}/></View>}
-    <View style={{gap:6,flexShrink:1}}>
-      {panel}
-      {fileSections(text).map(({path,text},i)=>path ? <LocalFile key={i} path={path} input menu={menu}/> :
-        <Bubble key={i} id={id && (i?id+'/'+i:id)} text={text} direct={direct} menu={menu}/>)}
-    </View>
-    {direct && <Avatar user/>}
+  return <View style={{gap:6}}>
+    <View style={{alignSelf:'flex-end'}}><Avatar user size={34}/></View>
+    {children}
+    {panel}
+    {fileSections(text).map(({path,text},i)=>path ? <LocalFile key={i} path={path} input menu={menu}/> :
+      <Bubble key={i} id={id && (i?id+'/'+i:id)} text={text} menu={menu}/>)}
   </View>
 }
-function Bubble({id,text,menu,direct}:{id?:string,text:string,direct?:boolean,menu:ReturnType<typeof useMessageMenu>['menu']}) {
+function Bubble({id,text,menu}:{id?:string,text:string,menu:ReturnType<typeof useMessageMenu>['menu']}) {
   const [open, toggle] = useDisclosure(id && 'user/'+id)
   const {width:screenWidth,fontScale}=useWindowDimensions()
   const safe=useSafeAreaInsets()
-  const contentWidth=screenWidth-safe.left-safe.right-24-(direct?52:0)
+  const contentWidth=screenWidth-safe.left-safe.right-24
   const content=promptText(text)
   const long=exceedsLines(content,10,(contentWidth-24)/fontScale)
   const bubble=useRef<React.ComponentRef<typeof View>>(null)
@@ -229,7 +227,6 @@ function Bubble({id,text,menu,direct}:{id?:string,text:string,direct?:boolean,me
     menu(e,{x,y,width,height})
   }
   return <View ref={bubble} collapsable={false} style={[s.prompt,{maxWidth:contentWidth}]}>
-    {direct && <View style={{position:'absolute',right:-4,top:16,width:9,height:9,backgroundColor:colors.promptBackground,transform:[{rotate:'45deg'}]}}/>}
     <Text {...messageActions(showMenu)} style={s.promptText} numberOfLines={long && !open ? 10 : undefined}>{content}</Text>
     {long && <Pressable accessibilityRole="button" hitSlop={10} style={[s.row, { gap: 4, paddingTop: 4 }]} onPress={toggle}>
       <Text style={[s.caption, { color: colors.promptInk }]}>{open ? '收起' : '展开全文'}</Text>

@@ -13,14 +13,14 @@ vi.mock('react-native',()=>({
   DynamicColorIOS:({light})=>light,StyleSheet:{create:s=>s},Animated:{Value:class {}},PanResponder:{create:()=>({})},
   Modal:({children})=>children,ScrollView:({children,horizontal})=>createElement('div',{'data-horizontal':horizontal},children),
   useWindowDimensions:()=>({width:390,height:844,fontScale}),
-  View:({children})=>createElement('div',null,children),
+  View:({children,style})=>createElement('div',{'data-wrap':style?.flexWrap,'data-position':style?.position},children),
   Text:({children,style})=>createElement('span',{style:{color:style?.color}},children),
   Pressable:({children,accessibilityLabel,onPress,style})=>{
     if(accessibilityLabel!=='收起菜单')controls.set(accessibilityLabel,{press:onPress,style:style({pressed:false})})
     return createElement('button',{'aria-label':accessibilityLabel},children)
   },
 }))
-vi.mock('../src/ui',()=>({s:{},Glass:({children})=>children,Icon:({name,color})=>createElement('i',{'data-icon':name,style:{color}})}))
+vi.mock('../src/ui',()=>({s:{},Glass:({children})=>children,Icon:({name,color,size})=>createElement('i',{'data-icon':name,'data-size':size,style:{color}})}))
 vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({top:47,left:0,right:0,bottom:34})}))
 vi.mock('../src/Motion',()=>({useEffects:()=>({}),useDismissal:()=>({dismiss:next=>next()})}))
 vi.mock('../src/MessageTools',()=>({Copy:({label})=>label}))
@@ -58,16 +58,19 @@ it('uses four columns when only four attachment actions are available',()=>{
   for(const {style} of controls.values())expect(style.flexBasis).toBe('25%')
 })
 
-it('keeps a horizontal capsule with short labels, accessible names and destructive color',()=>{
+it('wraps message actions above the chat in a five-column icon grid with short, accessible labels',()=>{
   fontScale=1.8
   const press=vi.fn()
   const html=renderToStaticMarkup(createElement(Sheet,{title:'消息选项',anchor:{x:50,y:200}},
-    createElement(MessageActions,{copy:press,select:press,insert:press},
+    createElement(MessageActions,{copy:press,select:press,insert:press,bookmark:press},
+      createElement(MenuItem,{title:'定位到这轮',short:'定位',icon:'scope',onPress:press}),
       createElement(MenuItem,{danger:true,title:'回退会话',short:'回退',icon:'arrow.uturn.backward',onPress:press}))))
-  expect(labels()).toEqual(['复制','选择文字','放入输入框','回退会话'])
-  for(const {style} of controls.values())expect(style.height).toBe(44)
-  expect(html).toContain('data-horizontal="true"')
-  expect(html).toMatch(/>复制<.*>选字<.*>填入<.*>回退</)
+  expect(labels()).toEqual(['复制','选择文字','放入输入框','收藏','定位到这轮','回退会话'])
+  for(const {style} of controls.values())expect(style).toMatchObject({width:62,height:56,alignItems:'center'})
+  expect(html).toMatch(/data-position="absolute".*data-wrap="wrap"/)
+  expect(html.match(/data-size="19"/g)).toHaveLength(6)
+  expect(html).not.toMatch(/data-horizontal|chevron\.right/)
+  expect(html).toMatch(/>复制<.*>选字<.*>填入<.*>收藏<.*>定位<.*>回退</)
   expect(html).toContain(colors.red)
   expect(press).not.toHaveBeenCalled()
 })

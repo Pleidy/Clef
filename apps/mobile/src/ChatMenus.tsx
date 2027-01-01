@@ -45,7 +45,7 @@ export function MessageActions({copy,select,insert,bookmark,children}:{
   return <>
     {copy && <MenuItem icon="doc.on.doc" title="复制" onPress={copy}/>}
     {copy && select && <MenuItem icon="text.cursor" title="选择文字" short="选字" onPress={select}/>}
-    {copy && insert && <MenuItem icon="pencil" title="放入输入框" short="填入" onPress={insert}/>}
+    {copy && insert && <MenuItem icon="square.and.pencil" title="放入输入框" short="填入" onPress={insert}/>}
     {bookmark && <MenuItem icon="star" title="收藏" onPress={bookmark}/>}
     {children}
   </>

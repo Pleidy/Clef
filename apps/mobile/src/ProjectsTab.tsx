@@ -6,7 +6,6 @@ import { homeSections, isExternal, labels, moveChat, sessionList } from './sessi
 import { policy } from './tasks'
 import { colors } from './theme'
 import { EmptyState, Icon, s, Tap, type SymbolName } from './ui'
-import { ProjectDeliverables } from './ProjectDeliverables'
 import { projectMemo, saveMemo } from './project-memos'
 import { Transition } from './Transitions'
 import { ChatList, type Scope } from './ChatList'
@@ -57,7 +56,6 @@ export function ProjectsTab({client,direct,go,create,active}:{active:boolean,cli
   const [focused,focus]=useState(false)
   const searching=focused || !!query
   const [scope,enter]=useState<Scope>()
-  const [gallery,openGallery]=useState(false)
   const [menu,show]=useState('')
   const [choice,choose]=useState(view)
   const [collapse,toggle]=useState(true)
@@ -133,20 +131,8 @@ export function ProjectsTab({client,direct,go,create,active}:{active:boolean,cli
   }
   const form=menu==='重命名'
   return <Transition back={()=>enter(undefined)} page={!!scope && (pop=>
-    <Transition back={()=>openGallery(false)} page={!!scope.project && active && gallery && (closeGallery=>
-      <ProjectDeliverables client={client} project={scope.project!} title={scope.title}
-        back={closeGallery} go={(id,turn)=>{openGallery(false);go(id,turn)}}>
-        <ProjectMemo project={scope.project!}/>
-      </ProjectDeliverables>)}>
-        <ChatList direct={direct} scope={scope} back={pop} active={active && !gallery} client={client} go={go} create={create}
-          header={scope.project && <View style={{padding:14,gap:10}}>
-            <ProjectMemo key={String(gallery)} project={scope.project}/>
-            <Pressable style={[s.listRow,{borderRadius:12}]} onPress={()=>openGallery(true)}>
-              <Icon name="photo.on.rectangle" color={colors.blue} size={19}/>
-              <Text style={[s.text,{flex:1}]}>交付物</Text><Icon name="chevron.right" color={colors.dim} size={12}/>
-            </Pressable>
-          </View>}/>
-    </Transition>)}>
+    <ChatList direct={direct} scope={scope} back={pop} active={active} client={client} go={go} create={create}
+      header={scope.project && <View style={{padding:14}}><ProjectMemo project={scope.project}/></View>}/>)}>
     <View style={[s.top,{paddingHorizontal:8}]}>
       <View style={s.navButton}/><Text style={s.navTitle}>项目</Text>
       <Tap accessibilityLabel="新建聊天" style={s.navButton} onPress={()=>create()}><Icon name="plus.circle"/></Tap>

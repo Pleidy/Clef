@@ -45,7 +45,7 @@ it('uses the same landscape safe width and scaled ten-line limit for prompts and
   // 844 - 2*47 - 24 = 726, with room for 35 scaled CJK characters per line.
   const render=text=>renderToStaticMarkup(h('main',null,h(Prompt,{id:'a',text}),h(ReplyBody,{id:'a',text},text)))
   const ten=render('字'.repeat(350))
-  expect(ten).toContain('user26')
+  expect(ten).toContain('user34')
   expect(ten).toContain('data-max="726"')
   expect(ten).not.toContain('展开全文')
   const long=render('字'.repeat(351))

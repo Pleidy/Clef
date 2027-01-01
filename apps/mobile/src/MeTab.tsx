@@ -1,3 +1,8 @@
+import { File, Paths } from 'expo-file-system'
+import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from 'expo-image-picker'
+import { Avatar } from './Avatar'
+import { setAvatar } from './avatar-prefs'
+import { preview } from './storage'
 import { Transition } from './Transitions'
 import { pairingLabel } from '@clef/client-runtime'
 import { DirectAddress } from '@clef/contracts'
@@ -12,7 +17,7 @@ import { QuotaWarning, useQuota } from './Quota'
 import { composerExecution } from './permissions'
 import { bookmarks } from './bookmarks'
 import { useMemo, useState } from 'react'
-import { Alert, Image, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
+import { Alert, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import Constants from 'expo-constants'
 import type { Client } from './client'
 import { computerName, type Computer } from './transport'
@@ -20,6 +25,40 @@ import type { Direct, DirectModel } from './direct'
 import { colors } from './theme'
 import { Button, EmptyState, Icon, s, type SymbolName } from './ui'
 import { Option, Sheet } from './Sheet'
+
+function AvatarSheet({close}:{close():void}){
+  async function choose(camera:boolean){
+    try{
+      if(camera && !(await requestCameraPermissionsAsync()).granted)return Alert.alert('请在系统设置中允许访问相机')
+      const pick=camera?launchCameraAsync:launchImageLibraryAsync
+      const result=await pick({mediaTypes:['images'],allowsEditing:true,aspect:[1,1],quality:.78})
+      if(result.canceled)return
+      const name=await preview().directPhoto(result.assets[0].uri)
+      setAvatar(new File(Paths.document,'direct-media',name))
+    }catch(e){Alert.alert('设置头像失败',(e as Error).message)}
+  }
+  const line=<View style={{height:.5,marginLeft:50,backgroundColor:colors.line}}/>
+  return <Sheet title="发送头像" close={close} done={close}>
+    <View style={{alignItems:'center',gap:20,paddingTop:6,paddingBottom:16}}>
+      <Avatar user size={94}/>
+      <Text style={s.muted}>未配置时默认显示 Clef 手机标识</Text>
+    </View>
+    <View style={{backgroundColor:colors.surface,borderRadius:12,overflow:'hidden'}}>
+      <Pressable style={s.listRow} onPress={()=>choose(false)}>
+        <Icon name="photo" color={colors.blue}/><Text style={s.text}>从相册选择照片</Text>
+      </Pressable>
+      {line}
+      <Pressable style={s.listRow} onPress={()=>choose(true)}>
+        <Icon name="camera" color={colors.blue}/><Text style={s.text}>拍照</Text>
+      </Pressable>
+      {line}
+      <Pressable style={s.listRow} onPress={()=>setAvatar()}>
+        <Icon name="clock.arrow.circlepath" color={colors.blue}/><Text style={[s.text,{flex:1}]}>恢复默认</Text>
+        <Text style={s.muted}>Clef + 手机标识</Text>
+      </Pressable>
+    </View>
+  </Sheet>
+}
 
 function remoteLabel(computer?: Computer) {
   return !computer ? '待配对' : computer.remoteEnabled && computer.remotePort ? '已授权' :
@@ -106,18 +145,23 @@ export function MeTab({security,client,direct,active,go,control,path,pair,settin
     <StorageBackup direct={direct} security={security} back={pop}/>:page==='收藏'?pop=>
     <BookmarksScreen client={client} direct={direct} go={go} back={pop}/>:undefined)}>
     <ScrollView contentContainerStyle={{gap:8}} keyboardShouldPersistTaps="handled">
-      <Pressable style={[s.row,{backgroundColor:colors.surface,paddingTop:18,paddingBottom:24,paddingHorizontal:24,gap:18}]} onPress={()=>show(lines)}>
-        <Image source={require('../icon.png')} style={{width:64,height:64,borderRadius:8}}/>
-        <View style={{flex:1,gap:7}}>
-          <Text style={{fontSize:20,lineHeight:29,fontWeight:'600',color:colors.ink}} numberOfLines={1}>{current?computerName(current,client.computers):'未配对电脑'}</Text>
-          {current && <Text style={[s.muted,{color:colors.secondary}]}>配对编号 {pairingLabel(current.deviceId)} · {path}{client.online?' · 已加密':''}</Text>}
-          <View style={[s.row,{gap:6,alignSelf:'flex-start',height:26,paddingHorizontal:10,borderRadius:13,borderWidth:.5,borderColor:colors.line}]}>
-            <View style={{width:7,height:7,borderRadius:3.5,backgroundColor:client.online?colors.green:colors.muted}}/>
-            <Text style={[s.caption,{color:colors.soft}]}>{!current?'未配对':client.online?'已连接':client.connectionInfo[0]}</Text>
+      <View style={[s.row,{backgroundColor:colors.surface,paddingTop:18,paddingBottom:24,paddingHorizontal:20,gap:16}]}>
+        <Pressable accessibilityLabel="发送头像" style={{alignItems:'center',gap:14,width:76}} onPress={()=>show('发送头像')}>
+          <Avatar user size={56}/>
+          <Text style={[s.caption,{color:colors.blue}]}>设置头像</Text>
+        </Pressable>
+        <Pressable style={[s.row,{flex:1}]} onPress={()=>show(lines)}>
+          <View style={{flex:1,gap:7}}>
+            <Text style={{fontSize:20,lineHeight:29,fontWeight:'600',color:colors.ink}} numberOfLines={1}>{current?computerName(current,client.computers):'未配对电脑'}</Text>
+            {current && <Text style={[s.muted,{color:colors.secondary}]}>配对编号 {pairingLabel(current.deviceId)} · {path}{client.online?' · 已加密':''}</Text>}
+            <View style={[s.row,{gap:6,alignSelf:'flex-start',height:26,paddingHorizontal:10,borderRadius:13,borderWidth:.5,borderColor:colors.line}]}>
+              <View style={{width:7,height:7,borderRadius:3.5,backgroundColor:client.online?colors.green:colors.muted}}/>
+              <Text style={[s.caption,{color:colors.soft}]}>{!current?'未配对':client.online?'已连接':client.connectionInfo[0]}</Text>
+            </View>
           </View>
-        </View>
-        <Icon name="chevron.right" color={colors.dim} size={12}/>
-      </Pressable>
+          <Icon name="chevron.right" color={colors.dim} size={12}/>
+        </Pressable>
+      </View>
       <View style={{backgroundColor:colors.surface}}>
         {row('控制电脑','desktopcomputer',colors.green,remoteLabel(current),()=>current?control(current.deviceId):show(lines))}
         {divider}
@@ -148,6 +192,7 @@ export function MeTab({security,client,direct,active,go,control,path,pair,settin
       </View>
       {row(about,'info.circle',colors.blue,'iOS '+Constants.nativeAppVersion+(client.hostVersion?' · Mac '+client.hostVersion.version:''))}
     </ScrollView>
+    {page==='发送头像' && <AvatarSheet close={close}/>}
     {(page===lines || page===about) && <Sheet title={page} close={close}>
       {page===lines && <View style={{gap:12}}>{!client.computers.length && <EmptyState compact icon="desktopcomputer" title="暂无已配对电脑"/>}{client.computers.map(computer=>
         <ComputerCard key={computer.deviceId} client={client} computer={computer}/>)}</View>}

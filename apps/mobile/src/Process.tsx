@@ -276,7 +276,7 @@ export const Process=memo(function Process(data:Props) {
     if(!card && !parts.length)return
     blocks.push(<View key={'agent'+blocks.length} style={{gap:6}}>
       <View style={[s.row,{gap:7}]}>
-        <Avatar size={26} route={driver}/>
+        <Avatar size={34} route={driver}/>
         {!!nickname && <Text numberOfLines={1} style={[s.caption,{fontSize:12,lineHeight:14,flexShrink:1}]}>{nickname}</Text>}
       </View>
       {card ?? <View style={[{backgroundColor:colors.surface,borderRadius:8,paddingHorizontal:12,paddingVertical:9,gap:6},

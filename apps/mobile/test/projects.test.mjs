@@ -1,4 +1,5 @@
 import { createElement as h } from 'react'
+import { Alert } from 'react-native'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ProjectsTab } from '../src/ProjectsTab'
@@ -18,8 +19,8 @@ vi.mock('react',async load=>({...await load(),useState:initial=>{
 vi.mock('expo',()=>({requireNativeView:()=>({children})=>children}))
 vi.mock('react-native',()=>{
   const block=({children})=>h('div',null,children)
-  return {DynamicColorIOS:({light})=>light,StyleSheet:{create:s=>s},PanResponder:{create:()=>({})},
-    Animated:{createAnimatedComponent:c=>c,View:block,event:()=>()=>{},Value:class {interpolate(){return 0}}},
+  return {Alert:{alert:vi.fn()},DynamicColorIOS:({light})=>light,StyleSheet:{create:s=>s},PanResponder:{create:()=>({})},
+    Animated:{spring:()=>({start(){}}),createAnimatedComponent:c=>c,View:block,event:()=>()=>{},Value:class {interpolate(){return 0}}},
     useWindowDimensions:()=>({width:390}),TextInput:()=>null,View:block,ScrollView:block,Text:block,
     Pressable:({onPress,onLongPress,children,accessibilityLabel})=>{
       if(onLongPress)longPress.push(onLongPress)
@@ -38,10 +39,8 @@ vi.mock('../src/Sheet',()=>({
 }))
 vi.mock('@shopify/flash-list',()=>({FlashList:({data,renderItem})=>data.map((item,index)=>h('div',{key:index},renderItem({item,index})))}))
 vi.mock('../src/Avatar',()=>({Avatar:()=>null}))
-vi.mock('../src/ProjectDeliverables',()=>({}))
 vi.mock('expo-file-system',()=>({}))
 vi.mock('../src/DirectChat',()=>({}))
-vi.mock('../src/delete',()=>({}))
 vi.mock('../src/Outgoing',()=>({}))
 vi.mock('../src/SearchHits',()=>({}))
 vi.mock('../src/transport',()=>({computerName:c=>c.name}))
@@ -55,11 +54,11 @@ function screen(component){
   const sessions=['置顶项目','甲','乙'].map(projectId=>({projectId,title:projectId,session:projectId,provider:'codex',state:'succeeded',updatedAt:Date.now()}))
   const client={local,visibleSummary:{sessions,decisions:[]},organize:vi.fn()}
   const create=vi.fn()
-  const render=()=>{
+  const render=(props={})=>{
     slot=0
     longPress.length=0
     buttons.clear()
-    return renderToStaticMarkup(h(component,{client,create,direct:{chats:[]}}))
+    return renderToStaticMarkup(h(component,{client,create,direct:{chats:[]},...props}))
   }
   return {client,render,create}
 }
@@ -118,6 +117,53 @@ it('shows only the provider badge on Clef chats and puts the model after the pro
   expect(html).not.toMatch(/>外部<|external-model/)
   clef.state='failed'
   expect(render()).toContain('执行失败 · 置顶项目 · gpt-5.4')
+})
+
+const scope={title:'归档',archived:true}
+it('restores and confirms deletion of a single Mac archive without showing the ordinary swipe actions',()=>{
+  const {client,render}=screen(ChatList)
+  client.local.chats={'甲':{archived:true}}
+  client.summary=client.visibleSummary
+  client.archive=vi.fn()
+  client.tool=vi.fn().mockResolvedValue({})
+  expect(render({scope})).not.toMatch(/>置顶<|>取消置顶</)
+  buttons.get('复原')()
+  expect(client.archive).toHaveBeenCalledWith('甲',false)
+  buttons.get('删除')()
+  expect(client.tool).not.toHaveBeenCalled()
+  const [title,,choices]=Alert.alert.mock.lastCall
+  expect(title).toBe('永久删除聊天？')
+  choices[1].onPress()
+  expect(client.tool).toHaveBeenCalledWith({kind:'delete',session:'甲',external:undefined})
+})
+
+it.each([true,false])('clears only confirmed archives with Mac control %s',async control=>{
+  const {client,render}=screen(ChatList)
+  client.local.chats={'甲':{archived:true},'乙':{archived:true}}
+  client.visibleSummary.sessions[2].external=true
+  client.device={access:control?'control':'readOnly'}
+  client.canDecide=control
+  client.tool=vi.fn()
+  const phone={id:'local',title:'手机',archived:true,updatedAt:1}
+  const direct={chats:[phone,{...phone,id:'keep',archived:false}],models:[],requests:new Map(),remove:vi.fn(),save:vi.fn()}
+  render({scope,direct})
+  buttons.get('清空')()
+  const [title,detail,choices]=Alert.alert.mock.lastCall
+  expect(title).toBe('清空全部归档会话？')
+  expect(client.tool).not.toHaveBeenCalled()
+  expect(direct.remove).not.toHaveBeenCalled()
+  if(!control)expect(detail).toContain('只读')
+  await choices[1].onPress()
+  expect(direct.remove).toHaveBeenCalledWith(phone)
+  if(control){
+    expect(client.tool).toHaveBeenCalledTimes(2)
+    expect(client.tool).toHaveBeenCalledWith({kind:'delete',session:'乙',external:true})
+  }else{
+    expect(client.tool).not.toHaveBeenCalled()
+    buttons.get('复原')()
+    expect(direct.save).toHaveBeenCalledWith({...phone,archived:false})
+    expect(phone.archived).toBe(false)
+  }
 })
 
 it('offers existing destinations and original ownership without creating folders',()=>{
